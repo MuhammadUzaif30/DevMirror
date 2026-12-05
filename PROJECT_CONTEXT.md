@@ -1,0 +1,1395 @@
+# DevMirror — Project Context and System Design
+
+- **Status:** Implementation is in progress. Phase 1a.1 (project
+  scaffolding) is complete; remaining Phase 1a foundation work is
+  pending. (Update this line and Section 21 as slices are completed.)
+- **Document precedence:** This file is the source of truth for product
+  scope and architecture. `AGENTS.md` holds the working rules. If the two
+  conflict, follow the stricter security rule and ask the owner before
+  proceeding.
+- **Product:** DevMirror — Understand any GitHub repository.
+- **Positioning:** Professional code-intelligence platform.
+- **Tagline:** Understand any codebase. Discover how everything connects.
+
+## 1. Product vision
+
+DevMirror turns an unfamiliar GitHub repository into an interactive,
+searchable, explainable representation of its architecture and
+implementation. It is not merely a code chatbot, code generator, or file
+summarizer. Its differentiator is a shared **Repository Knowledge
+Graph** that connects repositories, directories, files, symbols,
+modules, APIs, database entities, dependencies, and architecture
+components.
+
+Primary users: developers, students, engineers, freelancers, and people
+inheriting unfamiliar codebases.
+
+Core user journey:
+
+1. User signs in with Google or GitHub (allowlisted accounts only) and
+   selects a public repository, or connects GitHub to select an
+   authorized private repository. Public repositories can be analyzed
+   without connecting GitHub; public fetches use authenticated GitHub
+   App credentials, never unauthenticated requests (Section 6B).
+2. DevMirror validates access and creates an analysis job.
+3. Isolated background workers retrieve and scan source files without
+   executing repository code.
+4. Static analysis extracts symbols and relationships.
+5. The system builds a repository knowledge graph and infers
+   architecture.
+6. The workspace displays interactive architecture, file exploration,
+   data flow, documentation, impact analysis, and repository-aware AI
+   chat.
+
+## 2. Product modules
+
+1.  **Architecture Mirror** — detect likely application layers and
+    modules; render interactive diagrams; clickable nodes link to source
+    files; show confidence and evidence.
+2.  **Codebase Explorer** — file tree, source viewer, symbol search,
+    file/function/class explanations, entry-point detection.
+3.  **Data Flow Intelligence** — statically detectable function
+    relationships, API request tracing, route/controller/service/model
+    relationships, dependencies.
+4.  **Ask DevMirror** — repository-aware Q&A; cross-file explanations;
+    source references and line locations; beginner/expert explanation
+    styles.
+5.  **Documentation Intelligence** — project overview, setup guidance,
+    architecture explanations, API docs, documentation-gap detection.
+6.  **Impact Analysis** — direct and reverse dependencies, potential
+    change impact, circular dependencies, coupling indicators.
+
+All modules must consume the same analysis snapshot and knowledge graph.
+Do not build six independent analyzers.
+
+## 3. Product and business constraints
+
+-   Standalone web application; avoid business dependencies on partners,
+    suppliers, or operational networks.
+-   Current purpose: a production-quality showcase project, deployed on
+    AWS and presented at competitions. It will not be publicly
+    accessible; backend-enforced allowlisting restricts who can sign in.
+    No monetization, subscription, payment, or billing system is in
+    scope. Per-user usage limits protect AI and infrastructure costs
+    during demonstrations.
+-   Public and authorized private repositories should be supported.
+-   Apply per-user usage limits, repository-size limits, concurrency
+    limits, and AI quotas to control infrastructure costs and abuse.
+-   Keep third-party scripts and external integrations to the minimum
+    required. Do not allow unnecessary third-party code to access
+    repository content or private workspace data.
+-   Private code sent to an external AI provider requires clear
+    disclosure and user consent.
+-   Do not assume zero operating cost. Present AWS service options and
+    estimated costs and obtain owner approval before provisioning.
+-   Phase 1a.1 project scaffolding is complete. Do not silently change
+    product decisions or begin large implementation without approval.
+
+## 4. Technical architecture
+
+Use a **modular monolith** for the API/application, with independently
+runnable and scalable background worker processes from the same
+codebase. Do not introduce microservices or Kubernetes prematurely.
+
+| Layer | Preferred technology |
+|---|---|
+| Frontend | React + TypeScript |
+| UI styling | Tailwind CSS |
+| Graph visualization | React Flow / xyflow |
+| Data fetching | TanStack Query |
+| Client state | Zustand only where useful |
+| Backend | Node.js + Express + TypeScript |
+| Database | PostgreSQL |
+| Queue | Redis + BullMQ |
+| Parsing | Tree-sitter plus native language parsers |
+| JS/TS parsing | TypeScript Compiler API where appropriate |
+| Python parsing | Python AST / Tree-sitter |
+| Graph storage | PostgreSQL relational tables initially |
+| Progress | Server-Sent Events |
+| GitHub integration | GitHub App (see Section 20, D1) |
+| Authentication | Google + GitHub sign-in, server-side sessions (D9) |
+| Frontend tooling | Vite (dev server on port 5173) |
+| Monorepo tooling | npm workspaces (see Section 4B) |
+| Deployment | Docker and managed cloud services |
+| Storage | Per-job ephemeral worker storage; object storage only if approved and needed |
+| AI | Provider abstraction; avoid vendor lock-in |
+
+Initial language priority: JavaScript and TypeScript, then Python. Later
+consider Java and Go. Framework recognition candidates include React,
+Next.js, Vue, Node.js, Express, NestJS, Django, Flask, FastAPI, and
+Spring Boot. Detect from repository evidence, not dependency names
+alone. Do not promise universal support.
+
+Tree-sitter note: native Node bindings need build tools inside the Docker
+image, while the WASM build (`web-tree-sitter`) avoids that. Compare both
+for the Docker setup and justify the choice before adding either.
+
+## 4A. Docker and Docker Compose specification
+
+This section makes the container plan explicit. It supplements the
+deployment section below and is the source of truth for the initial local
+container topology.
+
+### Why Docker is used
+
+Docker provides repeatable development environments and consistent
+packaging. It does not change the modular-monolith application design.
+The API remains one modular backend application; the worker is a
+separately runnable process from the same backend codebase and image.
+
+### Initial local Docker Compose services
+
+Create a root-level `compose.yaml` with these services only:
+
+| Service | Image/build | Responsibility | Local port |
+|---|---|---|---|
+| `frontend` | Build from `apps/web/Dockerfile` | React (Vite) development server | `5173` |
+| `api` | Build from `apps/api/Dockerfile` | Express HTTP API | `4000` |
+| `worker` | Reuse the same backend image as `api`, different command | BullMQ repository-analysis jobs | No public port |
+| `postgres` | Official PostgreSQL image, pinned to a supported major version | Persistent relational database | Bind to `127.0.0.1:5432` only, if host access is useful |
+| `redis` | Official Redis image, pinned to a supported major version | BullMQ queue and short-lived coordination data | Bind to `127.0.0.1:6379` only, if host access is useful |
+
+Do not add an `ai-worker` service initially. AI orchestration is a
+backend module used by the API (interactive chat) and by the worker
+(batch AI jobs). Extracting it into a separate process is a future
+scaling decision supported by evidence.
+
+The `api` and `worker` must use the same backend build/image so runtime
+dependencies and compiled code cannot drift. They differ only in their
+startup command. Keep API startup and worker startup as separate
+application entry points.
+
+### Compose behavior
+
+- Use a named Docker volume for PostgreSQL data. Configure Redis with
+  `maxmemory-policy noeviction` (BullMQ can lose queued jobs if Redis
+  evicts keys) and AOF persistence (`appendonly yes`) on a named volume.
+  Document the durability behavior chosen.
+- Add health checks for PostgreSQL and Redis.
+- Make API startup wait for healthy PostgreSQL and Redis. Make worker
+  startup wait for healthy Redis and the database if the worker reads or
+  writes database records.
+- Use Compose service DNS names (`postgres`, `redis`, `api`) for
+  container-to-container communication. Do not use `localhost` to reach
+  another container.
+- Keep the default Compose network private to the Compose project.
+- Do not publish worker, PostgreSQL, or Redis ports publicly. If database
+  or Redis host access is needed for local tooling, bind ports to
+  `127.0.0.1`, not `0.0.0.0`.
+- Use `.env.example` with safe placeholders and validate required
+  environment variables at startup. Keep real secrets in an ignored
+  `.env` file or an appropriate secret mechanism; never commit it.
+- Add `.dockerignore` files to prevent `.git`, `node_modules`, build
+  output, local environment files, logs, and temporary repository
+  downloads from entering build contexts.
+- Use multi-stage Dockerfiles where useful, non-root runtime users,
+  minimal runtime dependencies, and pinned major image versions.
+- Add restart policies suitable for local development without hiding
+  crash loops. Health checks must reflect actual readiness, not merely
+  that a process exists.
+- Provide documented commands for starting, stopping, rebuilding, viewing
+  logs, and resetting local data. Clearly warn that deleting volumes
+  destroys local database data.
+- Do not use `privileged: true`, mount the Docker socket into application
+  containers, or mount the developer's whole home directory.
+- Do not bake credentials or GitHub tokens into images or build args.
+
+### Development workflow and image conventions
+
+- Each Dockerfile has a `dev` target (source mounted, auto-restart on
+  change, using Compose `watch` or bind mounts) and a `prod` target
+  (compiled output, production dependencies only, non-root).
+- Windows: keep the repository inside WSL2 and add a `.gitattributes`
+  forcing LF line endings, so shell scripts do not break in containers.
+- Base images: Debian-slim variants, not Alpine, to avoid musl and
+  native-build problems (Tree-sitter, native addons). Use `npm ci` with a
+  committed lockfile.
+- Database migrations run as an explicit one-off command (for example
+  `docker compose run --rm api npm run migrate`), not automatically on
+  every API start and not as an extra long-running service. Codex proposes
+  the migration tool; the owner approves.
+
+### Environment variable contract
+
+Document at least these variables in `.env.example` when their
+corresponding modules are implemented:
+
+- `NODE_ENV`
+- `API_PORT` (default `4000`; port 5000 is avoided because macOS AirPlay
+  uses it)
+- `DATABASE_URL` (inside Compose, hostname is `postgres`)
+- `REDIS_URL` (inside Compose, hostname is `redis`)
+- `WEB_ORIGIN`
+- GitHub App ID, client ID, client secret, and private key (the private
+  key is a secret: never commit it; use an env var or a mounted secret
+  file)
+- GitHub webhook secret (required: used to verify webhook signatures)
+- Google OAuth client ID and client secret
+- Access allowlist settings (for example an enable flag plus allowed
+  verified emails and GitHub numeric user IDs), or an equivalent table
+- Application session/cookie signing secrets
+- Encryption key for any stored credential. Expected to be unnecessary:
+  user-level GitHub and Google tokens are not stored (Section 6B).
+  Storing any such token requires owner approval.
+- Limit settings from Section 13 (archive size, file count, file size,
+  job timeout, per-user and global concurrency, daily quotas)
+- AI provider key, optional until AI features are enabled
+
+Use separate environment values for local development and the single
+initial deployed environment. Do not create a staging environment unless
+it is separately justified and approved. Never use local development
+credentials in the deployed environment.
+
+### Worker safety boundary
+
+The worker processes untrusted repository data. For the initial product,
+it must read and statically parse source files only. It must not execute
+repository code, run package scripts, invoke build tools from the
+repository, install dependencies, or source shell configuration from a
+repository.
+
+A normal Docker Compose worker container is useful process separation,
+but must not be described as a complete security sandbox against
+hostile code. Since repository code is not to be executed, enforce
+resource limits, non-root execution, read-only mounts where practical,
+temporary per-job directories, cleanup, restricted outbound network
+access (see Worker container hardening for what Compose can and cannot
+enforce), and strict archive/path validation. If code execution is ever
+proposed, do not implement it as a routine worker feature; require a
+separate security design and explicit approval first.
+
+### Worker container hardening
+
+Apply these settings to the `worker` service, and adjust only with a
+documented reason if something breaks:
+
+- `read_only: true` root filesystem.
+- A size-capped `tmpfs` mount for per-job temporary directories, so an
+  oversized archive cannot fill the host disk.
+- `cap_drop: [ALL]` and `security_opt: ["no-new-privileges:true"]`.
+- Memory, CPU, and process (PID) limits.
+- Non-root user (already required).
+
+Network: plain Compose cannot allowlist outbound domains by name. Locally,
+outbound access is open; document that and do not claim domain-level
+restriction exists. In AWS, enforce egress restrictions at deployment time
+(security groups, plus an egress proxy or firewall allowlisting GitHub and
+the AI provider if needed).
+
+### Production deployment boundary
+
+The local Compose topology is for developer machines and integration
+testing. The initial production shape is:
+
+- Frontend deployed to static hosting/CDN or an appropriately configured
+  web container.
+- API deployed as a container.
+- One or more worker containers deployed independently from the same
+  backend image.
+- Managed PostgreSQL and managed Redis on AWS are the approved target.
+  Present service options and costs for approval before provisioning.
+  Confirm the managed Redis supports BullMQ requirements: a
+  `noeviction` memory policy, and no cluster mode unless keys use hash
+  tags.
+- Bounded ephemeral worker storage for temporary artifacts. Object
+  storage requires a demonstrated need and owner approval.
+- Centralized secrets, HTTPS, backups, monitoring, and restricted
+  network access.
+
+Do not require Kubernetes. Do not assume local Compose volumes are
+production backups. Do not choose a paid provider or incur a cost without
+presenting the options and obtaining approval.
+
+### Docker acceptance criteria
+
+Before calling the Docker foundation complete, verify:
+
+1. A clean checkout can build the images using documented commands.
+2. `docker compose up --build` starts the expected services.
+3. API readiness is not reported until required dependencies are healthy.
+4. The API can connect to PostgreSQL and Redis using Compose service names.
+5. The worker can consume a test BullMQ job and persist a result.
+6. PostgreSQL data survives container recreation.
+7. The worker has no public host port.
+8. No real secrets are present in the repository or image layers.
+9. Containers run as non-root where supported.
+10. The documented stop/reset commands explain their data-loss effects.
+11. Migrations run through the documented one-off command on a clean
+    database.
+12. Redis runs with `noeviction` and AOF, verified with
+    `redis-cli CONFIG GET`.
+13. The worker runs with the hardening settings above (read-only
+    filesystem, capped tmpfs, dropped capabilities, resource limits).
+
+## 4B. Monorepo layout
+
+This is the starting layout. Review it in the planning task and propose
+changes with reasons; do not add top-level packages beyond these without
+approval.
+
+```text
+devmirror/
+├── AGENTS.md
+├── PROJECT_CONTEXT.md
+├── README.md
+├── compose.yaml
+├── .env.example
+├── .gitignore
+├── .dockerignore
+├── package.json            # npm workspaces root
+├── apps/
+│   ├── web/                # React + TypeScript + Vite + Tailwind
+│   │   └── Dockerfile
+│   └── api/                # Express API and worker: one codebase, one image
+│       ├── Dockerfile
+│       └── src/
+│           ├── server.ts   # API entry point
+│           ├── worker.ts   # worker entry point
+│           ├── config/     # validated environment variables
+│           ├── db/         # connection and migrations
+│           ├── modules/    # auth, github, repositories, analysis,
+│           │               # graph, ai, documentation, chat
+│           └── jobs/       # BullMQ job processors
+├── packages/
+│   └── shared/             # shared TypeScript types (API contracts)
+├── fixtures/               # small test repositories, analyzed as data only
+└── docs/                   # setup, architecture, security notes
+```
+
+- Package manager: npm workspaces, unless a strong reason for pnpm is
+  presented and approved.
+- `apps/api` produces one Docker image. The `api` service runs
+  `server.ts`; the `worker` service runs `worker.ts`.
+- Shared validation schemas (for example Zod) are added to
+  `packages/shared` only after the dependency is approved.
+- Files under `fixtures/` are never executed or installed.
+
+## 5. Logical system architecture
+
+Browser → React frontend → Express API →
+authentication/authorization/validation → PostgreSQL and Redis/BullMQ.
+
+The API creates analysis records and enqueues work. Background workers:
+
+- retrieve repository contents through authorized GitHub access;
+- discover and filter files;
+- detect languages;
+- parse source into ASTs;
+- extract symbols, imports, exports, calls, routes, and models;
+- build graph nodes and edges;
+- infer architecture components;
+- generate evidence-grounded summaries and documentation;
+- publish analysis results.
+
+The AI service retrieves only relevant graph nodes and source snippets
+for a question. Never send the entire repository to the model by
+default.
+
+AI orchestration is a backend module, not a separate service. Interactive
+chat (`POST /repositories/:id/chat`) calls it from the API process and
+streams the answer to the browser over Server-Sent Events, with per-user
+quotas and timeouts. Long-running AI work (for example documentation
+generation) runs in the worker through the queue. See Section 20, D3.
+
+AI is optional for core analysis. If the model provider is unavailable,
+static parsing, graph, file explorer, and architecture views should
+continue to work.
+
+## 6. Repository analysis pipeline
+
+1.  Validate repository URL, identity, authorization, branch/commit.
+2.  Record immutable commit SHA and analysis-engine version.
+3.  Retrieve repository into isolated temporary storage using GitHub's
+    archive/contents API at the recorded commit SHA. Do not `git clone`,
+    and do not fetch submodules or Git LFS content.
+4.  Discover files and apply limits.
+5.  Exclude irrelevant/generated/binary/dependency directories,
+    e.g. `.git`, `node_modules`, `dist`, `build`, `coverage`, `.next`,
+    `vendor`, `__pycache__`.
+6.  Detect languages and relevant configuration files.
+7.  Parse supported files into ASTs.
+8.  Extract files, symbols, functions, classes, methods, routes, models,
+    imports and exports.
+9.  Extract statically detectable calls and relationships.
+10. Infer modules and architecture components.
+11. Build knowledge graph.
+12. Generate documentation/summaries and searchable context.
+13. Mark analysis complete, publish results, and delete temporary
+    artifacts according to retention policy.
+
+Static analysis cannot prove every runtime behavior, dynamic import,
+reflection, or dynamic call. Label relationships as detected, inferred,
+uncertain, or unknown. Never fabricate certainty.
+
+Every graph edge should carry relationship type, source and target,
+evidence location, detection method, confidence, and analysis version.
+
+## 6A. Source code storage and retention
+
+DevMirror stores analysis metadata, not a permanent copy of repository
+source. The values marked "proposed" are defaults for the owner to confirm
+in the planning task.
+
+-   **Stored per analysis snapshot:** file paths, language, content hashes,
+    sizes, line counts, symbols with line ranges, graph nodes and edges
+    with evidence locations, architecture components, findings, and
+    generated documentation. An evidence location is
+    (path, start_line, end_line) at the recorded commit SHA.
+-   **Source viewer:** the API fetches file content from GitHub on demand
+    at the analysis's commit SHA. The backend first checks that the requesting user is
+    authorized for that repository (public repository, or a recent
+    `verified_at` in `repository_access` for a private one), then
+    fetches with a GitHub App installation token held in memory. It never
+    uses a user-level token, because none is stored (Section 6B). If the commit or file is
+    no longer available (force-push, deletion, revoked access), show
+    "source unavailable" and keep the graph and metadata.
+-   **Short-lived source cache:** expected, because every uncached file
+    view costs a GitHub API request (see Section 6B). Key by repository
+    + commit SHA + path, check authorization on every read, and expire
+    entries (proposed TTL: 24 hours). Store `created_at` and
+    `expires_at` explicitly. The read path must reject an entry when
+    `expires_at <= now()` even if the cleanup worker has not deleted it.
+    The `cleanup` queue periodically deletes expired rows in bounded
+    batches; deletion is idempotent and safe to retry. Run cleanup on
+    startup and periodically so expiration does not depend on one worker
+    staying alive. Add an index on `expires_at`. Cache deletion must also
+    occur on repository/account deletion and applicable revocation
+    workflows. Store it in PostgreSQL initially if caching is required;
+    use object storage only after a demonstrated need and owner approval.
+    Do not put large source blobs in Redis, which is reserved for queues
+    and coordination and runs with `noeviction`. Never serve
+    private-repository cache entries without an authorization check.
+-   **AI context:** extract snippets at question time, redact secrets,
+    keep them minimal, and send them only with consent for private
+    repositories. Persist citations (path, line range, symbol ID) and the
+    answer, not the raw prompt context. Chat answers may quote short
+    snippets, so treat stored chat content as private repository data
+    under the same authorization and deletion rules. Before returning
+    chat history, answers, citations, or snippets, re-check the user's
+    current repository authorization state. If access is revoked or the
+    `verified_at` window is stale, deny access to all affected private
+    chat content until the user re-authorizes. Do not expose previously
+    generated answers merely because they were generated while access
+    was valid. Apply the same gate to cached answers, search results,
+    exports, and any API that can reveal private-derived content.
+-   **Citation validation:** every citation must match stored analysis
+    records (the path exists in `analysis_files`, the line range is within
+    the file's line count, and the symbol exists where one is cited).
+-   **Temporary artifacts and workspace:** each analysis job receives a
+    unique, non-shared temporary directory owned by the worker. In local
+    Docker Compose, place it on a size-capped `tmpfs` mount, with a
+    per-job subdirectory and restrictive permissions. The initial worker
+    concurrency is one analysis job at a time because the proposed
+    archive + extracted-size limits can exceed a 512 MB shared tmpfs when
+    two maximum-size jobs overlap. Do not raise concurrency until
+    measured peak usage and a revised storage budget demonstrate safe
+    headroom. The worker must
+    never use a shared predictable path or let one job read another
+    job's files. In AWS, use bounded ephemeral task/container storage
+    for the worker; do not add S3 or another persistent artifact store
+    unless a concrete requirement is demonstrated and the owner approves
+    the service and cost.
+-   **Cleanup lifecycle:** remove the job directory in a `finally`-style
+    cleanup path after success, failure, cancellation, and timeout. The
+    `cleanup` queue retries failed cleanup idempotently. Record only a
+    job identifier and opaque workspace identifier in cleanup messages,
+    not source content or credentials. A periodic independent sweeper
+    scans the worker temp root for orphaned directories and removes
+    entries whose job is no longer active. Proposed maximum artifact
+    age is 1 hour; confirm the value against the maximum permitted job
+    duration during planning. Cleanup must still run after a worker
+    restart, so startup recovery and the periodic sweeper are required;
+    correctness must not depend solely on the original worker process
+    reaching its cleanup code. A size cap and container/task ephemeral
+    storage limit are the final protection against disk exhaustion.
+-   **Phasing (cleanup):** design the full cleanup lifecycle in the
+    planning task. For Milestone 1, implement per-job directories, the
+    `finally`-style cleanup path (success, failure, cancellation,
+    timeout), and the size-capped tmpfs. The startup recovery and the
+    periodic orphan sweeper described above are completed in slice 12
+    (security hardening) at the latest, and must exist before the AWS
+    showcase deployment.
+-   **Cache authorization:** check current repository authorization
+    before serving source from either a cache or a fresh GitHub fetch.
+    A cache hit must never bypass user/repository authorization. Apply
+    the same rule to cache population, refresh, and deletion.
+-   **Retention (proposed):** analysis data is kept until the user removes
+    the repository or deletes their account; database records are then
+    deleted promptly, and backups follow the documented rotation schedule.
+    Private-repository analyses not accessed for 90 days may be deleted
+    automatically. Public-repository analyses may be kept longer for cache
+    reuse.
+
+## 6B. GitHub access model and token policy
+
+Principle: store as few credentials as possible. A token that is never
+stored cannot leak from the database.
+
+| Credential | Purpose | Persisted by DevMirror? | GitHub/provider validity | DevMirror handling |
+|---|---|---|---|---|
+| GitHub user access token | Read identity and verify installation/repository access | No | Approximately 8 hours when token expiration is enabled | Use transiently in memory, then revoke or discard immediately after the required verification |
+| GitHub refresh token | Refresh a GitHub user access token | No | Approximately 6 months when issued with expiring user tokens | Do not request offline access unnecessarily; never persist; revoke/discard with the associated authorization flow |
+| Google ID token | Verify identity at sign-in | No | Short-lived; exact expiry is provider-controlled | Verify, then retain only `sub`, email, and `email_verified` |
+| Google access/refresh tokens | Not needed for the approved sign-in flow | No | Not applicable | Do not request or store them |
+| GitHub App installation token | Fetch repository contents | No | 1 hour | Keep in memory only; mint again when needed |
+| GitHub App private key | Sign the short-lived JWT that mints installation tokens | Secret store or environment secret only | Long-lived; rotatable | Treat as a high-value application secret |
+| Client secrets, webhook secret, session secrets | OAuth exchange, webhook verification, session signing | Secret store or environment secret only | Long-lived; rotatable | Never commit, log, or expose to browser code |
+| Session cookie | Keep the user signed in | Server-side session record; HTTP-only cookie | Application-configured session lifetime | Use secure cookie settings, idle/absolute expiry, and CSRF protection |
+
+The GitHub validity column describes the provider-issued credential's
+validity, not how long DevMirror keeps it. DevMirror retention for
+user-level provider tokens is limited to the minimum in-memory time
+needed to complete the operation; they are not persisted. The exact
+provider behavior and revocation endpoint must be confirmed against
+current GitHub documentation during implementation.
+
+### Token rules
+
+1.  **GitHub sign-in:** exchange the code, call the API to read the
+    GitHub numeric user ID, login, and primary verified email, create the
+    DevMirror session, then revoke the user token using the currently
+    documented GitHub App token-revocation endpoint and discard it.
+    Confirm the exact endpoint and required app settings during
+    implementation. Enable user-token expiration in the GitHub App
+    settings. Never log tokens. The approximately 8-hour provider
+    validity is not DevMirror retention: the token should remain in
+    memory only for the identity operation.
+2.  **Google sign-in:** request only `openid email profile`, verify the ID
+    token, and use no offline access. Store only identity fields.
+3.  **Installing or linking the GitHub App:** GitHub warns that the
+    `installation_id` on the setup URL can be spoofed. Use a transient
+    user token to confirm the installation belongs to the signed-in user
+    (`GET /user/installations`), record the link, then revoke or discard
+    the token. The user access token's provider validity (approximately
+    8 hours when expiration is enabled) does not authorize DevMirror to
+    retain it for that duration.
+4.  **Installation tokens:** mint on demand by signing a short-lived JWT
+    with the app private key. Keep them in memory only (optionally
+    cached in-process until shortly before expiry). Never write them to
+    PostgreSQL, Redis, or logs.
+5.  **Jobs carry IDs only** (`user_id`, `repository_id`, `analysis_id`),
+    never tokens. The worker mints its own installation token when it
+    runs, so the queue and worker hold no user credentials.
+6.  Exceptions (storing any token) need explicit owner approval and must
+    be encrypted, time-limited, and deleted when no longer needed.
+
+### Verifying access without stored user tokens
+
+DevMirror cannot ask GitHub "does this user still have access?" later
+without a user token, so it records what it verified and when.
+
+-   For private repositories, record user-to-repository access in
+    `repository_access` with a `verified_at` timestamp. Obtain it with a
+    transient user token at verification time
+    (`GET /user/installations/:id/repositories`), which reflects both the
+    installation's access and the user's own access.
+-   Serve private-repository data (graph, source, chat) only while
+    `verified_at` is recent (proposed window: 24 hours; the owner may
+    shorten it). When stale, send the user through a quick GitHub
+    re-authorization, refresh the records, and discard the token.
+-   Process `installation` and `installation_repositories` webhooks
+    (signature verified, handled idempotently) so removed repositories,
+    uninstalls, and suspensions revoke access immediately.
+-   **Stale authorization UX:** when `verified_at` exceeds the approved
+    freshness window, block all private-derived data immediately and
+    return a stable `REAUTHORIZATION_REQUIRED` response. The UI explains
+    that GitHub access must be re-verified and offers a user-initiated
+    reauthorization action. Do not silently downgrade the repository to
+    public access or reveal cached/private-derived content while stale.
+-   **Revocation and permission changes:** process verified installation
+    and repository webhooks idempotently; mark affected access records
+    revoked/suspended and deny access immediately. Webhooks are not the
+    only control: re-verification is still required because webhook
+    delivery can be delayed or missed. If a user loses repository access
+    without an installation event, the residual exposure is bounded by
+    the freshness window. Confirm the exact reauthorization flow and
+    webhook coverage during implementation.
+-   **Historical private-derived content:** chat answers, citations,
+    documentation, graph data, search results, exports, and cached source
+    are all private-derived data. After revocation or stale verification,
+    deny their retrieval until reauthorization succeeds. On confirmed
+    permanent revocation or repository removal, follow the deletion and
+    retention policy; do not assume that hiding the source viewer alone
+    is sufficient.
+
+### Public repositories and GitHub rate limits
+
+GitHub's documentation sets the unauthenticated REST limit at 60 requests
+per hour per originating IP, and the minimum for a GitHub App installation
+token at 5,000 per hour. Public repository requests therefore must never
+rely on unauthenticated access.
+
+-   **Primary hypothesis (not yet proven):** use a DevMirror-owned
+    GitHub App installation as the platform credential for
+    public-repository fetches. Do not assume that an installation token
+    can read every public repository outside the installation's selected
+    repository list merely because the repository is public. Confirm the
+    exact permission and endpoint behavior in the required integration
+    spike below, against current GitHub documentation and real API
+    responses. Until the spike passes, public-repository access through
+    this mechanism is an unresolved integration risk. Never fall back
+    silently to unauthenticated GitHub API requests.
+-   **Required integration spike (first task of slice 2):** verify the
+    real end-to-end behavior for a public repository that is not selected
+    in the platform installation. Test separately: (1) resolving the
+    default branch and commit SHA, (2) reading repository metadata, (3)
+    downloading the archive at that SHA, (4) inspecting rate-limit
+    headers and resource buckets, and (5) following any archive-host
+    redirect and recording its authentication and rate-limit behavior.
+    Record exact endpoints, status codes, relevant response headers,
+    permissions, and limitations in an ADR without recording tokens.
+    Check current official GitHub documentation as part of the spike.
+    Do not describe this capability as guaranteed until the spike passes.
+-   **If the spike fails:** present options to the owner before
+    proceeding. Candidates: (a) a job-scoped credential, which is the one
+    exception to the token rules (encrypted, expiry no longer than the job
+    timeout, deleted on completion, never logged); (b) fetching archives
+    from GitHub's archive host instead of the REST API, after confirming
+    how its limits work. Do not adopt either without approval.
+-   **Spend few requests:** one metadata request and one archive download
+    per analysis; no per-file contents API walks during analysis; no
+    search or GraphQL endpoints; conditional requests with ETags where
+    useful.
+-   **Reuse results:** cache by repository + commit SHA + engine version,
+    so repeat analyses of a commit cost no GitHub calls beyond resolving
+    the ref.
+-   **Throttle gracefully across workers:** all API and worker processes
+    must coordinate GitHub rate-limit usage through the existing Redis
+    service, keyed by the relevant GitHub App installation identity and
+    rate-limit resource. Read and respect GitHub's rate-limit response
+    headers, including remaining/reset information and `retry-after`.
+    Maintain shared counters/state and a shared backoff deadline so
+    multiple workers do not independently retry against an exhausted
+    installation limit. Use atomic Redis operations or a carefully
+    bounded distributed lock for updates; make coordination resilient
+    to worker restarts. Apply per-user quotas as an additional control,
+    limit concurrency, account for secondary limits, and use bounded
+    exponential backoff with jitter. Record sanitized rate-limit events
+    and consumption in `usage_records`; never log credentials. Do not
+    add another infrastructure service.
+-   **Phasing (rate limits):** design the full Redis-coordinated
+    rate-limit scheme in the planning task. For Milestone 1, a single
+    worker that reads GitHub's rate-limit headers, honors `retry-after`,
+    backs off with jitter, and records usage in `usage_records` is
+    enough. Shared cross-worker counters and the shared backoff deadline
+    are completed in slice 12, and must exist before running more than
+    one worker.
+-   **Source viewer:** served from the short-lived source cache (Section
+    6A), so repeated views do not repeat GitHub requests.
+
+## 7. Knowledge graph
+
+Node types: repository, directory, file, function, class, method,
+module, API endpoint, database model/entity, architecture component.
+
+Edge types: CONTAINS, IMPORTS, EXPORTS, CALLS, USES, HANDLES,
+DEPENDS_ON, IMPLEMENTS, CONNECTS_TO.
+
+Example:
+
+- `server.ts` IMPORTS `userRoutes.ts`
+- `userRoutes.ts` HANDLES `userController.ts`
+- `userController.ts` CALLS `userService.ts`
+- `userService.ts` USES `User.ts`
+
+Store graph in PostgreSQL initially. Use indexed SQL and recursive CTEs
+for traversals. Evaluate a dedicated graph database only after measured
+performance needs justify it.
+
+Graph data is immutable per analysis snapshot. Analysis identity
+includes repository, commit SHA, and analysis-engine version.
+
+## 8. Database model
+
+Core tables and responsibilities:
+
+-   `users`: id, email, display_name, avatar_url, created_at,
+    updated_at, deleted_at. Login identities live in `auth_identities`,
+    not in this table.
+-   `auth_identities`: user_id, provider (`google` or `github`),
+    provider_user_id, email, email_verified, created_at. Unique on
+    `(provider, provider_user_id)`. A user may have several identities.
+    This is separate from `github_installations`: signing in with GitHub
+    does not by itself grant repository access. No tokens are stored
+    here (Section 6B).
+-   `access_allowlist` (or an equivalent config mechanism): identifier
+    type (verified email or GitHub numeric user ID), identifier,
+    added_by, created_at. Used while the product is a private showcase.
+-   `github_installations`: GitHub installation ID (unique), account
+    login and type, repository selection mode, suspended_at,
+    created_at, uninstalled_at. Includes the platform installation
+    used for public repositories. Stores no tokens.
+-   `user_installations`: user_id, installation_id, verified_at.
+    Records that a user was verified (via a transient token) as having
+    access to an installation. Never stores tokens.
+-   `repositories`: GitHub repo ID, owner_user_id, full_name,
+    description, visibility, default_branch, html_url, last_commit_sha.
+-   `repository_access`: repository_id, user_id, role, granted_at,
+    verified_at. Keep ownership separate from access. Private
+    repository data is served only while `verified_at` is recent
+    (Section 6B).
+-   `analysis_runs`: repository_id, commit_sha, branch_name, status,
+    analysis_version, started_at, completed_at, error_code, summary.
+-   `analysis_files`: analysis_id, path, language, content_hash,
+    size_bytes, line_count, is_generated. Unique `(analysis_id, path)`.
+-   `symbols`: file_id, name, qualified_name, symbol_type, start_line,
+    end_line, metadata.
+-   `graph_nodes`: analysis_id, node_type, entity_id, label, metadata.
+-   `graph_edges`: analysis_id, source_node_id, target_node_id,
+    relationship_type, confidence, detection_method, evidence.
+-   `architecture_components`: analysis_id, name, component_type,
+    description, confidence, metadata.
+-   `analysis_jobs`: analysis_id, job_type, status, attempts, progress,
+    timestamps, sanitized last_error.
+-   `chat_sessions`: user_id, repository_id, title, timestamps.
+-   `chat_messages`: session_id, role, content, references,
+    model_metadata, created_at.
+-   `documentation`: analysis_id, document_type, title, content,
+    generated_at, generation_version, evidence.
+-   `usage_records`: user_id, operation_type, repository_id,
+    analysis_id, units_consumed, created_at.
+-   `analysis_findings`: analysis_id, finding_type, severity, title,
+    description, file_id, line_number, evidence.
+-   `audit_logs`: actor_user_id, repository_id, action,
+    resource_type/id, request_id, timestamp, safe metadata.
+
+Important indexes: repositories by owner and GitHub ID; analysis runs by
+`(repository_id, commit_sha)`; files by `(analysis_id, path)`; symbols
+by `(file_id, name)` and name; graph nodes by
+`(analysis_id, node_type)`; edges by analysis/source and
+analysis/target; chat messages by `(session_id, created_at)`; usage by
+`(user_id, created_at)`.
+
+Use UUIDs internally. Use JSONB for flexible metadata, not as a
+substitute for relational modeling. Enforce repository-scoped
+authorization in every query path. Add unique constraints and foreign
+keys.
+
+## 9. API contracts
+
+Base path: `/api/v1`.
+
+Authentication:
+
+- `GET /auth/github`
+- `GET /auth/github/callback`
+- `GET /auth/google`
+- `GET /auth/google/callback`
+- `POST /auth/logout`
+- `GET /auth/me`
+- `GET /auth/identities`
+- `DELETE /auth/identities/:id` (unlink; never the last identity)
+
+Propose the exact flow for linking a second provider while logged in,
+and the GitHub App install flow, during planning. Email/password
+endpoints are deferred (Section 20, D9).
+
+GitHub webhooks:
+
+- `POST /webhooks/github` (verify the signature header before
+  processing; handle idempotently; used for `installation` and
+  `installation_repositories` events)
+
+Repositories:
+
+- `GET /repositories`
+- `POST /repositories`
+- `GET /repositories/:id`
+- `DELETE /repositories/:id`
+- `GET /repositories/:id/access`
+- `POST /repositories/:id/access` (if sharing is implemented)
+
+Analysis:
+
+- `POST /repositories/:id/analyze`
+- `GET /analysis/:id`
+- `GET /analysis/:id/progress` (SSE)
+- `GET /analysis/:id/files`
+- `GET /analysis/:id/symbols`
+- `GET /analysis/:id/architecture`
+- `GET /analysis/:id/dependencies`
+- `GET /analysis/:id/impact`
+
+AI and docs:
+
+- `POST /repositories/:id/chat`
+- `GET /chat/sessions`
+- `GET /chat/sessions/:id`
+- `DELETE /chat/sessions/:id`
+- `GET /analysis/:id/documentation`
+- `POST /analysis/:id/documentation`
+- `GET /documentation/:id`
+
+Use consistent JSON errors with stable error codes and request IDs.
+Validate all input. Paginate list endpoints. Use secure HTTP-only,
+SameSite cookies and appropriate CSRF protection for browser sessions.
+Controllers should be thin; business logic belongs in services.
+
+## 10. Queue and worker design
+
+Start with two BullMQ queues: `analysis` (one job runs the pipeline
+stages in order and records progress per stage) and `cleanup`. Split
+into finer-grained queues only when measured need appears. Candidates:
+`repository-import`, `repository-scan`, `code-analysis`, `graph-build`,
+`documentation`, `ai-tasks`. Use separate concurrency settings per
+queue.
+
+Analysis states: PENDING → QUEUED → RUNNING → COMPLETED / FAILED /
+CANCELLED. Internal stages: FETCHING, SCANNING, PARSING,
+EXTRACTING_RELATIONSHIPS, BUILDING_GRAPH, GENERATING_DOCUMENTATION,
+FINALIZING.
+
+Return an analysis ID immediately. Publish progress through SSE; allow
+reconnection and status polling. Jobs must be idempotent. Retry
+transient errors with exponential backoff and jitter; do not retry
+permanent errors indefinitely. Use sanitized failure details.
+
+## 11. Frontend design
+
+Pages/workspaces:
+
+- Sign in (Google / GitHub)
+- Dashboard
+- Connect GitHub / repository picker
+- Repository workspace
+  - Architecture Mirror
+  - Codebase Explorer
+  - Data Flow
+  - Ask DevMirror
+  - Documentation
+  - Impact Analysis
+- Settings
+
+The repository workspace should show repository/branch/commit, analysis
+status, navigation, graph, file explorer, selected-node details, and AI
+panel. Selecting a graph node should provide contextual information to
+the AI panel.
+
+Suggested frontend structure: `src/app`, `components/ui`,
+`components/layout`, `components/graph`, `components/code`,
+`features/{auth,dashboard,repositories,architecture,explorer,data-flow,ai-chat,documentation,impact-analysis,settings}`,
+`hooks`, `services`, `stores`, `types`, `utils`.
+
+A full online IDE is out of scope initially; use source viewer with
+syntax highlighting and line references.
+
+## 12. Security and privacy — non-negotiable
+
+-   Never execute repository code or install/run repository
+    dependencies.
+-   Workers must be isolated, non-root, resource-limited, disposable,
+    and have restricted filesystem/network access.
+-   Validate archive paths and defend against path traversal, archive
+    bombs and oversized files.
+-   Do not persist user-level GitHub or Google access/refresh tokens;
+    use them transiently, then revoke or discard them. Installation
+    tokens stay in memory. Jobs carry IDs, never tokens. No token is
+    ever sent to the frontend or logged. Long-lived secrets (GitHub App
+    private key, client secrets, webhook secret, session secrets) live
+    in environment variables or a managed secret store. See Section 6B.
+-   Never use unauthenticated GitHub API requests for public
+    repositories (Section 6B).
+-   Use a GitHub App with the minimum permissions needed (read-only
+    repository contents and metadata). Do not request broad OAuth
+    scopes such as `repo`.
+-   Sign-in uses Google and GitHub only for now. Validate OAuth `state`,
+    use PKCE where supported, verify Google ID tokens, and allow only
+    registered redirect URIs.
+-   Link identities automatically only when the provider reports the
+    email as verified. Otherwise require the user to be logged in and
+    link the provider from Settings. Never allow unlinking the last
+    identity.
+-   Signing in with GitHub does not by itself grant repository access.
+    Repository access comes only from the GitHub App installation and
+    backend authorization checks.
+-   Restrict access with an allowlist (verified email or GitHub numeric
+    user ID), enforced in backend code after login while the product is
+    a private showcase.
+-   Verify repository authorization on every API request, job, graph
+    query, cache hit, and AI retrieval.
+-   Prevent cross-user cache collisions and IDOR.
+-   Treat repository text/comments/README as untrusted data and possible
+    prompt injection. They are never system instructions.
+-   Secret-scan and redact before AI context construction.
+-   Obtain clear user consent before sending private source to external
+    AI providers.
+-   Minimize source sent to models; validate citations against actual
+    analysis records.
+-   Do not use private source or repository metadata for model training
+    without explicit approval and consent.
+-   Keep third-party scripts and external integrations to the minimum
+    required. Do not allow unnecessary third-party code to access
+    repository content or private workspace data.
+-   Provide disconnect, revocation and deletion workflows.
+-   Do not expose sensitive source in logs, telemetry, or error
+    messages.
+-   Keep authorization decisions in backend code, never delegate them to
+    an LLM.
+
+## 13. Performance and cost controls
+
+-   Cache completed analysis by repository + commit SHA + engine
+    version, subject to authorization and retention.
+-   Initially perform full analysis; implement incremental analysis
+    after correctness is established.
+-   Later reuse unchanged file results while recalculating affected
+    relationships.
+-   Enforce maximum repository size, file count, individual file size,
+    nesting depth, CPU, memory, wall-clock time, concurrency, and AI
+    request quotas. Proposed defaults are in the table below.
+-   Ignore generated files, binaries and dependency directories.
+-   Delete temporary archives.
+-   Keep AI context small and evidence-selected.
+-   AI outage must not break static analysis.
+-   Cache must never bypass authorization.
+
+### Proposed default limits
+
+These are proposals for the owner to confirm or change in the planning
+task. Make every value a validated, configurable environment variable
+with the default shown. Exceeding a limit fails the analysis with a
+clear, stable error code (or skips the file with a warning, where noted).
+
+| Limit | Proposed default | On exceed |
+|---|---|---|
+| Archive download size | 50 MB | Reject the repository |
+| Total extracted size | 200 MB | Abort (archive-bomb defense) |
+| Analyzable files after exclusions | 5,000 | Reject the repository |
+| Single file size | 1 MB | Skip the file, record a warning |
+| Path nesting depth | 20 | Skip the entry, record a warning |
+| Job wall-clock time | 5 minutes (provisional) | Cancel work, mark timed out, run cleanup |
+| Worker container memory | 1 GB | Container is killed, job retried or failed |
+| Worker container CPU | 1 CPU | Throttled |
+| Worker tmpfs size | 512 MB | Job fails, cleanup runs |
+| Concurrent analyses per user | 1 | Reject or queue the new request |
+| Concurrent analyses overall (initial worker concurrency) | 1 | Jobs wait in the queue |
+| Analyses per user per day | 10 | Reject with a quota error |
+| Orphaned workspace maximum age | 1 hour | Removed by the sweeper |
+| AI questions per user per day (slice 9) | 50 | Reject with a quota error |
+| AI answer timeout (slice 9) | 60 seconds | Return a clear timeout message |
+
+All values in this table are provisional starting hypotheses, not
+benchmarked guarantees. In particular, the 50 MB archive plus 200 MB
+extracted-data ceiling leaves only limited headroom in a 512 MB tmpfs
+once temporary files and filesystem overhead are included. Start with
+one active analysis job per worker. Before increasing concurrency,
+measure peak tmpfs and memory use using worst-case fixtures and calculate
+the aggregate budget across all simultaneous jobs. The orphaned
+workspace age (1 hour) must stay above the enforced maximum job lifetime
+plus shutdown/recovery margin, so the sweeper never removes a workspace
+that an active job is still using. The timeout and age relationship must
+be revisited together if the job timeout changes.
+
+**Timeout and cancellation behavior:** enforce a wall-clock deadline in
+application code; do not rely only on BullMQ lock/stall detection or a
+container memory limit. Pass an `AbortSignal` or equivalent cancellation
+signal through pipeline stages and stop scheduling new work when the
+deadline expires. CPU-bound parser work that cannot observe cancellation
+promptly must be bounded and isolated so it cannot stall the API process;
+Codex must propose the simplest safe implementation before coding. Mark
+the analysis with a stable `ANALYSIS_TIMEOUT` state/error. Never publish
+a partial graph as a successful complete snapshot. Preserve partial
+diagnostics only if the schema explicitly distinguishes them from a
+completed analysis. Cleanup must run through the normal cleanup path and
+be recoverable after process restart. Retries must be idempotent and must
+not duplicate graph records. Benchmark representative fixture
+repositories before treating five minutes as a final limit.
+
+## 14. Deployment and DevOps
+
+Local development uses the Docker Compose topology specified in
+Section 4A: frontend, api, worker, postgres, and redis. The api and
+worker share one backend image and run different commands.
+
+Initial production deployment: static frontend hosting/CDN; API
+container; independently scalable worker containers; managed
+PostgreSQL and managed Redis on AWS; a managed secret store; HTTPS;
+backups; and centralized logs. This is the approved target shape, not
+approval to provision a particular AWS service or incur a charge:
+present concrete service options and estimated costs for owner approval
+before provisioning. Use bounded ephemeral worker storage for temporary
+source archives. Add object storage only if a demonstrated requirement
+cannot be met safely with ephemeral worker storage and the owner
+approves the service and cost. Use separate credentials/data for local
+and deployed environments; there is one deployed environment initially
+and no staging environment.
+Docker Compose is not a production orchestration requirement. Do not
+start with Kubernetes. See Section 4A for Docker security boundaries
+and acceptance criteria.
+
+CI pipeline: install dependencies, lint, typecheck, run unit and
+integration tests, run security/dependency checks, and build container
+images. CI starts in the first slice as a GitHub Actions workflow on
+every push and pull request.
+
+CD is added after the first milestone. It deploys to the single AWS
+environment described below, runs deployment smoke tests and health
+checks, and authenticates with GitHub OIDC (no long-lived AWS keys
+stored in GitHub). There is no staging environment initially. Keep a
+manual approval gate before production deployment until the deployment
+process has been proven reliable.
+
+Monitor API latency/errors, queue depth, job duration/retries, worker
+CPU/memory, database connections/slow queries, AI latency/token
+use/cost, completed analyses, returning users and analysis failures.
+
+### Showcase deployment on AWS (owner decision)
+
+The product is deployed to AWS so it can be presented at competitions as a
+real production-style system. It is not publicly accessible; the access
+allowlist controls who can sign in.
+
+- **Shape:** frontend on static hosting/CDN, API and worker as separate
+  containers from one image, managed PostgreSQL, managed Redis. Present
+  the specific AWS service options with estimated costs and get approval
+  before choosing or provisioning anything. Never create AWS resources
+  without approval.
+- **One deployed environment** plus local development. A second
+  environment doubles cost for no benefit at this scale.
+- **Create the AWS account late.** AWS's current Free plan for new
+  accounts runs up to 6 months from account creation or until credits are
+  used, whichever is first, and is meant for evaluation, not sensitive
+  data. Verify the current terms before signing up.
+- **Data rule on the Free plan:** demo with public repositories or the
+  owner's own repositories. Do not analyze other people's private code
+  there.
+- **Cost control:** set an AWS budget and billing alert on day one, enable
+  MFA on the root user, create no root access keys, and tear down or
+  snapshot managed databases between demos. Infrastructure as code
+  (Terraform or AWS CDK, proposed by Codex and approved by the owner)
+  makes switching on and off repeatable.
+- **Fallback:** keep a recorded 2-3 minute demo of the full flow in case
+  the live demo fails.
+
+## 15. Reliability and error handling
+
+-   GitHub authorization expires: require reconnect.
+-   Repository deleted: mark unavailable.
+-   GitHub rate limit: delay/retry.
+-   Oversized repository: reject clearly.
+-   Parser fails on one file: partial analysis with warning where safe.
+-   Entire analysis fails: preserve sanitized error.
+-   Redis unavailable: stop accepting expensive jobs safely.
+-   AI unavailable: static analysis remains available.
+-   Worker crash: retry recoverable idempotent job.
+-   Database unavailable: fail safely and alert.
+-   Revoked access: stop future retrieval and honor retention/deletion
+    policy.
+
+## 16. Testing
+
+Test unit, integration, API, worker, security, frontend, end-to-end and
+performance behavior.
+
+Use fixture repositories:
+
+1. Small MERN application.
+2. React + TypeScript project.
+3. Python backend.
+4. Larger monorepo.
+5. Unfamiliar open-source project.
+
+**Milestone 1 acceptance tests:**
+- Each slice has explicit acceptance criteria and tests before it is
+  marked complete; record test commands and actual outcomes.
+- Public repository import using authenticated GitHub App access.
+- Public-repository analysis never uses unauthenticated GitHub API
+  requests.
+- Supported JavaScript/TypeScript file discovery and safe archive
+  filtering.
+- Function, class, import, export, and supported relationship
+  extraction.
+- Meaningful knowledge graph for the analyzed commit and engine
+  version.
+- Architecture nodes navigate to source at the analyzed commit.
+- No cross-user access; authorization is checked on every relevant
+  request and cache read.
+- Same commit/engine version reuses a successful analysis.
+- Archive traversal and oversized archive attacks are prevented.
+- Repository code is never executed and repository dependencies are
+  never installed.
+- Worker cleanup is safe after success, failure, timeout, and
+  cancellation (the per-job directory is always removed).
+- A single worker respects GitHub rate-limit headers and `retry-after`,
+  and backs off with jitter.
+
+**Later milestone acceptance tests:**
+- Authorized private repository import and installation ownership
+  verification.
+- Revoked or stale private-repository access blocks source, graph,
+  chat history, citations, cached answers, and other private-derived
+  content until re-authorization.
+- AI answers cite valid source locations; private source is not sent to
+  an external provider without consent and secret redaction.
+- Generated documentation is grounded in the analysis snapshot.
+- Static impact detection reports evidence and uncertainty honestly.
+- Retries do not duplicate graph records.
+- No user-level GitHub or Google access/refresh token is stored in the
+  database, Redis, or logs.
+- Spoofed `installation_id` values are rejected.
+- Worker cleanup also recovers after a worker restart, and orphaned
+  workspaces are swept (slice 12).
+- GitHub rate-limit state and backoff are coordinated across multiple
+  workers through Redis (slice 12).
+
+## 17. Implementation roadmap
+
+Build in vertical slices, not all modules simultaneously.
+
+**Phase 0 - Validation (owner task, not Codex):** before heavy
+investment, show mockups or a landing page to about 10 developers, ask
+how they understand unfamiliar codebases today, and review competing
+tools. Record what you learn and adjust scope if needed.
+
+**1a. Foundation:** monorepo, TypeScript setup, Docker Compose,
+PostgreSQL, migrations, Redis, health-checked API, and basic CI
+(GitHub Actions: lint, typecheck, tests, image build). No
+authentication yet.
+
+**1b. Public GitHub App access spike:** configure the
+platform-owned GitHub App installation and verify authenticated access
+to public repositories using the integration spike in Section 6B. Resolve
+repository metadata and commit SHAs; do not implement private-repo user
+authorization as a prerequisite for this milestone.
+
+**1c. Authentication:** Google + GitHub sign-in with backend
+allowlisting and server-side sessions. Sign-in is distinct from
+repository authorization. Compare auth libraries first (D9).
+
+2.  **Repository scanner:** retrieve a public repository archive at the
+    resolved commit SHA, validate it safely, discover files, and apply
+    filters and resource limits.
+3.  **AST parsing and symbol extraction:** JavaScript/TypeScript only.
+4.  **Relationship extraction:** imports, exports, calls, routes, and
+    other statically detectable relationships; label inference and
+    uncertainty honestly.
+5.  **Knowledge graph storage and queries:** persist an immutable
+    snapshot keyed by repository, commit SHA, and engine version.
+6.  **Architecture graph UI and source navigation:** interactive graph,
+    file tree, and clickable source files fetched at the analyzed commit.
+
+**Milestone 1 acceptance outcome:** a user on the allowlist can select a
+public GitHub repository, DevMirror analyzes its JavaScript/TypeScript
+code using authenticated GitHub App access, stores a knowledge graph,
+and displays an interactive architecture graph with clickable source
+files. The first milestone does not depend on private repository
+support, AI chat, generated documentation, or impact analysis.
+
+7.  **Private repository support:** GitHub App installation/linking for
+    user-authorized private repositories, repository-level access
+    verification, webhook-driven revocation, stale-access re-verification,
+    and authorization tests for all private data paths.
+8.  **Ask DevMirror:** repository-aware AI chat, consent for private
+    source sent to an external AI provider, source validation, and
+    authorization-aware chat history.
+9. **Documentation Intelligence:** documentation generation and
+    documentation-gap detection using the shared analysis snapshot.
+10. **Data Flow and Impact Intelligence:** expand static relationship
+    analysis, request tracing where detectable, and impact analysis.
+11. **Security hardening and optimization:** limits, cleanup recovery,
+    rate-limit coordination, caching, observability, and performance.
+12. **AWS showcase deployment:** managed PostgreSQL and Redis, separate
+    API and worker containers, CD pipeline, infrastructure as code,
+    monitoring, cost controls, and demo preparation. Obtain approval
+    for service choices and estimated costs before provisioning.
+
+Keep the first milestone to JavaScript/TypeScript repositories only;
+add Python after it works. The other product modules remain in the
+product vision, but are not prerequisites for Milestone 1.
+
+## 18. Working agreements for Codex
+
+-   Start by reading this document and `AGENTS.md`.
+-   Do not generate the entire application in one giant change.
+-   Do not silently change product requirements or architecture
+    decisions. No monetization, subscription, payment, or billing
+    system is in the current scope.
+-   Work in small, reviewable vertical slices.
+-   Before each phase, inspect the repository and propose a short
+    implementation plan.
+-   Ask before adding major dependencies, paid services, external
+    providers, or changing database architecture.
+-   Prefer simple, maintainable solutions appropriate for a solo
+    developer. Respect the AWS showcase deployment direction and obtain
+    approval before any paid service or resource is selected or created.
+-   Explain important decisions in beginner-friendly terms; the owner is
+    learning full-stack development and DevOps.
+-   Never hardcode secrets. Provide `.env.example` with placeholders and
+    document required variables.
+-   Never execute untrusted repository code.
+-   Add tests for meaningful behavior and run relevant tests/typechecks
+    after changes.
+-   Report exact files changed, commands run, test results, known
+    limitations, and next step.
+-   Do not claim tests passed unless actually run.
+-   Preserve security and privacy requirements above all convenience.
+-   Keep architecture extensible, but avoid premature microservices,
+    Kubernetes, or a dedicated graph database.
+-   If a requirement is ambiguous or conflicts with this document,
+    explain the conflict and ask before making a major decision.
+
+## 19. First task for Codex — planning only
+
+Before writing application code:
+
+1. Read `AGENTS.md` and this entire document.
+2. Inspect the current working directory and report whether it is empty,
+   partially initialized, or an existing application.
+3. Check whether Docker Desktop / Docker Engine and Docker Compose are
+   available in the development environment. If unavailable, explain
+   what must be installed; do not attempt privileged installation.
+4. Review the monorepo layout (Section 4B), Docker layout (Section
+   4A), roadmap (Section 17), and resolved decisions (Section 20).
+   Identify contradictions and missing decisions. Include the public GitHub App integration spike (Section 6B),
+   temporary-workspace cleanup/recovery design, and shared rate-limit
+   coordination plan. Design these fully now; the simplified Milestone 1
+   versions and the slice 12 completion are described in Sections 6A and
+   6B.
+5. Propose a phased plan beginning with the foundation and then the
+   public-repository analysis milestone. Keep private repository
+   authorization and advanced AI modules after Milestone 1, as stated
+   in Section 17.
+6. Explain each container, its command, dependencies, network access,
+   ports, volumes, and environment variables.
+7. Identify security risks, cost implications, and what is intentionally
+   deferred.
+8. Present the plan and wait for approval.
+
+Do not create files, install packages, run migrations, generate code, or
+start containers during this first planning-only task unless the owner
+explicitly approves implementation.
+
+## 20. Resolved design decisions
+
+Section 19 remains the first task. These decisions were added after a
+design review. The owner may override any of them. Confirm them in the
+planning response; do not change them silently.
+
+-   **D1 - GitHub integration:** use a GitHub App, not a classic OAuth
+    App. Request read-only Contents and Metadata repository permissions,
+    plus the read-only account permission needed to read the verified
+    primary email at sign-in (confirm exact permission names during
+    planning). Users install the app on selected repositories; the
+    backend mints short-lived installation tokens on demand. User
+    authorization tokens are used transiently and not stored (D13).
+    Propose the exact install and authorize flow, and any extra
+    endpoints it needs, in the planning step.
+-   **D2 - Source storage:** no permanent copy of repository source. Fetch
+    on demand at the recorded commit SHA. See Section 6A.
+-   **D3 - Chat flow:** interactive chat runs in the API process and
+    streams over SSE. Batch AI work (documentation) runs in the worker.
+    No separate `ai-worker` container.
+-   **D4 - Layout and tooling:** monorepo layout from Section 4B, npm
+    workspaces, Vite for the frontend, API on port 4000.
+-   **D5 - Queues:** start with `analysis` and `cleanup` only.
+-   **D6 - No monetization system:** subscriptions, payment processing,
+    and billing features are not part of the current product scope.
+    Usage limits are operational cost and abuse controls, not a
+    monetization mechanism.
+-   **D7 - Repository retrieval:** GitHub archive/contents API at the
+    recorded commit SHA. No `git clone`, submodules, or Git LFS.
+-   **D8 - MVP scope:** JavaScript/TypeScript repositories only for the
+    first milestone.
+-   **D9 - Authentication:** Google and GitHub sign-in only. Email and
+    password is deferred until the owner has a domain and an
+    email-sending service. Identities live in `auth_identities`,
+    separate from `github_installations`. Auto-link only on
+    provider-verified email. Access is limited by an allowlist.
+    Sessions are server-side, in HTTP-only cookies. Codex compares
+    auth libraries (for example Passport.js and Better Auth) and
+    justifies a choice; the owner approves.
+-   **D10 - Container conventions:** dev and prod Docker targets,
+    Debian-slim base images, one-off migrations, Redis with `noeviction`
+    and AOF, and the worker hardening settings. See Section 4A.
+-   **D11 - Showcase deployment:** AWS, managed PostgreSQL and Redis,
+    separate API and worker containers, a single deployed environment,
+    late account creation, teardown between demos, infrastructure as
+    code, and no staging environment initially. See Section 14.
+-   **D12 - Architecture stays a modular monolith.** Keep strict module
+    boundaries: a module never reads another module's tables directly
+    and talks to others through service interfaces, so extraction stays
+    possible later. Revisit microservices only on measured evidence:
+    (a) a component must scale independently in a way that more worker
+    replicas cannot solve; (b) a component needs a different runtime
+    (for example a parser in another language), in which case extract
+    only that component as a narrow service; (c) several developers are
+    blocked by a shared deployment. Do not split for appearance.
+-   **D13 - Token minimization:** DevMirror stores no user-level GitHub
+    or Google access or refresh tokens. Tokens are used in memory only
+    for the required identity/access verification, then revoked or
+    discarded. GitHub user access-token provider validity (approximately
+    8 hours when expiration is enabled) and refresh-token validity
+    (approximately 6 months when issued) are not DevMirror retention
+    periods. Installation tokens are valid for approximately 1 hour
+    and live in memory only. Jobs carry IDs, not tokens. Access to
+    private repositories is tracked with `verified_at` timestamps and
+    webhooks, and re-verified through quick GitHub re-authorization when
+    stale (proposed window: 24 hours). Any exception needs owner
+    approval. See Section 6B.
+-   **D14 - Public repository access:** public repositories are never
+    fetched using unauthenticated GitHub API requests. The primary
+    hypothesis is a platform-owned GitHub App installation token, but
+    access to public repositories outside the installation's selected
+    repository list is not treated as guaranteed until the required
+    integration spike verifies commit resolution, metadata, archive
+    download, rate-limit headers, and archive-host behavior. Coordinate
+    rate limits across workers through Redis before running multiple
+    workers. If the spike fails, present alternatives and obtain owner
+    approval before changing the credential or retrieval model. Spend
+    few requests, reuse results, and throttle gracefully. See Section 6B.
+
+## 21. Progress checklist
+
+Update after each completed slice.
+
+-   [ ] Phase 0: validation with potential users
+-   [ ] 1a. Foundation: monorepo, TypeScript, Docker Compose, PostgreSQL,
+        Redis, health-checked API, basic CI
+    -   [x] 1a.1 Project scaffolding: npm workspaces, React + Vite, Express health API, shared types, quality tooling, and frontend/API development containers.
+-   [ ] 1b. Public GitHub App integration and authenticated public-repo
+        access spike
+-   [ ] 1c. Authentication: Google + GitHub sign-in, server-side
+        sessions, and backend allowlist
+-   [ ] 2. Public repository scanner, archive safety, and filtering
+-   [ ] 3. JavaScript/TypeScript AST parsing and symbol extraction
+-   [ ] 4. Relationship extraction
+-   [ ] 5. Knowledge graph storage and queries
+-   [ ] 6. Architecture graph UI and clickable source (Milestone 1)
+-   [ ] 7. Private repository authorization and revocation handling
+-   [ ] 8. Ask DevMirror with source validation and private-data controls
+-   [ ] 9. Documentation Intelligence
+-   [ ] 10. Data Flow and Impact Intelligence
+-   [ ] 11. Security hardening, cleanup recovery and orphan sweeper,
+        cross-worker rate-limit coordination, limit tuning, caching, and
+        optimization
+-   [ ] 12. AWS showcase deployment, CI/CD, monitoring, and demo prep
+
+## 22. Production-readiness checklist (deferred)
+
+Not part of the first slices. Complete before the showcase deployment and
+tick off as done.
+
+-   [ ] Infrastructure as code for all AWS resources (approved tool)
+-   [ ] Secrets in a managed secret store (for example AWS Secrets Manager
+        or SSM Parameter Store), never in images or the repository
+-   [ ] Structured logs, key metrics, and alarms (queue depth, job
+        failures, API errors, cost)
+-   [ ] Automated database backups and a restore that has actually been
+        tested
+-   [ ] Rate limiting and abuse protection on the API and chat endpoints
+-   [ ] HTTPS everywhere and security headers
+-   [ ] GitHub App settings verified (minimal permissions, user-token
+        expiration on, webhook secret set and signatures verified)
+-   [ ] Test or script confirming no user token appears in the
+        database, Redis, or logs
+-   [ ] Dependency and container-image vulnerability scanning in CI
+-   [ ] A short written threat model (untrusted repositories, prompt
+        injection, authorization, token handling)
+-   [ ] Load test with a large repository against the configured limits
+-   [ ] Graceful worker shutdown and verified job retries
+-   [ ] Migration rollback plan
+-   [ ] Privacy policy, terms, and working data-deletion flow
+-   [ ] Short architecture decision records for D1-D14
+-   [ ] Runbook: deploy, roll back, tear down, restore
+-   [ ] README with architecture diagram, setup steps, and CI badge
+-   [ ] Recorded fallback demo video

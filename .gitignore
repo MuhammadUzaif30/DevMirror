@@ -1,0 +1,25 @@
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+.secrets/
+secrets/
+
+# Dependencies and generated output
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+.vite/
+.cache/
+tmp/
+*.log
+npm-debug.log*
+
+# Editor and operating system files
+.idea/
+.DS_Store
+Thumbs.db

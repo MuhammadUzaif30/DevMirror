@@ -1,0 +1,38 @@
+FROM node:24.23.0-bookworm-slim AS dependencies
+WORKDIR /workspace
+RUN npm install --global npm@11.21.3 \
+    && test "$(node --version)" = "v24.23.0" \
+    && test "$(npm --version)" = "11.21.3"
+COPY package.json package-lock.json .npmrc ./
+COPY apps/api/package.json apps/api/package.json
+COPY apps/web/package.json apps/web/package.json
+COPY packages/shared/package.json packages/shared/package.json
+RUN npm ci
+COPY . .
+RUN chown -R node:node /workspace
+USER node
+
+FROM dependencies AS dev
+ENV NODE_ENV=development
+EXPOSE 4000
+CMD ["npm", "run", "dev", "--workspace=@devmirror/api"]
+
+FROM dependencies AS build
+RUN npm run build --workspace=@devmirror/api
+
+FROM node:24.23.0-bookworm-slim AS prod
+WORKDIR /workspace
+RUN npm install --global npm@11.21.3 \
+    && test "$(node --version)" = "v24.23.0" \
+    && test "$(npm --version)" = "11.21.3"
+COPY package.json package-lock.json .npmrc ./
+COPY apps/api/package.json apps/api/package.json
+COPY apps/web/package.json apps/web/package.json
+COPY packages/shared/package.json packages/shared/package.json
+COPY packages/shared/src/index.d.ts packages/shared/src/index.d.ts
+RUN npm ci --omit=dev --workspace=@devmirror/api --workspace=@devmirror/shared --include-workspace-root=false
+COPY --from=build --chown=node:node /workspace/apps/api/dist apps/api/dist
+ENV NODE_ENV=production
+USER node
+EXPOSE 4000
+CMD ["node", "apps/api/dist/server.js"]

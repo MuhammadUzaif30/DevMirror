@@ -1,0 +1,7 @@
+node_modules
+dist
+coverage
+package-lock.json
+AGENTS.md
+PROJECT_CONTEXT.md
+CODEX_START_HERE.md
