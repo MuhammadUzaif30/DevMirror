@@ -270,37 +270,127 @@ jobs:
 
           assert_no_secrets "service logs" "$("${compose[@]}" logs --no-color)"
 
-          # Graceful shutdown: SIGTERM must reach the API's own handler, which
-          # drains, closes PostgreSQL and Redis, and exits 0 within 5 s, well
-          # before Docker's 10s SIGKILL. Checked with Redis available, then
-          # with Redis down.
-          # The limit applies to the API container's own exit, read from
-          # Docker's FinishedAt, not to when the stop command returns: Docker
-          # can return seconds after the container has already exited. The
-          # runner's Docker daemon uses the same clock as this script.
-          stop_api_gracefully() {
-            local stop_started_ms command_elapsed_ms finished_at finished_ms exit_elapsed_ms
-            stop_started_ms="$(date -u +%s%3N)"
-            "${compose[@]}" stop --timeout 10 api
-            command_elapsed_ms="$(( $(date -u +%s%3N) - stop_started_ms ))"
-            test "$(docker inspect --format '{{.State.Running}}' "$api_container")" = "false"
-            finished_at="$(docker inspect --format '{{.State.FinishedAt}}' "$api_container")"
-            finished_ms="$(date -u -d "$finished_at" +%s%3N)"
-            exit_elapsed_ms="$(( finished_ms - stop_started_ms ))"
-            echo "API container exited ${exit_elapsed_ms} ms after the stop began; the stop command took ${command_elapsed_ms} ms"
-            # A FinishedAt before the stop began would be stale or skewed: fail.
-            test "$exit_elapsed_ms" -ge 0
-            # The API exits as soon as cleanup has finished, well within Docker's
-            # 10 s SIGKILL deadline, also with Redis down.
-            test "$exit_elapsed_ms" -lt 5000
-            # The stop command itself: Docker's 10 s deadline plus CLI overhead.
-            test "$command_elapsed_ms" -lt 15000
-            test "$(docker inspect --format '{{.State.ExitCode}}' "$api_container")" = "0"
+          # >>> graceful-stop verification. tests/ci/graceful-stop.test.sh runs this
+          # block verbatim; keep it self-contained (it uses only docker, the compose
+          # array, api_container and RUNNER_TEMP).
+          # SIGTERM must reach the API's own handler, which drains, closes
+          # PostgreSQL and Redis, logs "DevMirror API shutdown complete in <N> ms"
+          # and exits 0, well before Docker's 10 s SIGKILL. Each stop is verified on
+          # its own, and every duration is monotonic: never the system clock (GitHub
+          # runners have stepped it backwards during a stop) and never Docker's
+          # FinishedAt.
+          # - N, the API's own process.hrtime measurement, must be below 7 s. It
+          #   ends before process.exit(), so it cannot see an exit that hangs after
+          #   the log line, which is how the old PostgreSQL DNS bug behaved.
+          # - The time until `docker wait` saw the exit, measured here, must also
+          #   be below 7 s. That catches such a hang: the old bug kept the process
+          #   alive about 8 s after process.exit(), up to Docker's 10 s SIGKILL. It
+          #   includes Docker's own handling of the exit (locally up to about 3.6 s
+          #   with Redis down), so it is an upper bound on the exit, never early.
+          # - Exit code 0, from docker wait and from docker inspect (SIGKILL: 137).
+          # - The stop command returns within 15 s (10 s deadline plus CLI overhead).
+          # Log lines count only after a boundary (the log's line count) taken before
+          # the stop, and exactly one SIGTERM line and one completion line are
+          # required, so lines from an earlier stop cannot satisfy a later one.
+          graceful_stop_limit_ms=7000
+          stop_command_limit_ms=15000
+          # /proc/uptime has 10 ms resolution, so a measured duration can be up to
+          # 10 ms short; it is added before comparing with a limit.
+          monotonic_resolution_ms=10
+          # Monotonic milliseconds since boot, read without starting a process.
+          monotonic_ms() {
+            local uptime
+            read -r uptime _ < /proc/uptime
+            echo "$(( 10#${uptime/./} * 10 ))"
           }
-          stop_api_gracefully
-          api_logs="$("${compose[@]}" logs --no-color api)"
-          grep -F "DevMirror API received SIGTERM; shutting down." <<< "$api_logs"
-          grep -F "DevMirror API shutdown complete." <<< "$api_logs"
+          api_log_lines() {
+            docker logs "$api_container" 2>&1
+          }
+          # $1: the stop's number, used in every message. Reports every failed check,
+          # then fails.
+          stop_api_gracefully() {
+            local stop="$1" failures=0 boundary started_ms wait_file wait_pid
+            local exit_code="" exited_ms="" command_elapsed_ms exit_seen_ms state window
+            local sigterm_matches complete_matches sigterm_at complete_at duration_ms
+            check_failed() {
+              echo "::error::Graceful stop ${stop}: $1" >&2
+              failures="$(( failures + 1 ))"
+            }
+            # The log boundary and the start time come first, before anything else
+            # about this stop, so nothing it logs or does can fall outside them.
+            boundary="$(api_log_lines | wc -l)"
+            started_ms="$(monotonic_ms)"
+            state="$(docker inspect --format '{{.State.Running}}' "$api_container")"
+            if [ "$state" != "true" ]; then
+              echo "::error::Graceful stop ${stop}: the API container was not running before the stop (Running=${state})." >&2
+              return 1
+            fi
+            # docker wait starts before the stop and returns once Docker has handled
+            # the exit, so the time it records is never earlier than the exit.
+            wait_file="$RUNNER_TEMP/devmirror-api-wait"
+            rm -f -- "$wait_file"
+            (
+              result="$(timeout 30 docker wait "$api_container")"
+              printf '%s %s\n' "$result" "$(monotonic_ms)" > "$wait_file"
+            ) &
+            wait_pid=$!
+            if ! "${compose[@]}" stop --timeout 10 api; then
+              check_failed "the stop command failed."
+            fi
+            command_elapsed_ms="$(( $(monotonic_ms) - started_ms ))"
+            if wait "$wait_pid"; then
+              read -r exit_code exited_ms < "$wait_file" || true
+            fi
+            rm -f -- "$wait_file"
+            if ! [[ "$exit_code" =~ ^[0-9]+$ && "$exited_ms" =~ ^[0-9]+$ ]]; then
+              echo "::error::Graceful stop ${stop}: docker wait did not report the exit within 30 s." >&2
+              return 1
+            fi
+            exit_seen_ms="$(( exited_ms - started_ms ))"
+            echo "Graceful stop ${stop}: docker wait saw exit code ${exit_code} after ${exit_seen_ms} ms; the stop command returned after ${command_elapsed_ms} ms (monotonic)"
+
+            # The container has exited, with code 0, from both sources.
+            if [ "$exit_code" != "0" ]; then
+              check_failed "docker wait reported exit code ${exit_code}, not 0 (137 means Docker killed it)."
+            fi
+            state="$(docker inspect --format '{{.State.Running}} {{.State.ExitCode}}' "$api_container")"
+            if [ "$state" != "false 0" ]; then
+              check_failed "docker inspect reported Running and ExitCode \"${state}\", not \"false 0\"."
+            fi
+            # External monotonic bounds.
+            if [ "$(( exit_seen_ms + monotonic_resolution_ms ))" -ge "$graceful_stop_limit_ms" ]; then
+              check_failed "docker wait saw the exit ${exit_seen_ms} ms after the stop began, not within ${graceful_stop_limit_ms} ms."
+            fi
+            if [ "$(( command_elapsed_ms + monotonic_resolution_ms ))" -ge "$stop_command_limit_ms" ]; then
+              check_failed "the stop command took ${command_elapsed_ms} ms, not within ${stop_command_limit_ms} ms."
+            fi
+
+            # This stop's log lines only.
+            window="$(api_log_lines | tail -n "+$(( boundary + 1 ))")"
+            sigterm_matches="$(grep -nxF "DevMirror API received SIGTERM; shutting down." <<< "$window" || true)"
+            complete_matches="$(grep -nxE "DevMirror API shutdown complete in (0|[1-9][0-9]{0,8}) ms" <<< "$window" || true)"
+            if [ "$(grep -c . <<< "$sigterm_matches")" != "1" ]; then
+              check_failed "expected exactly one \"DevMirror API received SIGTERM; shutting down.\" line after the stop began; found $(grep -c . <<< "$sigterm_matches")."
+            fi
+            if [ "$(grep -c . <<< "$complete_matches")" != "1" ]; then
+              check_failed "expected exactly one \"DevMirror API shutdown complete in <N> ms\" line after the stop began; found $(grep -c . <<< "$complete_matches")."
+            fi
+            if [ "$(grep -c . <<< "$sigterm_matches")" = "1" ] && [ "$(grep -c . <<< "$complete_matches")" = "1" ]; then
+              sigterm_at="${sigterm_matches%%:*}"
+              complete_at="${complete_matches%%:*}"
+              duration_ms="$(sed -E 's/^[0-9]+:DevMirror API shutdown complete in ([0-9]+) ms$/\1/' <<< "$complete_matches")"
+              echo "Graceful stop ${stop}: the API logged SIGTERM, then shutdown complete in ${duration_ms} ms"
+              if [ "$complete_at" -le "$sigterm_at" ]; then
+                check_failed "the shutdown-complete line came before the SIGTERM line."
+              fi
+              if [ "$duration_ms" -ge "$graceful_stop_limit_ms" ]; then
+                check_failed "the API logged shutdown complete in ${duration_ms} ms, not within ${graceful_stop_limit_ms} ms."
+              fi
+            fi
+            [ "$failures" = "0" ]
+          }
+          # <<< graceful-stop verification
+          stop_api_gracefully 1
 
           "${compose[@]}" stop redis
           # `compose start api` would start Redis again first (depends_on), so
@@ -316,7 +406,7 @@ jobs:
           readiness_status="$(curl --silent --show-error --output "$RUNNER_TEMP/devmirror-readiness.json" --write-out "%{http_code}" http://127.0.0.1:5173/api/v1/ready)"
           test "$readiness_status" = "503"
           test "$(cat "$RUNNER_TEMP/devmirror-readiness.json")" = '{"status":"unavailable","service":"api","dependencies":{"postgres":"ok","redis":"unavailable"}}'
-          stop_api_gracefully
+          stop_api_gracefully 2
 
           # Graceful shutdown with PostgreSQL stopped while a PostgreSQL DNS
           # lookup is pending. The old pg socket resolved the host with the system
@@ -339,8 +429,11 @@ jobs:
           # straight to the API; (3) wait for the API's log line saying that
           # connection's DNS lookup started; (4) only then stop the API; (5) require
           # that this lookup was cancelled after SIGTERM and before "shutdown
-          # complete"; (6) require the container to exit within 1 s of "shutdown
-          # complete". Redis is started again so only PostgreSQL is missing.
+          # complete". Step (4) is the third graceful stop, with the same checks as
+          # the others; its external 7 s bound on the exit is what fails if a
+          # pending lookup holds the process after "shutdown complete" (the old
+          # code: about 10 s from the lookup's start, given timeout:5 attempts:2).
+          # Redis is started again so only PostgreSQL is missing.
           "${compose[@]}" start redis
           "${compose[@]}" stop postgres
           docker start "$api_container"
@@ -350,8 +443,6 @@ jobs:
             sleep 0.5
           done
           curl --fail --silent --show-error http://127.0.0.1:5173/api/v1/health
-          # Only this run's log lines are read from here on.
-          api_started_at="$(docker inspect --format '{{.State.StartedAt}}' "$api_container")"
 
           # (a) The API's Redis connection, seen from the Redis server (by the API
           # container's address). /ready is not used here: it would also start a
@@ -439,7 +530,7 @@ jobs:
             output += chunk;
             const match = /exit-called (\d+)/.exec(output);
             if (match && calledAt === undefined) {
-              calledAt = Date.now();
+              calledAt = performance.now();
               pending = Number(match[1]);
             }
           });
@@ -448,7 +539,7 @@ jobs:
               console.error("Control process failed (exit " + code + ").");
               process.exit(1);
             }
-            console.log(Date.now() - calledAt + " " + pending);
+            console.log(Math.floor(performance.now() - calledAt) + " " + pending);
           });
           CONTROL
           )"
@@ -470,16 +561,18 @@ jobs:
 
           # (2) Readiness request straight to the API: it opens a new PostgreSQL
           # connection, whose DNS lookup waits for the stopped container's name.
-          ready_sent_at="$(date -u +%s.%N)"
+          # Steps (3) and (5) read only log lines after this boundary (the log's
+          # line count), so no earlier line can count.
+          dns_phase_boundary="$(api_log_lines | wc -l)"
           curl --silent --output "$RUNNER_TEMP/devmirror-ready-pg-down.json" --write-out '%{http_code}' \
             http://127.0.0.1:4000/api/v1/ready > "$RUNNER_TEMP/devmirror-ready-pg-down.status" &
           ready_request=$!
 
           # (3) Wait (up to 10 s) for the lookup-start line of a connection opened
-          # after the request was sent, and note that connection's number.
+          # after the boundary, and note that connection's number.
           lookup_line=""
           for _ in $(seq 1 100); do
-            lookup_line="$(docker logs --timestamps --since "$ready_sent_at" "$api_container" 2>&1 | grep -F "PostgreSQL DNS lookup started (connection " | head -n 1 || true)"
+            lookup_line="$(api_log_lines | tail -n "+$(( dns_phase_boundary + 1 ))" | grep -F "PostgreSQL DNS lookup started (connection " | head -n 1 || true)"
             if [ -n "$lookup_line" ]; then break; fi
             sleep 0.1
           done
@@ -488,50 +581,40 @@ jobs:
           [[ "$lookup_connection" =~ ^[0-9]+$ ]]
 
           # (4) Stop only now, while that lookup is known to have started.
-          stop_api_gracefully
+          stop_api_gracefully 3
           wait "$ready_request"
           test "$(cat "$RUNNER_TEMP/devmirror-ready-pg-down.status")" = "503"
           test "$(cat "$RUNNER_TEMP/devmirror-ready-pg-down.json")" = '{"status":"unavailable","service":"api","dependencies":{"postgres":"unavailable","redis":"ok"}}'
 
-          # (5) This run's log: exactly one SIGTERM, one "shutdown complete", and one
-          # cancellation of that connection's lookup. A cancellation line is written
-          # only when the socket closed before its lookup finished, and each socket
-          # makes one lookup, so the lookup was pending from its start line until
-          # its cancellation line. Order (to the nanosecond, Docker's timestamps):
-          # lookup start < SIGTERM < cancellation <= shutdown complete.
-          run_logs="$(docker logs --timestamps --since "$api_started_at" "$api_container" 2>&1)"
-          single_line() {
+          # (5) The log since the boundary: exactly one lookup start for that
+          # connection, one SIGTERM, one cancellation of that lookup and one
+          # "shutdown complete". A cancellation line is written only when the socket
+          # closed before its lookup finished, and each socket makes one lookup, so
+          # the lookup was pending from its start line until its cancellation line.
+          # Order, by line position in the API's single output stream:
+          # lookup start < SIGTERM < cancellation < shutdown complete.
+          dns_phase_log="$(api_log_lines | tail -n "+$(( dns_phase_boundary + 1 ))")"
+          # $1: grep's match options (-xF or -xE), $2: the pattern, $3: a label.
+          # Prints the line's position after the boundary.
+          single_line_number() {
             local matches
-            matches="$(grep -F "$1" <<< "$run_logs" || true)"
+            matches="$(grep -n "$1" -e "$2" <<< "$dns_phase_log" || true)"
             if [ "$(grep -c . <<< "$matches")" != "1" ]; then
-              echo "Expected exactly one log line containing: $1" >&2
+              echo "::error::PostgreSQL-stopped shutdown: expected exactly one log line matching: $3 (found $(grep -c . <<< "$matches"))." >&2
               return 1
             fi
-            printf '%s\n' "$matches"
+            printf '%s\n' "${matches%%:*}"
           }
-          log_line_ns() { date -u -d "${1%% *}" +%s%N; }
-          start_line="$(single_line "PostgreSQL DNS lookup started (connection ${lookup_connection}).")"
-          sigterm_line="$(single_line "DevMirror API received SIGTERM; shutting down.")"
-          cancel_line="$(single_line "PostgreSQL DNS lookup cancelled (connection ${lookup_connection}): the connection closed before it finished.")"
-          complete_line="$(single_line "DevMirror API shutdown complete.")"
-          start_ns="$(log_line_ns "$start_line")"
-          sigterm_ns="$(log_line_ns "$sigterm_line")"
-          cancel_ns="$(log_line_ns "$cancel_line")"
-          complete_ns="$(log_line_ns "$complete_line")"
-          echo "Lookup started $(( (sigterm_ns - start_ns) / 1000000 )) ms before SIGTERM and was cancelled $(( (cancel_ns - sigterm_ns) / 1000000 )) ms after it; shutdown completed $(( (complete_ns - cancel_ns) / 1000000 )) ms after the cancellation"
-          test "$start_ns" -lt "$sigterm_ns"
-          test "$sigterm_ns" -lt "$cancel_ns"
-          test "$cancel_ns" -le "$complete_ns"
-
-          # (6) The container's actual exit, from Docker's FinishedAt, within 1 s
-          # of "shutdown complete".
-          complete_ms="$(( complete_ns / 1000000 ))"
-          finished_ms="$(date -u -d "$(docker inspect --format '{{.State.FinishedAt}}' "$api_container")" +%s%3N)"
-          exit_gap_ms="$(( finished_ms - complete_ms ))"
-          echo "API container exited ${exit_gap_ms} ms after logging shutdown complete (PostgreSQL stopped)"
-          test "$exit_gap_ms" -ge 0
-          test "$exit_gap_ms" -lt 1000
-          test "$("${compose[@]}" logs --no-color api | grep -cF "DevMirror API shutdown complete.")" = "3"
+          start_at="$(single_line_number -xF "PostgreSQL DNS lookup started (connection ${lookup_connection})." "lookup started (connection ${lookup_connection})")"
+          sigterm_at="$(single_line_number -xF "DevMirror API received SIGTERM; shutting down." "received SIGTERM")"
+          cancel_at="$(single_line_number -xF "PostgreSQL DNS lookup cancelled (connection ${lookup_connection}): the connection closed before it finished." "lookup cancelled (connection ${lookup_connection})")"
+          complete_at="$(single_line_number -xE "DevMirror API shutdown complete in [0-9]+ ms" "shutdown complete in <N> ms")"
+          echo "PostgreSQL-stopped shutdown, log lines after the boundary: lookup started ${start_at}, SIGTERM ${sigterm_at}, lookup cancelled ${cancel_at}, shutdown complete ${complete_at}"
+          test "$start_at" -lt "$sigterm_at"
+          test "$sigterm_at" -lt "$cancel_at"
+          test "$cancel_at" -lt "$complete_at"
+          # All three graceful stops, and no other shutdown, completed.
+          test "$("${compose[@]}" logs --no-color api | grep -cE "DevMirror API shutdown complete in [0-9]+ ms$")" = "3"
 
       - name: Clean up integration services
         if: always()

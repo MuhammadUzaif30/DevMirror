@@ -1569,7 +1569,9 @@ Update after each completed slice.
             connection's "lookup started" line before SIGTERM, requires
             lookup start < SIGTERM < that lookup's cancellation <=
             "shutdown complete", and requires the container to exit
-            within 1 s of "shutdown complete". Verified locally: format,
+            within 1 s of "shutdown complete" (Docker's `FinishedAt`;
+            superseded, see "CI shutdown checks" below). Verified
+            locally: format,
             lint, typecheck, unit tests, build, and the full CI smoke
             step in an isolated Compose project (own name, volumes,
             network, remapped loopback ports, throwaway secrets): lookup
@@ -1603,6 +1605,11 @@ Update after each completed slice.
             8020 ms with one system DNS lookup pending, new pool 16 ms,
             container exit 36 ms after "shutdown complete") but has not
             yet completed successfully on GitHub Actions.
+        -   CI shutdown checks (under review; replace `FinishedAt`): per
+            stop, its own SIGTERM and `shutdown complete in <N> ms`
+            lines after a log line-count boundary, N < 7 s, exit 0 seen
+            by `docker wait` within 7 s, stop < 15 s, all monotonic.
+            Scenarios: `tests/ci/graceful-stop.test.sh`.
 -   [ ] 1b. Public GitHub App integration and authenticated public-repo
         access spike
 -   [ ] 1c. Authentication: Google + GitHub sign-in, server-side
