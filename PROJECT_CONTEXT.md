@@ -2,9 +2,9 @@
 
 - **Status:** Implementation is in progress. Phase 1a.1 (project
   scaffolding), Phase 1a.2a (PostgreSQL service and API readiness) and
-  Phase 1a.2b (database migrations) are complete; Phase 1a.2c (Redis)
-  is pending and not started, and the remaining Phase 1a foundation
-  work is pending. Phase 1a as a whole is not complete. (Update this line and Section 21 as slices are
+  Phase 1a.2b (database migrations) and Phase 1a.2c (Redis service and
+  API connection) are complete; the remaining Phase 1a foundation work
+  (BullMQ and the worker) is pending. Phase 1a as a whole is not complete. (Update this line and Section 21 as slices are
   completed.)
 - **Document precedence:** This file is the source of truth for product
   scope and architecture. `AGENTS.md` holds the working rules. If the two
@@ -86,8 +86,8 @@ Do not build six independent analyzers.
 -   Do not assume zero operating cost. Present AWS service options and
     estimated costs and obtain owner approval before provisioning.
 -   Phase 1a.1 project scaffolding, Phase 1a.2a PostgreSQL service and
-    API readiness, and Phase 1a.2b database migrations are complete.
-    Phase 1a.2c (Redis) is pending. Do not silently change product decisions
+    API readiness, Phase 1a.2b database migrations, and Phase 1a.2c
+    Redis are complete. BullMQ and the worker are pending. Do not silently change product decisions
     or begin large implementation without approval.
 
 ## 4. Technical architecture
@@ -1469,7 +1469,83 @@ Update after each completed slice.
                 `status --check`, `up` and `status` against the isolated
                 database
             The CI changes have not yet run on GitHub Actions.
-    -   [ ] 1a.2c Redis: pending, not started.
+    -   [x] 1a.2c Redis service and API connection (completed
+        2026-12-06; owner-accepted after isolated verification).
+        -   Scope: the Redis service, the API's Redis client, readiness
+            and shutdown. Nothing stores data in Redis yet. BullMQ, the
+            worker, and Docker acceptance criteria 5, 7 and 13 remain
+            open for the worker slice.
+        -   Service: `redis:8.2.12-bookworm`, host port bound to
+            `127.0.0.1:6379` only, named volume `redis_data`, AOF with
+            `appendfsync everysec`, no RDB snapshots, `maxmemory` 128 MB
+            with `noeviction` (256 MB container limit), `protected-mode
+            yes`, runs as the non-root `redis` user. The API waits for
+            a healthy Redis under Compose.
+        -   Secrets: a separate external password file (default
+            `$HOME/.config/devmirror/redis_password`), mounted as a
+            Compose file secret into `redis` and `api` only. The start
+            script writes only the password's SHA-256 hash into an ACL
+            file on a 64 KB tmpfs. The health check uses
+            `redis-cli --askpass` with the secret file on standard
+            input, so the password is never in process arguments or
+            environment variables. `REDIS_URL` must not contain
+            credentials or query parameters; the API reads
+            `REDIS_PASSWORD_FILE`. The preflight applies the PostgreSQL
+            secret-file checks to the Redis file and refuses the same
+            file for both. The shared secret-file reader lives in
+            `apps/api/src/config/secret-file.ts`.
+        -   Client: `ioredis` 6.1.1 (exact pin). Connects in the
+            background (API startup never waits for Redis), no offline
+            queue, 2 s connect and command timeouts, reconnects forever
+            (100 ms doubling to 2 s), sanitized error codes logged at
+            most once per 30 s. A custom connector built on ioredis's
+            public `AbstractConnector` resolves the host name with
+            Node's cancellable `dns.Resolver` (a new query on every
+            attempt, `/etc/hosts` not consulted except `localhost`, IP
+            addresses without lookup), so a stopped Redis never delays
+            process exit.
+        -   Readiness: `GET /api/v1/ready` probes PostgreSQL and Redis
+            (`PING`, 2 s) in parallel within the 2.5 s deadline and
+            reports each as `ok` or `unavailable`; `/health` does not
+            depend on either.
+        -   Shutdown: drain HTTP for up to 5 s, then close the
+            PostgreSQL pool and Redis (`QUIT`, then `disconnect` after
+            2 s) in parallel within 3 s, and exit 0 as soon as cleanup
+            finishes; failure sets exit code 1; the 9 s hard deadline
+            and the 10 s Compose `stop_grace_period` are unchanged.
+        -   Tests: unit tests for configuration, the secret-file reader,
+            the client options, error logging, closing, readiness, the
+            shutdown handler, and the connector (fake DNS server,
+            child-process exit checks with an uncancelled-query
+            control). Gated Redis integration tests (authenticated
+            `PING`, `WRONGPASS`, `NOAUTH`, hashed ACL, configuration
+            values, own random key prefix only, never `FLUSHDB` or
+            `FLUSHALL`).
+        -   Verification: format check, lint, typecheck, build and unit
+            tests pass. The full CI smoke script passed in an isolated
+            Compose project with throwaway secrets: Redis
+            authentication and configuration, loopback binding, secret
+            isolation per container, no password in `docker inspect`,
+            process arguments, environment variables or logs, Redis
+            outage (`/ready` 503, `/health` 200) and recovery without
+            an API restart, AOF data surviving container recreation,
+            reconnection after Redis's container IP changed, and
+            graceful API stops with Redis available and stopped
+            (container exit under 5 s, measured from Docker's
+            `FinishedAt`). The CI changes have not yet run on GitHub
+            Actions.
+        -   Known limitation (separate follow-up): the PostgreSQL client
+            (`pg`) resolves its host with the system resolver
+            (getaddrinfo), which Node cannot cancel. While PostgreSQL's
+            name is slow to fail (about 8 s in Docker when the container
+            is stopped), a pending lookup delays process exit after
+            cleanup has completed, including the 9 s hard-deadline exit,
+            possibly until SIGKILL. Measured: container exits of
+            2.9-4.7 s in development (where `tsx watch` ends the process
+            after 5 s) and about 10.5 s for plain Node with an
+            unresponsive DNS server. A fix through `pg`'s public
+            `stream` option, reusing the cancellable lookup, is proposed
+            but not implemented.
 -   [ ] 1b. Public GitHub App integration and authenticated public-repo
         access spike
 -   [ ] 1c. Authentication: Google + GitHub sign-in, server-side

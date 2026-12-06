@@ -17,6 +17,8 @@ node_modules
 .secrets
 postgres_password
 **/postgres_password
+redis_password
+**/redis_password
 secrets
 tmp
 *.log

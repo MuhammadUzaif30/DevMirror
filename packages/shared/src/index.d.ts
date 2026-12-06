@@ -8,5 +8,6 @@ export interface ReadinessResponse {
   service: "api";
   dependencies: {
     postgres: "ok" | "unavailable";
+    redis: "ok" | "unavailable";
   };
 }

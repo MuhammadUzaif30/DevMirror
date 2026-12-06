@@ -4,7 +4,10 @@ import { createApp } from "../src/app.js";
 
 describe("GET /api/v1/health", () => {
   it("returns a successful liveness response", async () => {
-    const app = createApp({ probePostgres: async () => undefined });
+    const app = createApp({
+      probePostgres: async () => undefined,
+      probeRedis: async () => undefined,
+    });
     const response = await request(app).get("/api/v1/health");
 
     expect(response.status).toBe(200);
@@ -16,8 +19,11 @@ describe("GET /api/v1/health", () => {
 });
 
 describe("GET /api/v1/ready", () => {
-  it("returns ready when PostgreSQL responds", async () => {
-    const app = createApp({ probePostgres: async () => undefined });
+  it("returns ready when PostgreSQL and Redis respond", async () => {
+    const app = createApp({
+      probePostgres: async () => undefined,
+      probeRedis: async () => undefined,
+    });
     const response = await request(app).get("/api/v1/ready");
 
     expect(response.status).toBe(200);
@@ -26,6 +32,7 @@ describe("GET /api/v1/ready", () => {
       service: "api",
       dependencies: {
         postgres: "ok",
+        redis: "ok",
       },
     });
   });
@@ -37,6 +44,7 @@ describe("GET /api/v1/ready", () => {
     });
     const app = createApp({
       probePostgres: () => delayedProbe,
+      probeRedis: async () => undefined,
       readinessTimeoutMs: 25,
     });
     const response = await request(app).get("/api/v1/ready");
@@ -51,6 +59,7 @@ describe("GET /api/v1/ready", () => {
       probePostgres: async () => {
         throw new Error("database connection details must not be returned");
       },
+      probeRedis: async () => undefined,
     });
     const response = await request(app).get("/api/v1/ready");
 
@@ -60,6 +69,7 @@ describe("GET /api/v1/ready", () => {
       service: "api",
       dependencies: {
         postgres: "unavailable",
+        redis: "ok",
       },
     });
     expect(JSON.stringify(response.body)).not.toContain("database connection details");

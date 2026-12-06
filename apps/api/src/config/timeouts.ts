@@ -6,3 +6,13 @@ export const HTTP_READINESS_TIMEOUT_MS = 2_500;
 export const SHUTDOWN_GRACE_PERIOD_MS = 5_000;
 export const POOL_CLOSE_TIMEOUT_MS = 3_000;
 export const SHUTDOWN_HARD_DEADLINE_MS = 9_000;
+
+// Redis client limits (used when the API connects to Redis): fail fast
+// instead of waiting, so readiness and requests never hang on Redis.
+export const REDIS_CONNECT_TIMEOUT_MS = 2_000;
+export const REDIS_COMMAND_TIMEOUT_MS = 2_000;
+// Readiness: a Redis PING that has not answered by then counts as unavailable.
+export const REDIS_READINESS_TIMEOUT_MS = 2_000;
+// Shutdown: wait this long for QUIT before forcing disconnect(). Stays below
+// POOL_CLOSE_TIMEOUT_MS, the budget for closing all resources.
+export const REDIS_QUIT_TIMEOUT_MS = 2_000;

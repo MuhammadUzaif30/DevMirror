@@ -2,13 +2,32 @@ import type { HealthResponse, ReadinessResponse } from "@devmirror/shared";
 import express from "express";
 import { HTTP_READINESS_TIMEOUT_MS } from "./config/timeouts.js";
 
+type DependencyStatus = ReadinessResponse["dependencies"]["postgres"];
+
 export interface AppDependencies {
   probePostgres: () => Promise<void>;
+  probeRedis: () => Promise<void>;
   readinessTimeoutMs?: number;
+}
+
+/**
+ * Runs one probe against a shared deadline. Any failure (rejection, a
+ * synchronous throw, or the deadline) becomes "unavailable"; error details
+ * are never returned to the client.
+ */
+function checkDependency(
+  probe: () => Promise<void>,
+  deadline: Promise<never>,
+): Promise<DependencyStatus> {
+  return Promise.race([Promise.resolve().then(probe), deadline]).then(
+    () => "ok" as const,
+    () => "unavailable" as const,
+  );
 }
 
 export function createApp({
   probePostgres,
+  probeRedis,
   readinessTimeoutMs = HTTP_READINESS_TIMEOUT_MS,
 }: AppDependencies) {
   const app = express();
@@ -24,39 +43,36 @@ export function createApp({
     response.status(200).json(payload);
   });
 
+  // Readiness requires both PostgreSQL and Redis. The probes run in parallel
+  // and share one overall deadline, so the response never takes longer than
+  // readinessTimeoutMs, whichever dependency is slow.
   app.get("/api/v1/ready", async (_request, response) => {
     let timeout: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<never>((_resolve, reject) => {
+      timeout = setTimeout(
+        () => reject(new Error("Readiness probes timed out.")),
+        readinessTimeoutMs,
+      );
+    });
+    // The deadline may reject after both probes have finished; that is expected.
+    deadline.catch(() => undefined);
 
     try {
-      await Promise.race([
-        probePostgres(),
-        new Promise<never>((_resolve, reject) => {
-          timeout = setTimeout(
-            () => reject(new Error("PostgreSQL readiness probe timed out.")),
-            readinessTimeoutMs,
-          );
-        }),
+      const [postgres, redis] = await Promise.all([
+        checkDependency(probePostgres, deadline),
+        checkDependency(probeRedis, deadline),
       ]);
-
+      const ready = postgres === "ok" && redis === "ok";
       const payload: ReadinessResponse = {
-        status: "ok",
+        status: ready ? "ok" : "unavailable",
         service: "api",
         dependencies: {
-          postgres: "ok",
+          postgres,
+          redis,
         },
       };
 
-      response.status(200).json(payload);
-    } catch {
-      const payload: ReadinessResponse = {
-        status: "unavailable",
-        service: "api",
-        dependencies: {
-          postgres: "unavailable",
-        },
-      };
-
-      response.status(503).json(payload);
+      response.status(ready ? 200 : 503).json(payload);
     } finally {
       if (timeout !== undefined) {
         clearTimeout(timeout);

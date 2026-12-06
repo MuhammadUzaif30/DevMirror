@@ -23,6 +23,67 @@ services:
       retries: 10
       start_period: 10s
 
+  redis:
+    restart: "on-failure:3"
+    image: redis:8.2.12-bookworm
+    # Run as the image's redis user (uid/gid 999) from the start: the startup
+    # script below never runs as root.
+    user: "999:999"
+    init: true
+    stop_grace_period: 10s
+    ports:
+      - "127.0.0.1:6379:6379"
+    secrets:
+      - redis_password
+    # The ACL file holds only a SHA-256 hash of the password. It lives in
+    # memory (tmpfs), never in the image or the data volume.
+    tmpfs:
+      - /run/redis:uid=999,gid=999,mode=0700,size=64k
+    volumes:
+      - redis_data:/data
+    # maxmemory stays well below the container limit, leaving room for the
+    # AOF rewrite and buffers, so the kernel never OOM-kills Redis.
+    mem_limit: 256m
+    # The password is read inside the container and only its hash is
+    # written; it never appears in the environment, process arguments,
+    # logs, or `docker inspect`. noeviction rejects writes when memory is
+    # full instead of silently deleting keys (BullMQ would lose jobs).
+    command:
+      - sh
+      - -euc
+      - |
+        umask 077
+        password="$$(cat /run/secrets/redis_password)"
+        case "$$password" in
+          "" | *[[:space:]]*)
+            echo "Redis password file is empty or contains whitespace; refusing to start." >&2
+            exit 1
+            ;;
+        esac
+        hash="$$(printf '%s' "$$password" | sha256sum | cut -d ' ' -f 1)"
+        unset password
+        printf 'user default on #%s ~* &* +@all\n' "$$hash" > /run/redis/users.acl
+        unset hash
+        exec redis-server \
+          --aclfile /run/redis/users.acl \
+          --protected-mode yes \
+          --dir /data \
+          --appendonly yes \
+          --appendfsync everysec \
+          --save "" \
+          --maxmemory 128mb \
+          --maxmemory-policy noeviction
+    healthcheck:
+      # --askpass reads the password from standard input (here, the secret
+      # file), so it never enters redis-cli's arguments or environment.
+      test:
+        - CMD-SHELL
+        - redis-cli --askpass ping < /run/secrets/redis_password | grep -qx PONG
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+
   api:
     restart: "on-failure:3"
     # Must exceed the API's internal shutdown deadline (9s, apps/api/src/config/timeouts.ts).
@@ -35,15 +96,21 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      redis:
+        condition: service_healthy
     environment:
       API_PORT: "4000"
       DATABASE_URL: postgresql://devmirror@postgres:5432/devmirror
       DATABASE_PASSWORD_FILE: /run/secrets/postgres_password
       NODE_ENV: development
+      # No password in the URL: the API reads it from REDIS_PASSWORD_FILE.
+      REDIS_URL: redis://redis:6379/0
+      REDIS_PASSWORD_FILE: /run/secrets/redis_password
     ports:
       - "127.0.0.1:4000:4000"
     secrets:
       - postgres_password
+      - redis_password
     volumes:
       - .:/workspace
       - api_node_modules:/workspace/node_modules
@@ -98,7 +165,10 @@ volumes:
   web_node_modules:
   web_app_node_modules:
   postgres_data:
+  redis_data:
 
 secrets:
   postgres_password:
     file: "${DEVMIRROR_POSTGRES_PASSWORD_FILE:?Set DEVMIRROR_POSTGRES_PASSWORD_FILE to an absolute path outside the repository}"
+  redis_password:
+    file: "${DEVMIRROR_REDIS_PASSWORD_FILE:?Set DEVMIRROR_REDIS_PASSWORD_FILE to an absolute path outside the repository}"

@@ -49,24 +49,27 @@ jobs:
       - name: Build applications
         run: npm run build
 
-      - name: Create external PostgreSQL password file
+      - name: Create external PostgreSQL and Redis password files
         run: |
           set -euo pipefail
-          secret_dir="$(mktemp -d "$RUNNER_TEMP/devmirror-postgres-secret.XXXXXX")"
+          secret_dir="$(mktemp -d "$RUNNER_TEMP/devmirror-secrets.XXXXXX")"
           chmod 700 "$secret_dir"
           secret_file="$secret_dir/postgres_password"
+          redis_secret_file="$secret_dir/redis_password"
           umask 077
           openssl rand -hex 32 > "$secret_file"
-          chmod 644 "$secret_file"
+          openssl rand -hex 32 > "$redis_secret_file"
+          chmod 644 "$secret_file" "$redis_secret_file"
           {
             echo "DEVMIRROR_POSTGRES_PASSWORD_FILE=$secret_file"
-            echo "DEVMIRROR_POSTGRES_SECRET_DIR=$secret_dir"
+            echo "DEVMIRROR_REDIS_PASSWORD_FILE=$redis_secret_file"
+            echo "DEVMIRROR_SECRET_DIR=$secret_dir"
           } >> "$GITHUB_ENV"
 
       - name: Validate Compose configuration
         run: node scripts/dev-compose.mjs config --quiet
 
-      - name: Smoke test frontend proxy, PostgreSQL readiness, recovery, and volume
+      - name: Smoke test frontend proxy, PostgreSQL and Redis readiness, recovery, and volumes
         run: |
           set -euo pipefail
           cleanup() {
@@ -76,10 +79,10 @@ jobs:
               # Print diagnostics before the containers are removed. Every
               # command is allowed to fail so the original exit code is kept.
               # Only status, health-check results and service output are
-              # printed; the database password is never in any of them.
+              # printed; neither password is in any of them.
               echo "::group::Compose diagnostics (smoke test failed with exit code ${exit_code})"
               node scripts/dev-compose.mjs --project-name devmirror-ci ps --all || true
-              for service in postgres api frontend; do
+              for service in postgres redis api frontend; do
                 container_id="$(node scripts/dev-compose.mjs --project-name devmirror-ci ps --all --quiet "$service" 2>/dev/null || true)"
                 if [ -n "$container_id" ]; then
                   echo "--- ${service}: state and health-check results"
@@ -98,13 +101,47 @@ jobs:
           trap cleanup EXIT
 
           compose=(node scripts/dev-compose.mjs --project-name devmirror-ci)
+          ready_ok='{"status":"ok","service":"api","dependencies":{"postgres":"ok","redis":"ok"}}'
+
+          # Fails if a password file's contents appear in the given text. The
+          # passwords are only ever read from their files, never placed in
+          # this script's arguments or output.
+          assert_no_secrets() {
+            local label="$1" text="$2"
+            for secret_file in "$DEVMIRROR_POSTGRES_PASSWORD_FILE" "$DEVMIRROR_REDIS_PASSWORD_FILE"; do
+              if grep -qF -f "$secret_file" <<< "$text"; then
+                echo "A password was found in ${label}" >&2
+                return 1
+              fi
+            done
+          }
+
+          # Polls /ready until both dependencies are ok (up to 30 s).
+          wait_for_ready() {
+            local body=""
+            for _ in $(seq 1 60); do
+              body="$(curl --silent http://127.0.0.1:5173/api/v1/ready || true)"
+              if [ "$body" = "$ready_ok" ]; then return 0; fi
+              sleep 0.5
+            done
+            echo "API did not become ready again; last body: ${body}" >&2
+            return 1
+          }
+
+          # Runs redis-cli in the redis container. --askpass reads the password
+          # from the secret file on standard input, never from an argument or
+          # an environment variable.
+          redis_cli() {
+            "${compose[@]}" exec -T redis sh -c 'exec redis-cli --askpass "$@" < /run/secrets/redis_password' redis-cli "$@"
+          }
+
           "${compose[@]}" up --build --detach --wait --wait-timeout 180
 
           health_response="$(curl --fail --silent --show-error http://127.0.0.1:5173/api/v1/health)"
           test "$health_response" = '{"status":"ok","service":"api"}'
 
           ready_response="$(curl --fail --silent --show-error http://127.0.0.1:5173/api/v1/ready)"
-          test "$ready_response" = '{"status":"ok","service":"api","dependencies":{"postgres":"ok"}}'
+          test "$ready_response" = '{"status":"ok","service":"api","dependencies":{"postgres":"ok","redis":"ok"}}'
 
           # Migrations are a one-off command, never run by the API on start.
           # On the fresh database the check must fail, then pass after migrating.
@@ -117,6 +154,35 @@ jobs:
           "${compose[@]}" run --rm api npm run migrate:check
 
           "${compose[@]}" exec -T -e DEVMIRROR_RUN_POSTGRES_INTEGRATION=1 api npm test -- apps/api/tests/postgres.integration.test.ts apps/api/tests/migrations.integration.test.ts
+          "${compose[@]}" exec -T -e DEVMIRROR_RUN_REDIS_INTEGRATION=1 api npm test -- apps/api/tests/redis.integration.test.ts
+
+          # Redis: authenticated access works; no password or a wrong one is refused.
+          test "$(redis_cli ping)" = "PONG"
+          noauth_output="$("${compose[@]}" exec -T redis redis-cli ping 2>&1 || true)"
+          grep -F "NOAUTH" <<< "$noauth_output"
+          wrongpass_output="$("${compose[@]}" exec -T -e REDISCLI_AUTH=wrong-password redis redis-cli --no-auth-warning ping 2>&1 || true)"
+          grep -F "WRONGPASS" <<< "$wrongpass_output"
+          test "$(redis_cli config get maxmemory-policy | tail -n 1)" = "noeviction"
+          test "$(redis_cli config get protected-mode | tail -n 1)" = "yes"
+          # The host port is bound to loopback only.
+          test "$("${compose[@]}" port redis 6379)" = "127.0.0.1:6379"
+
+          # Secret isolation: each container receives only the secrets it needs.
+          "${compose[@]}" exec -T frontend sh -c 'test ! -e /run/secrets/postgres_password && test ! -e /run/secrets/redis_password'
+          "${compose[@]}" exec -T postgres sh -c 'test -e /run/secrets/postgres_password && test ! -e /run/secrets/redis_password'
+          "${compose[@]}" exec -T redis sh -c 'test -e /run/secrets/redis_password && test ! -e /run/secrets/postgres_password'
+          "${compose[@]}" exec -T api sh -c 'test -e /run/secrets/postgres_password && test -e /run/secrets/redis_password'
+
+          # Neither password appears in docker inspect output or in any
+          # container's process command lines or environment variables.
+          assert_no_secrets "docker inspect" "$(docker inspect $("${compose[@]}" ps --quiet))"
+          # Processes that exit during the scan, or whose environment is not
+          # readable by the container user, are skipped.
+          for service in postgres redis api frontend; do
+            process_text="$("${compose[@]}" exec -T "$service" sh -c 'for p in /proc/[0-9]*; do tr "\0" " " < "$p/cmdline" || true; echo; tr "\0" "\n" < "$p/environ" || true; done 2>/dev/null')"
+            test -n "$process_text"
+            assert_no_secrets "${service} processes" "$process_text"
+          done
 
           "${compose[@]}" exec -T postgres psql -U devmirror -d devmirror -v ON_ERROR_STOP=1 -c "CREATE TABLE IF NOT EXISTS phase1a2a_volume_probe (id integer PRIMARY KEY, marker text NOT NULL); INSERT INTO phase1a2a_volume_probe (id, marker) VALUES (1, 'persisted') ON CONFLICT (id) DO UPDATE SET marker = EXCLUDED.marker;"
 
@@ -125,7 +191,7 @@ jobs:
           readiness_status="$(curl --silent --show-error --output "$RUNNER_TEMP/devmirror-readiness.json" --write-out "%{http_code}" http://127.0.0.1:5173/api/v1/ready)"
           test "$readiness_status" = "503"
           readiness_body="$(cat "$RUNNER_TEMP/devmirror-readiness.json")"
-          test "$readiness_body" = '{"status":"unavailable","service":"api","dependencies":{"postgres":"unavailable"}}'
+          test "$readiness_body" = '{"status":"unavailable","service":"api","dependencies":{"postgres":"unavailable","redis":"ok"}}'
           liveness_status="$(curl --silent --show-error --output /dev/null --write-out "%{http_code}" http://127.0.0.1:5173/api/v1/health)"
           test "$liveness_status" = "200"
 
@@ -136,34 +202,90 @@ jobs:
           "${compose[@]}" run --rm api npm run migrate:check
 
           ready_after_recovery="$(curl --fail --silent --show-error http://127.0.0.1:5173/api/v1/ready)"
-          test "$ready_after_recovery" = '{"status":"ok","service":"api","dependencies":{"postgres":"ok"}}'
+          test "$ready_after_recovery" = "$ready_ok"
 
-          # Graceful shutdown: SIGTERM must reach the API's own handler, which
-          # drains, closes the pool, and exits 0 before Docker's 10s SIGKILL.
+          # Redis outage: readiness fails, liveness stays up, and the API
+          # reconnects on its own once Redis is back (no API restart).
           api_container="$("${compose[@]}" ps --quiet api)"
           test -n "$api_container"
-          stop_started_ms="$(date +%s%3N)"
-          "${compose[@]}" stop --timeout 10 api
-          stop_elapsed_ms="$(( $(date +%s%3N) - stop_started_ms ))"
-          echo "API stop took ${stop_elapsed_ms} ms"
-          test "$stop_elapsed_ms" -lt 10000
-          api_exit_code="$(docker inspect --format '{{.State.ExitCode}}' "$api_container")"
-          test "$api_exit_code" = "0"
+          api_started_before="$(docker inspect --format '{{.State.StartedAt}} {{.RestartCount}}' "$api_container")"
+          redis_cli set devmirror:ci:persistence-probe persisted
+          "${compose[@]}" stop redis
+          readiness_status="$(curl --silent --show-error --output "$RUNNER_TEMP/devmirror-readiness.json" --write-out "%{http_code}" http://127.0.0.1:5173/api/v1/ready)"
+          test "$readiness_status" = "503"
+          test "$(cat "$RUNNER_TEMP/devmirror-readiness.json")" = '{"status":"unavailable","service":"api","dependencies":{"postgres":"ok","redis":"unavailable"}}'
+          liveness_status="$(curl --silent --show-error --output /dev/null --write-out "%{http_code}" http://127.0.0.1:5173/api/v1/health)"
+          test "$liveness_status" = "200"
+
+          # Recreating the container keeps the data in the redis_data volume (AOF).
+          "${compose[@]}" up --detach --force-recreate --wait --wait-timeout 120 redis
+          test "$(redis_cli get devmirror:ci:persistence-probe)" = "persisted"
+          redis_cli del devmirror:ci:persistence-probe
+          wait_for_ready
+          test "$(docker inspect --format '{{.State.StartedAt}} {{.RestartCount}}' "$api_container")" = "$api_started_before"
+
+          assert_no_secrets "service logs" "$("${compose[@]}" logs --no-color)"
+
+          # Graceful shutdown: SIGTERM must reach the API's own handler, which
+          # drains, closes PostgreSQL and Redis, and exits 0 within 5 s, well
+          # before Docker's 10s SIGKILL. Checked with Redis available, then
+          # with Redis down.
+          # The limit applies to the API container's own exit, read from
+          # Docker's FinishedAt, not to when the stop command returns: Docker
+          # can return seconds after the container has already exited. The
+          # runner's Docker daemon uses the same clock as this script.
+          stop_api_gracefully() {
+            local stop_started_ms command_elapsed_ms finished_at finished_ms exit_elapsed_ms
+            stop_started_ms="$(date -u +%s%3N)"
+            "${compose[@]}" stop --timeout 10 api
+            command_elapsed_ms="$(( $(date -u +%s%3N) - stop_started_ms ))"
+            test "$(docker inspect --format '{{.State.Running}}' "$api_container")" = "false"
+            finished_at="$(docker inspect --format '{{.State.FinishedAt}}' "$api_container")"
+            finished_ms="$(date -u -d "$finished_at" +%s%3N)"
+            exit_elapsed_ms="$(( finished_ms - stop_started_ms ))"
+            echo "API container exited ${exit_elapsed_ms} ms after the stop began; the stop command took ${command_elapsed_ms} ms"
+            # A FinishedAt before the stop began would be stale or skewed: fail.
+            test "$exit_elapsed_ms" -ge 0
+            # The API exits as soon as cleanup has finished, well within Docker's
+            # 10 s SIGKILL deadline, also with Redis down.
+            test "$exit_elapsed_ms" -lt 5000
+            # The stop command itself: Docker's 10 s deadline plus CLI overhead.
+            test "$command_elapsed_ms" -lt 15000
+            test "$(docker inspect --format '{{.State.ExitCode}}' "$api_container")" = "0"
+          }
+          stop_api_gracefully
           api_logs="$("${compose[@]}" logs --no-color api)"
           grep -F "DevMirror API received SIGTERM; shutting down." <<< "$api_logs"
           grep -F "DevMirror API shutdown complete." <<< "$api_logs"
+
+          "${compose[@]}" stop redis
+          # `compose start api` would start Redis again first (depends_on), so
+          # start only the API container with Docker and confirm Redis stays down.
+          docker start "$api_container"
+          test "$(docker inspect --format '{{.State.Running}}' "$("${compose[@]}" ps --all --quiet redis)")" = "false"
+          for _ in $(seq 1 60); do
+            if curl --silent --fail http://127.0.0.1:5173/api/v1/health > /dev/null; then break; fi
+            sleep 0.5
+          done
+          curl --fail --silent --show-error http://127.0.0.1:5173/api/v1/health
+          # The API starts without waiting for Redis and reports itself not ready.
+          readiness_status="$(curl --silent --show-error --output "$RUNNER_TEMP/devmirror-readiness.json" --write-out "%{http_code}" http://127.0.0.1:5173/api/v1/ready)"
+          test "$readiness_status" = "503"
+          test "$(cat "$RUNNER_TEMP/devmirror-readiness.json")" = '{"status":"unavailable","service":"api","dependencies":{"postgres":"ok","redis":"unavailable"}}'
+          stop_api_gracefully
+          test "$("${compose[@]}" logs --no-color api | grep -cF "DevMirror API shutdown complete.")" = "2"
 
       - name: Clean up integration services
         if: always()
         run: node scripts/dev-compose.mjs --project-name devmirror-ci down --remove-orphans --volumes
 
-      - name: Remove external PostgreSQL password file
+      - name: Remove external PostgreSQL and Redis password files
         if: always()
         run: |
           set -euo pipefail
-          if [[ -n "${DEVMIRROR_POSTGRES_SECRET_DIR:-}" && "${DEVMIRROR_POSTGRES_SECRET_DIR}" == "$RUNNER_TEMP"/devmirror-postgres-secret.* ]]; then
-            rm -f -- "$DEVMIRROR_POSTGRES_PASSWORD_FILE"
-            rmdir -- "$DEVMIRROR_POSTGRES_SECRET_DIR"
+          if [[ -n "${DEVMIRROR_SECRET_DIR:-}" && "${DEVMIRROR_SECRET_DIR}" == "$RUNNER_TEMP"/devmirror-secrets.* ]]; then
+            rm -f -- "$DEVMIRROR_POSTGRES_PASSWORD_FILE" "${DEVMIRROR_REDIS_PASSWORD_FILE:-}"
+            rmdir -- "$DEVMIRROR_SECRET_DIR"
           fi
 
       - name: Build API production image

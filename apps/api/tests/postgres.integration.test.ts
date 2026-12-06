@@ -14,7 +14,12 @@ describe.skipIf(!shouldRun)("PostgreSQL integration", () => {
       const queryResult = await pool.query<{ result: number }>("SELECT 1 AS result");
       expect(queryResult.rows[0]?.result).toBe(1);
 
-      const app = createApp({ probePostgres: createPostgresProbe(pool) });
+      // This test covers PostgreSQL only; Redis is replaced by a passing
+      // probe here and tested against a real server in its own test.
+      const app = createApp({
+        probePostgres: createPostgresProbe(pool),
+        probeRedis: async () => undefined,
+      });
       const response = await request(app).get("/api/v1/ready");
 
       expect(response.status).toBe(200);
@@ -23,6 +28,7 @@ describe.skipIf(!shouldRun)("PostgreSQL integration", () => {
         service: "api",
         dependencies: {
           postgres: "ok",
+          redis: "ok",
         },
       });
     } finally {

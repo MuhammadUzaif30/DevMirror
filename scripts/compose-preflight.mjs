@@ -12,10 +12,33 @@ function isInside(parent, candidate) {
   );
 }
 
-export function validatePostgresPasswordFile(workspacePath, configuredPath) {
+/**
+ * The secret files this wrapper validates. Messages are built from these
+ * fields, so every secret gets the same checks and wording.
+ */
+const SECRET_FILES = {
+  postgres: {
+    variable: "DEVMIRROR_POSTGRES_PASSWORD_FILE",
+    label: "PostgreSQL",
+    fileName: "postgres_password",
+  },
+  redis: {
+    variable: "DEVMIRROR_REDIS_PASSWORD_FILE",
+    label: "Redis",
+    fileName: "redis_password",
+  },
+};
+
+/**
+ * Validates a secret file using metadata only: its contents are never read,
+ * so no message can include them. Returns the canonical (symlink-free) path.
+ */
+function validateSecretFile(workspacePath, configuredPath, { variable, label, fileName }) {
+  const safeLocation = "$HOME/.config/devmirror/" + fileName;
+
   if (typeof configuredPath !== "string" || configuredPath.trim() === "") {
     throw new Error(
-      "Set DEVMIRROR_POSTGRES_PASSWORD_FILE to an existing regular file outside the project workspace. A safe location is $HOME/.config/devmirror/postgres_password.",
+      `Set ${variable} to an existing regular file outside the project workspace. A safe location is ${safeLocation}.`,
     );
   }
 
@@ -23,7 +46,7 @@ export function validatePostgresPasswordFile(workspacePath, configuredPath) {
 
   if (!isAbsolute(secretPath)) {
     throw new Error(
-      "DEVMIRROR_POSTGRES_PASSWORD_FILE must be an absolute path to a regular file outside the project workspace.",
+      `${variable} must be an absolute path to a regular file outside the project workspace.`,
     );
   }
 
@@ -40,7 +63,7 @@ export function validatePostgresPasswordFile(workspacePath, configuredPath) {
     canonicalSecret = realpathSync(secretPath);
   } catch {
     throw new Error(
-      "The PostgreSQL secret file must exist. Create it outside the project workspace, then set DEVMIRROR_POSTGRES_PASSWORD_FILE to its absolute path.",
+      `The ${label} secret file must exist. Create it outside the project workspace, then set ${variable} to its absolute path.`,
     );
   }
 
@@ -50,13 +73,13 @@ export function validatePostgresPasswordFile(workspacePath, configuredPath) {
     secretStats = statSync(canonicalSecret);
   } catch {
     throw new Error(
-      "The PostgreSQL secret file must exist and be a regular file outside the project workspace.",
+      `The ${label} secret file must exist and be a regular file outside the project workspace.`,
     );
   }
 
   if (!secretStats.isFile()) {
     throw new Error(
-      "The PostgreSQL secret file must be a regular file outside the project workspace.",
+      `The ${label} secret file must be a regular file outside the project workspace.`,
     );
   }
 
@@ -65,7 +88,7 @@ export function validatePostgresPasswordFile(workspacePath, configuredPath) {
   // be inside the workspace.
   if (secretStats.nlink > 1) {
     throw new Error(
-      "The PostgreSQL secret file must not have hard links. Create a new file outside the project workspace instead of linking an existing one.",
+      `The ${label} secret file must not have hard links. Create a new file outside the project workspace instead of linking an existing one.`,
     );
   }
 
@@ -76,19 +99,61 @@ export function validatePostgresPasswordFile(workspacePath, configuredPath) {
     isInside(canonicalWorkspace, canonicalSecret)
   ) {
     throw new Error(
-      "The PostgreSQL secret file must be outside the project workspace, including through symlinks. Store it in $HOME/.config/devmirror/postgres_password and set DEVMIRROR_POSTGRES_PASSWORD_FILE to that absolute path.",
+      `The ${label} secret file must be outside the project workspace, including through symlinks. Store it in ${safeLocation} and set ${variable} to that absolute path.`,
     );
   }
 
   return canonicalSecret;
 }
 
+export function validatePostgresPasswordFile(workspacePath, configuredPath) {
+  return validateSecretFile(workspacePath, configuredPath, SECRET_FILES.postgres);
+}
+
+export function validateRedisPasswordFile(workspacePath, configuredPath) {
+  return validateSecretFile(workspacePath, configuredPath, SECRET_FILES.redis);
+}
+
+/**
+ * PostgreSQL and Redis must use different secret files, so one leaked or
+ * rotated password never affects the other service. Compares the canonical
+ * paths and the file identity (device and inode); contents are never read.
+ */
+export function assertDistinctSecretFiles(postgresSecretPath, redisSecretPath) {
+  let postgresStats;
+  let redisStats;
+
+  try {
+    postgresStats = statSync(postgresSecretPath);
+    redisStats = statSync(redisSecretPath);
+  } catch {
+    throw new Error("The PostgreSQL and Redis secret files must both exist.");
+  }
+
+  if (
+    resolve(postgresSecretPath) === resolve(redisSecretPath) ||
+    (postgresStats.dev === redisStats.dev && postgresStats.ino === redisStats.ino)
+  ) {
+    throw new Error(
+      `DEVMIRROR_POSTGRES_PASSWORD_FILE and DEVMIRROR_REDIS_PASSWORD_FILE point to the same file. Create a separate Redis password file, for example $HOME/.config/devmirror/redis_password.`,
+    );
+  }
+}
+
 // .gitignore patterns without a slash match at any depth. .dockerignore
 // patterns match only from the build-context root unless they start with
 // `**/`, so nested copies need the explicit `**/` forms.
 const REQUIRED_IGNORE_PATTERNS = {
-  ".gitignore": [".env", "postgres_password"],
-  ".dockerignore": [".env", "**/.env", "**/.env.*", "postgres_password", "**/postgres_password"],
+  ".gitignore": [".env", "postgres_password", "redis_password"],
+  ".dockerignore": [
+    ".env",
+    "**/.env",
+    "**/.env.*",
+    "postgres_password",
+    "**/postgres_password",
+    "redis_password",
+    "**/redis_password",
+  ],
 };
 
 /**
@@ -211,12 +276,21 @@ export function assertNoComposeFileOverrides(environment, workspacePath) {
  * Compose reads .env by itself, but this wrapper only sees exported variables.
  * Explain that clearly instead of failing with a generic message.
  */
-export function describeMissingSecretVariable(workspacePath) {
+export function describeMissingSecretVariable(
+  workspacePath,
+  variable = SECRET_FILES.postgres.variable,
+) {
+  const secret = Object.values(SECRET_FILES).find((entry) => entry.variable === variable);
+
+  if (!secret) {
+    return undefined;
+  }
+
   try {
     const dotEnv = readFileSync(join(workspacePath, ".env"), "utf8");
 
-    if (/^\s*(export\s+)?DEVMIRROR_POSTGRES_PASSWORD_FILE\s*=/m.test(dotEnv)) {
-      return 'DEVMIRROR_POSTGRES_PASSWORD_FILE is set in .env, but this wrapper checks only exported shell variables. Run: export DEVMIRROR_POSTGRES_PASSWORD_FILE="$HOME/.config/devmirror/postgres_password"';
+    if (new RegExp(`^\\s*(export\\s+)?${variable}\\s*=`, "m").test(dotEnv)) {
+      return `${variable} is set in .env, but this wrapper checks only exported shell variables. Run: export ${variable}="$HOME/.config/devmirror/${secret.fileName}"`;
     }
   } catch {
     // No .env file: fall through to the standard guidance.

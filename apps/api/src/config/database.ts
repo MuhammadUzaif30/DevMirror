@@ -1,6 +1,4 @@
-import { readFileSync, realpathSync } from "node:fs";
-import { isAbsolute, relative, resolve, sep } from "node:path";
-import { fileURLToPath } from "node:url";
+import { readExternalSecretFile, repositoryRoot } from "./secret-file.js";
 
 export interface DatabaseConfig {
   host: string;
@@ -11,19 +9,6 @@ export interface DatabaseConfig {
   max: number;
   connectionTimeoutMillis: number;
   idleTimeoutMillis: number;
-}
-
-const repositoryRoot = fileURLToPath(new URL("../../../..", import.meta.url));
-
-function isPathInside(parent: string, candidate: string): boolean {
-  const pathFromParent = relative(resolve(parent), resolve(candidate));
-
-  return (
-    pathFromParent === "" ||
-    (pathFromParent !== ".." &&
-      !pathFromParent.startsWith(".." + sep) &&
-      !isAbsolute(pathFromParent))
-  );
 }
 
 export function loadDatabaseConfig(
@@ -64,42 +49,11 @@ export function loadDatabaseConfig(
     throw new Error("DATABASE_URL must not contain a password; use DATABASE_PASSWORD_FILE.");
   }
 
-  const passwordFile = environment.DATABASE_PASSWORD_FILE?.trim();
-
-  if (!passwordFile || !isAbsolute(passwordFile)) {
-    throw new Error("DATABASE_PASSWORD_FILE must be an absolute path to an external secret file.");
-  }
-
-  const resolvedPasswordFile = resolve(passwordFile);
-  const resolvedWorkspaceRoot = resolve(workspaceRoot);
-
-  if (isPathInside(resolvedWorkspaceRoot, resolvedPasswordFile)) {
-    throw new Error("DATABASE_PASSWORD_FILE must point outside the repository workspace.");
-  }
-
-  let realPasswordFile: string;
-
-  try {
-    realPasswordFile = realpathSync(resolvedPasswordFile);
-  } catch {
-    throw new Error("DATABASE_PASSWORD_FILE must refer to a readable external file.");
-  }
-
-  if (isPathInside(resolvedWorkspaceRoot, realPasswordFile)) {
-    throw new Error("DATABASE_PASSWORD_FILE must point outside the repository workspace.");
-  }
-
-  let password: string;
-
-  try {
-    password = readFileSync(realPasswordFile, "utf8").replace(/[\r\n]+$/, "");
-  } catch {
-    throw new Error("DATABASE_PASSWORD_FILE must refer to a readable external file.");
-  }
-
-  if (!password) {
-    throw new Error("DATABASE_PASSWORD_FILE must refer to a non-empty file.");
-  }
+  const password = readExternalSecretFile(
+    "DATABASE_PASSWORD_FILE",
+    environment.DATABASE_PASSWORD_FILE,
+    workspaceRoot,
+  );
 
   return {
     host: parsedConnectionString.hostname,

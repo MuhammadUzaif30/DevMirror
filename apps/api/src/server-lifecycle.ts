@@ -1,11 +1,42 @@
 import type { Server } from "node:http";
-import { POOL_CLOSE_TIMEOUT_MS, SHUTDOWN_GRACE_PERIOD_MS } from "./config/timeouts.js";
+import {
+  POOL_CLOSE_TIMEOUT_MS,
+  SHUTDOWN_GRACE_PERIOD_MS,
+  SHUTDOWN_HARD_DEADLINE_MS,
+} from "./config/timeouts.js";
 
 export { SHUTDOWN_GRACE_PERIOD_MS };
 
 export interface ShutdownTimeouts {
   gracePeriodMs?: number;
+  /** Budget for closing all resources (the database pool and Redis together). */
   poolCloseTimeoutMs?: number;
+}
+
+export interface ClosableResource {
+  /** A short label for messages, for example "PostgreSQL pool". */
+  name: string;
+  close: () => Promise<void>;
+}
+
+/**
+ * Closes all resources at the same time and waits for every one of them, so
+ * one failure does not leave the others open. Rejects afterwards, naming the
+ * resources that failed (never their error details).
+ */
+export async function closeResourcesInParallel(
+  resources: readonly ClosableResource[],
+): Promise<void> {
+  const results = await Promise.allSettled(
+    resources.map((resource) => Promise.resolve().then(() => resource.close())),
+  );
+  const failed = resources
+    .filter((_resource, index) => results[index]?.status === "rejected")
+    .map((resource) => resource.name);
+
+  if (failed.length > 0) {
+    throw new Error("Could not close: " + failed.join(", ") + ".");
+  }
 }
 
 /**
@@ -13,11 +44,12 @@ export interface ShutdownTimeouts {
  * 1. Stop accepting new connections (server.close).
  * 2. Let in-flight requests finish for up to gracePeriodMs, then force-close
  *    any remaining connections.
- * 3. Close the database pool, bounded by poolCloseTimeoutMs.
+ * 3. Close the database pool and Redis (closeResources), bounded by
+ *    poolCloseTimeoutMs.
  */
 export function closeServerGracefully(
   server: Server,
-  closePool: () => Promise<void>,
+  closeResources: () => Promise<void>,
   {
     gracePeriodMs = SHUTDOWN_GRACE_PERIOD_MS,
     poolCloseTimeoutMs = POOL_CLOSE_TIMEOUT_MS,
@@ -42,7 +74,11 @@ export function closeServerGracefully(
       const poolCloseDeadline = new Promise<never>((_resolve, rejectDeadline) => {
         poolCloseTimer = setTimeout(
           () =>
-            rejectDeadline(new Error("Database pool did not close before the shutdown deadline.")),
+            rejectDeadline(
+              new Error(
+                "Database and Redis connections did not close before the shutdown deadline.",
+              ),
+            ),
           poolCloseTimeoutMs,
         );
       });
@@ -50,7 +86,7 @@ export function closeServerGracefully(
       let poolClose: Promise<void>;
 
       try {
-        poolClose = closePool();
+        poolClose = closeResources();
       } catch (error) {
         clearTimeout(poolCloseTimer);
         reject(error);
@@ -86,4 +122,80 @@ export function closeServerGracefully(
       }, gracePeriodMs);
     }
   });
+}
+
+export interface ShutdownHandlerOptions {
+  server: Server;
+  closeResources: () => Promise<void>;
+  /** Ends the process; defaults to process.exit. Injectable for tests. */
+  exit?: (code: number) => void;
+  /** Sets the exit code without ending the process; defaults to process.exitCode. */
+  setExitCode?: (code: number) => void;
+  log?: Pick<Console, "info" | "error">;
+  hardDeadlineMs?: number;
+  timeouts?: ShutdownTimeouts;
+}
+
+/**
+ * Returns the SIGTERM/SIGINT handler. It runs the shutdown once, however many
+ * signals arrive, and returns the same promise to every caller.
+ *
+ * - Success: only after the HTTP server has closed and the database pool and
+ *   Redis client have finished closing, it ends the process with exit code 0.
+ *   Ending it explicitly means nothing left open delays exit, such as idle
+ *   handles. Pending system DNS lookups (getaddrinfo) are the exception:
+ *   Node waits for them even in process.exit(). Redis avoids them with its
+ *   own connector; the PostgreSQL client still uses them (a known limitation).
+ * - Failure: it logs the error message (these messages never contain
+ *   credentials) and sets exit code 1 without forcing an exit, exactly as
+ *   before; the hard deadline still ends the process if it stays alive.
+ * - A hard deadline (unref'd, so it never holds the process open by itself)
+ *   ends the process with exit code 1 if shutdown hangs. It fires before
+ *   Docker's stop grace period ends in SIGKILL, but a pending system DNS
+ *   lookup can delay that exit as well, possibly until SIGKILL.
+ */
+export function createShutdownHandler({
+  server,
+  closeResources,
+  exit = (code) => process.exit(code),
+  setExitCode = (code) => {
+    process.exitCode = code;
+  },
+  log = console,
+  hardDeadlineMs = SHUTDOWN_HARD_DEADLINE_MS,
+  timeouts = {},
+}: ShutdownHandlerOptions): (signal: NodeJS.Signals) => Promise<void> {
+  let shutdownPromise: Promise<void> | undefined;
+
+  return (signal) => {
+    if (shutdownPromise) {
+      return shutdownPromise;
+    }
+
+    log.info("DevMirror API received " + signal + "; shutting down.");
+
+    const hardDeadline = setTimeout(() => {
+      log.error("DevMirror API shutdown exceeded its deadline; exiting.");
+      exit(1);
+    }, hardDeadlineMs);
+    hardDeadline.unref();
+
+    shutdownPromise = closeServerGracefully(server, closeResources, timeouts).then(
+      () => {
+        clearTimeout(hardDeadline);
+        log.info("DevMirror API shutdown complete.");
+        exit(0);
+      },
+      (error: unknown) => {
+        log.error(
+          "DevMirror API shutdown failed: " +
+            (error instanceof Error ? error.message : "unknown error") +
+            ".",
+        );
+        setExitCode(1);
+      },
+    );
+
+    return shutdownPromise;
+  };
 }
