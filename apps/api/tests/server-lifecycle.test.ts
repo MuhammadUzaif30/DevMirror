@@ -12,7 +12,11 @@ import {
   closeResourcesInParallel,
   closeServerGracefully,
   createShutdownHandler,
+  elapsedMs,
 } from "../src/server-lifecycle.js";
+
+/** The exact shutdown-complete line that CI parses: "complete in <N> ms". */
+const SHUTDOWN_COMPLETE_LINE = /^DevMirror API shutdown complete in \d+ ms$/;
 
 const openServers: Server[] = [];
 
@@ -394,7 +398,7 @@ describe("createShutdownHandler", () => {
     expect(order.slice(0, 2).sort()).toEqual(["pool closed", "redis closed"]);
     expect(spies.log.info.mock.calls.map(([message]) => message)).toEqual([
       "DevMirror API received SIGTERM; shutting down.",
-      "DevMirror API shutdown complete.",
+      expect.stringMatching(SHUTDOWN_COMPLETE_LINE),
     ]);
     expect(spies.setExitCode).not.toHaveBeenCalled();
 
@@ -474,6 +478,68 @@ describe("createShutdownHandler", () => {
     }
   });
 
+  it("logs the shutdown duration from the monotonic clock, in the format CI parses, before exiting", async () => {
+    const { server } = await listen(
+      createApp({ probePostgres: async () => undefined, probeRedis: async () => undefined }),
+    );
+    const order: string[] = [];
+    const spies = shutdownSpies();
+    spies.log.info.mockImplementation((message) => order.push(message));
+    spies.exit.mockImplementation((code) => order.push("exit " + code));
+    // Signal at 5 s of uptime; shutdown finishes 1234.9 ms later (whole ms are logged).
+    const readings = [5_000_000_000n, 6_234_900_000n];
+    const hrtime = vi.fn(() => {
+      const reading = readings.shift();
+      if (reading === undefined) throw new Error("Unexpected extra clock reading.");
+      return reading;
+    });
+    const shutdown = createShutdownHandler({
+      server,
+      closeResources: async () => undefined,
+      ...spies,
+      hrtime,
+    });
+
+    await shutdown("SIGTERM");
+
+    expect(hrtime).toHaveBeenCalledTimes(2);
+    expect(order).toEqual([
+      "DevMirror API received SIGTERM; shutting down.",
+      "DevMirror API shutdown complete in 1234 ms",
+      "exit 0",
+    ]);
+    expect(order[1]).toMatch(SHUTDOWN_COMPLETE_LINE);
+  });
+
+  it("does not log shutdown complete when cleanup fails", async () => {
+    const { server } = await listen(
+      createApp({ probePostgres: async () => undefined, probeRedis: async () => undefined }),
+    );
+    const spies = shutdownSpies();
+    const shutdown = createShutdownHandler({
+      server,
+      closeResources: async () => {
+        throw new Error("Could not close: PostgreSQL pool.");
+      },
+      ...spies,
+      hardDeadlineMs: 60_000,
+    });
+
+    await shutdown("SIGTERM");
+
+    expect(spies.log.info.mock.calls.map(([message]) => message)).toEqual([
+      "DevMirror API received SIGTERM; shutting down.",
+    ]);
+    expect(spies.exit).not.toHaveBeenCalled();
+  });
+
+  it("converts hrtime nanoseconds to whole milliseconds, rounding down", () => {
+    expect(elapsedMs(0n, 0n)).toBe(0);
+    expect(elapsedMs(10n, 999_999n)).toBe(0);
+    expect(elapsedMs(1_000n, 7_000_000_999n)).toBe(6_999);
+    expect(elapsedMs(0n, 7_000_000_000n)).toBe(7_000);
+  });
+
   it("runs only once when several signals arrive", async () => {
     const { server } = await listen(
       createApp({ probePostgres: async () => undefined, probeRedis: async () => undefined }),
@@ -493,7 +559,7 @@ describe("createShutdownHandler", () => {
     expect(spies.exit.mock.calls).toEqual([[0]]);
     expect(spies.log.info.mock.calls.map(([message]) => message)).toEqual([
       "DevMirror API received SIGTERM; shutting down.",
-      "DevMirror API shutdown complete.",
+      expect.stringMatching(SHUTDOWN_COMPLETE_LINE),
     ]);
   });
 

@@ -134,6 +134,13 @@ export interface ShutdownHandlerOptions {
   log?: Pick<Console, "info" | "error">;
   hardDeadlineMs?: number;
   timeouts?: ShutdownTimeouts;
+  /** Monotonic clock in nanoseconds; defaults to process.hrtime.bigint. Injectable for tests. */
+  hrtime?: () => bigint;
+}
+
+/** Whole milliseconds between two process.hrtime.bigint() readings. */
+export function elapsedMs(startedNs: bigint, endedNs: bigint): number {
+  return Number((endedNs - startedNs) / 1_000_000n);
 }
 
 /**
@@ -141,7 +148,10 @@ export interface ShutdownHandlerOptions {
  * signals arrive, and returns the same promise to every caller.
  *
  * - Success: only after the HTTP server has closed and the database pool and
- *   Redis client have finished closing, it ends the process with exit code 0.
+ *   Redis client have finished closing, it logs "DevMirror API shutdown
+ *   complete in <N> ms" (N measured on the monotonic clock from the signal to
+ *   this line) and ends the process with exit code 0. N does not include the
+ *   time process.exit() itself takes; CI bounds that separately from outside.
  *   Ending it explicitly means nothing left open delays exit, such as idle
  *   handles. Pending system DNS lookups (getaddrinfo) are the exception:
  *   Node waits for them even in process.exit(). The API avoids them: Redis
@@ -166,6 +176,7 @@ export function createShutdownHandler({
   log = console,
   hardDeadlineMs = SHUTDOWN_HARD_DEADLINE_MS,
   timeouts = {},
+  hrtime = () => process.hrtime.bigint(),
 }: ShutdownHandlerOptions): (signal: NodeJS.Signals) => Promise<void> {
   let shutdownPromise: Promise<void> | undefined;
 
@@ -174,6 +185,7 @@ export function createShutdownHandler({
       return shutdownPromise;
     }
 
+    const startedNs = hrtime();
     log.info("DevMirror API received " + signal + "; shutting down.");
 
     const hardDeadline = setTimeout(() => {
@@ -185,7 +197,7 @@ export function createShutdownHandler({
     shutdownPromise = closeServerGracefully(server, closeResources, timeouts).then(
       () => {
         clearTimeout(hardDeadline);
-        log.info("DevMirror API shutdown complete.");
+        log.info("DevMirror API shutdown complete in " + elapsedMs(startedNs, hrtime()) + " ms");
         exit(0);
       },
       (error: unknown) => {
