@@ -1577,7 +1577,32 @@ Update after each completed slice.
             container exit 27 ms after "shutdown complete". A local-only
             control in the same environment: the old pool configuration
             exited 1870 ms after `process.exit(0)`, the new one 12 ms.
-            Not yet run on GitHub Actions.
+        -   CI controlled slow DNS (follow-up): the first GitHub Actions
+            run (commit `d28875e`) stopped at the precondition: on
+            GitHub's runner the system resolver fails at once for the
+            stopped container's name (`getent` exit 2 within about
+            1 s), so the old code would not hang there and the check
+            could not tell the fix from the bug. The shutdown phase now
+            deliberately creates controlled slow DNS inside the
+            temporary CI API container: a UDP listener on
+            `127.0.0.2:53` that never answers becomes its only name
+            server (`/etc/resolv.conf` rewritten in place, root only for
+            that write; `timeout:5 attempts:2`). glibc and Node's c-ares
+            both read that file, so the old and new code paths see the
+            same DNS. This does not test Docker's DNS forwarding itself,
+            and changes no Compose configuration or production code. The
+            API's Redis connection is confirmed on the Redis server
+            before the change (no `/ready` call) and again after it. A
+            control in the same container requires the pre-fix pool
+            (`new Pool(loadDatabaseConfig())`) to fail the 1 s exit
+            limit with a system DNS lookup still pending, and the current
+            `createDatabasePool()` to pass it with none. All earlier
+            shutdown assertions and thresholds are unchanged. This
+            updated workflow has passed local isolated verification
+            (full smoke step in a separate Compose project: old pool
+            8020 ms with one system DNS lookup pending, new pool 16 ms,
+            container exit 36 ms after "shutdown complete") but has not
+            yet completed successfully on GitHub Actions.
 -   [ ] 1b. Public GitHub App integration and authenticated public-repo
         access spike
 -   [ ] 1c. Authentication: Google + GitHub sign-in, server-side
