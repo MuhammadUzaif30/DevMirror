@@ -144,15 +144,17 @@ export interface ShutdownHandlerOptions {
  *   Redis client have finished closing, it ends the process with exit code 0.
  *   Ending it explicitly means nothing left open delays exit, such as idle
  *   handles. Pending system DNS lookups (getaddrinfo) are the exception:
- *   Node waits for them even in process.exit(). Redis avoids them with its
- *   own connector; the PostgreSQL client still uses them (a known limitation).
+ *   Node waits for them even in process.exit(). The API avoids them: Redis
+ *   connects through its own connector and the PostgreSQL pool through
+ *   CancellableDnsSocket (db/socket.ts), both using cancellable DNS queries.
  * - Failure: it logs the error message (these messages never contain
  *   credentials) and sets exit code 1 without forcing an exit, exactly as
  *   before; the hard deadline still ends the process if it stays alive.
  * - A hard deadline (unref'd, so it never holds the process open by itself)
  *   ends the process with exit code 1 if shutdown hangs. It fires before
- *   Docker's stop grace period ends in SIGKILL, but a pending system DNS
- *   lookup can delay that exit as well, possibly until SIGKILL.
+ *   Docker's stop grace period ends in SIGKILL. (Only a pending system DNS
+ *   lookup could delay that exit; the API's PostgreSQL and Redis connections
+ *   do not use the system resolver.)
  */
 export function createShutdownHandler({
   server,

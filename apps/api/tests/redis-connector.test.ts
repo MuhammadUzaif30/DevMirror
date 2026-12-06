@@ -8,7 +8,8 @@ import { Redis } from "ioredis";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
 import { closeRedisClient, toRedisOptions } from "../src/redis/client.js";
-import { createCancellableDnsConnector, createCancellableLookup } from "../src/redis/connector.js";
+import { createCancellableLookup } from "../src/net/cancellable-lookup.js";
+import { createCancellableDnsConnector } from "../src/redis/connector.js";
 import { closeResourcesInParallel, createShutdownHandler } from "../src/server-lifecycle.js";
 
 // ---------------------------------------------------------------------------
@@ -120,6 +121,7 @@ const pendingSystemDnsLookups = () =>
   process.getActiveResourcesInfo().filter((name) => name === "GetAddrInfoReqWrap");
 
 const connectorPath = fileURLToPath(new URL("../src/redis/connector.ts", import.meta.url));
+const lookupPath = fileURLToPath(new URL("../src/net/cancellable-lookup.ts", import.meta.url));
 const clientPath = fileURLToPath(new URL("../src/redis/client.ts", import.meta.url));
 
 /**
@@ -251,7 +253,7 @@ describe("createCancellableLookup", () => {
     // With the system resolver (dns.lookup) Node would wait for the lookup,
     // up to its 10 s timeout here, before exiting.
     const { exitCode, msAfterMark } = await runChild(`
-      import { createCancellableLookup } from ${JSON.stringify(connectorPath)};
+      import { createCancellableLookup } from ${JSON.stringify(lookupPath)};
       const { lookup } = createCancellableLookup({ servers: [${JSON.stringify(dns.server)}], timeoutMs: 10000 });
       lookup("slow.test", { family: 0 }, () => {});
       mark();
@@ -269,7 +271,7 @@ describe("createCancellableLookup", () => {
     cleanups.push(dns.close);
     dns.answers.set("slow.test", "silent");
     const { exitCode, msAfterMark } = await runChild(`
-      import { createCancellableLookup } from ${JSON.stringify(connectorPath)};
+      import { createCancellableLookup } from ${JSON.stringify(lookupPath)};
       const { lookup } = createCancellableLookup({ servers: [${JSON.stringify(dns.server)}], timeoutMs: 3000 });
       lookup("slow.test", { family: 0 }, () => {});
       mark();
@@ -287,7 +289,7 @@ describe("createCancellableLookup", () => {
     cleanups.push(dns.close);
     dns.answers.set("slow.test", "silent");
     const { exitCode, msAfterMark } = await runChild(`
-      import { createCancellableLookup } from ${JSON.stringify(connectorPath)};
+      import { createCancellableLookup } from ${JSON.stringify(lookupPath)};
       const { lookup, cancel } = createCancellableLookup({ servers: [${JSON.stringify(dns.server)}], timeoutMs: 10000 });
       lookup("slow.test", { family: 0 }, () => {});
       mark();

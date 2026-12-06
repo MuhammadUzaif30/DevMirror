@@ -1,4 +1,5 @@
 import { readExternalSecretFile, repositoryRoot } from "./secret-file.js";
+import { POSTGRES_CONNECT_TIMEOUT_MS } from "./timeouts.js";
 
 export interface DatabaseConfig {
   host: string;
@@ -62,7 +63,7 @@ export function loadDatabaseConfig(
     user,
     password,
     max: 5,
-    connectionTimeoutMillis: 2_000,
+    connectionTimeoutMillis: POSTGRES_CONNECT_TIMEOUT_MS,
     idleTimeoutMillis: 30_000,
   };
 }

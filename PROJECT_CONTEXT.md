@@ -1534,18 +1534,50 @@ Update after each completed slice.
             (container exit under 5 s, measured from Docker's
             `FinishedAt`). The CI changes have not yet run on GitHub
             Actions.
-        -   Known limitation (separate follow-up): the PostgreSQL client
-            (`pg`) resolves its host with the system resolver
-            (getaddrinfo), which Node cannot cancel. While PostgreSQL's
-            name is slow to fail (about 8 s in Docker when the container
-            is stopped), a pending lookup delays process exit after
-            cleanup has completed, including the 9 s hard-deadline exit,
-            possibly until SIGKILL. Measured: container exits of
-            2.9-4.7 s in development (where `tsx watch` ends the process
-            after 5 s) and about 10.5 s for plain Node with an
-            unresponsive DNS server. A fix through `pg`'s public
-            `stream` option, reusing the cancellable lookup, is proposed
-            but not implemented.
+        -   PostgreSQL DNS follow-up (implemented): `pg` previously
+            resolved its host with the system resolver (getaddrinfo),
+            which Node cannot cancel; with PostgreSQL stopped, a pending
+            lookup (about 8 s in Docker) delayed process exit after
+            cleanup, possibly until SIGKILL. The pool now connects
+            through `CancellableDnsSocket` (`apps/api/src/db/socket.ts`)
+            via `pg`'s public `stream` option, reusing the cancellable
+            lookup now shared in `apps/api/src/net/cancellable-lookup.ts`.
+            One resolver per connection, a new query per connection, the
+            query cancelled when the socket closes. Two timeouts: the
+            2 s connection timeout (`POSTGRES_CONNECT_TIMEOUT_MS`) and a
+            3 s DNS backstop (`POSTGRES_DNS_TIMEOUT_MS`, this resolver
+            only). The DNS timeout is longer on purpose: with equal 2 s
+            timers the resolver sometimes finished first (seen in every
+            stalled lookup of the first isolated run), so a pending
+            lookup was not reliably cancelled; now pg's connection
+            timeout always closes the socket and cancels it. IP
+            addresses and Unix sockets skip DNS. Sanitized log lines
+            (no host or address) record each lookup's start and a
+            cancellation before it finished, numbered per connection.
+            TLS certificate checking is unaffected when TLS is enabled
+            (the API does not enable TLS yet; tested with an explicit TLS
+            configuration). Tests: unit tests (fake DNS, pg's `stream` usage
+            pinned, pool timeout and end, child-process exit checks with
+            an uncancelled-query control), a gated integration test
+            through the real pool, and a gated TLS integration test
+            against a throwaway TLS PostgreSQL with a per-run CA
+            (verify-full, direct negotiation, wrong host name, IP
+            address, unknown CA, parity with pg's own socket). CI adds
+            the TLS test and a shutdown check with PostgreSQL stopped:
+            it requires the system resolver to still be waiting after
+            4 s, sends `/ready` straight to the API, waits for that
+            connection's "lookup started" line before SIGTERM, requires
+            lookup start < SIGTERM < that lookup's cancellation <=
+            "shutdown complete", and requires the container to exit
+            within 1 s of "shutdown complete". Verified locally: format,
+            lint, typecheck, unit tests, build, and the full CI smoke
+            step in an isolated Compose project (own name, volumes,
+            network, remapped loopback ports, throwaway secrets): lookup
+            started 383 ms before SIGTERM, cancelled 1613 ms after it,
+            container exit 27 ms after "shutdown complete". A local-only
+            control in the same environment: the old pool configuration
+            exited 1870 ms after `process.exit(0)`, the new one 12 ms.
+            Not yet run on GitHub Actions.
 -   [ ] 1b. Public GitHub App integration and authenticated public-repo
         access spike
 -   [ ] 1c. Authentication: Google + GitHub sign-in, server-side

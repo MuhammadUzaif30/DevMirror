@@ -1,3 +1,12 @@
+// PostgreSQL: how long a new connection may take (DNS, TCP, TLS and
+// authentication together) before pg gives up. When it fires, pg closes the
+// socket and a DNS lookup still pending is cancelled, so no lookup outlives it.
+export const POSTGRES_CONNECT_TIMEOUT_MS = 2_000;
+// PostgreSQL DNS (CancellableDnsSocket only): the resolver's own query
+// timeout, a backstop. Deliberately longer than the connection timeout, so a
+// stalled lookup is always ended by pg's connection timeout (and cancelled),
+// never by a race between two equal timers.
+export const POSTGRES_DNS_TIMEOUT_MS = 3_000;
 export const POSTGRES_READINESS_QUERY_TIMEOUT_MS = 2_000;
 export const HTTP_READINESS_TIMEOUT_MS = 2_500;
 
