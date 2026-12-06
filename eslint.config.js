@@ -17,7 +17,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ["apps/api/**/*.{ts,tsx}", "apps/web/vite.config.ts"],
+    files: ["apps/api/**/*.{ts,tsx}", "apps/web/vite.config.ts", "scripts/**/*.mjs"],
     languageOptions: {
       globals: globals.node,
     },

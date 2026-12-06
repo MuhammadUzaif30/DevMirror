@@ -49,29 +49,93 @@ jobs:
       - name: Build applications
         run: npm run build
 
-      - name: Validate Compose configuration
-        run: docker compose config --quiet
+      - name: Create external PostgreSQL password file
+        run: |
+          set -euo pipefail
+          secret_dir="$(mktemp -d "$RUNNER_TEMP/devmirror-postgres-secret.XXXXXX")"
+          chmod 700 "$secret_dir"
+          secret_file="$secret_dir/postgres_password"
+          umask 077
+          openssl rand -hex 32 > "$secret_file"
+          chmod 644 "$secret_file"
+          {
+            echo "DEVMIRROR_POSTGRES_PASSWORD_FILE=$secret_file"
+            echo "DEVMIRROR_POSTGRES_SECRET_DIR=$secret_dir"
+          } >> "$GITHUB_ENV"
 
-      - name: Smoke test frontend API proxy
+      - name: Validate Compose configuration
+        run: node scripts/dev-compose.mjs config --quiet
+
+      - name: Smoke test frontend proxy, PostgreSQL readiness, recovery, and volume
         run: |
           set -euo pipefail
           cleanup() {
             local exit_code=$?
             trap - EXIT
-            docker compose --project-name devmirror-ci down --remove-orphans --volumes || {
+            node scripts/dev-compose.mjs --project-name devmirror-ci down --remove-orphans --volumes || {
               echo "Compose cleanup failed" >&2
               if [ "$exit_code" -eq 0 ]; then exit_code=1; fi
             }
             exit "$exit_code"
           }
           trap cleanup EXIT
-          docker compose --project-name devmirror-ci up --build --detach --wait --wait-timeout 120
-          response="$(curl --fail --silent --show-error http://127.0.0.1:5173/api/v1/health)"
-          test "$response" = '{"status":"ok","service":"api"}'
+
+          compose=(node scripts/dev-compose.mjs --project-name devmirror-ci)
+          "${compose[@]}" up --build --detach --wait --wait-timeout 180
+
+          health_response="$(curl --fail --silent --show-error http://127.0.0.1:5173/api/v1/health)"
+          test "$health_response" = '{"status":"ok","service":"api"}'
+
+          ready_response="$(curl --fail --silent --show-error http://127.0.0.1:5173/api/v1/ready)"
+          test "$ready_response" = '{"status":"ok","service":"api","dependencies":{"postgres":"ok"}}'
+
+          "${compose[@]}" exec -T -e DEVMIRROR_RUN_POSTGRES_INTEGRATION=1 api npm test -- apps/api/tests/postgres.integration.test.ts
+
+          "${compose[@]}" exec -T postgres psql -U devmirror -d devmirror -v ON_ERROR_STOP=1 -c "CREATE TABLE IF NOT EXISTS phase1a2a_volume_probe (id integer PRIMARY KEY, marker text NOT NULL); INSERT INTO phase1a2a_volume_probe (id, marker) VALUES (1, 'persisted') ON CONFLICT (id) DO UPDATE SET marker = EXCLUDED.marker;"
+
+          "${compose[@]}" stop postgres
+
+          readiness_status="$(curl --silent --show-error --output "$RUNNER_TEMP/devmirror-readiness.json" --write-out "%{http_code}" http://127.0.0.1:5173/api/v1/ready)"
+          test "$readiness_status" = "503"
+          readiness_body="$(cat "$RUNNER_TEMP/devmirror-readiness.json")"
+          test "$readiness_body" = '{"status":"unavailable","service":"api","dependencies":{"postgres":"unavailable"}}'
+          liveness_status="$(curl --silent --show-error --output /dev/null --write-out "%{http_code}" http://127.0.0.1:5173/api/v1/health)"
+          test "$liveness_status" = "200"
+
+          "${compose[@]}" up --detach --force-recreate --wait --wait-timeout 120 postgres
+          persisted_marker="$("${compose[@]}" exec -T postgres psql -U devmirror -d devmirror -v ON_ERROR_STOP=1 -tA -c "SELECT marker FROM phase1a2a_volume_probe WHERE id = 1;")"
+          test "$persisted_marker" = "persisted"
+
+          ready_after_recovery="$(curl --fail --silent --show-error http://127.0.0.1:5173/api/v1/ready)"
+          test "$ready_after_recovery" = '{"status":"ok","service":"api","dependencies":{"postgres":"ok"}}'
+
+          # Graceful shutdown: SIGTERM must reach the API's own handler, which
+          # drains, closes the pool, and exits 0 before Docker's 10s SIGKILL.
+          api_container="$("${compose[@]}" ps --quiet api)"
+          test -n "$api_container"
+          stop_started_ms="$(date +%s%3N)"
+          "${compose[@]}" stop --timeout 10 api
+          stop_elapsed_ms="$(( $(date +%s%3N) - stop_started_ms ))"
+          echo "API stop took ${stop_elapsed_ms} ms"
+          test "$stop_elapsed_ms" -lt 10000
+          api_exit_code="$(docker inspect --format '{{.State.ExitCode}}' "$api_container")"
+          test "$api_exit_code" = "0"
+          api_logs="$("${compose[@]}" logs --no-color api)"
+          grep -F "DevMirror API received SIGTERM; shutting down." <<< "$api_logs"
+          grep -F "DevMirror API shutdown complete." <<< "$api_logs"
 
       - name: Clean up integration services
         if: always()
-        run: docker compose --project-name devmirror-ci down --remove-orphans --volumes
+        run: node scripts/dev-compose.mjs --project-name devmirror-ci down --remove-orphans --volumes
+
+      - name: Remove external PostgreSQL password file
+        if: always()
+        run: |
+          set -euo pipefail
+          if [[ -n "${DEVMIRROR_POSTGRES_SECRET_DIR:-}" && "${DEVMIRROR_POSTGRES_SECRET_DIR}" == "$RUNNER_TEMP"/devmirror-postgres-secret.* ]]; then
+            rm -f -- "$DEVMIRROR_POSTGRES_PASSWORD_FILE"
+            rmdir -- "$DEVMIRROR_POSTGRES_SECRET_DIR"
+          fi
 
       - name: Build API production image
         run: docker build --target prod -f apps/api/Dockerfile -t devmirror-api:ci .

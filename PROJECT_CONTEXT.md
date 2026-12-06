@@ -1,8 +1,11 @@
 # DevMirror — Project Context and System Design
 
 - **Status:** Implementation is in progress. Phase 1a.1 (project
-  scaffolding) is complete; remaining Phase 1a foundation work is
-  pending. (Update this line and Section 21 as slices are completed.)
+  scaffolding) and Phase 1a.2a (PostgreSQL service and API readiness)
+  are complete; Phase 1a.2b (migrations) is pending and not started,
+  and the remaining Phase 1a foundation work is pending. Phase 1a as a
+  whole is not complete. (Update this line and Section 21 as slices are
+  completed.)
 - **Document precedence:** This file is the source of truth for product
   scope and architecture. `AGENTS.md` holds the working rules. If the two
   conflict, follow the stricter security rule and ask the owner before
@@ -82,8 +85,9 @@ Do not build six independent analyzers.
     disclosure and user consent.
 -   Do not assume zero operating cost. Present AWS service options and
     estimated costs and obtain owner approval before provisioning.
--   Phase 1a.1 project scaffolding is complete. Do not silently change
-    product decisions or begin large implementation without approval.
+-   Phase 1a.1 project scaffolding and Phase 1a.2a PostgreSQL service and
+    API readiness are complete. Do not silently change product decisions
+    or begin large implementation without approval.
 
 ## 4. Technical architecture
 
@@ -352,6 +356,8 @@ devmirror/
 │           └── jobs/       # BullMQ job processors
 ├── packages/
 │   └── shared/             # shared TypeScript types (API contracts)
+├── scripts/                # development tooling: Compose wrapper and
+│                           # host-side Compose preflight (not a package)
 ├── fixtures/               # small test repositories, analyzed as data only
 └── docs/                   # setup, architecture, security notes
 ```
@@ -363,6 +369,12 @@ devmirror/
 - Shared validation schemas (for example Zod) are added to
   `packages/shared` only after the dependency is approved.
 - Files under `fixtures/` are never executed or installed.
+- `scripts/` (added in Phase 1a.2a) holds host-side development tooling
+  only: `dev-compose.mjs` wraps every documented `docker compose`
+  command, and `compose-preflight.mjs` validates the PostgreSQL secret
+  file and Compose inputs before Compose runs. It is not an npm
+  workspace, is not part of the production API image, and must not
+  read or print secret contents.
 
 ## 5. Logical system architecture
 
@@ -1346,6 +1358,56 @@ Update after each completed slice.
 -   [ ] 1a. Foundation: monorepo, TypeScript, Docker Compose, PostgreSQL,
         Redis, health-checked API, basic CI
     -   [x] 1a.1 Project scaffolding: npm workspaces, React + Vite, Express health API, shared types, quality tooling, and frontend/API development containers.
+    -   [x] 1a.2a PostgreSQL service and API readiness (completed
+        2026-12-06; owner-accepted after a successful first local run).
+        -   Implementation: Compose `postgres` service pinned to
+            `postgres:18.7-bookworm` with the named volume
+            `postgres_data` at `/var/lib/postgresql` (the PostgreSQL 18
+            path), `pg_isready` health check, and host port bound to
+            `127.0.0.1:5432` only. API `pg` connection pool (max 5,
+            2 s connect timeout). `GET /api/v1/health` is liveness;
+            `GET /api/v1/ready` runs `SELECT 1` (2 s query timeout,
+            2.5 s overall deadline) and returns 503 with a generic body
+            when PostgreSQL is unavailable. The API health check uses
+            `/ready`, and the API waits for a healthy PostgreSQL.
+        -   Decisions: the database password lives in a host file
+            outside the workspace (default
+            `$HOME/.config/devmirror/postgres_password`) and is mounted
+            as a Compose file secret into `postgres` and `api` only;
+            `DATABASE_URL` must not contain a password and the API reads
+            `DATABASE_PASSWORD_FILE`. All documented Compose commands
+            run through `node scripts/dev-compose.mjs`. Restart policy
+            `on-failure:3` on every service (bounded, so crash loops stay
+            visible). The API dev image starts `tsx watch` directly, not
+            through npm, so SIGTERM reaches the application. Migrations,
+            Redis, BullMQ and the worker are out of scope for 1a.2a.
+        -   Security measures: host-side preflight rejects a secret file
+            that is relative, missing, not a regular file, hard-linked,
+            or inside the workspace (including through symlinks); it
+            requires `.gitignore` and `.dockerignore` (including nested
+            `**/` forms) to ignore `.env` and `postgres_password`; and it
+            refuses `-f`/`--file`, `--env-file`, `--project-directory`,
+            `COMPOSE_FILE` and `COMPOSE_ENV_FILES`. Running plain
+            `docker compose` bypasses the preflight (documented). The
+            password is never placed in environment variables, logs,
+            images or the frontend container.
+        -   Graceful shutdown: stop accepting connections, drain
+            in-flight requests for up to 5 s, close the pool within 3 s,
+            hard exit at 9 s; Compose `stop_grace_period` is 10 s.
+        -   Verification: format check, lint, typecheck, unit tests
+            (56 passed, 1 integration test skipped outside Compose) and
+            build pass. Live Compose runs (isolated `devmirror-verify`
+            project): readiness 200; PostgreSQL stopped gives readiness
+            503 while liveness stays 200; recovery to 200; data survives
+            database container recreation; no secret in the frontend
+            container; in-container integration test passed; API stop
+            exits 0 in 439 ms idle and 5,256 ms with a stalled request.
+            The CI smoke script, including the new graceful-shutdown
+            check, passed when run locally; it has not yet run on GitHub
+            Actions. Owner's first Ubuntu WSL install: all three
+            containers healthy, `/health` and `/ready` returned 200, and
+            the frontend reported the API as OK.
+    -   [ ] 1a.2b Migrations: pending, not started.
 -   [ ] 1b. Public GitHub App integration and authenticated public-repo
         access spike
 -   [ ] 1c. Authentication: Google + GitHub sign-in, server-side

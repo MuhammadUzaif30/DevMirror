@@ -1,15 +1,49 @@
 services:
+  postgres:
+    restart: "on-failure:3"
+    image: postgres:18.7-bookworm
+    init: true
+    environment:
+      POSTGRES_DB: devmirror
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      POSTGRES_USER: devmirror
+    ports:
+      - "127.0.0.1:5432:5432"
+    secrets:
+      - postgres_password
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    mem_limit: 512m
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+
   api:
+    restart: "on-failure:3"
+    # Must exceed the API's internal shutdown deadline (9s, apps/api/src/config/timeouts.ts).
+    stop_grace_period: 10s
     build:
       context: .
       dockerfile: apps/api/Dockerfile
       target: dev
     init: true
+    depends_on:
+      postgres:
+        condition: service_healthy
     environment:
       API_PORT: "4000"
+      DATABASE_URL: postgresql://devmirror@postgres:5432/devmirror
+      DATABASE_PASSWORD_FILE: /run/secrets/postgres_password
       NODE_ENV: development
     ports:
       - "127.0.0.1:4000:4000"
+    secrets:
+      - postgres_password
     volumes:
       - .:/workspace
       - api_node_modules:/workspace/node_modules
@@ -19,13 +53,14 @@ services:
         - CMD
         - node
         - -e
-        - "fetch('http://127.0.0.1:4000/api/v1/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+        - "fetch('http://127.0.0.1:4000/api/v1/ready').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
       interval: 10s
       timeout: 3s
       retries: 6
       start_period: 20s
 
   frontend:
+    restart: "on-failure:3"
     build:
       context: .
       dockerfile: apps/web/Dockerfile
@@ -57,3 +92,8 @@ services:
 volumes:
   api_node_modules:
   web_node_modules:
+  postgres_data:
+
+secrets:
+  postgres_password:
+    file: "${DEVMIRROR_POSTGRES_PASSWORD_FILE:?Set DEVMIRROR_POSTGRES_PASSWORD_FILE to an absolute path outside the repository}"

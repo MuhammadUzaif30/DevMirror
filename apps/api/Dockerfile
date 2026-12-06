@@ -15,7 +15,7 @@ USER node
 FROM dependencies AS dev
 ENV NODE_ENV=development
 EXPOSE 4000
-CMD ["npm", "run", "dev", "--workspace=@devmirror/api"]
+CMD ["/workspace/node_modules/.bin/tsx", "watch", "--tsconfig", "apps/api/tsconfig.json", "apps/api/src/server.ts"]
 
 FROM dependencies AS build
 RUN npm run build --workspace=@devmirror/api

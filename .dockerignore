@@ -7,11 +7,16 @@ node_modules
 **/.vite
 .env
 .env.*
+**/.env
+**/.env.*
 !.env.example
+!**/.env.example
 *.pem
 *.key
 *.p12
 .secrets
+postgres_password
+**/postgres_password
 secrets
 tmp
 *.log
