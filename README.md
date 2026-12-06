@@ -104,21 +104,30 @@ node scripts/dev-compose.mjs build
 
 ### Refresh dependency volumes after dependency changes
 
-The API and frontend containers keep their installed packages in the named volumes `devmirror_api_node_modules` and `devmirror_web_node_modules`. Docker fills a named volume from the image only when the volume is empty, so after `package.json` or `package-lock.json` changes (for example, when this slice added `pg`), an existing volume keeps the old packages even after `up --build`. The API then fails with an error such as `Cannot find package 'pg'`.
+The project uses four named volumes across two categories:
 
-Refresh only those two dependency volumes:
+| Volume                           | Contents                                                                              | Safe to remove?                                    |
+| -------------------------------- | ------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| `devmirror_api_node_modules`     | npm packages for the API container                                                    | Yes. Refilled from the rebuilt image               |
+| `devmirror_web_node_modules`     | npm packages for the frontend container                                               | Yes. Refilled from the rebuilt image               |
+| `devmirror_web_app_node_modules` | the frontend workspace's nested packages plus Vite's caches (`apps/web/node_modules`) | Yes. Refilled from the rebuilt image               |
+| `devmirror_postgres_data`        | **the local PostgreSQL database**                                                     | **No**, unless you intend to delete all local data |
+
+Docker fills a named volume from the image only when the volume is empty, so after `package.json` or `package-lock.json` changes (for example, when this slice added `pg`), an existing dependency volume keeps the old packages even after `up --build`. The API then fails with an error such as `Cannot find package 'pg'`.
+
+Refresh only the three dependency volumes:
 
 ```sh
 node scripts/dev-compose.mjs down
-docker volume rm devmirror_api_node_modules devmirror_web_node_modules
+docker volume rm devmirror_api_node_modules devmirror_web_node_modules devmirror_web_app_node_modules
 node scripts/dev-compose.mjs up --build
 ```
 
-These two volumes contain only installed npm packages, which are reinstalled from the rebuilt images. Removing them **does not remove PostgreSQL data**: the database lives in the separate `devmirror_postgres_data` volume, which this command leaves alone.
+These three volumes contain only installed npm packages and Vite caches, which are recreated from the rebuilt images. Removing them **does not remove PostgreSQL data**: the database lives in the separate `devmirror_postgres_data` volume, which this command leaves alone. (`docker volume rm` reports an error for a volume that does not exist yet; that is harmless.)
 
 This is different from `node scripts/dev-compose.mjs down --volumes`, which removes **every** volume of the project, including `devmirror_postgres_data`, and therefore deletes the local database. Use `down --volumes` only when you intend to reset the database.
 
-The volume names above assume the default Compose project name `devmirror` (the repository folder name). With `--project-name <name>`, the volumes are named `<name>_api_node_modules`, `<name>_web_node_modules`, and `<name>_postgres_data`.
+The volume names above assume the default Compose project name `devmirror` (the repository folder name). With `--project-name <name>`, the volumes are named `<name>_api_node_modules`, `<name>_web_node_modules`, `<name>_web_app_node_modules`, and `<name>_postgres_data`.
 
 ### Restart policy
 

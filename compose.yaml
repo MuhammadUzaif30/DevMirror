@@ -77,6 +77,10 @@ services:
     volumes:
       - .:/workspace
       - web_node_modules:/workspace/node_modules
+      # Vite writes its bundled config and dependency cache into the nearest
+      # node_modules (apps/web/node_modules). Keep that inside a volume owned by
+      # the container user, so it does not depend on who owns the host checkout.
+      - web_app_node_modules:/workspace/apps/web/node_modules
     mem_limit: 384m
     healthcheck:
       test:
@@ -92,6 +96,7 @@ services:
 volumes:
   api_node_modules:
   web_node_modules:
+  web_app_node_modules:
   postgres_data:
 
 secrets:

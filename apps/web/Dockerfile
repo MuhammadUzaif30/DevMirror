@@ -9,6 +9,7 @@ COPY apps/web/package.json apps/web/package.json
 COPY packages/shared/package.json packages/shared/package.json
 RUN npm ci
 COPY . .
+RUN mkdir -p apps/web/node_modules
 RUN chown -R node:node /workspace
 USER node
 

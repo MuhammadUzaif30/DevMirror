@@ -72,6 +72,23 @@ jobs:
           cleanup() {
             local exit_code=$?
             trap - EXIT
+            if [ "$exit_code" -ne 0 ]; then
+              # Print diagnostics before the containers are removed. Every
+              # command is allowed to fail so the original exit code is kept.
+              # Only status, health-check results and service output are
+              # printed; the database password is never in any of them.
+              echo "::group::Compose diagnostics (smoke test failed with exit code ${exit_code})"
+              node scripts/dev-compose.mjs --project-name devmirror-ci ps --all || true
+              for service in postgres api frontend; do
+                container_id="$(node scripts/dev-compose.mjs --project-name devmirror-ci ps --all --quiet "$service" 2>/dev/null || true)"
+                if [ -n "$container_id" ]; then
+                  echo "--- ${service}: state and health-check results"
+                  docker inspect --format '{{json .State}}' "$container_id" || true
+                fi
+              done
+              node scripts/dev-compose.mjs --project-name devmirror-ci logs --no-color --timestamps --tail 200 || true
+              echo "::endgroup::"
+            fi
             node scripts/dev-compose.mjs --project-name devmirror-ci down --remove-orphans --volumes || {
               echo "Compose cleanup failed" >&2
               if [ "$exit_code" -eq 0 ]; then exit_code=1; fi
