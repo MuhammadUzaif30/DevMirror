@@ -106,7 +106,17 @@ jobs:
           ready_response="$(curl --fail --silent --show-error http://127.0.0.1:5173/api/v1/ready)"
           test "$ready_response" = '{"status":"ok","service":"api","dependencies":{"postgres":"ok"}}'
 
-          "${compose[@]}" exec -T -e DEVMIRROR_RUN_POSTGRES_INTEGRATION=1 api npm test -- apps/api/tests/postgres.integration.test.ts
+          # Migrations are a one-off command, never run by the API on start.
+          # On the fresh database the check must fail, then pass after migrating.
+          if "${compose[@]}" run --rm api npm run migrate:check; then
+            echo "migrate:check unexpectedly passed on a fresh database" >&2
+            exit 1
+          fi
+          "${compose[@]}" run --rm api npm run migrate
+          "${compose[@]}" run --rm api npm run migrate:status
+          "${compose[@]}" run --rm api npm run migrate:check
+
+          "${compose[@]}" exec -T -e DEVMIRROR_RUN_POSTGRES_INTEGRATION=1 api npm test -- apps/api/tests/postgres.integration.test.ts apps/api/tests/migrations.integration.test.ts
 
           "${compose[@]}" exec -T postgres psql -U devmirror -d devmirror -v ON_ERROR_STOP=1 -c "CREATE TABLE IF NOT EXISTS phase1a2a_volume_probe (id integer PRIMARY KEY, marker text NOT NULL); INSERT INTO phase1a2a_volume_probe (id, marker) VALUES (1, 'persisted') ON CONFLICT (id) DO UPDATE SET marker = EXCLUDED.marker;"
 
@@ -122,6 +132,8 @@ jobs:
           "${compose[@]}" up --detach --force-recreate --wait --wait-timeout 120 postgres
           persisted_marker="$("${compose[@]}" exec -T postgres psql -U devmirror -d devmirror -v ON_ERROR_STOP=1 -tA -c "SELECT marker FROM phase1a2a_volume_probe WHERE id = 1;")"
           test "$persisted_marker" = "persisted"
+          # The migration history survives on the volume as well.
+          "${compose[@]}" run --rm api npm run migrate:check
 
           ready_after_recovery="$(curl --fail --silent --show-error http://127.0.0.1:5173/api/v1/ready)"
           test "$ready_after_recovery" = '{"status":"ok","service":"api","dependencies":{"postgres":"ok"}}'
@@ -156,6 +168,26 @@ jobs:
 
       - name: Build API production image
         run: docker build --target prod -f apps/api/Dockerfile -t devmirror-api:ci .
+
+      - name: Verify migration runner in API production image
+        run: |
+          set -euo pipefail
+          docker run --rm --network none --entrypoint node devmirror-api:ci --input-type=module -e "
+            import { existsSync, statSync } from 'node:fs';
+            import { resolveMigrationsDir } from '/workspace/apps/api/dist/db/migrate.js';
+            const runner = '/workspace/apps/api/dist/db/migrate-cli.js';
+            const directory = resolveMigrationsDir();
+            if (!existsSync(runner)) throw new Error('missing ' + runner);
+            if (directory !== '/workspace/apps/api/dist/db/migrations') throw new Error('unexpected directory ' + directory);
+            if (!statSync(directory).isDirectory()) throw new Error('missing ' + directory);
+            console.log('Migration runner and directory found:', runner, directory);
+          "
+          # Without arguments the compiled CLI must load and print its usage (exit code 2).
+          set +e
+          docker run --rm --network none devmirror-api:ci node apps/api/dist/db/migrate-cli.js
+          usage_exit_code=$?
+          set -e
+          test "$usage_exit_code" = "2"
 
       - name: Build frontend static artifact
         run: docker build --target prod -f apps/web/Dockerfile -t devmirror-web:ci .

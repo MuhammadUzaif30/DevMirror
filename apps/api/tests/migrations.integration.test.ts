@@ -1,0 +1,252 @@
+import { randomBytes } from "node:crypto";
+import { fileURLToPath } from "node:url";
+import { PG_MIGRATE_LOCK_ID } from "node-pg-migrate";
+import { Client, type ClientConfig } from "pg";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { loadDatabaseConfig } from "../src/config/database.js";
+import {
+  migrationCheckProblems,
+  readMigrationStatus,
+  resolveMigrationsDir,
+  runMigrateCommand,
+  runMigrations,
+  toClientConfig,
+} from "../src/db/migrate.js";
+
+// Every test runs against its own temporary database. The configured database
+// (devmirror) is used only as the maintenance connection that creates and
+// drops those temporary databases; nothing is ever migrated or dropped in it.
+const shouldRun = process.env.DEVMIRROR_RUN_POSTGRES_INTEGRATION === "1";
+
+const TEMP_DATABASE_PATTERN = /^devmirror_migtest_[0-9a-f]{16}$/;
+const fixtures = (name: string) =>
+  fileURLToPath(new URL(`./fixtures/migrations/${name}/`, import.meta.url));
+
+function assertTemporaryDatabaseName(name: string, adminDatabase: string): void {
+  if (!TEMP_DATABASE_PATTERN.test(name) || name === adminDatabase) {
+    throw new Error(`Refusing to use "${name}" as a temporary migration test database.`);
+  }
+}
+
+describe.skipIf(!shouldRun)("PostgreSQL migrations integration", () => {
+  let baseConfig: ClientConfig;
+  let adminDatabase: string;
+  let admin: Client;
+  const created = new Set<string>();
+
+  async function dropTemporaryDatabase(name: string): Promise<void> {
+    assertTemporaryDatabaseName(name, adminDatabase);
+    // The name is validated against a strict pattern above, so quoting it as
+    // an identifier is safe. FORCE ends any leftover session from a failed test.
+    await admin.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
+    created.delete(name);
+  }
+
+  async function createTemporaryDatabase(): Promise<ClientConfig> {
+    const name = `devmirror_migtest_${randomBytes(8).toString("hex")}`;
+    assertTemporaryDatabaseName(name, adminDatabase);
+
+    // Record the name before creating it, so cleanup runs even if a later
+    // verification step throws.
+    created.add(name);
+    await admin.query(`CREATE DATABASE "${name}"`);
+
+    const exists = await admin.query("SELECT 1 FROM pg_database WHERE datname = $1", [name]);
+
+    if (exists.rowCount !== 1) {
+      throw new Error("The temporary database could not be verified after creation.");
+    }
+
+    const target: ClientConfig = { ...baseConfig, database: name };
+    const probe = new Client(target);
+    await probe.connect();
+
+    try {
+      const identity = await probe.query<{ name: string }>("SELECT current_database() AS name");
+
+      if (identity.rows[0]?.name !== name) {
+        throw new Error("Connected to an unexpected database; refusing to run migrations.");
+      }
+    } finally {
+      await probe.end();
+    }
+
+    return target;
+  }
+
+  async function query<T extends object>(target: ClientConfig, sql: string): Promise<T[]> {
+    const client = new Client(target);
+    await client.connect();
+
+    try {
+      return (await client.query<T>(sql)).rows;
+    } finally {
+      await client.end();
+    }
+  }
+
+  async function tables(target: ClientConfig): Promise<string[]> {
+    const rows = await query<{ table_name: string }>(
+      target,
+      "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name LIKE 'migtest_%' ORDER BY table_name",
+    );
+
+    return rows.map((row) => row.table_name);
+  }
+
+  async function recordedNames(target: ClientConfig): Promise<string[]> {
+    const rows = await query<{ name: string }>(
+      target,
+      "SELECT name FROM public.pgmigrations ORDER BY run_on, id",
+    );
+
+    return rows.map((row) => row.name);
+  }
+
+  beforeAll(async () => {
+    const config = loadDatabaseConfig();
+    baseConfig = toClientConfig(config);
+    adminDatabase = config.database;
+    admin = new Client(baseConfig);
+    await admin.connect();
+  });
+
+  afterEach(async () => {
+    for (const name of [...created]) {
+      await dropTemporaryDatabase(name);
+    }
+  });
+
+  afterAll(async () => {
+    try {
+      for (const name of [...created]) {
+        await dropTemporaryDatabase(name);
+      }
+    } finally {
+      await admin?.end();
+    }
+  });
+
+  it("refuses unsafe temporary database names", () => {
+    expect(() => assertTemporaryDatabaseName("devmirror", "devmirror")).toThrow(/Refusing/);
+    expect(() => assertTemporaryDatabaseName('devmirror_migtest_x"; DROP', "devmirror")).toThrow(
+      /Refusing/,
+    );
+  });
+
+  it("applies pending migrations once and reports status", async () => {
+    const target = await createTemporaryDatabase();
+    const directory = fixtures("valid");
+
+    const before = await readMigrationStatus(target, directory);
+    expect(before).toMatchObject({
+      tablePresent: false,
+      pending: ["1700000000001_create_alpha", "1700000000002_create_beta"],
+    });
+
+    expect(await runMigrations({ clientConfig: target, direction: "up", directory })).toEqual([
+      "1700000000001_create_alpha",
+      "1700000000002_create_beta",
+    ]);
+    expect(await tables(target)).toEqual(["migtest_alpha", "migtest_beta"]);
+    expect(await recordedNames(target)).toEqual([
+      "1700000000001_create_alpha",
+      "1700000000002_create_beta",
+    ]);
+
+    // Applying again is a no-op.
+    expect(await runMigrations({ clientConfig: target, direction: "up", directory })).toEqual([]);
+    expect(migrationCheckProblems(await readMigrationStatus(target, directory))).toEqual([]);
+  });
+
+  it("rolls back one migration at a time and reapplies", async () => {
+    const target = await createTemporaryDatabase();
+    const directory = fixtures("valid");
+    await runMigrations({ clientConfig: target, direction: "up", directory });
+
+    expect(await runMigrations({ clientConfig: target, direction: "down", directory })).toEqual([
+      "1700000000002_create_beta",
+    ]);
+    expect(await tables(target)).toEqual(["migtest_alpha"]);
+    expect(await recordedNames(target)).toEqual(["1700000000001_create_alpha"]);
+    expect((await readMigrationStatus(target, directory)).pending).toEqual([
+      "1700000000002_create_beta",
+    ]);
+
+    expect(await runMigrations({ clientConfig: target, direction: "up", directory })).toEqual([
+      "1700000000002_create_beta",
+    ]);
+    expect(await tables(target)).toEqual(["migtest_alpha", "migtest_beta"]);
+
+    await runMigrations({ clientConfig: target, direction: "down", directory });
+    await runMigrations({ clientConfig: target, direction: "down", directory });
+    expect(await tables(target)).toEqual([]);
+    expect(await recordedNames(target)).toEqual([]);
+  });
+
+  it("rolls back every pending migration when one of them fails", async () => {
+    const target = await createTemporaryDatabase();
+    const directory = fixtures("failing");
+
+    await expect(
+      runMigrations({ clientConfig: target, direction: "up", directory }),
+    ).rejects.toThrow();
+
+    expect(await tables(target)).toEqual([]);
+    expect(await recordedNames(target)).toEqual([]);
+    expect((await readMigrationStatus(target, directory)).pending).toHaveLength(2);
+  });
+
+  it("fails fast instead of running concurrently with another migration", async () => {
+    const target = await createTemporaryDatabase();
+    const directory = fixtures("valid");
+    const holder = new Client(target);
+    await holder.connect();
+
+    try {
+      await holder.query("SELECT pg_advisory_lock($1)", [PG_MIGRATE_LOCK_ID]);
+
+      await expect(
+        runMigrations({ clientConfig: target, direction: "up", directory }),
+      ).rejects.toThrow(/Another migration is already running/);
+      expect(await tables(target)).toEqual([]);
+    } finally {
+      await holder.end();
+    }
+  });
+
+  it("the repository's own migrations apply, roll back completely, and reapply", async () => {
+    const target = await createTemporaryDatabase();
+    const directory = resolveMigrationsDir();
+
+    await runMigrations({ clientConfig: target, direction: "up", directory });
+    const applied = (await readMigrationStatus(target, directory)).applied.length;
+
+    for (let index = 0; index < applied; index += 1) {
+      await runMigrations({ clientConfig: target, direction: "down", directory });
+    }
+
+    expect((await readMigrationStatus(target, directory)).applied).toEqual([]);
+
+    await runMigrations({ clientConfig: target, direction: "up", directory });
+    expect(migrationCheckProblems(await readMigrationStatus(target, directory))).toEqual([]);
+  });
+
+  it("the command reports a fresh database as not up to date until migrated", async () => {
+    const target = await createTemporaryDatabase();
+    const baseDatabaseConfig = loadDatabaseConfig();
+    const silent = { out: () => undefined, err: () => undefined };
+    const deps = {
+      ...silent,
+      loadConfig: () => ({ ...baseDatabaseConfig, database: String(target.database) }),
+      directory: fixtures("valid"),
+    };
+
+    expect(await runMigrateCommand(["status"], deps)).toBe(0);
+    expect(await runMigrateCommand(["status", "--check"], deps)).toBe(1);
+    expect(await runMigrateCommand(["up"], deps)).toBe(0);
+    expect(await runMigrateCommand(["status", "--check"], deps)).toBe(0);
+    expect(await runMigrateCommand(["down"], deps)).toBe(0);
+    expect(await runMigrateCommand(["status", "--check"], deps)).toBe(1);
+  });
+});

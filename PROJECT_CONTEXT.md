@@ -1,10 +1,10 @@
 # DevMirror — Project Context and System Design
 
 - **Status:** Implementation is in progress. Phase 1a.1 (project
-  scaffolding) and Phase 1a.2a (PostgreSQL service and API readiness)
-  are complete; Phase 1a.2b (migrations) is pending and not started,
-  and the remaining Phase 1a foundation work is pending. Phase 1a as a
-  whole is not complete. (Update this line and Section 21 as slices are
+  scaffolding), Phase 1a.2a (PostgreSQL service and API readiness) and
+  Phase 1a.2b (database migrations) are complete; Phase 1a.2c (Redis)
+  is pending and not started, and the remaining Phase 1a foundation
+  work is pending. Phase 1a as a whole is not complete. (Update this line and Section 21 as slices are
   completed.)
 - **Document precedence:** This file is the source of truth for product
   scope and architecture. `AGENTS.md` holds the working rules. If the two
@@ -85,8 +85,9 @@ Do not build six independent analyzers.
     disclosure and user consent.
 -   Do not assume zero operating cost. Present AWS service options and
     estimated costs and obtain owner approval before provisioning.
--   Phase 1a.1 project scaffolding and Phase 1a.2a PostgreSQL service and
-    API readiness are complete. Do not silently change product decisions
+-   Phase 1a.1 project scaffolding, Phase 1a.2a PostgreSQL service and
+    API readiness, and Phase 1a.2b database migrations are complete.
+    Phase 1a.2c (Redis) is pending. Do not silently change product decisions
     or begin large implementation without approval.
 
 ## 4. Technical architecture
@@ -1407,7 +1408,68 @@ Update after each completed slice.
             Actions. Owner's first Ubuntu WSL install: all three
             containers healthy, `/health` and `/ready` returned 200, and
             the frontend reported the API as OK.
-    -   [ ] 1a.2b Migrations: pending, not started.
+    -   [x] 1a.2b Database migrations (completed 2026-12-06;
+        owner-accepted after isolated verification).
+        -   Scope: migration infrastructure only. No application tables
+            yet; each table is added by the phase whose code uses it.
+        -   Tool: `node-pg-migrate` 9.0.1 (exact pin), a runtime
+            dependency of `@devmirror/api`, used only through its
+            programmatic runner. Its `create` command is used only to
+            generate empty migration files.
+        -   Migrations are plain SQL files in
+            `apps/api/src/db/migrations/` with `-- Up Migration` and
+            `-- Down Migration` sections. The prod Dockerfile stage
+            copies them to `apps/api/dist/db/migrations`, and the runner
+            resolves the directory next to its own module (src in
+            development, dist in production). Only non-hidden `.sql`
+            files are loaded.
+        -   Commands (root and API workspace): `migrate` (apply all
+            pending), `migrate:down` (exactly one), `migrate:status`
+            (informational, exit 0 when status can be read),
+            `migrate:check` (exit 1 if anything is pending, the
+            migrations table is missing, or an applied file is
+            missing), and `migrate:create`. Migrations never run on API
+            start. Locally they run as a one-off
+            `node scripts/dev-compose.mjs run --rm api npm run migrate`.
+            In the production image the command is
+            `node apps/api/dist/db/migrate-cli.js up|down|status [--check]`.
+        -   Decisions: history table `public.pgmigrations`; all pending
+            migrations run in a single transaction; the advisory lock
+            fails fast on a concurrent run; order is checked. Readiness
+            stays connectivity-only and does not check for pending
+            migrations.
+        -   Security: credentials come from the existing
+            `loadDatabaseConfig()` (password file, no password in any
+            URL). The runner receives a connection object, never a
+            connection string. Error output redacts the password as
+            defense in depth.
+        -   Tests: unit tests for argument parsing, runner options,
+            status computation, directory resolution (dev and prod), and
+            redaction. Gated integration tests each use a uniquely named
+            temporary database (`devmirror_migtest_<hex>`): the name is
+            pattern-checked, the database is verified after creation and
+            `current_database()` is confirmed before migrating, and it
+            is always dropped, also after a failed test. The tests
+            cover apply/idempotence, roll back and reapply, a failing
+            migration rolling back the whole batch, advisory-lock
+            fail-fast, and the repository's own migrations round-trip.
+        -   Verification: format check, lint, typecheck, unit tests
+            (86 passed, 8 integration tests skipped outside Compose) and
+            build pass. Isolated Compose run (`devmirror-migverify`, no
+            published ports, throwaway secret):
+            -   `migrate:check` fails on a fresh database and passes
+                after `migrate`
+            -   all 8 PostgreSQL integration tests pass
+            -   no temporary database remains, including after a
+                deliberately failing test
+            -   migration history survives PostgreSQL container
+                recreation
+            -   the production image contains `dist/db/migrate-cli.js`
+                and `dist/db/migrations`, and its compiled CLI ran
+                `status --check`, `up` and `status` against the isolated
+                database
+            The CI changes have not yet run on GitHub Actions.
+    -   [ ] 1a.2c Redis: pending, not started.
 -   [ ] 1b. Public GitHub App integration and authenticated public-repo
         access spike
 -   [ ] 1c. Authentication: Google + GitHub sign-in, server-side

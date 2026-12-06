@@ -2,9 +2,9 @@
 
 DevMirror is a code-intelligence platform for understanding how a GitHub repository is structured and how its parts connect.
 
-## Phase 1a.2a: PostgreSQL readiness
+## Phase 1a.2: PostgreSQL readiness and migrations
 
-This slice adds a local PostgreSQL 18.7 service, a persistent Docker volume, an API connection pool, and a dependency-aware readiness endpoint. The API remains an Express process in the modular monolith; no migrations, Redis, BullMQ, or worker are included yet.
+Phase 1a.2a adds a local PostgreSQL 18.7 service, a persistent Docker volume, an API connection pool, and a dependency-aware readiness endpoint. Phase 1a.2b adds database migration infrastructure ([node-pg-migrate](https://github.com/salsita/node-pg-migrate) with plain SQL files), run only as an explicit one-off command. No application tables exist yet; each table arrives with the feature that uses it. The API remains an Express process in the modular monolith; Redis, BullMQ, and the worker are not included yet.
 
 The database image is pinned to the official Debian Bookworm tag `postgres:18.7-bookworm`. PostgreSQL 18 uses `/var/lib/postgresql` as its volume mount, which is important for data to survive container recreation.
 
@@ -182,6 +182,52 @@ The password is read from the external file at process startup. `DATABASE_URL` c
 
 When Vite runs directly in Ubuntu, its default `/api` proxy target is `http://127.0.0.1:4000`. When Vite runs in Compose, Compose sets the target to `http://api:4000`; the name `api` is resolved on the private Compose network.
 
+## Database migrations
+
+Migrations are plain SQL files in `apps/api/src/db/migrations/`. They **never run automatically**: the API does not migrate on start. Run them as a one-off command after PostgreSQL is up.
+
+With Docker Compose (a temporary API container is started and removed; PostgreSQL must be running or will be started):
+
+```sh
+node scripts/dev-compose.mjs run --rm api npm run migrate         # apply all pending migrations
+node scripts/dev-compose.mjs run --rm api npm run migrate:status  # list applied and pending migrations
+node scripts/dev-compose.mjs run --rm api npm run migrate:check   # exit 1 if anything is pending
+node scripts/dev-compose.mjs run --rm api npm run migrate:down    # roll back exactly one migration
+```
+
+Directly in WSL, export `DATABASE_URL` and `DATABASE_PASSWORD_FILE` as shown above and run `npm run migrate`, `npm run migrate:status`, `npm run migrate:check`, or `npm run migrate:down` from the repository root.
+
+| Command          | Effect                                                                                                         | Exit code                                                                                                               |
+| ---------------- | -------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `migrate`        | Applies every pending migration in **one transaction**: if any migration fails, none of them is applied.       | 0 on success, 1 on failure                                                                                              |
+| `migrate:down`   | Rolls back the most recently applied migration only. There is intentionally no "roll back everything" command. | 0 on success, 1 on failure                                                                                              |
+| `migrate:status` | Prints the applied and pending migrations. Informational only.                                                 | 0 whenever the status could be read, even with pending migrations; 1 if the database is unreachable                     |
+| `migrate:check`  | Same output as `migrate:status`, for scripts and CI.                                                           | 1 if migrations are pending, the migrations table does not exist yet, or an applied migration's file is missing; else 0 |
+
+**`migrate:down` can delete data.** It runs the migration's `Down Migration` section, which typically drops tables or columns together with their contents. Use it only when you intend to undo that change.
+
+The commands read the same credentials as the API (`DATABASE_URL` without a password plus the external `DATABASE_PASSWORD_FILE`); the password is never placed in a URL, argument, or log line. Applied migrations are recorded in the `public.pgmigrations` table. A second migration run started while one is in progress fails immediately instead of running twice.
+
+### Writing a migration
+
+Create a new, timestamped file:
+
+```sh
+npm run migrate:create -- add_example_table
+```
+
+Every migration file must contain both sections. A file without a `Down Migration` section cannot be rolled back:
+
+```sql
+-- Up Migration
+CREATE TABLE example (id uuid PRIMARY KEY);
+
+-- Down Migration
+DROP TABLE example;
+```
+
+Only `.sql` files whose names start with a number are migrations; files starting with `.` (such as `.gitkeep`) and other file types are ignored. Never edit or rename a migration that has already been applied anywhere; add a new migration instead. Migrations must apply in file-name order: a new file that sorts before an already applied one is rejected.
+
 ## API health endpoints
 
 - `/api/v1/health` is liveness: it confirms that the API process can answer requests.
@@ -199,4 +245,4 @@ npm test
 npm run build
 ```
 
-CI additionally starts an isolated Compose project to test PostgreSQL connectivity, readiness failure and recovery, and named-volume persistence. The CI cleanup removes only that project's services and volumes.
+CI additionally starts an isolated Compose project to test PostgreSQL connectivity, migrations (apply, status check, and the migration integration tests), readiness failure and recovery, and named-volume persistence, and checks that the API production image contains the compiled migration runner and its SQL directory. The CI cleanup removes only that project's services and volumes.

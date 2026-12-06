@@ -32,6 +32,9 @@ COPY packages/shared/package.json packages/shared/package.json
 COPY packages/shared/src/index.d.ts packages/shared/src/index.d.ts
 RUN npm ci --omit=dev --workspace=@devmirror/api --workspace=@devmirror/shared --include-workspace-root=false
 COPY --from=build --chown=node:node /workspace/apps/api/dist apps/api/dist
+# tsc does not copy .sql files. The migration runner resolves its directory
+# next to itself, so the SQL migrations must sit at dist/db/migrations.
+COPY --from=build --chown=node:node /workspace/apps/api/src/db/migrations apps/api/dist/db/migrations
 ENV NODE_ENV=production
 USER node
 EXPOSE 4000

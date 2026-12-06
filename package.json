@@ -16,6 +16,11 @@
   "scripts": {
     "dev:web": "npm run dev --workspace=@devmirror/web",
     "dev:api": "npm run dev --workspace=@devmirror/api",
+    "migrate": "npm run migrate --workspace=@devmirror/api",
+    "migrate:down": "npm run migrate:down --workspace=@devmirror/api",
+    "migrate:status": "npm run migrate:status --workspace=@devmirror/api",
+    "migrate:check": "npm run migrate:check --workspace=@devmirror/api",
+    "migrate:create": "npm run migrate:create --workspace=@devmirror/api --",
     "build": "npm run build --workspace=@devmirror/web && npm run build --workspace=@devmirror/api",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "eslint .",
