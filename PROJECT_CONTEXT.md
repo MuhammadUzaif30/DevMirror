@@ -1605,7 +1605,7 @@ Update after each completed slice.
             8020 ms with one system DNS lookup pending, new pool 16 ms,
             container exit 36 ms after "shutdown complete") but has not
             yet completed successfully on GitHub Actions.
-        -   CI shutdown checks (under review; replace `FinishedAt`): per
+        -   CI shutdown checks (verified on GitHub Actions (run 47692151161, main); replace `FinishedAt`): per
             stop, its own SIGTERM and `shutdown complete in <N> ms`
             lines after a log line-count boundary, N < 7 s, exit 0 seen
             by `docker wait` within 7 s, stop < 15 s, all monotonic.

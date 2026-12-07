@@ -207,6 +207,8 @@ jobs:
           wrongpass_output="$("${compose[@]}" exec -T -e REDISCLI_AUTH=wrong-password redis redis-cli --no-auth-warning ping 2>&1 || true)"
           grep -F "WRONGPASS" <<< "$wrongpass_output"
           test "$(redis_cli config get maxmemory-policy | tail -n 1)" = "noeviction"
+          # Docker acceptance criterion 12: AOF persistence is on.
+          test "$(redis_cli config get appendonly | tail -n 1)" = "yes"
           test "$(redis_cli config get protected-mode | tail -n 1)" = "yes"
           # The host port is bound to loopback only.
           test "$("${compose[@]}" port redis 6379)" = "127.0.0.1:6379"
@@ -620,15 +622,6 @@ jobs:
         if: always()
         run: node scripts/dev-compose.mjs --project-name devmirror-ci down --remove-orphans --volumes
 
-      - name: Remove external PostgreSQL and Redis password files
-        if: always()
-        run: |
-          set -euo pipefail
-          if [[ -n "${DEVMIRROR_SECRET_DIR:-}" && "${DEVMIRROR_SECRET_DIR}" == "$RUNNER_TEMP"/devmirror-secrets.* ]]; then
-            rm -f -- "$DEVMIRROR_POSTGRES_PASSWORD_FILE" "${DEVMIRROR_REDIS_PASSWORD_FILE:-}"
-            rmdir -- "$DEVMIRROR_SECRET_DIR"
-          fi
-
       - name: Build API production image
         run: docker build --target prod -f apps/api/Dockerfile -t devmirror-api:ci .
 
@@ -654,3 +647,21 @@ jobs:
 
       - name: Build frontend static artifact
         run: docker build --target prod -f apps/web/Dockerfile -t devmirror-web:ci .
+
+      # Docker acceptance criterion 8. The Compose dev images contain the whole
+      # repository (COPY . .); the production images are what gets deployed.
+      # The password files still exist here, so their contents are searched too.
+      - name: Scan image layers for secrets
+        run: bash scripts/ci/scan-image-secrets.sh devmirror-ci-api devmirror-ci-frontend devmirror-api:ci devmirror-web:ci
+
+      - name: Verify the image secret scan finds planted secrets
+        run: bash tests/ci/scan-image-secrets.test.sh devmirror-api:ci
+
+      - name: Remove external PostgreSQL and Redis password files
+        if: always()
+        run: |
+          set -euo pipefail
+          if [[ -n "${DEVMIRROR_SECRET_DIR:-}" && "${DEVMIRROR_SECRET_DIR}" == "$RUNNER_TEMP"/devmirror-secrets.* ]]; then
+            rm -f -- "$DEVMIRROR_POSTGRES_PASSWORD_FILE" "${DEVMIRROR_REDIS_PASSWORD_FILE:-}"
+            rmdir -- "$DEVMIRROR_SECRET_DIR"
+          fi
