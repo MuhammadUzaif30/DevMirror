@@ -19,6 +19,10 @@ postgres_password
 **/postgres_password
 redis_password
 **/redis_password
+redis_api_password
+**/redis_api_password
+redis_ops_password
+**/redis_ops_password
 secrets
 tmp
 *.log

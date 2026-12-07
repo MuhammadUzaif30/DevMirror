@@ -1404,8 +1404,11 @@ Update after each completed slice.
             container; in-container integration test passed; API stop
             exits 0 in 439 ms idle and 5,256 ms with a stalled request.
             The CI smoke script, including the new graceful-shutdown
-            check, passed when run locally; it has not yet run on GitHub
-            Actions. Owner's first Ubuntu WSL install: all three
+            check, passed when run locally. On GitHub Actions its first
+            run failed in the smoke step (run 47617673496, `d2aadf0`);
+            after the follow-up fix `9f05d7e` (frontend dependencies
+            isolated in Compose) CI passed, including the smoke step
+            (run 47620593157, main). Owner's first Ubuntu WSL install: all three
             containers healthy, `/health` and `/ready` returned 200, and
             the frontend reported the API as OK.
     -   [x] 1a.2b Database migrations (completed 2026-12-06;
@@ -1468,7 +1471,9 @@ Update after each completed slice.
                 and `dist/db/migrations`, and its compiled CLI ran
                 `status --check`, `up` and `status` against the isolated
                 database
-            The CI changes have not yet run on GitHub Actions.
+            The CI changes passed on GitHub Actions, including the
+            smoke step with the migration checks and the production
+            migration-runner check (run 47628002261, `83a945b`, main).
     -   [x] 1a.2c Redis service and API connection (completed
         2026-12-06; owner-accepted after isolated verification).
         -   Scope: the Redis service, the API's Redis client, readiness
@@ -1493,7 +1498,9 @@ Update after each completed slice.
             `REDIS_PASSWORD_FILE`. The preflight applies the PostgreSQL
             secret-file checks to the Redis file and refuses the same
             file for both. The shared secret-file reader lives in
-            `apps/api/src/config/secret-file.ts`.
+            `apps/api/src/config/secret-file.ts`. (Superseded by the
+            per-user Redis access control in 1a.3a: the single
+            `redis_password` and the `default` user are retired.)
         -   Client: `ioredis` 6.1.1 (exact pin). Connects in the
             background (API startup never waits for Redis), no offline
             queue, 2 s connect and command timeouts, reconnects forever
@@ -1531,9 +1538,12 @@ Update after each completed slice.
             an API restart, AOF data surviving container recreation,
             reconnection after Redis's container IP changed, and
             graceful API stops with Redis available and stopped
-            (container exit under 5 s, measured from Docker's
-            `FinishedAt`). The CI changes have not yet run on GitHub
-            Actions.
+            (container exit under 5 s; the original `FinishedAt`
+            measurement was later replaced by monotonic timing, see "CI
+            shutdown checks" below). These CI changes passed on GitHub
+            Actions in their own commit (run 47648973396, `4b1a8cb`,
+            main) and again with the later shutdown checks (run
+            47692151161, main).
         -   PostgreSQL DNS follow-up (implemented): `pg` previously
             resolved its host with the system resolver (getaddrinfo),
             which Node cannot cancel; with PostgreSQL stopped, a pending
@@ -1603,13 +1613,87 @@ Update after each completed slice.
             updated workflow has passed local isolated verification
             (full smoke step in a separate Compose project: old pool
             8020 ms with one system DNS lookup pending, new pool 16 ms,
-            container exit 36 ms after "shutdown complete") but has not
-            yet completed successfully on GitHub Actions.
+            container exit 36 ms after "shutdown complete") and has
+            since passed on GitHub Actions (run 47692151161, main).
         -   CI shutdown checks (verified on GitHub Actions (run 47692151161, main); replace `FinishedAt`): per
             stop, its own SIGTERM and `shutdown complete in <N> ms`
             lines after a log line-count boundary, N < 7 s, exit 0 seen
             by `docker wait` within 7 s, stop < 15 s, all monotonic.
             Scenarios: `tests/ci/graceful-stop.test.sh`.
+    -   [x] 1a.2d CI checks for Docker acceptance criteria 8 and 12
+        (Slice A, PR #2, merged 2026-12-07; CI green on main, run
+        47855163685).
+        -   Criterion 8 (no real secrets in the repository or image
+            layers): `scripts/ci/scan-image-secrets.sh` unpacks every
+            layer of the dev and production images inside a locked-down
+            container and searches file names, the run's password files,
+            private keys, GitHub tokens and AWS key IDs, plus the image
+            configuration and history. A negative control
+            (`tests/ci/scan-image-secrets.test.sh`) plants generated
+            values and requires each to be found. The allowlist
+            (`scripts/ci/image-secret-scan-allowlist.txt`) holds one
+            exact path: GnuTLS's built-in public self-test vectors.
+        -   Criterion 12 (Redis `noeviction` and AOF, verified with
+            `redis-cli CONFIG GET`): CI asserts `maxmemory-policy
+            noeviction` and `appendonly yes`.
+    -   [ ] 1a.3a Redis access-control users (Slice B1, branch
+        `redis-acl`; verified locally, not yet run on GitHub Actions).
+        -   Scope: least-privilege Redis users before any BullMQ code.
+            The rules come from a live, isolated evidence run (B0):
+            MONITOR of the API's connection and of BullMQ 6.7.13 Queue
+            and Worker flows, then the proposed rules loaded and the
+            same flows rerun with zero denials, plus negative checks.
+            Owner-approved (2026-12-07); any change needs approval.
+        -   Rules (`compose.yaml`, written as hashes to the tmpfs ACL
+            file): `default` off (`resetpass`, no keys, `-@all`); `api`
+            with no keys and only `+ping +info +client|setinfo`; `ops`
+            with keys `devmirror:ci:*` and only `+ping +config|get
+            +client|list +get +set +del` (no `acl|*`, no `info`). No
+            user has `+@all`. `HELLO`, `AUTH` and `QUIT` need no rule.
+            The approved `worker` line (keys `devmirror:bull:*`, the
+            Lua commands BullMQ's scripts use) is the baseline for
+            Slice B2 and is not shipped here.
+        -   Secrets: `redis_api_password` (mounted into `redis` and
+            `api`) and `redis_ops_password` (`redis` only), from
+            `DEVMIRROR_REDIS_API_PASSWORD_FILE` and
+            `DEVMIRROR_REDIS_OPS_PASSWORD_FILE`. Redis refuses to start
+            if a password is empty, contains whitespace, or is the same
+            for both users. The preflight validates each file, requires
+            every pair of secret files to differ, requires the new names
+            in `.gitignore` and `.dockerignore`, and refuses the retired
+            `DEVMIRROR_REDIS_PASSWORD_FILE` (exported or in `.env`) with
+            migration guidance. The README documents the owner's
+            migration, every command labelled "Ubuntu (WSL)".
+        -   API: `REDIS_USERNAME` (required, lowercase ACL name,
+            `default` refused) is passed to ioredis with the password
+            from `REDIS_PASSWORD_FILE`. The health check runs as `ops`.
+        -   CI: the ACL file must equal the approved lines with hashes
+            masked inside the container (mode 600, owner `redis`, no
+            plaintext password); live refusals for `SET` as `api`, a
+            write to `devmirror:bull:*` and `ACL LIST` as `ops`, the
+            `default` user and a wrong password (`AUTH failed:
+            WRONGPASS`) and no credentials (`NOAUTH`), each with an
+            anchored error prefix and a positive control (PONG/OK)
+            through the same path; at least one Redis connection comes
+            from the API container and all of them are `user=api`; a
+            running `redis-cli` shows no password in its arguments, its
+            environment or host processes; the gated Redis integration
+            test runs as `api` and checks its denials. Configuration
+            checks run as `ops`.
+        -   Password files: the Redis start script strips trailing line
+            breaks exactly like the API (`/[\r\n]+$/`, so CRLF files
+            work on both sides); `redis-secret-parity.test.ts` runs the
+            start script's block from `compose.yaml` and the API loader
+            on 16 inputs and requires identical results. The image scan
+            ignores a CR at line end in password files; negative-control
+            case 6 covers the ops password file (CRLF and blank line).
+        -   Image secret scan: file names `redis_*_password`, the new
+            secret variables, and the private-key pattern
+            `(\r?\n|(\\r)?\\n)` after the header, which also finds keys
+            written with an escaped newline (JSON, environment strings).
+            New negative-control cases: escaped `\n` and `\r\n` must
+            match; a double-escaped `\\n` and a 39-character body must
+            not.
 -   [ ] 1b. Public GitHub App integration and authenticated public-repo
         access spike
 -   [ ] 1c. Authentication: Google + GitHub sign-in, server-side

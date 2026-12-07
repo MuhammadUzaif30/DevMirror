@@ -33,6 +33,8 @@ export function toRedisOptions(config: RedisConfig) {
     host: config.host,
     port: config.port,
     db: config.db,
+    // ioredis sends HELLO 3 AUTH <username> <password> (or AUTH with both).
+    username: config.username,
     password: config.password,
     connectTimeout: config.connectTimeoutMs,
     commandTimeout: config.commandTimeoutMs,

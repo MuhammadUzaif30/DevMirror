@@ -7,23 +7,30 @@ import { loadRedisConfig, type RedisConfig } from "../src/config/redis.js";
 import { closeRedisClient, createRedisClient, toRedisOptions } from "../src/redis/client.js";
 import { createRedisProbe } from "../src/redis/readiness.js";
 
-// Runs only against a real Redis (the Compose `redis` service), using the
-// same REDIS_URL and REDIS_PASSWORD_FILE as the API. Never runs FLUSHDB or
-// FLUSHALL: it writes only keys under its own random prefix and deletes them.
+// Runs only against a real Redis (the Compose `redis` service), with the same
+// REDIS_URL, REDIS_USERNAME and REDIS_PASSWORD_FILE as the API, so it
+// connects as the least-privilege `api` ACL user. That user has no keys and
+// no write, admin or configuration commands, so this test writes nothing.
+// Redis's own settings (persistence, memory policy, the ACL file) are checked
+// by CI as the `ops` user instead.
 const shouldRun = process.env.DEVMIRROR_RUN_REDIS_INTEGRATION === "1";
 
 type Outcome = { reply: string } | { error: string };
 
 /**
  * Connects once (no reconnects), sends PING, and reports either the reply or
- * the error message. Used to check how Redis treats a given password.
+ * the error message. Used to check how Redis treats given credentials.
  */
-async function pingWith(config: RedisConfig, password: string | undefined): Promise<Outcome> {
+async function pingWith(
+  config: RedisConfig,
+  credentials: { username?: string; password?: string },
+): Promise<Outcome> {
   const options: Partial<ReturnType<typeof toRedisOptions>> = { ...toRedisOptions(config) };
+  delete options.username;
   delete options.password;
   const client = new Redis({
     ...options,
-    ...(password === undefined ? {} : { password }),
+    ...credentials,
     lazyConnect: true,
     retryStrategy: () => null,
   });
@@ -40,10 +47,17 @@ async function pingWith(config: RedisConfig, password: string | undefined): Prom
   }
 }
 
-describe.skipIf(!shouldRun)("Redis integration", () => {
+async function replyOrError(command: Promise<unknown>): Promise<string> {
+  try {
+    return `reply: ${JSON.stringify(await command)}`;
+  } catch (error) {
+    return (error as Error).message;
+  }
+}
+
+describe.skipIf(!shouldRun)("Redis integration (api ACL user)", () => {
   let config: RedisConfig;
   let client: Redis;
-  const keyPrefix = `devmirror:integration-test:${randomBytes(8).toString("hex")}:`;
 
   beforeAll(async () => {
     config = loadRedisConfig();
@@ -61,23 +75,13 @@ describe.skipIf(!shouldRun)("Redis integration", () => {
   });
 
   afterAll(async () => {
-    if (!client) {
-      return;
-    }
-
-    try {
-      // Delete only this run's keys, found by their random prefix.
-      let cursor = "0";
-      do {
-        const [next, keys] = await client.scan(cursor, "MATCH", keyPrefix + "*", "COUNT", 100);
-        cursor = next;
-        if (keys.length > 0) {
-          await client.del(...keys);
-        }
-      } while (cursor !== "0");
-    } finally {
+    if (client) {
       await closeRedisClient(client);
     }
+  });
+
+  it("connects as the api user, not as default", () => {
+    expect(config.username).toBe("api");
   });
 
   it("answers an authenticated PING and reports the API ready", async () => {
@@ -93,57 +97,61 @@ describe.skipIf(!shouldRun)("Redis integration", () => {
     expect(response.body.dependencies.redis).toBe("ok");
   });
 
-  it("rejects a wrong password with WRONGPASS", async () => {
-    const outcome = await pingWith(config, "wrong-" + randomBytes(16).toString("hex"));
+  it("may read INFO (used by the ioredis ready check)", async () => {
+    expect(await client.info("server")).toMatch(/redis_version:/);
+  });
+
+  it.each([
+    ["SET", (redis: Redis) => redis.set("devmirror:integration-test:denied", "x")],
+    ["GET", (redis: Redis) => redis.get("devmirror:ci:anything")],
+    ["DEL", (redis: Redis) => redis.del("devmirror:bull:anything")],
+    ["KEYS", (redis: Redis) => redis.keys("*")],
+    ["SCAN", (redis: Redis) => redis.scan("0")],
+    ["CONFIG GET", (redis: Redis) => redis.config("GET", "maxmemory")],
+    ["ACL LIST", (redis: Redis) => redis.call("ACL", "LIST")],
+    ["CLIENT LIST", (redis: Redis) => redis.client("LIST")],
+    ["EVAL", (redis: Redis) => redis.eval("return 1", 0)],
+    ["PUBLISH", (redis: Redis) => redis.publish("devmirror:channel", "x")],
+  ])("is denied %s with NOPERM", async (_name, run) => {
+    // Every command here is harmless if it were ever allowed (no FLUSH*), so
+    // a misconfigured ACL can never make this test destroy data.
+    expect(await replyOrError(run(client))).toMatch(/^NOPERM /);
+  });
+
+  it("rejects a wrong password for the api user with WRONGPASS", async () => {
+    const outcome = await pingWith(config, {
+      username: config.username,
+      password: "wrong-" + randomBytes(16).toString("hex"),
+    });
 
     expect(outcome).toHaveProperty("error");
     expect((outcome as { error: string }).error).toMatch(/WRONGPASS/);
   });
 
-  it("rejects a connection without a password with NOAUTH", async () => {
-    const outcome = await pingWith(config, undefined);
+  it("rejects a connection without credentials with NOAUTH", async () => {
+    const outcome = await pingWith(config, {});
 
     expect(outcome).toHaveProperty("error");
     expect((outcome as { error: string }).error).toMatch(/NOAUTH/);
   });
 
+  it("rejects the switched-off default user, even with a valid password", async () => {
+    const outcome = await pingWith(config, { username: "default", password: config.password });
+
+    expect(outcome).toHaveProperty("error");
+    expect((outcome as { error: string }).error).toMatch(/WRONGPASS/);
+  });
+
   it("never exposes the real or the wrong password in error output", async () => {
     const wrongPassword = "wrong-" + randomBytes(16).toString("hex");
-    const outcomes = [await pingWith(config, wrongPassword), await pingWith(config, undefined)];
+    const outcomes = [
+      await pingWith(config, { username: config.username, password: wrongPassword }),
+      await pingWith(config, {}),
+      await pingWith(config, { username: "default", password: config.password }),
+    ];
     const output = JSON.stringify(outcomes);
 
     expect(output).not.toContain(config.password);
     expect(output).not.toContain(wrongPassword);
-  });
-
-  it("stores only a hash of the password in its access rules", async () => {
-    const rules = (await client.call("ACL", "LIST")) as string[];
-    const text = rules.join("\n");
-
-    expect(text).toMatch(/^user default on .*#[0-9a-f]{64}/m);
-    expect(text).not.toContain(config.password);
-  });
-
-  it("uses noeviction, AOF with everysec, no RDB snapshots, and a 128 MB limit", async () => {
-    const get = async (name: string) => {
-      const reply = (await client.config("GET", name)) as string[];
-      return reply[1];
-    };
-
-    expect(await get("maxmemory-policy")).toBe("noeviction");
-    expect(await get("maxmemory")).toBe(String(128 * 1024 * 1024));
-    expect(await get("appendonly")).toBe("yes");
-    expect(await get("appendfsync")).toBe("everysec");
-    expect(await get("save")).toBe("");
-    expect(await get("protected-mode")).toBe("yes");
-  });
-
-  it("writes, reads, and deletes its own keys only", async () => {
-    const key = keyPrefix + "round-trip";
-
-    expect(await client.set(key, "value", "EX", 60)).toBe("OK");
-    expect(await client.get(key)).toBe("value");
-    expect(await client.del(key)).toBe(1);
-    expect(await client.exists(key)).toBe(0);
   });
 });

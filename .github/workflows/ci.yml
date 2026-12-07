@@ -55,14 +55,18 @@ jobs:
           secret_dir="$(mktemp -d "$RUNNER_TEMP/devmirror-secrets.XXXXXX")"
           chmod 700 "$secret_dir"
           secret_file="$secret_dir/postgres_password"
-          redis_secret_file="$secret_dir/redis_password"
+          # One throwaway password per Redis access-control user.
+          redis_api_secret_file="$secret_dir/redis_api_password"
+          redis_ops_secret_file="$secret_dir/redis_ops_password"
           umask 077
           openssl rand -hex 32 > "$secret_file"
-          openssl rand -hex 32 > "$redis_secret_file"
-          chmod 644 "$secret_file" "$redis_secret_file"
+          openssl rand -hex 32 > "$redis_api_secret_file"
+          openssl rand -hex 32 > "$redis_ops_secret_file"
+          chmod 644 "$secret_file" "$redis_api_secret_file" "$redis_ops_secret_file"
           {
             echo "DEVMIRROR_POSTGRES_PASSWORD_FILE=$secret_file"
-            echo "DEVMIRROR_REDIS_PASSWORD_FILE=$redis_secret_file"
+            echo "DEVMIRROR_REDIS_API_PASSWORD_FILE=$redis_api_secret_file"
+            echo "DEVMIRROR_REDIS_OPS_PASSWORD_FILE=$redis_ops_secret_file"
             echo "DEVMIRROR_SECRET_DIR=$secret_dir"
           } >> "$GITHUB_ENV"
 
@@ -114,7 +118,7 @@ jobs:
           # this script's arguments or output.
           assert_no_secrets() {
             local label="$1" text="$2"
-            for secret_file in "$DEVMIRROR_POSTGRES_PASSWORD_FILE" "$DEVMIRROR_REDIS_PASSWORD_FILE"; do
+            for secret_file in "$DEVMIRROR_POSTGRES_PASSWORD_FILE" "$DEVMIRROR_REDIS_API_PASSWORD_FILE" "$DEVMIRROR_REDIS_OPS_PASSWORD_FILE"; do
               if grep -qF -f "$secret_file" <<< "$text"; then
                 echo "A password was found in ${label}" >&2
                 return 1
@@ -134,11 +138,51 @@ jobs:
             return 1
           }
 
-          # Runs redis-cli in the redis container. --askpass reads the password
-          # from the secret file on standard input, never from an argument or
+          # Runs redis-cli in the redis container as the given access-control
+          # user ($1), with the password from the named secret file ($2).
+          # --askpass reads it from standard input, never from an argument or
           # an environment variable.
+          redis_cli_as() {
+            "${compose[@]}" exec -T redis sh -c 'user="$1"; secret="$2"; shift 2; exec redis-cli --user "$user" --askpass "$@" < "/run/secrets/$secret"' redis-cli "$@"
+          }
+          # Operator commands run as the least-privilege ops user (never default).
           redis_cli() {
-            "${compose[@]}" exec -T redis sh -c 'exec redis-cli --askpass "$@" < /run/secrets/redis_password' redis-cli "$@"
+            redis_cli_as ops redis_ops_password "$@"
+          }
+          # Runs a command that Redis must refuse, and checks the refusal ($2,
+          # an extended regex) in its output. On failure, prints only the first
+          # line, shortened and with any 64-digit hash masked, so neither a
+          # password nor an ACL hash is ever printed.
+          expect_redis_refused() {
+            local label="$1" pattern="$2" output
+            shift 2
+            output="$("$@" 2>&1 || true)"
+            assert_no_secrets "$label" "$output"
+            if ! grep -qE -- "$pattern" <<< "$output"; then
+              echo "::error::Redis ACL: expected ${label} to be refused (${pattern}); got: $(head -n 1 <<< "$output" | sed -E 's/[0-9a-f]{64}/<hash>/g' | cut -c1-120)" >&2
+              return 1
+            fi
+            echo "Redis ACL: ${label} refused as expected (${pattern})."
+          }
+          # Positive control: runs a command that must succeed and compares its
+          # whole output with $2. Each refusal check below is paired with one
+          # in the same step, through the same path and as the same user, so a
+          # connection or login failure can never pass as a refusal.
+          expect_redis_reply() {
+            local label="$1" expected="$2" output
+            shift 2
+            output="$("$@" 2>&1 || true)"
+            assert_no_secrets "$label" "$output"
+            if [ "$output" != "$expected" ]; then
+              echo "::error::Redis: expected ${label} to answer ${expected}; got: $(head -n 1 <<< "$output" | sed -E 's/[0-9a-f]{64}/<hash>/g' | cut -c1-120)" >&2
+              return 1
+            fi
+            echo "Redis: ${label} answered ${expected} (positive control)."
+          }
+          # Logs in as default with a random wrong password, sent on standard
+          # input (never in an argument or an environment variable).
+          redis_cli_wrong_password() {
+            printf 'wrong-%s\n' "$(openssl rand -hex 16)" | "${compose[@]}" exec -T redis redis-cli --askpass ping
           }
 
           "${compose[@]}" up --build --detach --wait --wait-timeout 180
@@ -200,12 +244,97 @@ jobs:
           docker rm --force --volumes devmirror-ci-postgres-tls > /dev/null
           rm -rf -- "$tls_dir"
 
-          # Redis: authenticated access works; no password or a wrong one is refused.
-          test "$(redis_cli ping)" = "PONG"
-          noauth_output="$("${compose[@]}" exec -T redis redis-cli ping 2>&1 || true)"
-          grep -F "NOAUTH" <<< "$noauth_output"
-          wrongpass_output="$("${compose[@]}" exec -T -e REDISCLI_AUTH=wrong-password redis redis-cli --no-auth-warning ping 2>&1 || true)"
-          grep -F "WRONGPASS" <<< "$wrongpass_output"
+          # Redis: each user's login works (positive controls for the refusal
+          # checks below).
+          expect_redis_reply "PING as the ops user" PONG redis_cli ping
+          expect_redis_reply "PING as the api user" PONG redis_cli_as api redis_api_password ping
+
+          # Redis access control (owner-approved least privilege; README
+          # "Redis access-control users").
+          # (1) Structure: the ACL file on the redis tmpfs holds exactly these
+          # rules. Every 64-digit password hash is replaced by #<hash> inside
+          # the container, so no hash leaves it; the raw file is only searched
+          # for the plaintext passwords, never printed.
+          acl_file_check="$("${compose[@]}" exec -T redis sh -c 'stat -c "%a %U" /run/redis/users.acl')"
+          test "$acl_file_check" = "600 redis"
+          assert_no_secrets "the Redis ACL file" "$("${compose[@]}" exec -T redis cat /run/redis/users.acl)"
+          acl_structure="$("${compose[@]}" exec -T redis sh -c 'sed -E "s/#[0-9a-f]{64}( |$)/#<hash>\1/g" /run/redis/users.acl')"
+          expected_acl_structure="$(cat <<'ACL'
+          user default off resetpass resetkeys resetchannels -@all
+          user api on #<hash> resetkeys resetchannels -@all +ping +info +client|setinfo
+          user ops on #<hash> resetkeys resetchannels ~devmirror:ci:* -@all +ping +config|get +client|list +get +set +del
+          ACL
+          )"
+          expected_acl_structure="$(sed -E 's/^ +//' <<< "$expected_acl_structure")"
+          if [ "$acl_structure" != "$expected_acl_structure" ]; then
+            echo "::error::The Redis ACL file does not match the approved rules (hashes masked):" >&2
+            diff <(printf '%s\n' "$expected_acl_structure") <(printf '%s\n' "$acl_structure" | sed -E 's/[0-9a-f]{64}/<hash>/g') >&2 || true
+            exit 1
+          fi
+          echo "Redis ACL file matches the approved rules (default off; api and ops only, no +@all)."
+          # (2) Live checks against the running server: Redis itself must
+          # refuse each of these with the exact error prefix. Each refusal
+          # comes right after a positive control through the same path.
+          expect_redis_reply "PING as the api user" PONG \
+            redis_cli_as api redis_api_password ping
+          expect_redis_refused "SET as the api user" '^NOPERM ' \
+            redis_cli_as api redis_api_password set devmirror:ci:acl-probe denied
+          # ops may write its own devmirror:ci:* keys, but no other key.
+          expect_redis_reply "SET devmirror:ci:* as the ops user" OK \
+            redis_cli set devmirror:ci:acl-probe allowed
+          expect_redis_reply "DEL devmirror:ci:* as the ops user" 1 \
+            redis_cli del devmirror:ci:acl-probe
+          expect_redis_refused "a write to devmirror:bull:* as the ops user" '^NOPERM ' \
+            redis_cli set devmirror:bull:acl-probe denied
+          expect_redis_reply "PING as the ops user" PONG \
+            redis_cli ping
+          expect_redis_refused "ACL LIST as the ops user" '^NOPERM ' \
+            redis_cli acl list
+          # The old setup authenticated as default with a password only. That
+          # user is now off, so even a currently valid password is refused.
+          # Control: the same command and file, with the api user named.
+          expect_redis_reply "the api password with the user named" PONG \
+            "${compose[@]}" exec -T redis sh -c 'exec redis-cli --user api --askpass ping < /run/secrets/redis_api_password'
+          expect_redis_refused "the default user (password-only AUTH)" '^AUTH failed: WRONGPASS ' \
+            "${compose[@]}" exec -T redis sh -c 'exec redis-cli --askpass ping < /run/secrets/redis_api_password'
+          # Control: the same helper, with the ops user named.
+          expect_redis_reply "the ops password with the ops user" PONG \
+            redis_cli_as ops redis_ops_password ping
+          expect_redis_refused "the default user (named)" '^AUTH failed: WRONGPASS ' \
+            redis_cli_as default redis_ops_password ping
+          # Control: a password sent from the runner on standard input, as the
+          # wrong-password check below does.
+          expect_redis_reply "the ops password sent on standard input" PONG \
+            "${compose[@]}" exec -T redis redis-cli --user ops --askpass ping < "$DEVMIRROR_REDIS_OPS_PASSWORD_FILE"
+          expect_redis_refused "a wrong password" '^AUTH failed: WRONGPASS ' \
+            redis_cli_wrong_password
+          # Control: Redis answers through this exec path (ops PING above);
+          # without credentials, it must refuse.
+          expect_redis_reply "PING as the ops user" PONG \
+            redis_cli ping
+          expect_redis_refused "a connection without credentials" '^NOAUTH ' \
+            "${compose[@]}" exec -T redis redis-cli ping
+
+          # redis-cli in flight: while a repeated PING runs as ops, its process
+          # is visible in the redis container, and neither its arguments nor
+          # its environment, nor any host process, contains a password.
+          redis_cli -r 50 -i 0.1 ping > /dev/null &
+          inflight_pid=$!
+          inflight_seen=""
+          for _ in $(seq 1 40); do
+            inflight_text="$("${compose[@]}" exec -T redis sh -c 'for p in /proc/[0-9]*; do tr "\0" " " < "$p/cmdline" || true; echo; tr "\0" "\n" < "$p/environ" || true; done 2>/dev/null')"
+            host_text="$(ps -eo args)"
+            if grep -qF "redis-cli --user ops --askpass -r 50 -i 0.1 ping" <<< "$inflight_text"; then
+              inflight_seen=1
+              break
+            fi
+            sleep 0.1
+          done
+          wait "$inflight_pid"
+          test -n "$inflight_seen"
+          assert_no_secrets "a running redis-cli process (redis container)" "$inflight_text"
+          assert_no_secrets "host processes while redis-cli runs" "$host_text"
+          echo "Redis: a running redis-cli was seen; no password in its arguments, environment, or host processes."
           test "$(redis_cli config get maxmemory-policy | tail -n 1)" = "noeviction"
           # Docker acceptance criterion 12: AOF persistence is on.
           test "$(redis_cli config get appendonly | tail -n 1)" = "yes"
@@ -214,10 +343,11 @@ jobs:
           test "$("${compose[@]}" port redis 6379)" = "127.0.0.1:6379"
 
           # Secret isolation: each container receives only the secrets it needs.
-          "${compose[@]}" exec -T frontend sh -c 'test ! -e /run/secrets/postgres_password && test ! -e /run/secrets/redis_password'
-          "${compose[@]}" exec -T postgres sh -c 'test -e /run/secrets/postgres_password && test ! -e /run/secrets/redis_password'
-          "${compose[@]}" exec -T redis sh -c 'test -e /run/secrets/redis_password && test ! -e /run/secrets/postgres_password'
-          "${compose[@]}" exec -T api sh -c 'test -e /run/secrets/postgres_password && test -e /run/secrets/redis_password'
+          # The ops password is only in redis; the retired redis_password nowhere.
+          "${compose[@]}" exec -T frontend sh -c 'for s in postgres_password redis_password redis_api_password redis_ops_password; do test ! -e "/run/secrets/$s" || exit 1; done'
+          "${compose[@]}" exec -T postgres sh -c 'test -e /run/secrets/postgres_password && for s in redis_password redis_api_password redis_ops_password; do test ! -e "/run/secrets/$s" || exit 1; done'
+          "${compose[@]}" exec -T redis sh -c 'test -e /run/secrets/redis_api_password && test -e /run/secrets/redis_ops_password && test ! -e /run/secrets/postgres_password && test ! -e /run/secrets/redis_password'
+          "${compose[@]}" exec -T api sh -c 'test -e /run/secrets/postgres_password && test -e /run/secrets/redis_api_password && test ! -e /run/secrets/redis_ops_password && test ! -e /run/secrets/redis_password'
 
           # Neither password appears in docker inspect output or in any
           # container's process command lines or environment variables.
@@ -460,6 +590,19 @@ jobs:
             sleep 0.2
           done
           test -n "$redis_client"
+          # Every Redis connection from the API container authenticates as
+          # the least-privilege api user, never as default. A connection is
+          # the API's when its client address (" addr=", not "laddr=") is the
+          # API container's IP address; the trailing ":" stops 10.0.0.1 from
+          # matching 10.0.0.10. At least one such connection must exist.
+          api_connections="$(redis_cli client list | grep -F " addr=${api_ip}:" || true)"
+          api_connection_count="$(grep -c . <<< "$api_connections" || true)"
+          api_user_connection_count="$(grep -cF " user=api " <<< "$api_connections" || true)"
+          if [ "$api_connection_count" -lt 1 ] || [ "$api_user_connection_count" != "$api_connection_count" ]; then
+            echo "::error::Redis: expected at least one connection from the API container, all as user=api; found ${api_connection_count}, of which ${api_user_connection_count} as api." >&2
+            exit 1
+          fi
+          echo "Redis: ${api_connection_count} connection(s) from the API container, all as user=api."
           redis_client_id="$(sed -E 's/^id=([0-9]+) .*/\1/' <<< "$redis_client")"
           [[ "$redis_client_id" =~ ^[0-9]+$ ]]
 
@@ -662,6 +805,6 @@ jobs:
         run: |
           set -euo pipefail
           if [[ -n "${DEVMIRROR_SECRET_DIR:-}" && "${DEVMIRROR_SECRET_DIR}" == "$RUNNER_TEMP"/devmirror-secrets.* ]]; then
-            rm -f -- "$DEVMIRROR_POSTGRES_PASSWORD_FILE" "${DEVMIRROR_REDIS_PASSWORD_FILE:-}"
+            rm -f -- "$DEVMIRROR_POSTGRES_PASSWORD_FILE" "${DEVMIRROR_REDIS_API_PASSWORD_FILE:-}" "${DEVMIRROR_REDIS_OPS_PASSWORD_FILE:-}"
             rmdir -- "$DEVMIRROR_SECRET_DIR"
           fi

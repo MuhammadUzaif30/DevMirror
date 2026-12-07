@@ -23,11 +23,15 @@
 # Checks (the names printed in findings):
 # - file-name: names the ignore files keep out of images: .env and .env.*
 #   (except .env.example), *.pem, *.key, *.p12, postgres_password,
-#   redis_password, and directories named secrets or .git.
+#   redis_password, redis_*_password (one per Redis ACL user), and
+#   directories named secrets or .git.
 # - password-file-contents: the contents of the files named by
-#   DEVMIRROR_POSTGRES_PASSWORD_FILE and DEVMIRROR_REDIS_PASSWORD_FILE, when
-#   those variables are set (in CI: the throwaway passwords of the run).
-# - private-key-pem: a PEM "PRIVATE KEY" header followed by key data.
+#   DEVMIRROR_POSTGRES_PASSWORD_FILE, DEVMIRROR_REDIS_API_PASSWORD_FILE and
+#   DEVMIRROR_REDIS_OPS_PASSWORD_FILE, when those variables are set (in CI:
+#   the throwaway passwords of the run).
+# - private-key-pem: a PEM "PRIVATE KEY" header followed by key data, either
+#   on the next line or after an escaped newline (\n or \r\n written as text,
+#   as in a key stored in JSON or an environment string).
 # - github-token: gh[pousr]_ followed by 36 letters or digits.
 # - github-pat: github_pat_ followed by at least 22 characters.
 # - aws-access-key-id: AKIA followed by 16 uppercase letters or digits.
@@ -76,7 +80,7 @@ content_matches() {
     fi
     # -z reads each file as one record, so the header and the key data on
     # the next line can be matched together.
-    grep_paths "${grep_common[@]}" -z -P -e '-----BEGIN ([A-Z0-9]+ )?PRIVATE KEY-----\r?\n[A-Za-z0-9+/=]{40,}' -- "$target" |
+    grep_paths "${grep_common[@]}" -z -P -e '-----BEGIN ([A-Z0-9]+ )?PRIVATE KEY-----(\r?\n|(\\r)?\\n)[A-Za-z0-9+/=]{40,}' -- "$target" |
       sed 's/^/private-key-pem\t/'
     # Tokens must stand alone: not inside a longer run of letters, digits or
     # base64 characters (binaries contain such runs, for example Unicode
@@ -98,7 +102,7 @@ file_name_matches() {
   find "$root" -mindepth 1 \( \
     -name '.env' -o \( -name '.env.*' ! -name '.env.example' \) \
     -o -name '*.pem' -o -name '*.key' -o -name '*.p12' \
-    -o -name 'postgres_password' -o -name 'redis_password' \
+    -o -name 'postgres_password' -o -name 'redis_password' -o -name 'redis_*_password' \
     -o \( -type d \( -name 'secrets' -o -name '.git' \) \) \
     \) -print | while IFS= read -r path; do
     printf 'file-name\t%s\n' "${path#"$root"/}"
@@ -131,12 +135,14 @@ inside_main() {
   fi
 
   # Password patterns: non-empty lines only (an empty pattern would match
-  # every file), each at least 8 characters.
+  # every file), each at least 8 characters. A CR before the line end is
+  # removed first, as the API and the Redis start script do, so a password
+  # file saved with Windows line endings still yields the bare password.
   : > /tmp/password-patterns
   for secret in /secrets/*; do
     [ -e "$secret" ] || continue
-    if grep -v -x '' "$secret" | awk 'length($0) < 8 { bad = 1 } END { exit bad }'; then
-      grep -v -x '' "$secret" >> /tmp/password-patterns || true
+    if sed 's/\r$//' "$secret" | grep -v -x '' | awk 'length($0) < 8 { bad = 1 } END { exit bad }'; then
+      sed 's/\r$//' "$secret" | grep -v -x '' >> /tmp/password-patterns || true
     else
       echo "scan-image-secrets: a password file has a line shorter than 8 characters; refusing to scan with it." >&2
       exit 2
@@ -234,7 +240,7 @@ for image in "$@"; do
 done
 
 secret_mounts=()
-for variable in DEVMIRROR_POSTGRES_PASSWORD_FILE DEVMIRROR_REDIS_PASSWORD_FILE; do
+for variable in DEVMIRROR_POSTGRES_PASSWORD_FILE DEVMIRROR_REDIS_API_PASSWORD_FILE DEVMIRROR_REDIS_OPS_PASSWORD_FILE; do
   secret_file="${!variable:-}"
   if [ -n "$secret_file" ]; then
     if [ ! -f "$secret_file" ] || [ ! -r "$secret_file" ]; then

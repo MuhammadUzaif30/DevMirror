@@ -2,13 +2,16 @@ import { spawnSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  SECRET_FILE_VARIABLES,
   assertDistinctSecretFiles,
   assertNoComposeFileOverrides,
+  assertRetiredSecretVariablesUnset,
   assertSafeComposeArguments,
   assertSecretPatternsIgnored,
   describeMissingSecretVariable,
   validatePostgresPasswordFile,
-  validateRedisPasswordFile,
+  validateRedisApiPasswordFile,
+  validateRedisOpsPasswordFile,
 } from "./compose-preflight.mjs";
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -23,7 +26,9 @@ if (args.length === 0) {
     assertNoComposeFileOverrides(process.env, projectRoot);
     assertSecretPatternsIgnored(projectRoot);
 
-    for (const variable of ["DEVMIRROR_POSTGRES_PASSWORD_FILE", "DEVMIRROR_REDIS_PASSWORD_FILE"]) {
+    assertRetiredSecretVariablesUnset(process.env, projectRoot);
+
+    for (const variable of SECRET_FILE_VARIABLES) {
       if (!process.env[variable]?.trim()) {
         const dotEnvHint = describeMissingSecretVariable(projectRoot, variable);
 
@@ -34,23 +39,25 @@ if (args.length === 0) {
     }
 
     // Metadata-only checks: the secret files are never opened or printed here.
-    const postgresSecretFile = validatePostgresPasswordFile(
-      projectRoot,
-      process.env.DEVMIRROR_POSTGRES_PASSWORD_FILE,
-    );
-    const redisSecretFile = validateRedisPasswordFile(
-      projectRoot,
-      process.env.DEVMIRROR_REDIS_PASSWORD_FILE,
-    );
-    assertDistinctSecretFiles(postgresSecretFile, redisSecretFile);
+    const secretFiles = {
+      DEVMIRROR_POSTGRES_PASSWORD_FILE: validatePostgresPasswordFile(
+        projectRoot,
+        process.env.DEVMIRROR_POSTGRES_PASSWORD_FILE,
+      ),
+      DEVMIRROR_REDIS_API_PASSWORD_FILE: validateRedisApiPasswordFile(
+        projectRoot,
+        process.env.DEVMIRROR_REDIS_API_PASSWORD_FILE,
+      ),
+      DEVMIRROR_REDIS_OPS_PASSWORD_FILE: validateRedisOpsPasswordFile(
+        projectRoot,
+        process.env.DEVMIRROR_REDIS_OPS_PASSWORD_FILE,
+      ),
+    };
+    assertDistinctSecretFiles(secretFiles);
 
     const result = spawnSync("docker", ["compose", ...args], {
       cwd: projectRoot,
-      env: {
-        ...process.env,
-        DEVMIRROR_POSTGRES_PASSWORD_FILE: postgresSecretFile,
-        DEVMIRROR_REDIS_PASSWORD_FILE: redisSecretFile,
-      },
+      env: { ...process.env, ...secretFiles },
       stdio: "inherit",
     });
 

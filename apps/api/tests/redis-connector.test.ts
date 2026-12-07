@@ -168,6 +168,7 @@ function redisClient(host: string, port: number, dns: FakeDns, connectTimeoutMs 
       host,
       port,
       db: 0,
+      username: "api",
       password: "connector-test-password",
       connectTimeoutMs,
       commandTimeoutMs: 2_000,
