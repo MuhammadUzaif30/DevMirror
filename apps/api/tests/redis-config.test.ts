@@ -15,7 +15,7 @@ describe("loadRedisConfig", () => {
   beforeEach(() => {
     workspaceRoot = mkdtempSync(join(tmpdir(), "devmirror-workspace-"));
     secretDirectory = mkdtempSync(join(tmpdir(), "devmirror-secret-"));
-    passwordFile = join(secretDirectory, "redis_password");
+    passwordFile = join(secretDirectory, "redis_api_password");
     writeFileSync(passwordFile, PASSWORD + "\n", { mode: 0o600 });
   });
 
@@ -24,8 +24,12 @@ describe("loadRedisConfig", () => {
     rmSync(secretDirectory, { recursive: true, force: true });
   });
 
-  function environment(url: string | undefined, secretPath: string | undefined = passwordFile) {
-    return { REDIS_URL: url, REDIS_PASSWORD_FILE: secretPath };
+  function environment(
+    url: string | undefined,
+    secretPath: string | undefined = passwordFile,
+    username: string | undefined = "api",
+  ) {
+    return { REDIS_URL: url, REDIS_USERNAME: username, REDIS_PASSWORD_FILE: secretPath };
   }
 
   function messageFor(url: string | undefined, secretPath?: string): string {
@@ -42,10 +46,56 @@ describe("loadRedisConfig", () => {
       host: "redis",
       port: 6379,
       db: 0,
+      username: "api",
       password: PASSWORD,
       connectTimeoutMs: REDIS_CONNECT_TIMEOUT_MS,
       commandTimeoutMs: REDIS_COMMAND_TIMEOUT_MS,
     });
+  });
+
+  it.each(["api", "ops", "worker", "  api  ", "a", "a_b-1"])(
+    "accepts the ACL user name %j",
+    (name) => {
+      expect(
+        loadRedisConfig(environment("redis://redis", passwordFile, name), workspaceRoot).username,
+      ).toBe(name.trim());
+    },
+  );
+
+  it.each([undefined, "", "   ", "API", "1api", "api user", "api:x", "a".repeat(33), "user\napi"])(
+    "rejects REDIS_USERNAME %j without repeating it",
+    (name) => {
+      const message = (() => {
+        try {
+          loadRedisConfig(
+            { REDIS_URL: "redis://redis", REDIS_USERNAME: name, REDIS_PASSWORD_FILE: passwordFile },
+            workspaceRoot,
+          );
+          return "accepted";
+        } catch (error) {
+          return (error as Error).message;
+        }
+      })();
+
+      expect(message).toBe(
+        "REDIS_USERNAME is required: a lowercase Redis ACL user name such as api (letters, digits, - and _, at most 32 characters).",
+      );
+    },
+  );
+
+  it("refuses the built-in default user", () => {
+    expect(() =>
+      loadRedisConfig(environment("redis://redis", passwordFile, "default"), workspaceRoot),
+    ).toThrow("REDIS_USERNAME must not be default; use the least-privilege user for this process.");
+  });
+
+  it("checks the user name before reading the password file", () => {
+    expect(() =>
+      loadRedisConfig(
+        environment("redis://redis", "/nonexistent/redis_api_password", "default"),
+        workspaceRoot,
+      ),
+    ).toThrow("REDIS_USERNAME must not be default");
   });
 
   it("uses fail-fast timeouts of 2 seconds", () => {
@@ -98,7 +148,7 @@ describe("loadRedisConfig", () => {
     const message = messageFor(url);
 
     expect(message).toBe(
-      "REDIS_URL must not contain a username or password; use REDIS_PASSWORD_FILE.",
+      "REDIS_URL must not contain a username or password; use REDIS_USERNAME and REDIS_PASSWORD_FILE.",
     );
     expect(message).not.toContain("not-a-real-secret");
   });
@@ -112,7 +162,7 @@ describe("loadRedisConfig", () => {
 
   it("checks the URL before reading the password file", () => {
     expect(messageFor("redis://:x@redis", "relative/path")).toBe(
-      "REDIS_URL must not contain a username or password; use REDIS_PASSWORD_FILE.",
+      "REDIS_URL must not contain a username or password; use REDIS_USERNAME and REDIS_PASSWORD_FILE.",
     );
   });
 
@@ -127,7 +177,7 @@ describe("loadRedisConfig", () => {
       (() => {
         try {
           loadRedisConfig(
-            { REDIS_URL: "redis://redis", REDIS_PASSWORD_FILE: secretPath },
+            { REDIS_URL: "redis://redis", REDIS_USERNAME: "api", REDIS_PASSWORD_FILE: secretPath },
             workspaceRoot,
           );
           return "accepted";

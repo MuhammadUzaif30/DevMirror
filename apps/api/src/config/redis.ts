@@ -9,6 +9,8 @@ export interface RedisConfig {
   host: string;
   port: number;
   db: number;
+  /** The Redis ACL user (for example `api`). Never the built-in `default`. */
+  username: string;
   password: string;
   connectTimeoutMs: number;
   commandTimeoutMs: number;
@@ -17,9 +19,12 @@ export interface RedisConfig {
 const DEFAULT_REDIS_PORT = 6379;
 // Redis provides databases 0-15 by default.
 const MAX_REDIS_DATABASE_INDEX = 15;
+// Redis ACL user names used by DevMirror: lowercase, short, no spaces.
+const REDIS_USERNAME_PATTERN = /^[a-z][a-z0-9_-]{0,31}$/;
 
 /**
- * Loads REDIS_URL (host, port and database only) and REDIS_PASSWORD_FILE.
+ * Loads REDIS_URL (host, port and database only), REDIS_USERNAME (the ACL
+ * user) and REDIS_PASSWORD_FILE (that user's password).
  *
  * Credentials are never accepted in the URL: not as a username, a password,
  * or a query parameter. Error messages never repeat the URL, the path, or
@@ -44,7 +49,9 @@ export function loadRedisConfig(
   }
 
   if (parsed.username || parsed.password) {
-    throw new Error("REDIS_URL must not contain a username or password; use REDIS_PASSWORD_FILE.");
+    throw new Error(
+      "REDIS_URL must not contain a username or password; use REDIS_USERNAME and REDIS_PASSWORD_FILE.",
+    );
   }
 
   if (parsed.protocol !== "redis:") {
@@ -80,6 +87,22 @@ export function loadRedisConfig(
     throw new Error(`REDIS_URL database must be a number from 0 to ${MAX_REDIS_DATABASE_INDEX}.`);
   }
 
+  const username = environment.REDIS_USERNAME?.trim() ?? "";
+
+  if (!REDIS_USERNAME_PATTERN.test(username)) {
+    throw new Error(
+      "REDIS_USERNAME is required: a lowercase Redis ACL user name such as api (letters, digits, - and _, at most 32 characters).",
+    );
+  }
+
+  // The built-in `default` user is switched off in compose.yaml; every
+  // DevMirror process authenticates as its own least-privilege user.
+  if (username === "default") {
+    throw new Error(
+      "REDIS_USERNAME must not be default; use the least-privilege user for this process.",
+    );
+  }
+
   const password = readExternalSecretFile(
     "REDIS_PASSWORD_FILE",
     environment.REDIS_PASSWORD_FILE,
@@ -96,6 +119,7 @@ export function loadRedisConfig(
     host,
     port,
     db,
+    username,
     password,
     connectTimeoutMs: REDIS_CONNECT_TIMEOUT_MS,
     commandTimeoutMs: REDIS_COMMAND_TIMEOUT_MS,

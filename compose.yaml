@@ -34,8 +34,9 @@ services:
     ports:
       - "127.0.0.1:6379:6379"
     secrets:
-      - redis_password
-    # The ACL file holds only a SHA-256 hash of the password. It lives in
+      - redis_api_password
+      - redis_ops_password
+    # The ACL file holds only SHA-256 hashes of the passwords. It lives in
     # memory (tmpfs), never in the image or the data volume.
     tmpfs:
       - /run/redis:uid=999,gid=999,mode=0700,size=64k
@@ -44,26 +45,62 @@ services:
     # maxmemory stays well below the container limit, leaving room for the
     # AOF rewrite and buffers, so the kernel never OOM-kills Redis.
     mem_limit: 256m
-    # The password is read inside the container and only its hash is
-    # written; it never appears in the environment, process arguments,
-    # logs, or `docker inspect`. noeviction rejects writes when memory is
-    # full instead of silently deleting keys (BullMQ would lose jobs).
+    # Each password is read inside the container and only its hash is
+    # written; none appears in the environment, process arguments, logs, or
+    # `docker inspect`. noeviction rejects writes when memory is full instead
+    # of silently deleting keys (BullMQ would lose jobs).
+    #
+    # Access-control users (owner-approved least privilege, see README
+    # "Redis access-control users"); no user has +@all:
+    # - default: switched off, so connections without a user name get nothing.
+    # - api: the API's connection. No keys; only the connection handshake,
+    #   PING (readiness) and INFO (ioredis ready check).
+    # - ops: the health check, CI assertions and operator commands. Keys
+    #   under devmirror:ci:* only; no ACL, FLUSH*, KEYS, SCAN or CONFIG SET.
     command:
       - sh
       - -euc
       - |
         umask 077
-        password="$$(cat /run/secrets/redis_password)"
-        case "$$password" in
-          "" | *[[:space:]]*)
-            echo "Redis password file is empty or contains whitespace; refusing to start." >&2
-            exit 1
-            ;;
-        esac
-        hash="$$(printf '%s' "$$password" | sha256sum | cut -d ' ' -f 1)"
-        unset password
-        printf 'user default on #%s ~* &* +@all\n' "$$hash" > /run/redis/users.acl
-        unset hash
+        # --- begin hash_secret (apps/api/tests/redis-secret-parity.test.ts runs this block) ---
+        # Prints the SHA-256 hash of one secret file. Trailing line breaks
+        # (LF and CR, in any mix) are removed exactly as the API's secret
+        # reader does (/[\r\n]+$$/); then an empty password or one that still
+        # contains whitespace is refused.
+        cr="$$(printf '\r')"
+        nl="$$(printf '\nx')"
+        nl="$${nl%x}"
+        hash_secret() {
+          password="$$(cat "/run/secrets/$$1")"
+          while :; do
+            case "$$password" in
+              *"$$cr" | *"$$nl") password="$${password%?}" ;;
+              *) break ;;
+            esac
+          done
+          case "$$password" in
+            "" | *[[:space:]]*)
+              echo "Redis secret $$1 is empty or contains whitespace; refusing to start." >&2
+              unset password
+              exit 1
+              ;;
+          esac
+          printf '%s' "$$password" | sha256sum | cut -d ' ' -f 1
+          unset password
+        }
+        # --- end hash_secret ---
+        api_hash="$$(hash_secret redis_api_password)"
+        ops_hash="$$(hash_secret redis_ops_password)"
+        if [ "$$api_hash" = "$$ops_hash" ]; then
+          echo "The Redis api and ops users must have different passwords; refusing to start." >&2
+          exit 1
+        fi
+        {
+          printf 'user default off resetpass resetkeys resetchannels -@all\n'
+          printf 'user api on #%s resetkeys resetchannels -@all +ping +info +client|setinfo\n' "$$api_hash"
+          printf 'user ops on #%s resetkeys resetchannels ~devmirror:ci:* -@all +ping +config|get +client|list +get +set +del\n' "$$ops_hash"
+        } > /run/redis/users.acl
+        unset api_hash ops_hash
         exec redis-server \
           --aclfile /run/redis/users.acl \
           --protected-mode yes \
@@ -74,11 +111,12 @@ services:
           --maxmemory 128mb \
           --maxmemory-policy noeviction
     healthcheck:
-      # --askpass reads the password from standard input (here, the secret
-      # file), so it never enters redis-cli's arguments or environment.
+      # Runs as the ops user. --askpass reads the password from standard
+      # input (here, the secret file), so it never enters redis-cli's
+      # arguments or environment.
       test:
         - CMD-SHELL
-        - redis-cli --askpass ping < /run/secrets/redis_password | grep -qx PONG
+        - redis-cli --user ops --askpass ping < /run/secrets/redis_ops_password | grep -qx PONG
       interval: 5s
       timeout: 3s
       retries: 10
@@ -103,14 +141,16 @@ services:
       DATABASE_URL: postgresql://devmirror@postgres:5432/devmirror
       DATABASE_PASSWORD_FILE: /run/secrets/postgres_password
       NODE_ENV: development
-      # No password in the URL: the API reads it from REDIS_PASSWORD_FILE.
+      # No credentials in the URL: the API authenticates as the least-privilege
+      # ACL user `api`, with the password read from REDIS_PASSWORD_FILE.
       REDIS_URL: redis://redis:6379/0
-      REDIS_PASSWORD_FILE: /run/secrets/redis_password
+      REDIS_USERNAME: api
+      REDIS_PASSWORD_FILE: /run/secrets/redis_api_password
     ports:
       - "127.0.0.1:4000:4000"
     secrets:
       - postgres_password
-      - redis_password
+      - redis_api_password
     volumes:
       - .:/workspace
       - api_node_modules:/workspace/node_modules
@@ -170,5 +210,9 @@ volumes:
 secrets:
   postgres_password:
     file: "${DEVMIRROR_POSTGRES_PASSWORD_FILE:?Set DEVMIRROR_POSTGRES_PASSWORD_FILE to an absolute path outside the repository}"
-  redis_password:
-    file: "${DEVMIRROR_REDIS_PASSWORD_FILE:?Set DEVMIRROR_REDIS_PASSWORD_FILE to an absolute path outside the repository}"
+  # One password file per Redis ACL user. The ops secret is mounted only into
+  # the redis container.
+  redis_api_password:
+    file: "${DEVMIRROR_REDIS_API_PASSWORD_FILE:?Set DEVMIRROR_REDIS_API_PASSWORD_FILE to an absolute path outside the repository}"
+  redis_ops_password:
+    file: "${DEVMIRROR_REDIS_OPS_PASSWORD_FILE:?Set DEVMIRROR_REDIS_OPS_PASSWORD_FILE to an absolute path outside the repository}"

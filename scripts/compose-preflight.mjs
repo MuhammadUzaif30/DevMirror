@@ -14,7 +14,9 @@ function isInside(parent, candidate) {
 
 /**
  * The secret files this wrapper validates. Messages are built from these
- * fields, so every secret gets the same checks and wording.
+ * fields, so every secret gets the same checks and wording. Redis has one
+ * password file per ACL user (see compose.yaml): `api` for the API and `ops`
+ * for the health check and operator commands.
  */
 const SECRET_FILES = {
   postgres: {
@@ -22,11 +24,27 @@ const SECRET_FILES = {
     label: "PostgreSQL",
     fileName: "postgres_password",
   },
-  redis: {
-    variable: "DEVMIRROR_REDIS_PASSWORD_FILE",
-    label: "Redis",
-    fileName: "redis_password",
+  redisApi: {
+    variable: "DEVMIRROR_REDIS_API_PASSWORD_FILE",
+    label: "Redis api user",
+    fileName: "redis_api_password",
   },
+  redisOps: {
+    variable: "DEVMIRROR_REDIS_OPS_PASSWORD_FILE",
+    label: "Redis ops user",
+    fileName: "redis_ops_password",
+  },
+};
+
+/** Every secret-file variable the wrapper requires, in a fixed order. */
+export const SECRET_FILE_VARIABLES = Object.values(SECRET_FILES).map((secret) => secret.variable);
+
+// Variables from earlier versions that must no longer be used. Setting one
+// means the local setup has not been migrated, so the wrapper stops instead
+// of silently ignoring it.
+const RETIRED_SECRET_VARIABLES = {
+  DEVMIRROR_REDIS_PASSWORD_FILE:
+    'Redis now uses one password file per ACL user. Run: unset DEVMIRROR_REDIS_PASSWORD_FILE (and remove it from ~/.bashrc or .env), then follow "Migrate from the single Redis password" in README.md to set DEVMIRROR_REDIS_API_PASSWORD_FILE and DEVMIRROR_REDIS_OPS_PASSWORD_FILE.',
 };
 
 /**
@@ -110,41 +128,92 @@ export function validatePostgresPasswordFile(workspacePath, configuredPath) {
   return validateSecretFile(workspacePath, configuredPath, SECRET_FILES.postgres);
 }
 
-export function validateRedisPasswordFile(workspacePath, configuredPath) {
-  return validateSecretFile(workspacePath, configuredPath, SECRET_FILES.redis);
+export function validateRedisApiPasswordFile(workspacePath, configuredPath) {
+  return validateSecretFile(workspacePath, configuredPath, SECRET_FILES.redisApi);
+}
+
+export function validateRedisOpsPasswordFile(workspacePath, configuredPath) {
+  return validateSecretFile(workspacePath, configuredPath, SECRET_FILES.redisOps);
 }
 
 /**
- * PostgreSQL and Redis must use different secret files, so one leaked or
- * rotated password never affects the other service. Compares the canonical
- * paths and the file identity (device and inode); contents are never read.
+ * Every secret must use its own file, so one leaked or rotated password never
+ * affects another service or user. Takes a map from variable name to path and
+ * compares every pair by canonical path and by file identity (device and
+ * inode); contents are never read.
  */
-export function assertDistinctSecretFiles(postgresSecretPath, redisSecretPath) {
-  let postgresStats;
-  let redisStats;
+export function assertDistinctSecretFiles(secretPaths) {
+  const entries = Object.entries(secretPaths).map(([variable, path]) => {
+    try {
+      return { variable, path, stats: statSync(path) };
+    } catch {
+      throw new Error(`The secret file named by ${variable} must exist.`);
+    }
+  });
 
-  try {
-    postgresStats = statSync(postgresSecretPath);
-    redisStats = statSync(redisSecretPath);
-  } catch {
-    throw new Error("The PostgreSQL and Redis secret files must both exist.");
+  for (let first = 0; first < entries.length; first += 1) {
+    for (let second = first + 1; second < entries.length; second += 1) {
+      const a = entries[first];
+      const b = entries[second];
+
+      if (
+        resolve(a.path) === resolve(b.path) ||
+        (a.stats.dev === b.stats.dev && a.stats.ino === b.stats.ino)
+      ) {
+        const secret = Object.values(SECRET_FILES).find((entry) => entry.variable === b.variable);
+        const example = secret ? ` For example $HOME/.config/devmirror/${secret.fileName}.` : "";
+
+        throw new Error(
+          `${a.variable} and ${b.variable} point to the same file. Each secret needs its own file.${example}`,
+        );
+      }
+    }
+  }
+}
+
+/**
+ * Refuses retired secret variables, whether exported in the shell (even with
+ * an empty value) or assigned in .env. Values are never read into messages.
+ */
+export function assertRetiredSecretVariablesUnset(environment, workspacePath) {
+  for (const [name, guidance] of Object.entries(RETIRED_SECRET_VARIABLES)) {
+    if (environment[name] !== undefined) {
+      throw new Error(`${name} is set, but it is no longer used. ${guidance}`);
+    }
   }
 
-  if (
-    resolve(postgresSecretPath) === resolve(redisSecretPath) ||
-    (postgresStats.dev === redisStats.dev && postgresStats.ino === redisStats.ino)
-  ) {
-    throw new Error(
-      `DEVMIRROR_POSTGRES_PASSWORD_FILE and DEVMIRROR_REDIS_PASSWORD_FILE point to the same file. Create a separate Redis password file, for example $HOME/.config/devmirror/redis_password.`,
-    );
+  let dotEnv;
+
+  try {
+    dotEnv = readFileSync(join(workspacePath, ".env"), "utf8");
+  } catch {
+    return;
+  }
+
+  for (const line of dotEnv.split(/\r?\n/)) {
+    const assignment = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/.exec(line);
+
+    if (assignment && Object.hasOwn(RETIRED_SECRET_VARIABLES, assignment[1])) {
+      throw new Error(
+        `.env sets ${assignment[1]}, but it is no longer used. ${RETIRED_SECRET_VARIABLES[assignment[1]]}`,
+      );
+    }
   }
 }
 
 // .gitignore patterns without a slash match at any depth. .dockerignore
 // patterns match only from the build-context root unless they start with
 // `**/`, so nested copies need the explicit `**/` forms.
+// `redis_password` is the retired single Redis secret; it stays ignored in
+// case an old copy is still lying around.
 const REQUIRED_IGNORE_PATTERNS = {
-  ".gitignore": [".env", "postgres_password", "redis_password"],
+  ".gitignore": [
+    ".env",
+    "postgres_password",
+    "redis_password",
+    "redis_api_password",
+    "redis_ops_password",
+  ],
   ".dockerignore": [
     ".env",
     "**/.env",
@@ -153,6 +222,10 @@ const REQUIRED_IGNORE_PATTERNS = {
     "**/postgres_password",
     "redis_password",
     "**/redis_password",
+    "redis_api_password",
+    "**/redis_api_password",
+    "redis_ops_password",
+    "**/redis_ops_password",
   ],
 };
 

@@ -3,14 +3,28 @@ export function validatePostgresPasswordFile(
   configuredPath: string | undefined,
 ): string;
 
-export function validateRedisPasswordFile(
+export type SecretFileVariable =
+  | "DEVMIRROR_POSTGRES_PASSWORD_FILE"
+  | "DEVMIRROR_REDIS_API_PASSWORD_FILE"
+  | "DEVMIRROR_REDIS_OPS_PASSWORD_FILE";
+
+export const SECRET_FILE_VARIABLES: readonly SecretFileVariable[];
+
+export function validateRedisApiPasswordFile(
   workspacePath: string,
   configuredPath: string | undefined,
 ): string;
 
-export function assertDistinctSecretFiles(
-  postgresSecretPath: string,
-  redisSecretPath: string,
+export function validateRedisOpsPasswordFile(
+  workspacePath: string,
+  configuredPath: string | undefined,
+): string;
+
+export function assertDistinctSecretFiles(secretPaths: Readonly<Record<string, string>>): void;
+
+export function assertRetiredSecretVariablesUnset(
+  environment: Readonly<Record<string, string | undefined>>,
+  workspacePath: string,
 ): void;
 
 export function assertSecretPatternsIgnored(workspacePath: string): void;
@@ -24,5 +38,5 @@ export function assertNoComposeFileOverrides(
 
 export function describeMissingSecretVariable(
   workspacePath: string,
-  variable?: "DEVMIRROR_POSTGRES_PASSWORD_FILE" | "DEVMIRROR_REDIS_PASSWORD_FILE",
+  variable?: SecretFileVariable,
 ): string | undefined;

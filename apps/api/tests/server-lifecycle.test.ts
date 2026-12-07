@@ -356,6 +356,7 @@ async function startSilentServer(): Promise<{
 const redisTestConfig = {
   host: "127.0.0.1",
   db: 0,
+  username: "api",
   password: "shutdown-test-password",
   connectTimeoutMs: 2_000,
   commandTimeoutMs: 2_000,

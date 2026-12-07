@@ -13,13 +13,16 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  SECRET_FILE_VARIABLES,
   assertDistinctSecretFiles,
   assertNoComposeFileOverrides,
+  assertRetiredSecretVariablesUnset,
   assertSafeComposeArguments,
   assertSecretPatternsIgnored,
   describeMissingSecretVariable,
   validatePostgresPasswordFile,
-  validateRedisPasswordFile,
+  validateRedisApiPasswordFile,
+  validateRedisOpsPasswordFile,
 } from "../../../scripts/compose-preflight.mjs";
 
 const repositoryRoot = fileURLToPath(new URL("../../..", import.meta.url));
@@ -145,7 +148,22 @@ describe("validatePostgresPasswordFile", () => {
   });
 });
 
-describe("validateRedisPasswordFile", () => {
+describe.each([
+  {
+    name: "validateRedisApiPasswordFile",
+    validate: validateRedisApiPasswordFile,
+    variable: "DEVMIRROR_REDIS_API_PASSWORD_FILE",
+    label: "Redis api user",
+    fileName: "redis_api_password",
+  },
+  {
+    name: "validateRedisOpsPasswordFile",
+    validate: validateRedisOpsPasswordFile,
+    variable: "DEVMIRROR_REDIS_OPS_PASSWORD_FILE",
+    label: "Redis ops user",
+    fileName: "redis_ops_password",
+  },
+])("$name", ({ validate, variable, label, fileName }) => {
   let workspacePath: string;
   let externalDirectory: string;
   let redisSecret: string;
@@ -153,7 +171,7 @@ describe("validateRedisPasswordFile", () => {
   beforeEach(() => {
     workspacePath = mkdtempSync(join(tmpdir(), "devmirror-project-"));
     externalDirectory = mkdtempSync(join(tmpdir(), "devmirror-external-secret-"));
-    redisSecret = join(externalDirectory, "redis_password");
+    redisSecret = join(externalDirectory, fileName);
     writeFileSync(redisSecret, "test-only redis secret value", { mode: 0o600 });
   });
 
@@ -163,69 +181,63 @@ describe("validateRedisPasswordFile", () => {
   });
 
   it("accepts and canonicalizes an existing regular secret file outside the workspace", () => {
-    expect(validateRedisPasswordFile(workspacePath, redisSecret)).toBe(realpathSync(redisSecret));
+    expect(validate(workspacePath, redisSecret)).toBe(realpathSync(redisSecret));
   });
 
-  it("names the Redis variable and location in its guidance", () => {
-    expect(() => validateRedisPasswordFile(workspacePath, undefined)).toThrow(
-      "Set DEVMIRROR_REDIS_PASSWORD_FILE to an existing regular file outside the project workspace. A safe location is $HOME/.config/devmirror/redis_password.",
+  it("names its own variable and location in its guidance", () => {
+    expect(() => validate(workspacePath, undefined)).toThrow(
+      `Set ${variable} to an existing regular file outside the project workspace. A safe location is $HOME/.config/devmirror/${fileName}.`,
     );
-    expect(() => validateRedisPasswordFile(workspacePath, "  ")).toThrow(
-      "Set DEVMIRROR_REDIS_PASSWORD_FILE",
-    );
+    expect(() => validate(workspacePath, "  ")).toThrow(`Set ${variable}`);
   });
 
   it("rejects relative, missing, and non-file paths", () => {
-    expect(() => validateRedisPasswordFile(workspacePath, "relative/redis_password")).toThrow(
-      "DEVMIRROR_REDIS_PASSWORD_FILE must be an absolute path",
+    expect(() => validate(workspacePath, "relative/" + fileName)).toThrow(
+      `${variable} must be an absolute path`,
     );
-    expect(() =>
-      validateRedisPasswordFile(workspacePath, join(externalDirectory, "missing")),
-    ).toThrow("The Redis secret file must exist");
-    expect(() => validateRedisPasswordFile(workspacePath, externalDirectory)).toThrow(
-      "The Redis secret file must be a regular file",
+    expect(() => validate(workspacePath, join(externalDirectory, "missing"))).toThrow(
+      `The ${label} secret file must exist`,
+    );
+    expect(() => validate(workspacePath, externalDirectory)).toThrow(
+      `The ${label} secret file must be a regular file`,
     );
   });
 
-  it("rejects a Redis secret file inside the workspace", () => {
-    const insideSecret = join(workspacePath, "redis_password");
+  it("rejects a secret file inside the workspace", () => {
+    const insideSecret = join(workspacePath, fileName);
     writeFileSync(insideSecret, "test-only redis secret value");
 
-    expect(() => validateRedisPasswordFile(workspacePath, insideSecret)).toThrow(
-      "The Redis secret file must be outside the project workspace",
+    expect(() => validate(workspacePath, insideSecret)).toThrow(
+      `The ${label} secret file must be outside the project workspace`,
     );
   });
 
   it("rejects symlinks into or out of the workspace", () => {
-    const inWorkspaceLink = join(workspacePath, "redis_password");
+    const inWorkspaceLink = join(workspacePath, fileName);
     symlinkSync(redisSecret, inWorkspaceLink);
-    expect(() => validateRedisPasswordFile(workspacePath, inWorkspaceLink)).toThrow(
-      "outside the project workspace",
-    );
+    expect(() => validate(workspacePath, inWorkspaceLink)).toThrow("outside the project workspace");
 
-    const insideTarget = join(workspacePath, "real_redis_password");
+    const insideTarget = join(workspacePath, "real_" + fileName);
     writeFileSync(insideTarget, "test-only redis secret value");
-    const externalLink = join(externalDirectory, "linked_redis_password");
+    const externalLink = join(externalDirectory, "linked_" + fileName);
     symlinkSync(insideTarget, externalLink);
-    expect(() => validateRedisPasswordFile(workspacePath, externalLink)).toThrow(
-      "outside the project workspace",
-    );
+    expect(() => validate(workspacePath, externalLink)).toThrow("outside the project workspace");
   });
 
-  it("rejects a Redis secret file that has a hard link", () => {
-    linkSync(redisSecret, join(workspacePath, "redis_password"));
+  it("rejects a secret file that has a hard link", () => {
+    linkSync(redisSecret, join(workspacePath, fileName));
 
-    expect(() => validateRedisPasswordFile(workspacePath, redisSecret)).toThrow(
-      "The Redis secret file must not have hard links",
+    expect(() => validate(workspacePath, redisSecret)).toThrow(
+      `The ${label} secret file must not have hard links`,
     );
   });
 
   it("never includes the secret contents in error messages", () => {
-    const insideSecret = join(workspacePath, "redis_password");
+    const insideSecret = join(workspacePath, fileName);
     writeFileSync(insideSecret, "test-only redis secret value");
 
     try {
-      validateRedisPasswordFile(workspacePath, insideSecret);
+      validate(workspacePath, insideSecret);
       expect.unreachable("expected the preflight to reject the in-workspace secret");
     } catch (error) {
       expect(String(error)).not.toContain("test-only redis secret value");
@@ -233,62 +245,191 @@ describe("validateRedisPasswordFile", () => {
   });
 });
 
+describe("SECRET_FILE_VARIABLES", () => {
+  it("lists exactly the PostgreSQL and the two Redis user secrets, without the retired variable", () => {
+    expect(SECRET_FILE_VARIABLES).toEqual([
+      "DEVMIRROR_POSTGRES_PASSWORD_FILE",
+      "DEVMIRROR_REDIS_API_PASSWORD_FILE",
+      "DEVMIRROR_REDIS_OPS_PASSWORD_FILE",
+    ]);
+  });
+});
+
 describe("assertDistinctSecretFiles", () => {
   let externalDirectory: string;
   let postgresSecret: string;
-  let redisSecret: string;
+  let apiSecret: string;
+  let opsSecret: string;
 
   beforeEach(() => {
     externalDirectory = mkdtempSync(join(tmpdir(), "devmirror-external-secret-"));
     postgresSecret = join(externalDirectory, "postgres_password");
-    redisSecret = join(externalDirectory, "redis_password");
+    apiSecret = join(externalDirectory, "redis_api_password");
+    opsSecret = join(externalDirectory, "redis_ops_password");
     writeFileSync(postgresSecret, "test-only postgres value");
-    writeFileSync(redisSecret, "test-only redis value");
+    writeFileSync(apiSecret, "test-only api value");
+    writeFileSync(opsSecret, "test-only ops value");
   });
 
   afterEach(() => {
     rmSync(externalDirectory, { recursive: true, force: true });
   });
 
-  it("accepts two different files", () => {
-    expect(() => assertDistinctSecretFiles(postgresSecret, redisSecret)).not.toThrow();
+  function secrets(overrides: Partial<Record<string, string>> = {}): Record<string, string> {
+    return {
+      DEVMIRROR_POSTGRES_PASSWORD_FILE: postgresSecret,
+      DEVMIRROR_REDIS_API_PASSWORD_FILE: apiSecret,
+      DEVMIRROR_REDIS_OPS_PASSWORD_FILE: opsSecret,
+      ...overrides,
+    } as Record<string, string>;
+  }
+
+  it("accepts three different files", () => {
+    expect(() => assertDistinctSecretFiles(secrets())).not.toThrow();
   });
 
   it("accepts different files even when their contents are identical (contents are never read)", () => {
-    writeFileSync(redisSecret, "test-only postgres value");
+    writeFileSync(apiSecret, "test-only postgres value");
+    writeFileSync(opsSecret, "test-only postgres value");
 
-    expect(() => assertDistinctSecretFiles(postgresSecret, redisSecret)).not.toThrow();
+    expect(() => assertDistinctSecretFiles(secrets())).not.toThrow();
   });
 
-  it("rejects the same path used for both secrets", () => {
-    expect(() => assertDistinctSecretFiles(postgresSecret, postgresSecret)).toThrow(
-      "point to the same file",
+  it.each([
+    [
+      "PostgreSQL and api",
+      { DEVMIRROR_REDIS_API_PASSWORD_FILE: "postgres" },
+      "DEVMIRROR_POSTGRES_PASSWORD_FILE and DEVMIRROR_REDIS_API_PASSWORD_FILE point to the same file. Each secret needs its own file. For example $HOME/.config/devmirror/redis_api_password.",
+    ],
+    [
+      "PostgreSQL and ops",
+      { DEVMIRROR_REDIS_OPS_PASSWORD_FILE: "postgres" },
+      "DEVMIRROR_POSTGRES_PASSWORD_FILE and DEVMIRROR_REDIS_OPS_PASSWORD_FILE point to the same file. Each secret needs its own file. For example $HOME/.config/devmirror/redis_ops_password.",
+    ],
+    [
+      "api and ops",
+      { DEVMIRROR_REDIS_OPS_PASSWORD_FILE: "api" },
+      "DEVMIRROR_REDIS_API_PASSWORD_FILE and DEVMIRROR_REDIS_OPS_PASSWORD_FILE point to the same file. Each secret needs its own file. For example $HOME/.config/devmirror/redis_ops_password.",
+    ],
+  ])("rejects the same path for %s", (_pair, reuse, message) => {
+    const target = { postgres: postgresSecret, api: apiSecret };
+    const overrides = Object.fromEntries(
+      Object.entries(reuse).map(([variable, which]) => [
+        variable,
+        target[which as "postgres" | "api"],
+      ]),
     );
+
+    expect(() => assertDistinctSecretFiles(secrets(overrides))).toThrow(message);
   });
 
-  it("rejects the PostgreSQL secret reached through a symlink", () => {
-    const link = join(externalDirectory, "redis_link");
-    symlinkSync(postgresSecret, link);
+  it("rejects another secret reached through a symlink", () => {
+    const link = join(externalDirectory, "ops_link");
+    symlinkSync(apiSecret, link);
 
-    expect(() => assertDistinctSecretFiles(postgresSecret, link)).toThrow("point to the same file");
+    expect(() =>
+      assertDistinctSecretFiles(secrets({ DEVMIRROR_REDIS_OPS_PASSWORD_FILE: link })),
+    ).toThrow("point to the same file");
   });
 
-  it("rejects a hard link to the PostgreSQL secret (same inode)", () => {
-    const hardLink = join(externalDirectory, "redis_hard_link");
+  it("rejects a hard link to another secret (same inode)", () => {
+    const hardLink = join(externalDirectory, "ops_hard_link");
     linkSync(postgresSecret, hardLink);
 
-    expect(() => assertDistinctSecretFiles(postgresSecret, hardLink)).toThrow(
-      "point to the same file",
-    );
+    expect(() =>
+      assertDistinctSecretFiles(secrets({ DEVMIRROR_REDIS_OPS_PASSWORD_FILE: hardLink })),
+    ).toThrow("point to the same file");
   });
 
-  it("never includes secret contents in the message", () => {
+  it("reports a missing file by its variable only", () => {
+    const missing = join(externalDirectory, "missing");
+
+    expect(() =>
+      assertDistinctSecretFiles(secrets({ DEVMIRROR_REDIS_OPS_PASSWORD_FILE: missing })),
+    ).toThrow("The secret file named by DEVMIRROR_REDIS_OPS_PASSWORD_FILE must exist.");
+  });
+
+  it("never includes secret contents or paths in the message", () => {
     try {
-      assertDistinctSecretFiles(postgresSecret, postgresSecret);
+      assertDistinctSecretFiles(secrets({ DEVMIRROR_REDIS_API_PASSWORD_FILE: postgresSecret }));
       expect.unreachable("expected same-file detection to throw");
     } catch (error) {
       expect(String(error)).not.toContain("test-only postgres value");
+      expect(String(error)).not.toContain(externalDirectory);
     }
+  });
+});
+
+describe("assertRetiredSecretVariablesUnset", () => {
+  let workspacePath: string;
+
+  beforeEach(() => {
+    workspacePath = mkdtempSync(join(tmpdir(), "devmirror-retired-"));
+  });
+
+  afterEach(() => {
+    rmSync(workspacePath, { recursive: true, force: true });
+  });
+
+  it("accepts an environment without the retired variable", () => {
+    expect(() =>
+      assertRetiredSecretVariablesUnset(
+        { DEVMIRROR_REDIS_API_PASSWORD_FILE: "/x", DEVMIRROR_REDIS_OPS_PASSWORD_FILE: "/y" },
+        workspacePath,
+      ),
+    ).not.toThrow();
+  });
+
+  it.each(["/home/someone/.config/devmirror/redis_password", "", "   "])(
+    "refuses DEVMIRROR_REDIS_PASSWORD_FILE exported as %j, with migration guidance and without the value",
+    (value) => {
+      let message = "accepted";
+
+      try {
+        assertRetiredSecretVariablesUnset({ DEVMIRROR_REDIS_PASSWORD_FILE: value }, workspacePath);
+      } catch (error) {
+        message = (error as Error).message;
+      }
+
+      expect(message).toMatch(/^DEVMIRROR_REDIS_PASSWORD_FILE is set, but it is no longer used\./);
+      expect(message).toContain("unset DEVMIRROR_REDIS_PASSWORD_FILE");
+      expect(message).toContain("Migrate from the single Redis password");
+      expect(message).toContain(
+        "DEVMIRROR_REDIS_API_PASSWORD_FILE and DEVMIRROR_REDIS_OPS_PASSWORD_FILE",
+      );
+      if (value.trim() !== "") {
+        expect(message).not.toContain(value);
+      }
+    },
+  );
+
+  it.each([
+    "DEVMIRROR_REDIS_PASSWORD_FILE=/somewhere/redis_password\n",
+    "  export DEVMIRROR_REDIS_PASSWORD_FILE = /somewhere/redis_password\n",
+    "OTHER=1\nDEVMIRROR_REDIS_PASSWORD_FILE=\n",
+  ])("refuses the retired variable assigned in .env (%j)", (dotEnv) => {
+    writeFileSync(join(workspacePath, ".env"), dotEnv);
+
+    let message = "accepted";
+    try {
+      assertRetiredSecretVariablesUnset({}, workspacePath);
+    } catch (error) {
+      message = (error as Error).message;
+    }
+
+    expect(message).toMatch(
+      /^\.env sets DEVMIRROR_REDIS_PASSWORD_FILE, but it is no longer used\./,
+    );
+    expect(message).not.toContain("/somewhere");
+  });
+
+  it("ignores comments and similar names in .env", () => {
+    writeFileSync(
+      join(workspacePath, ".env"),
+      "# DEVMIRROR_REDIS_PASSWORD_FILE=/old\nDEVMIRROR_REDIS_API_PASSWORD_FILE=/x\n",
+    );
+
+    expect(() => assertRetiredSecretVariablesUnset({}, workspacePath)).not.toThrow();
   });
 });
 
@@ -317,12 +458,25 @@ describe("assertSecretPatternsIgnored", () => {
   });
 
   it("rejects a workspace without a .dockerignore", () => {
-    writeFileSync(join(workspacePath, ".gitignore"), ".env\npostgres_password\nredis_password\n");
+    writeFileSync(
+      join(workspacePath, ".gitignore"),
+      ".env\npostgres_password\nredis_password\nredis_api_password\nredis_ops_password\n",
+    );
 
     expect(() => assertSecretPatternsIgnored(workspacePath)).toThrow(".dockerignore must exist");
   });
 
-  it.each(["**/postgres_password", "**/.env", "**/.env.*", "redis_password", "**/redis_password"])(
+  it.each([
+    "**/postgres_password",
+    "**/.env",
+    "**/.env.*",
+    "redis_password",
+    "**/redis_password",
+    "redis_api_password",
+    "**/redis_api_password",
+    "redis_ops_password",
+    "**/redis_ops_password",
+  ])(
     "rejects a .dockerignore that does not exclude secret files (%s missing)",
     (missingPattern) => {
       const dockerIgnore = [
@@ -333,10 +487,17 @@ describe("assertSecretPatternsIgnored", () => {
         "**/postgres_password",
         "redis_password",
         "**/redis_password",
+        "redis_api_password",
+        "**/redis_api_password",
+        "redis_ops_password",
+        "**/redis_ops_password",
       ]
         .filter((pattern) => pattern !== missingPattern)
         .join("\n");
-      writeFileSync(join(workspacePath, ".gitignore"), ".env\npostgres_password\nredis_password\n");
+      writeFileSync(
+        join(workspacePath, ".gitignore"),
+        ".env\npostgres_password\nredis_password\nredis_api_password\nredis_ops_password\n",
+      );
       writeFileSync(join(workspacePath, ".dockerignore"), dockerIgnore + "\n");
 
       expect(() => assertSecretPatternsIgnored(workspacePath)).toThrow(
@@ -345,17 +506,32 @@ describe("assertSecretPatternsIgnored", () => {
     },
   );
 
-  it("rejects a .gitignore that does not ignore the Redis password file", () => {
-    writeFileSync(join(workspacePath, ".gitignore"), ".env\npostgres_password\n");
-    writeFileSync(join(workspacePath, ".dockerignore"), "");
+  it.each(["redis_password", "redis_api_password", "redis_ops_password"])(
+    "rejects a .gitignore that does not ignore %s",
+    (missingPattern) => {
+      const gitIgnore = [
+        ".env",
+        "postgres_password",
+        "redis_password",
+        "redis_api_password",
+        "redis_ops_password",
+      ]
+        .filter((pattern) => pattern !== missingPattern)
+        .join("\n");
+      writeFileSync(join(workspacePath, ".gitignore"), gitIgnore + "\n");
+      writeFileSync(join(workspacePath, ".dockerignore"), "");
 
-    expect(() => assertSecretPatternsIgnored(workspacePath)).toThrow(
-      '.gitignore must contain the line "redis_password"',
-    );
-  });
+      expect(() => assertSecretPatternsIgnored(workspacePath)).toThrow(
+        `.gitignore must contain the line "${missingPattern}"`,
+      );
+    },
+  );
 
   it("requires the nested forms even when the root-only patterns are present", () => {
-    writeFileSync(join(workspacePath, ".gitignore"), ".env\npostgres_password\nredis_password\n");
+    writeFileSync(
+      join(workspacePath, ".gitignore"),
+      ".env\npostgres_password\nredis_password\nredis_api_password\nredis_ops_password\n",
+    );
     writeFileSync(join(workspacePath, ".dockerignore"), ".env\n.env.*\npostgres_password\n");
 
     expect(() => assertSecretPatternsIgnored(workspacePath)).toThrow(".dockerignore must contain");
@@ -474,11 +650,14 @@ describe("describeMissingSecretVariable", () => {
     expect(describeMissingSecretVariable(workspacePath)).toBeUndefined();
   });
 
-  it("explains the same for the Redis variable, naming it and its file", () => {
-    writeFileSync(join(workspacePath, ".env"), "export DEVMIRROR_REDIS_PASSWORD_FILE=/somewhere\n");
+  it.each([
+    ["DEVMIRROR_REDIS_API_PASSWORD_FILE", "redis_api_password"],
+    ["DEVMIRROR_REDIS_OPS_PASSWORD_FILE", "redis_ops_password"],
+  ] as const)("explains the same for %s, naming it and its file", (variable, fileName) => {
+    writeFileSync(join(workspacePath, ".env"), `export ${variable}=/somewhere\n`);
 
-    expect(describeMissingSecretVariable(workspacePath, "DEVMIRROR_REDIS_PASSWORD_FILE")).toBe(
-      'DEVMIRROR_REDIS_PASSWORD_FILE is set in .env, but this wrapper checks only exported shell variables. Run: export DEVMIRROR_REDIS_PASSWORD_FILE="$HOME/.config/devmirror/redis_password"',
+    expect(describeMissingSecretVariable(workspacePath, variable)).toBe(
+      `${variable} is set in .env, but this wrapper checks only exported shell variables. Run: export ${variable}="$HOME/.config/devmirror/${fileName}"`,
     );
     expect(describeMissingSecretVariable(workspacePath)).toBeUndefined();
   });
