@@ -58,7 +58,7 @@ services:
     #   PING (readiness) and INFO (ioredis ready check).
     # - ops: the health check, CI assertions and operator commands. Keys
     #   under devmirror:ci:* only; no ACL, FLUSH*, KEYS, SCAN or CONFIG SET.
-    # - worker: the BullMQ worker (added in a later slice). Keys under
+    # - worker: the BullMQ worker (the worker service). Keys under
     #   devmirror:bull:* only; the commands BullMQ sends and its Lua scripts
     #   run, observed live (B0). No KEYS, SCAN, CONFIG, ACL, FLUSH* or pub/sub.
     command:
@@ -175,6 +175,76 @@ services:
       retries: 6
       start_period: 20s
 
+  # Background worker: the same image as api, another command. It consumes the
+  # BullMQ queues (analysis, cleanup) as the Redis `worker` user. Hardened: no
+  # published ports, read-only root and source, no capabilities, no privilege
+  # escalation, a non-root user, and resource limits. It never runs migrations
+  # and never executes code from analyzed repositories.
+  worker:
+    restart: "on-failure:3"
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+      target: dev
+    init: true
+    command:
+      - /workspace/node_modules/.bin/tsx
+      - watch
+      - --tsconfig
+      - apps/api/tsconfig.json
+      - apps/api/src/worker.ts
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://devmirror@postgres:5432/devmirror
+      DATABASE_PASSWORD_FILE: /run/secrets/postgres_password
+      NODE_ENV: development
+      REDIS_URL: redis://redis:6379/0
+      REDIS_USERNAME: worker
+      REDIS_PASSWORD_FILE: /run/secrets/redis_worker_password
+      # msgpackr (a BullMQ dependency) uses only its JavaScript code, never the
+      # optional native addon.
+      MSGPACKR_NATIVE_ACCELERATION_DISABLED: "true"
+    # No ports: the worker is reachable from nowhere, not even the host.
+    secrets:
+      - postgres_password
+      - redis_worker_password
+    # Only the source folders are mounted (read-only, for tsx watch); the rest
+    # of /workspace, including node_modules and the root configuration, comes
+    # from the image, so the worker never sees the checkout's .git or .env.
+    # Rebuild after dependency or root-configuration changes (README).
+    volumes:
+      - ./apps:/workspace/apps:ro
+      - ./packages:/workspace/packages:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=512m,mode=1777,nosuid,nodev
+    user: "1000:1000"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1g
+    cpus: 1
+    pids_limit: 256
+    stop_grace_period: 10s
+    # Healthy only while the heartbeat file is fresh. The worker writes it every
+    # 5 s, and only while Redis answers PING and both queue workers are running
+    # without errors (apps/api/src/jobs/heartbeat.ts).
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "try { process.exit(Date.now() - require('fs').statSync('/tmp/devmirror-worker/heartbeat').mtimeMs < 20000 ? 0 : 1) } catch { process.exit(1) }"
+      interval: 5s
+      timeout: 3s
+      retries: 3
+      start_period: 30s
+
   frontend:
     restart: "on-failure:3"
     build:
@@ -225,7 +295,6 @@ secrets:
     file: "${DEVMIRROR_REDIS_API_PASSWORD_FILE:?Set DEVMIRROR_REDIS_API_PASSWORD_FILE to an absolute path outside the repository}"
   redis_ops_password:
     file: "${DEVMIRROR_REDIS_OPS_PASSWORD_FILE:?Set DEVMIRROR_REDIS_OPS_PASSWORD_FILE to an absolute path outside the repository}"
-  # Mounted only into redis for now; the worker service (a later slice) will
-  # be the only other container to receive it.
+  # Mounted only into redis and worker.
   redis_worker_password:
     file: "${DEVMIRROR_REDIS_WORKER_PASSWORD_FILE:?Set DEVMIRROR_REDIS_WORKER_PASSWORD_FILE to an absolute path outside the repository}"

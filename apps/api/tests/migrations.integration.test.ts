@@ -5,6 +5,7 @@ import { Client, type ClientConfig } from "pg";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { loadDatabaseConfig } from "../src/config/database.js";
 import {
+  listMigrationNames,
   migrationCheckProblems,
   readMigrationStatus,
   resolveMigrationsDir,
@@ -218,18 +219,36 @@ describe.skipIf(!shouldRun)("PostgreSQL migrations integration", () => {
   it("the repository's own migrations apply, roll back completely, and reapply", async () => {
     const target = await createTemporaryDatabase();
     const directory = resolveMigrationsDir();
+    const names = listMigrationNames(directory);
+    const probeTable = async () =>
+      (
+        await query<{ name: string | null }>(
+          target,
+          "SELECT to_regclass('public.worker_probe_results')::text AS name",
+        )
+      )[0]?.name ?? null;
 
-    await runMigrations({ clientConfig: target, direction: "up", directory });
-    const applied = (await readMigrationStatus(target, directory)).applied.length;
+    // The directory is no longer empty: without this the test would pass
+    // trivially with zero migrations.
+    expect(names).toContain("1796671288817_create_worker_probe_results");
 
-    for (let index = 0; index < applied; index += 1) {
+    expect(await runMigrations({ clientConfig: target, direction: "up", directory })).toEqual(
+      names,
+    );
+    const applied = (await readMigrationStatus(target, directory)).applied;
+    expect(applied).toEqual(names);
+    expect(await probeTable()).toBe("worker_probe_results");
+
+    for (let index = 0; index < applied.length; index += 1) {
       await runMigrations({ clientConfig: target, direction: "down", directory });
     }
 
     expect((await readMigrationStatus(target, directory)).applied).toEqual([]);
+    expect(await probeTable()).toBeNull();
 
     await runMigrations({ clientConfig: target, direction: "up", directory });
     expect(migrationCheckProblems(await readMigrationStatus(target, directory))).toEqual([]);
+    expect(await probeTable()).toBe("worker_probe_results");
   });
 
   it("the command reports a fresh database as not up to date until migrated", async () => {
