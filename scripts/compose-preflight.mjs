@@ -15,8 +15,9 @@ function isInside(parent, candidate) {
 /**
  * The secret files this wrapper validates. Messages are built from these
  * fields, so every secret gets the same checks and wording. Redis has one
- * password file per ACL user (see compose.yaml): `api` for the API and `ops`
- * for the health check and operator commands.
+ * password file per ACL user (see compose.yaml): `api` for the API, `ops`
+ * for the health check and operator commands, and `worker` for the BullMQ
+ * worker.
  */
 const SECRET_FILES = {
   postgres: {
@@ -34,6 +35,11 @@ const SECRET_FILES = {
     label: "Redis ops user",
     fileName: "redis_ops_password",
   },
+  redisWorker: {
+    variable: "DEVMIRROR_REDIS_WORKER_PASSWORD_FILE",
+    label: "Redis worker user",
+    fileName: "redis_worker_password",
+  },
 };
 
 /** Every secret-file variable the wrapper requires, in a fixed order. */
@@ -44,7 +50,7 @@ export const SECRET_FILE_VARIABLES = Object.values(SECRET_FILES).map((secret) =>
 // of silently ignoring it.
 const RETIRED_SECRET_VARIABLES = {
   DEVMIRROR_REDIS_PASSWORD_FILE:
-    'Redis now uses one password file per ACL user. Run: unset DEVMIRROR_REDIS_PASSWORD_FILE (and remove it from ~/.bashrc or .env), then follow "Migrate from the single Redis password" in README.md to set DEVMIRROR_REDIS_API_PASSWORD_FILE and DEVMIRROR_REDIS_OPS_PASSWORD_FILE.',
+    'Redis now uses one password file per ACL user. Run: unset DEVMIRROR_REDIS_PASSWORD_FILE (and remove it from ~/.bashrc or .env), then follow "Migrate from the single Redis password" in README.md to set DEVMIRROR_REDIS_API_PASSWORD_FILE, DEVMIRROR_REDIS_OPS_PASSWORD_FILE and DEVMIRROR_REDIS_WORKER_PASSWORD_FILE.',
 };
 
 /**
@@ -136,6 +142,10 @@ export function validateRedisOpsPasswordFile(workspacePath, configuredPath) {
   return validateSecretFile(workspacePath, configuredPath, SECRET_FILES.redisOps);
 }
 
+export function validateRedisWorkerPasswordFile(workspacePath, configuredPath) {
+  return validateSecretFile(workspacePath, configuredPath, SECRET_FILES.redisWorker);
+}
+
 /**
  * Every secret must use its own file, so one leaked or rotated password never
  * affects another service or user. Takes a map from variable name to path and
@@ -213,6 +223,7 @@ const REQUIRED_IGNORE_PATTERNS = {
     "redis_password",
     "redis_api_password",
     "redis_ops_password",
+    "redis_worker_password",
   ],
   ".dockerignore": [
     ".env",
@@ -226,6 +237,8 @@ const REQUIRED_IGNORE_PATTERNS = {
     "**/redis_api_password",
     "redis_ops_password",
     "**/redis_ops_password",
+    "redis_worker_password",
+    "**/redis_worker_password",
   ],
 };
 

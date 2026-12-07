@@ -41,12 +41,12 @@ fi
 export DEVMIRROR_POSTGRES_PASSWORD_FILE="$HOME/.config/devmirror/postgres_password"
 ```
 
-Redis has one password file per access-control user (see [Redis access-control users](#redis-access-control-users)): `redis_api_password` for the API and `redis_ops_password` for the health check and operator commands. Create both the same way (this never touches the PostgreSQL file). If you set DevMirror up before these two files existed, follow [Migrate from the single Redis password](#migrate-from-the-single-redis-password) instead.
+Redis has one password file per access-control user (see [Redis access-control users](#redis-access-control-users)): `redis_api_password` for the API, `redis_ops_password` for the health check and operator commands, and `redis_worker_password` for the BullMQ worker. Create all three the same way (this never touches the PostgreSQL file). If you set DevMirror up before these files existed, follow [Migrate from the single Redis password](#migrate-from-the-single-redis-password) or, if you have already migrated, [Add the Redis worker password](#add-the-redis-worker-password) instead.
 
 Ubuntu (WSL):
 
 ```sh
-for name in redis_api_password redis_ops_password; do
+for name in redis_api_password redis_ops_password redis_worker_password; do
   if [ ! -f "$HOME/.config/devmirror/$name" ]; then
     ( umask 077; openssl rand -hex 32 > "$HOME/.config/devmirror/$name" )
     chmod 644 "$HOME/.config/devmirror/$name"
@@ -54,13 +54,14 @@ for name in redis_api_password redis_ops_password; do
 done
 export DEVMIRROR_REDIS_API_PASSWORD_FILE="$HOME/.config/devmirror/redis_api_password"
 export DEVMIRROR_REDIS_OPS_PASSWORD_FILE="$HOME/.config/devmirror/redis_ops_password"
+export DEVMIRROR_REDIS_WORKER_PASSWORD_FILE="$HOME/.config/devmirror/redis_worker_password"
 ```
 
 The parentheses run `umask 077` in a subshell, so the file is created private before `chmod` relaxes it, and your terminal's own umask is not changed. If you used an earlier version of this snippet that ran `umask 077` directly, open a new terminal (or run `umask 022`) so later files are not created owner-only.
 
 Why `644` inside a `700` directory: Compose shares the file with the containers as a bind mount that keeps its host permissions. PostgreSQL (container user `postgres`), Redis (container user `redis`), and the API (container user `node`) have different user IDs, so each needs read access to the file itself. On the host, the `700` directory keeps other users out.
 
-Export `DEVMIRROR_POSTGRES_PASSWORD_FILE`, `DEVMIRROR_REDIS_API_PASSWORD_FILE` and `DEVMIRROR_REDIS_OPS_PASSWORD_FILE` in your shell (for example in `~/.bashrc`). Docker Compose would also read them from `.env`, but the wrapper below checks only exported variables and stops with an explanation if the value is only in `.env`.
+Export `DEVMIRROR_POSTGRES_PASSWORD_FILE`, `DEVMIRROR_REDIS_API_PASSWORD_FILE`, `DEVMIRROR_REDIS_OPS_PASSWORD_FILE` and `DEVMIRROR_REDIS_WORKER_PASSWORD_FILE` in your shell (for example in `~/.bashrc`). Docker Compose would also read them from `.env`, but the wrapper below checks only exported variables and stops with an explanation if the value is only in `.env`.
 
 ### The password is set only when the database is first created
 
@@ -88,11 +89,11 @@ The other way to change the password is to reset the database: `node scripts/dev
 
 Every documented Compose command goes through `node scripts/dev-compose.mjs`, which runs these checks before calling `docker compose`:
 
-- Each secret path (`DEVMIRROR_POSTGRES_PASSWORD_FILE`, `DEVMIRROR_REDIS_API_PASSWORD_FILE` and `DEVMIRROR_REDIS_OPS_PASSWORD_FILE`) is absolute, exists, is a regular file, and resolves outside the workspace, including through symlinks in either direction.
+- Each secret path (`DEVMIRROR_POSTGRES_PASSWORD_FILE`, `DEVMIRROR_REDIS_API_PASSWORD_FILE`, `DEVMIRROR_REDIS_OPS_PASSWORD_FILE` and `DEVMIRROR_REDIS_WORKER_PASSWORD_FILE`) is absolute, exists, is a regular file, and resolves outside the workspace, including through symlinks in either direction.
 - Each secret file has no hard links (a hard link could be a second name for it inside the workspace).
-- All three secrets are different files: the same path, a symlink to another secret, or a hard link to it is refused for every pair. Only file metadata is compared; the contents are never read.
+- All four secrets are different files: the same path, a symlink to another secret, or a hard link to it is refused for every pair (six pairs). Only file metadata is compared; the contents are never read.
 - The retired variable `DEVMIRROR_REDIS_PASSWORD_FILE` must not be set, neither exported (even empty) nor in `.env`. The wrapper stops with migration instructions if it is.
-- `.gitignore` and `.dockerignore` still ignore `.env`, `postgres_password`, `redis_password` (the retired name), `redis_api_password` and `redis_ops_password`, as defense in depth. `.dockerignore` must also contain the nested `**/` form of each, plus `**/.env.*`, because Docker matches plain patterns only at the root of the build context. `.env.example` files stay included.
+- `.gitignore` and `.dockerignore` still ignore `.env`, `postgres_password`, `redis_password` (the retired name), `redis_api_password`, `redis_ops_password` and `redis_worker_password`, as defense in depth. `.dockerignore` must also contain the nested `**/` form of each, plus `**/.env.*`, because Docker matches plain patterns only at the root of the build context. `.env.example` files stay included.
 - The global options `-f`/`--file`, `--env-file` and `--project-directory` are refused, because they could make Compose read a secret path that was not checked. Subcommand options such as `logs -f` still work.
 - The variables `COMPOSE_FILE` and `COMPOSE_ENV_FILES` are refused for the same reason, whether they are exported in your shell or set in the project's `.env` file.
 
@@ -191,10 +192,10 @@ The `redis` service runs the official image `redis:8.2.12-bookworm` (Redis 8.2, 
 
 Redis always requires a user name and password; connections without them, or with a wrong password, are refused (`NOAUTH` / `WRONGPASS`). The built-in `default` user is switched off, so even a valid password sent without a user name is refused.
 
-- At container start, a small script running as the unprivileged `redis` user (uid 999) reads `/run/secrets/redis_api_password` and `/run/secrets/redis_ops_password`, writes only their **SHA-256 hashes** into an access-control (ACL) file in a memory-only filesystem (`/run/redis`, 64 KB, file mode `600`), and starts Redis with that file. It refuses to start if a password is empty, contains whitespace, or is the same for both users.
+- At container start, a small script running as the unprivileged `redis` user (uid 999) reads `/run/secrets/redis_api_password`, `/run/secrets/redis_ops_password` and `/run/secrets/redis_worker_password`, writes only their **SHA-256 hashes** into an access-control (ACL) file in a memory-only filesystem (`/run/redis`, 64 KB, file mode `600`), and starts Redis with that file. It refuses to start if a password is empty, contains whitespace, or is the same for any two users.
 - The plaintext passwords are never placed in environment variables, process arguments, logs, `docker inspect` output, the image, or the data volume. The health check runs `redis-cli --user ops --askpass`, which reads the ops password from its secret file on standard input.
 - `protected-mode yes` is also set, as defense in depth: if the access rules were ever misconfigured as passwordless, Redis would refuse connections from other hosts.
-- The `redis` container receives both Redis password files; `api` receives only `redis_api_password`; `postgres` and `frontend` receive neither. The API authenticates as `REDIS_USERNAME` (`api`) with the password from `REDIS_PASSWORD_FILE`, and never puts credentials in a URL: `REDIS_URL` (`redis://redis:6379/0`) must not contain a username, password, or query parameters. The API refuses `REDIS_USERNAME=default`.
+- The `redis` container receives all three Redis password files; `api` receives only `redis_api_password`; `postgres` and `frontend` receive none. `redis_worker_password` is mounted only into `redis` (the worker service, added in a later slice, will be the only other container to receive it). The API authenticates as `REDIS_USERNAME` (`api`) with the password from `REDIS_PASSWORD_FILE`, and never puts credentials in a URL: `REDIS_URL` (`redis://redis:6379/0`) must not contain a username, password, or query parameters. The API refuses `REDIS_USERNAME=default`.
 
 ### Redis access-control users
 
@@ -204,15 +205,17 @@ Each process uses its own least-privilege user; no user has `+@all`. These are t
 user default off resetpass resetkeys resetchannels -@all
 user api on #<hash> resetkeys resetchannels -@all +ping +info +client|setinfo
 user ops on #<hash> resetkeys resetchannels ~devmirror:ci:* -@all +ping +config|get +client|list +get +set +del
+user worker on #<hash> resetkeys resetchannels ~devmirror:bull:* -@all +ping +info +client|setname +client|setinfo +evalsha +eval +bzpopmin +exists +zscore +xadd +hset +zrem +hget +zadd +del +set +lrem +llen +lrange +get +hmget +incr +zrange +srem +sadd +pttl +pexpire +hincrby +hdel +zrangebyscore +zcard +zrangebylex +scard +pexpireat +hmset +hgetall +zremrangebyscore +zcount +ltrim +lpush +lpos +xtrim +lindex +zrevrange +xrange +xlen +unlink +smembers +rpoplpush +rpop +hexists +zrevrangebyscore +type +time +sismember +rpush +hlen +zremrangebyrank +zpopmin +zlexcount +xread +xdel +rename +persist +lset +lpop +incrby
 ```
 
-| User      | Used by                                 | Keys             | Commands                                                                                                                               |
-| --------- | --------------------------------------- | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `default` | nobody                                  | none             | none: the user is off, so connecting without a user name fails                                                                         |
-| `api`     | the API (`REDIS_USERNAME=api`)          | none             | `PING` (readiness), `INFO` (the client's ready check), `CLIENT SETINFO` (the client library reports its name)                          |
-| `ops`     | the health check, CI, operator commands | `devmirror:ci:*` | `PING`, `CONFIG GET`, `CLIENT LIST`, and `GET`/`SET`/`DEL` on its own keys. No `ACL`, `INFO`, `KEYS`, `SCAN`, `FLUSH*` or `CONFIG SET` |
+| User      | Used by                                                      | Keys               | Commands                                                                                                                                                                                                                             |
+| --------- | ------------------------------------------------------------ | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `default` | nobody                                                       | none               | none: the user is off, so connecting without a user name fails                                                                                                                                                                       |
+| `api`     | the API (`REDIS_USERNAME=api`)                               | none               | `PING` (readiness), `INFO` (the client's ready check), `CLIENT SETINFO` (the client library reports its name)                                                                                                                        |
+| `ops`     | the health check, CI, operator commands                      | `devmirror:ci:*`   | `PING`, `CONFIG GET`, `CLIENT LIST`, and `GET`/`SET`/`DEL` on its own keys. No `ACL`, `INFO`, `KEYS`, `SCAN`, `FLUSH*` or `CONFIG SET`                                                                                               |
+| `worker`  | the BullMQ worker (a later slice; nothing logs in as it yet) | `devmirror:bull:*` | `PING`, `INFO` and `CLIENT SETNAME`/`SETINFO` (BullMQ's connection checks), `EVAL`/`EVALSHA` (BullMQ's Lua scripts), `BZPOPMIN`, and the 60 data commands those scripts run. No `KEYS`, `SCAN`, `CONFIG`, `ACL`, `FLUSH*` or pub/sub |
 
-The connection commands (`HELLO`, `AUTH`, `QUIT`) are always allowed by Redis and need no rule. The rules were derived from the commands the API and BullMQ actually send, observed live on an isolated Redis. A later slice adds a separate `worker` user for the BullMQ worker, limited to `devmirror:bull:*`. Any change to these rules needs the owner's approval. CI checks the ACL file against exactly these lines (with the hashes masked) and asks the running Redis to refuse `SET` as `api`, a write to `devmirror:bull:*` and `ACL LIST` as `ops`, the `default` user, and connections without credentials.
+The connection commands (`HELLO`, `AUTH`, `QUIT`) are always allowed by Redis and need no rule. The rules were derived from the commands the API and BullMQ actually send, observed live on an isolated Redis. Inside Lua scripts Redis checks each command against the same user, so the worker's script commands are listed one by one. Any change to these rules needs the owner's approval. CI checks the ACL file against exactly these lines (with the hashes masked) and asks the running Redis to refuse `SET` as `api`; a write to `devmirror:bull:*` and `ACL LIST` as `ops`; a write to `devmirror:ci:*`, `KEYS`, `SCAN` and `ACL LIST` as `worker`; the `default` user; and connections without credentials.
 
 To run a command with `redis-cli` as the ops user without putting the password in its arguments or environment (`--askpass` reads it from standard input, here the secret file):
 
@@ -253,7 +256,7 @@ When Redis reaches `maxmemory`, writes fail with an `OOM command not allowed` er
 
 ### Changing a Redis password
 
-Unlike PostgreSQL, Redis reads its password files **at every start**, so rotating a password does not require deleting data. Set `name` to `redis_api_password` or `redis_ops_password`:
+Unlike PostgreSQL, Redis reads its password files **at every start**, so rotating a password does not require deleting data. Set `name` to `redis_api_password`, `redis_ops_password` or `redis_worker_password`:
 
 Ubuntu (WSL):
 
@@ -266,18 +269,18 @@ mv "$new_file" "$HOME/.config/devmirror/$name"
 node scripts/dev-compose.mjs up --detach --wait --force-recreate redis api
 ```
 
-Recreating `api` together with `redis` makes the API read the new file as well. If only Redis is recreated after changing the api password, the API keeps trying the old one, logs `WRONGPASS`, and reports Redis as unavailable. Redis data in the volume is kept. Each password must be a single line without spaces, and the two must differ; Redis refuses to start otherwise.
+Recreating `api` together with `redis` makes the API read the new file as well. If only Redis is recreated after changing the api password, the API keeps trying the old one, logs `WRONGPASS`, and reports Redis as unavailable. Redis data in the volume is kept. Each password must be a single line without spaces, and all three must differ; Redis refuses to start otherwise.
 
 ### Migrate from the single Redis password
 
 Earlier versions used one Redis password file, `redis_password`, for the built-in `default` user (`DEVMIRROR_REDIS_PASSWORD_FILE`). That user is now switched off, and the wrapper refuses to run while the old variable is set. Run these steps once, in order. Redis data is kept: only the password files and the containers change.
 
-1. Create the two new password files.
+1. Create the three new password files.
 
    Ubuntu (WSL):
 
    ```sh
-   for name in redis_api_password redis_ops_password; do
+   for name in redis_api_password redis_ops_password redis_worker_password; do
      if [ ! -f "$HOME/.config/devmirror/$name" ]; then
        ( umask 077; openssl rand -hex 32 > "$HOME/.config/devmirror/$name" )
        chmod 644 "$HOME/.config/devmirror/$name"
@@ -286,7 +289,7 @@ Earlier versions used one Redis password file, `redis_password`, for the built-i
    ls -l "$HOME/.config/devmirror"
    ```
 
-   Both new files should be listed with `-rw-r--r--`.
+   All three new files should be listed with `-rw-r--r--`.
 
 2. Stop using the old variable in this terminal and set the new ones.
 
@@ -296,6 +299,7 @@ Earlier versions used one Redis password file, `redis_password`, for the built-i
    unset DEVMIRROR_REDIS_PASSWORD_FILE
    export DEVMIRROR_REDIS_API_PASSWORD_FILE="$HOME/.config/devmirror/redis_api_password"
    export DEVMIRROR_REDIS_OPS_PASSWORD_FILE="$HOME/.config/devmirror/redis_ops_password"
+   export DEVMIRROR_REDIS_WORKER_PASSWORD_FILE="$HOME/.config/devmirror/redis_worker_password"
    ```
 
 3. Make the change permanent. Find the old line in your shell startup file (and in the project's `.env`, if you created one):
@@ -306,7 +310,7 @@ Earlier versions used one Redis password file, `redis_password`, for the built-i
    grep -n "DEVMIRROR_REDIS_PASSWORD_FILE" "$HOME/.bashrc" .env 2>/dev/null
    ```
 
-   Delete each line it prints with your editor, then add the two new exports to `~/.bashrc`:
+   Delete each line it prints with your editor, then add the three new exports to `~/.bashrc`:
 
    Ubuntu (WSL):
 
@@ -314,6 +318,7 @@ Earlier versions used one Redis password file, `redis_password`, for the built-i
    printf '%s\n' \
      'export DEVMIRROR_REDIS_API_PASSWORD_FILE="$HOME/.config/devmirror/redis_api_password"' \
      'export DEVMIRROR_REDIS_OPS_PASSWORD_FILE="$HOME/.config/devmirror/redis_ops_password"' \
+     'export DEVMIRROR_REDIS_WORKER_PASSWORD_FILE="$HOME/.config/devmirror/redis_worker_password"' \
      >> "$HOME/.bashrc"
    ```
 
@@ -341,6 +346,42 @@ Earlier versions used one Redis password file, `redis_password`, for the built-i
 
    ```sh
    rm -- "$HOME/.config/devmirror/redis_password"
+   ```
+
+### Add the Redis worker password
+
+If you already have `redis_api_password` and `redis_ops_password` (you migrated before the `worker` user existed), the wrapper now stops with `Set DEVMIRROR_REDIS_WORKER_PASSWORD_FILE ...`. Add the third file once:
+
+1. Create the file. This never changes an existing file.
+
+   Ubuntu (WSL):
+
+   ```sh
+   if [ ! -f "$HOME/.config/devmirror/redis_worker_password" ]; then
+     ( umask 077; openssl rand -hex 32 > "$HOME/.config/devmirror/redis_worker_password" )
+     chmod 644 "$HOME/.config/devmirror/redis_worker_password"
+   fi
+   ls -l "$HOME/.config/devmirror/redis_worker_password"
+   ```
+
+   The file should be listed with `-rw-r--r--`.
+
+2. Export the variable now and in `~/.bashrc`.
+
+   Ubuntu (WSL):
+
+   ```sh
+   export DEVMIRROR_REDIS_WORKER_PASSWORD_FILE="$HOME/.config/devmirror/redis_worker_password"
+   printf '%s\n' 'export DEVMIRROR_REDIS_WORKER_PASSWORD_FILE="$HOME/.config/devmirror/redis_worker_password"' >> "$HOME/.bashrc"
+   ```
+
+3. Recreate Redis so it loads the `worker` user, and check that the worker can log in (prints `PONG`). The API keeps its own user and password.
+
+   Ubuntu (WSL):
+
+   ```sh
+   node scripts/dev-compose.mjs up --detach --wait --force-recreate redis api
+   node scripts/dev-compose.mjs exec -T redis sh -c 'redis-cli --user worker --askpass ping < /run/secrets/redis_worker_password'
    ```
 
 If a step fails, the wrapper or Redis prints which file or variable is wrong; no password is ever printed.

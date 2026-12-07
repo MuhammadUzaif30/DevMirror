@@ -6,7 +6,8 @@ export function validatePostgresPasswordFile(
 export type SecretFileVariable =
   | "DEVMIRROR_POSTGRES_PASSWORD_FILE"
   | "DEVMIRROR_REDIS_API_PASSWORD_FILE"
-  | "DEVMIRROR_REDIS_OPS_PASSWORD_FILE";
+  | "DEVMIRROR_REDIS_OPS_PASSWORD_FILE"
+  | "DEVMIRROR_REDIS_WORKER_PASSWORD_FILE";
 
 export const SECRET_FILE_VARIABLES: readonly SecretFileVariable[];
 
@@ -16,6 +17,11 @@ export function validateRedisApiPasswordFile(
 ): string;
 
 export function validateRedisOpsPasswordFile(
+  workspacePath: string,
+  configuredPath: string | undefined,
+): string;
+
+export function validateRedisWorkerPasswordFile(
   workspacePath: string,
   configuredPath: string | undefined,
 ): string;

@@ -26,9 +26,10 @@
 #   redis_password, redis_*_password (one per Redis ACL user), and
 #   directories named secrets or .git.
 # - password-file-contents: the contents of the files named by
-#   DEVMIRROR_POSTGRES_PASSWORD_FILE, DEVMIRROR_REDIS_API_PASSWORD_FILE and
-#   DEVMIRROR_REDIS_OPS_PASSWORD_FILE, when those variables are set (in CI:
-#   the throwaway passwords of the run).
+#   DEVMIRROR_POSTGRES_PASSWORD_FILE, DEVMIRROR_REDIS_API_PASSWORD_FILE,
+#   DEVMIRROR_REDIS_OPS_PASSWORD_FILE and DEVMIRROR_REDIS_WORKER_PASSWORD_FILE,
+#   when those variables are set (in CI: the throwaway passwords of the
+#   run).
 # - private-key-pem: a PEM "PRIVATE KEY" header followed by key data, either
 #   on the next line or after an escaped newline (\n or \r\n written as text,
 #   as in a key stored in JSON or an environment string).
@@ -240,7 +241,7 @@ for image in "$@"; do
 done
 
 secret_mounts=()
-for variable in DEVMIRROR_POSTGRES_PASSWORD_FILE DEVMIRROR_REDIS_API_PASSWORD_FILE DEVMIRROR_REDIS_OPS_PASSWORD_FILE; do
+for variable in DEVMIRROR_POSTGRES_PASSWORD_FILE DEVMIRROR_REDIS_API_PASSWORD_FILE DEVMIRROR_REDIS_OPS_PASSWORD_FILE DEVMIRROR_REDIS_WORKER_PASSWORD_FILE; do
   secret_file="${!variable:-}"
   if [ -n "$secret_file" ]; then
     if [ ! -f "$secret_file" ] || [ ! -r "$secret_file" ]; then

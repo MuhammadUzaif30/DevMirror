@@ -58,15 +58,18 @@ jobs:
           # One throwaway password per Redis access-control user.
           redis_api_secret_file="$secret_dir/redis_api_password"
           redis_ops_secret_file="$secret_dir/redis_ops_password"
+          redis_worker_secret_file="$secret_dir/redis_worker_password"
           umask 077
           openssl rand -hex 32 > "$secret_file"
           openssl rand -hex 32 > "$redis_api_secret_file"
           openssl rand -hex 32 > "$redis_ops_secret_file"
-          chmod 644 "$secret_file" "$redis_api_secret_file" "$redis_ops_secret_file"
+          openssl rand -hex 32 > "$redis_worker_secret_file"
+          chmod 644 "$secret_file" "$redis_api_secret_file" "$redis_ops_secret_file" "$redis_worker_secret_file"
           {
             echo "DEVMIRROR_POSTGRES_PASSWORD_FILE=$secret_file"
             echo "DEVMIRROR_REDIS_API_PASSWORD_FILE=$redis_api_secret_file"
             echo "DEVMIRROR_REDIS_OPS_PASSWORD_FILE=$redis_ops_secret_file"
+            echo "DEVMIRROR_REDIS_WORKER_PASSWORD_FILE=$redis_worker_secret_file"
             echo "DEVMIRROR_SECRET_DIR=$secret_dir"
           } >> "$GITHUB_ENV"
 
@@ -118,7 +121,7 @@ jobs:
           # this script's arguments or output.
           assert_no_secrets() {
             local label="$1" text="$2"
-            for secret_file in "$DEVMIRROR_POSTGRES_PASSWORD_FILE" "$DEVMIRROR_REDIS_API_PASSWORD_FILE" "$DEVMIRROR_REDIS_OPS_PASSWORD_FILE"; do
+            for secret_file in "$DEVMIRROR_POSTGRES_PASSWORD_FILE" "$DEVMIRROR_REDIS_API_PASSWORD_FILE" "$DEVMIRROR_REDIS_OPS_PASSWORD_FILE" "$DEVMIRROR_REDIS_WORKER_PASSWORD_FILE"; do
               if grep -qF -f "$secret_file" <<< "$text"; then
                 echo "A password was found in ${label}" >&2
                 return 1
@@ -263,6 +266,7 @@ jobs:
           user default off resetpass resetkeys resetchannels -@all
           user api on #<hash> resetkeys resetchannels -@all +ping +info +client|setinfo
           user ops on #<hash> resetkeys resetchannels ~devmirror:ci:* -@all +ping +config|get +client|list +get +set +del
+          user worker on #<hash> resetkeys resetchannels ~devmirror:bull:* -@all +ping +info +client|setname +client|setinfo +evalsha +eval +bzpopmin +exists +zscore +xadd +hset +zrem +hget +zadd +del +set +lrem +llen +lrange +get +hmget +incr +zrange +srem +sadd +pttl +pexpire +hincrby +hdel +zrangebyscore +zcard +zrangebylex +scard +pexpireat +hmset +hgetall +zremrangebyscore +zcount +ltrim +lpush +lpos +xtrim +lindex +zrevrange +xrange +xlen +unlink +smembers +rpoplpush +rpop +hexists +zrevrangebyscore +type +time +sismember +rpush +hlen +zremrangebyrank +zpopmin +zlexcount +xread +xdel +rename +persist +lset +lpop +incrby
           ACL
           )"
           expected_acl_structure="$(sed -E 's/^ +//' <<< "$expected_acl_structure")"
@@ -271,7 +275,7 @@ jobs:
             diff <(printf '%s\n' "$expected_acl_structure") <(printf '%s\n' "$acl_structure" | sed -E 's/[0-9a-f]{64}/<hash>/g') >&2 || true
             exit 1
           fi
-          echo "Redis ACL file matches the approved rules (default off; api and ops only, no +@all)."
+          echo "Redis ACL file matches the approved rules (default off; api, ops and worker only, no +@all)."
           # (2) Live checks against the running server: Redis itself must
           # refuse each of these with the exact error prefix. Each refusal
           # comes right after a positive control through the same path.
@@ -290,6 +294,28 @@ jobs:
             redis_cli ping
           expect_redis_refused "ACL LIST as the ops user" '^NOPERM ' \
             redis_cli acl list
+          # worker (the BullMQ worker, not running yet): only devmirror:bull:*
+          # keys, and no KEYS, SCAN or ACL commands.
+          expect_redis_reply "PING as the worker user" PONG \
+            redis_cli_as worker redis_worker_password ping
+          expect_redis_reply "SET devmirror:bull:* as the worker user" OK \
+            redis_cli_as worker redis_worker_password set devmirror:bull:acl-probe allowed
+          expect_redis_reply "DEL devmirror:bull:* as the worker user" 1 \
+            redis_cli_as worker redis_worker_password del devmirror:bull:acl-probe
+          expect_redis_refused "a write to devmirror:ci:* as the worker user" '^NOPERM ' \
+            redis_cli_as worker redis_worker_password set devmirror:ci:acl-probe denied
+          expect_redis_reply "PING as the worker user" PONG \
+            redis_cli_as worker redis_worker_password ping
+          expect_redis_refused "KEYS as the worker user" '^NOPERM ' \
+            redis_cli_as worker redis_worker_password keys '*'
+          expect_redis_reply "PING as the worker user" PONG \
+            redis_cli_as worker redis_worker_password ping
+          expect_redis_refused "SCAN as the worker user" '^NOPERM ' \
+            redis_cli_as worker redis_worker_password scan 0
+          expect_redis_reply "PING as the worker user" PONG \
+            redis_cli_as worker redis_worker_password ping
+          expect_redis_refused "ACL LIST as the worker user" '^NOPERM ' \
+            redis_cli_as worker redis_worker_password acl list
           # The old setup authenticated as default with a password only. That
           # user is now off, so even a currently valid password is refused.
           # Control: the same command and file, with the api user named.
@@ -348,6 +374,22 @@ jobs:
           "${compose[@]}" exec -T postgres sh -c 'test -e /run/secrets/postgres_password && for s in redis_password redis_api_password redis_ops_password; do test ! -e "/run/secrets/$s" || exit 1; done'
           "${compose[@]}" exec -T redis sh -c 'test -e /run/secrets/redis_api_password && test -e /run/secrets/redis_ops_password && test ! -e /run/secrets/postgres_password && test ! -e /run/secrets/redis_password'
           "${compose[@]}" exec -T api sh -c 'test -e /run/secrets/postgres_password && test -e /run/secrets/redis_api_password && test ! -e /run/secrets/redis_ops_password && test ! -e /run/secrets/redis_password'
+          # The worker password is present in redis (which hashes it) and
+          # absent from every other container. Each container answers
+          # "present" or "absent", so a failed exec can never pass as absent.
+          worker_secret_state() {
+            "${compose[@]}" exec -T "$1" sh -c 'if test -e /run/secrets/redis_worker_password; then echo present; else echo absent; fi'
+          }
+          for service_and_state in redis:present frontend:absent postgres:absent api:absent; do
+            service="${service_and_state%%:*}"
+            expected_state="${service_and_state#*:}"
+            actual_state="$(worker_secret_state "$service")"
+            if [ "$actual_state" != "$expected_state" ]; then
+              echo "::error::redis_worker_password: expected ${expected_state} in the ${service} container; got: ${actual_state:-no answer}." >&2
+              exit 1
+            fi
+          done
+          echo "redis_worker_password: present in redis; absent from frontend, postgres and api."
 
           # Neither password appears in docker inspect output or in any
           # container's process command lines or environment variables.
@@ -805,6 +847,6 @@ jobs:
         run: |
           set -euo pipefail
           if [[ -n "${DEVMIRROR_SECRET_DIR:-}" && "${DEVMIRROR_SECRET_DIR}" == "$RUNNER_TEMP"/devmirror-secrets.* ]]; then
-            rm -f -- "$DEVMIRROR_POSTGRES_PASSWORD_FILE" "${DEVMIRROR_REDIS_API_PASSWORD_FILE:-}" "${DEVMIRROR_REDIS_OPS_PASSWORD_FILE:-}"
+            rm -f -- "$DEVMIRROR_POSTGRES_PASSWORD_FILE" "${DEVMIRROR_REDIS_API_PASSWORD_FILE:-}" "${DEVMIRROR_REDIS_OPS_PASSWORD_FILE:-}" "${DEVMIRROR_REDIS_WORKER_PASSWORD_FILE:-}"
             rmdir -- "$DEVMIRROR_SECRET_DIR"
           fi
