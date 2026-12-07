@@ -1637,7 +1637,9 @@ Update after each completed slice.
             `redis-cli CONFIG GET`): CI asserts `maxmemory-policy
             noeviction` and `appendonly yes`.
     -   [ ] 1a.3a Redis access-control users (Slice B1, branch
-        `redis-acl`; verified locally, not yet run on GitHub Actions).
+        `redis-acl`, PR #3, not merged; CI passed on GitHub Actions for
+        commit `1f4db64`: run 47882001083 (push) and run 47882099276
+        (pull request)).
         -   Scope: least-privilege Redis users before any BullMQ code.
             The rules come from a live, isolated evidence run (B0):
             MONITOR of the API's connection and of BullMQ 6.7.13 Queue
