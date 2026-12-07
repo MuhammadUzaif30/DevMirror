@@ -124,6 +124,21 @@ export function closeServerGracefully(
   });
 }
 
+export interface SignalShutdownHandlerOptions {
+  /** Process name in every log line, for example "DevMirror API". */
+  label: string;
+  /** Closes everything; resolves when the process may exit. */
+  shutdown: () => Promise<void>;
+  /** Ends the process; defaults to process.exit. Injectable for tests. */
+  exit?: (code: number) => void;
+  /** Sets the exit code without ending the process; defaults to process.exitCode. */
+  setExitCode?: (code: number) => void;
+  log?: Pick<Console, "info" | "error">;
+  hardDeadlineMs?: number;
+  /** Monotonic clock in nanoseconds; defaults to process.hrtime.bigint. Injectable for tests. */
+  hrtime?: () => bigint;
+}
+
 export interface ShutdownHandlerOptions {
   server: Server;
   closeResources: () => Promise<void>;
@@ -144,40 +159,36 @@ export function elapsedMs(startedNs: bigint, endedNs: bigint): number {
 }
 
 /**
- * Returns the SIGTERM/SIGINT handler. It runs the shutdown once, however many
- * signals arrive, and returns the same promise to every caller.
+ * Returns a SIGTERM/SIGINT handler for any DevMirror process (the API and
+ * the worker). It runs `shutdown` once, however many signals arrive, and
+ * returns the same promise to every caller.
  *
- * - Success: only after the HTTP server has closed and the database pool and
- *   Redis client have finished closing, it logs "DevMirror API shutdown
- *   complete in <N> ms" (N measured on the monotonic clock from the signal to
- *   this line) and ends the process with exit code 0. N does not include the
- *   time process.exit() itself takes; CI bounds that separately from outside.
+ * - Success: logs "<label> shutdown complete in <N> ms" (N measured on the
+ *   monotonic clock from the signal to this line) and ends the process with
+ *   exit code 0. N does not include the time process.exit() itself takes.
  *   Ending it explicitly means nothing left open delays exit, such as idle
  *   handles. Pending system DNS lookups (getaddrinfo) are the exception:
- *   Node waits for them even in process.exit(). The API avoids them: Redis
+ *   Node waits for them even in process.exit(). DevMirror avoids them: Redis
  *   connects through its own connector and the PostgreSQL pool through
  *   CancellableDnsSocket (db/socket.ts), both using cancellable DNS queries.
- * - Failure: it logs the error message (these messages never contain
- *   credentials) and sets exit code 1 without forcing an exit, exactly as
- *   before; the hard deadline still ends the process if it stays alive.
+ * - Failure: logs "<label> shutdown failed: <message>." (these messages
+ *   never contain credentials) and sets exit code 1 without forcing an exit;
+ *   the hard deadline still ends the process if it stays alive.
  * - A hard deadline (unref'd, so it never holds the process open by itself)
  *   ends the process with exit code 1 if shutdown hangs. It fires before
- *   Docker's stop grace period ends in SIGKILL. (Only a pending system DNS
- *   lookup could delay that exit; the API's PostgreSQL and Redis connections
- *   do not use the system resolver.)
+ *   Docker's stop grace period ends in SIGKILL.
  */
-export function createShutdownHandler({
-  server,
-  closeResources,
+export function createSignalShutdownHandler({
+  label,
+  shutdown,
   exit = (code) => process.exit(code),
   setExitCode = (code) => {
     process.exitCode = code;
   },
   log = console,
   hardDeadlineMs = SHUTDOWN_HARD_DEADLINE_MS,
-  timeouts = {},
   hrtime = () => process.hrtime.bigint(),
-}: ShutdownHandlerOptions): (signal: NodeJS.Signals) => Promise<void> {
+}: SignalShutdownHandlerOptions): (signal: NodeJS.Signals) => Promise<void> {
   let shutdownPromise: Promise<void> | undefined;
 
   return (signal) => {
@@ -186,23 +197,32 @@ export function createShutdownHandler({
     }
 
     const startedNs = hrtime();
-    log.info("DevMirror API received " + signal + "; shutting down.");
+    log.info(label + " received " + signal + "; shutting down.");
 
     const hardDeadline = setTimeout(() => {
-      log.error("DevMirror API shutdown exceeded its deadline; exiting.");
+      log.error(label + " shutdown exceeded its deadline; exiting.");
       exit(1);
     }, hardDeadlineMs);
     hardDeadline.unref();
 
-    shutdownPromise = closeServerGracefully(server, closeResources, timeouts).then(
+    let closing: Promise<void>;
+
+    try {
+      closing = shutdown();
+    } catch (error) {
+      closing = Promise.reject(error);
+    }
+
+    shutdownPromise = closing.then(
       () => {
         clearTimeout(hardDeadline);
-        log.info("DevMirror API shutdown complete in " + elapsedMs(startedNs, hrtime()) + " ms");
+        log.info(label + " shutdown complete in " + elapsedMs(startedNs, hrtime()) + " ms");
         exit(0);
       },
       (error: unknown) => {
         log.error(
-          "DevMirror API shutdown failed: " +
+          label +
+            " shutdown failed: " +
             (error instanceof Error ? error.message : "unknown error") +
             ".",
         );
@@ -212,4 +232,23 @@ export function createShutdownHandler({
 
     return shutdownPromise;
   };
+}
+
+/**
+ * The API's SIGTERM/SIGINT handler: createSignalShutdownHandler with the
+ * label "DevMirror API", where shutdown is closeServerGracefully (stop
+ * accepting connections, let in-flight requests finish, then close the
+ * database pool and Redis).
+ */
+export function createShutdownHandler({
+  server,
+  closeResources,
+  timeouts = {},
+  ...rest
+}: ShutdownHandlerOptions): (signal: NodeJS.Signals) => Promise<void> {
+  return createSignalShutdownHandler({
+    ...rest,
+    label: "DevMirror API",
+    shutdown: () => closeServerGracefully(server, closeResources, timeouts),
+  });
 }
