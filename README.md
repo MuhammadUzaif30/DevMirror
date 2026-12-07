@@ -6,7 +6,7 @@ DevMirror is a code-intelligence platform for understanding how a GitHub reposit
 
 Phase 1a.2a adds a local PostgreSQL 18.7 service, a persistent Docker volume, an API connection pool, and a dependency-aware readiness endpoint. Phase 1a.2b adds database migration infrastructure ([node-pg-migrate](https://github.com/salsita/node-pg-migrate) with plain SQL files), run only as an explicit one-off command. No application tables exist yet; each table arrives with the feature that uses it. The API remains an Express process in the modular monolith.
 
-Phase 1a.2c adds a local Redis 8.2 service with password authentication and AOF persistence. The API connects to Redis and reports it in `/api/v1/ready`; nothing stores data in Redis yet. BullMQ and the worker arrive in a later phase.
+Phase 1a.2c adds a local Redis 8.2 service with password authentication and AOF persistence. The API connects to Redis and reports it in `/api/v1/ready`. Phase 1a.3 adds least-privilege Redis users and the BullMQ background worker (see [Background worker](#background-worker)).
 
 The database image is pinned to the official Debian Bookworm tag `postgres:18.7-bookworm`. PostgreSQL 18 uses `/var/lib/postgresql` as its volume mount, which is important for data to survive container recreation.
 
@@ -107,7 +107,7 @@ From the repository root in Ubuntu:
 node scripts/dev-compose.mjs up --build
 ```
 
-Open [http://localhost:5173](http://localhost:5173). The page continues to call the liveness endpoint through Vite. The API readiness endpoint is available at `http://localhost:4000/api/v1/ready` and through Vite at `http://localhost:5173/api/v1/ready`.
+This starts `postgres`, `redis`, `api`, `worker` (see [Background worker](#background-worker)) and `frontend`. Open [http://localhost:5173](http://localhost:5173). The page continues to call the liveness endpoint through Vite. The API readiness endpoint is available at `http://localhost:4000/api/v1/ready` and through Vite at `http://localhost:5173/api/v1/ready`.
 
 The API container connects to PostgreSQL using the Compose service name `postgres`. PostgreSQL is also published only on `127.0.0.1:5432` so the API can be run directly in WSL for development. Redis is published only on `127.0.0.1:6379` for the same reason, and always requires its password (see [Redis](#redis)).
 
@@ -119,6 +119,8 @@ node scripts/dev-compose.mjs ps
 node scripts/dev-compose.mjs down
 node scripts/dev-compose.mjs build
 ```
+
+**Stop the stack before switching Git branches in this checkout** (`node scripts/dev-compose.mjs down`, which keeps all data). The `api` and `worker` containers run your source tree with `tsx watch`, so a branch switch hot-reloads the running API and worker with the other branch's code: half-switched files, or code that expects different settings, can leave them failing (for example `WRONGPASS` from Redis) until they are recreated.
 
 `node scripts/dev-compose.mjs down` preserves the `postgres_data` and `redis_data` volumes. To intentionally **delete the local database, all Redis data, and the dependency volumes**, use `node scripts/dev-compose.mjs down --volumes`.
 
@@ -147,6 +149,8 @@ node scripts/dev-compose.mjs up --build
 These three volumes contain only installed npm packages and Vite caches, which are recreated from the rebuilt images. Removing them **does not remove PostgreSQL or Redis data**: those live in the separate `devmirror_postgres_data` and `devmirror_redis_data` volumes, which this command leaves alone. (`docker volume rm` reports an error for a volume that does not exist yet; that is harmless.)
 
 This is different from `node scripts/dev-compose.mjs down --volumes`, which removes **every** volume of the project, including `devmirror_postgres_data` and `devmirror_redis_data`, and therefore deletes the local database and all Redis data. Use `down --volumes` only when you intend to reset both.
+
+The `worker` service has **no** dependency volume: it uses the `node_modules` and the root configuration files (`package.json`, `tsconfig.base.json`, `vitest.config.ts`) baked into its image, and mounts only `apps/` and `packages/` from your checkout, read-only. After a dependency or root-configuration change, rebuild it: `node scripts/dev-compose.mjs up --detach --build worker`.
 
 The volume names above assume the default Compose project name `devmirror` (the repository folder name). With `--project-name <name>`, the volumes are named `<name>_api_node_modules`, `<name>_web_node_modules`, `<name>_web_app_node_modules`, `<name>_postgres_data`, and `<name>_redis_data`.
 
@@ -195,7 +199,7 @@ Redis always requires a user name and password; connections without them, or wit
 - At container start, a small script running as the unprivileged `redis` user (uid 999) reads `/run/secrets/redis_api_password`, `/run/secrets/redis_ops_password` and `/run/secrets/redis_worker_password`, writes only their **SHA-256 hashes** into an access-control (ACL) file in a memory-only filesystem (`/run/redis`, 64 KB, file mode `600`), and starts Redis with that file. It refuses to start if a password is empty, contains whitespace, or is the same for any two users.
 - The plaintext passwords are never placed in environment variables, process arguments, logs, `docker inspect` output, the image, or the data volume. The health check runs `redis-cli --user ops --askpass`, which reads the ops password from its secret file on standard input.
 - `protected-mode yes` is also set, as defense in depth: if the access rules were ever misconfigured as passwordless, Redis would refuse connections from other hosts.
-- The `redis` container receives all three Redis password files; `api` receives only `redis_api_password`; `postgres` and `frontend` receive none. `redis_worker_password` is mounted only into `redis` (the worker service, added in a later slice, will be the only other container to receive it). The API authenticates as `REDIS_USERNAME` (`api`) with the password from `REDIS_PASSWORD_FILE`, and never puts credentials in a URL: `REDIS_URL` (`redis://redis:6379/0`) must not contain a username, password, or query parameters. The API refuses `REDIS_USERNAME=default`.
+- The `redis` container receives all three Redis password files; `api` receives only `redis_api_password`; `postgres` and `frontend` receive none. `redis_worker_password` is mounted only into `redis` and `worker`; `worker` receives only `postgres_password` and `redis_worker_password`. The API authenticates as `REDIS_USERNAME` (`api`) with the password from `REDIS_PASSWORD_FILE`, and never puts credentials in a URL: `REDIS_URL` (`redis://redis:6379/0`) must not contain a username, password, or query parameters. The API refuses `REDIS_USERNAME=default`.
 
 ### Redis access-control users
 
@@ -208,12 +212,12 @@ user ops on #<hash> resetkeys resetchannels ~devmirror:ci:* -@all +ping +config|
 user worker on #<hash> resetkeys resetchannels ~devmirror:bull:* -@all +ping +info +client|setname +client|setinfo +evalsha +eval +bzpopmin +exists +zscore +xadd +hset +zrem +hget +zadd +del +set +lrem +llen +lrange +get +hmget +incr +zrange +srem +sadd +pttl +pexpire +hincrby +hdel +zrangebyscore +zcard +zrangebylex +scard +pexpireat +hmset +hgetall +zremrangebyscore +zcount +ltrim +lpush +lpos +xtrim +lindex +zrevrange +xrange +xlen +unlink +smembers +rpoplpush +rpop +hexists +zrevrangebyscore +type +time +sismember +rpush +hlen +zremrangebyrank +zpopmin +zlexcount +xread +xdel +rename +persist +lset +lpop +incrby
 ```
 
-| User      | Used by                                                      | Keys               | Commands                                                                                                                                                                                                                             |
-| --------- | ------------------------------------------------------------ | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `default` | nobody                                                       | none               | none: the user is off, so connecting without a user name fails                                                                                                                                                                       |
-| `api`     | the API (`REDIS_USERNAME=api`)                               | none               | `PING` (readiness), `INFO` (the client's ready check), `CLIENT SETINFO` (the client library reports its name)                                                                                                                        |
-| `ops`     | the health check, CI, operator commands                      | `devmirror:ci:*`   | `PING`, `CONFIG GET`, `CLIENT LIST`, and `GET`/`SET`/`DEL` on its own keys. No `ACL`, `INFO`, `KEYS`, `SCAN`, `FLUSH*` or `CONFIG SET`                                                                                               |
-| `worker`  | the BullMQ worker (a later slice; nothing logs in as it yet) | `devmirror:bull:*` | `PING`, `INFO` and `CLIENT SETNAME`/`SETINFO` (BullMQ's connection checks), `EVAL`/`EVALSHA` (BullMQ's Lua scripts), `BZPOPMIN`, and the 60 data commands those scripts run. No `KEYS`, `SCAN`, `CONFIG`, `ACL`, `FLUSH*` or pub/sub |
+| User      | Used by                                                                      | Keys               | Commands                                                                                                                                                                                                                             |
+| --------- | ---------------------------------------------------------------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `default` | nobody                                                                       | none               | none: the user is off, so connecting without a user name fails                                                                                                                                                                       |
+| `api`     | the API (`REDIS_USERNAME=api`)                                               | none               | `PING` (readiness), `INFO` (the client's ready check), `CLIENT SETINFO` (the client library reports its name)                                                                                                                        |
+| `ops`     | the health check, CI, operator commands                                      | `devmirror:ci:*`   | `PING`, `CONFIG GET`, `CLIENT LIST`, and `GET`/`SET`/`DEL` on its own keys. No `ACL`, `INFO`, `KEYS`, `SCAN`, `FLUSH*` or `CONFIG SET`                                                                                               |
+| `worker`  | the BullMQ worker (`worker` service, probe command, worker integration test) | `devmirror:bull:*` | `PING`, `INFO` and `CLIENT SETNAME`/`SETINFO` (BullMQ's connection checks), `EVAL`/`EVALSHA` (BullMQ's Lua scripts), `BZPOPMIN`, and the 60 data commands those scripts run. No `KEYS`, `SCAN`, `CONFIG`, `ACL`, `FLUSH*` or pub/sub |
 
 The connection commands (`HELLO`, `AUTH`, `QUIT`) are always allowed by Redis and need no rule. The rules were derived from the commands the API and BullMQ actually send, observed live on an isolated Redis. Inside Lua scripts Redis checks each command against the same user, so the worker's script commands are listed one by one. Any change to these rules needs the owner's approval. CI checks the ACL file against exactly these lines (with the hashes masked) and asks the running Redis to refuse `SET` as `api`; a write to `devmirror:bull:*` and `ACL LIST` as `ops`; a write to `devmirror:ci:*`, `KEYS`, `SCAN` and `ACL LIST` as `worker`; the `default` user; and connections without credentials.
 
@@ -477,7 +481,49 @@ CREATE TABLE example (id uuid PRIMARY KEY);
 DROP TABLE example;
 ```
 
+The first migration, `1796671288817_create_worker_probe_results.sql`, creates the temporary `worker_probe_results` table used by the worker probe (see [Background worker](#background-worker)). Run `migrate` once after pulling it; the probe fails and retries until the table exists.
+
 Only `.sql` files whose names start with a number are migrations; files starting with `.` (such as `.gitkeep`) and other file types are ignored. Never edit or rename a migration that has already been applied anywhere; add a new migration instead. Migrations must apply in file-name order: a new file that sorts before an already applied one is rejected.
+
+## Background worker
+
+The `worker` service runs `apps/api/src/worker.ts` from the same image as `api`, with a different command. It consumes the two BullMQ queues, `analysis` and `cleanup`, one job at a time each, with keys under `devmirror:bull:*`, logged in to Redis as the least-privilege `worker` user (see [Redis access-control users](#redis-access-control-users)). It connects to PostgreSQL as the same `devmirror` role as the API (a known gap: a dedicated least-privilege role is required before any worker job handles GitHub repository content).
+
+What it does today:
+
+- `analysis` queue: only the **temporary probe job** (scaffolding for Phase 1a, to be removed once real analysis tables exist). A probe records one row in `worker_probe_results` and can be told to fail its first one or two attempts to exercise retries. Any other analysis job fails at once without retries ("Analysis jobs are not implemented yet.").
+- `cleanup` queue: a labelled stub; every job fails at once without retries ("Cleanup jobs are not implemented yet (stub).").
+- Jobs retry up to 3 attempts with exponential backoff (1 s, 2 s); the last 1000 completed and 5000 failed jobs are kept in Redis, older ones are removed.
+- It **never runs migrations** (a unit test checks that no worker code imports the migration runner) and never executes code from analyzed repositories.
+
+Hardening (`compose.yaml`): no published ports, read-only root file system, `/tmp` as a 512 MB in-memory filesystem (`nosuid,nodev`), the source mounted read-only, user `1000:1000`, all Linux capabilities dropped, `no-new-privileges`, 1 GB memory, 1 CPU and 256 processes. `MSGPACKR_NATIVE_ACCELERATION_DISABLED=true` keeps BullMQ's msgpackr dependency on its JavaScript code instead of the optional native addon.
+
+Health: every 5 seconds the worker writes `/tmp/devmirror-worker/heartbeat`, but only while Redis answers `PING` within 2 seconds, both queue workers are running, and no worker or connection error was reported since the last check. The container health check is healthy while that file is younger than 20 seconds. When Redis stops, the worker becomes `unhealthy` within about 30 seconds but keeps running, and becomes healthy again on its own after Redis returns (no restart).
+
+Shutdown: on `SIGTERM` (for example `node scripts/dev-compose.mjs stop worker`) it stops taking jobs and lets the active job finish for up to 5 seconds, then closes PostgreSQL and Redis within 3 seconds, and logs `DevMirror worker shutdown complete in <N> ms`. A job still running after 5 seconds is left to its lock: it is picked up again as a stalled job after the worker restarts (jobs are written to be safe to repeat). The worst case is about 8 seconds, below the 9-second hard deadline and Docker's 10-second stop grace period.
+
+### Run a probe
+
+After `migrate`, with the stack running, enqueue a probe and wait (up to 30 seconds) until the worker has recorded it. The command runs inside the worker container, as the `worker` Redis user, without npm:
+
+Ubuntu (WSL):
+
+```sh
+node scripts/dev-compose.mjs exec -T worker node_modules/.bin/tsx apps/api/src/jobs/probe-cli.ts --probe-id my-first-probe
+node scripts/dev-compose.mjs exec -T worker node_modules/.bin/tsx apps/api/src/jobs/probe-cli.ts --probe-id my-retry-probe --fail-attempts 2
+```
+
+It prints `Probe <id> recorded after attempt <n>.` and exits 0, or exits 1 if nothing was recorded in time (is the worker running and the database migrated?) and 2 for invalid arguments. A probe ID is 1 to 64 lowercase letters, digits or hyphens; sending the same ID again does not add a second job or row. `--probe-id` is optional (a random `cli-…` ID is used).
+
+### Worker integration test
+
+`apps/api/tests/worker.integration.test.ts` runs real BullMQ queues and workers against the Compose Redis as the `worker` user, so every BullMQ command and Lua script runs under the real access rules. It is skipped unless `DEVMIRROR_RUN_WORKER_INTEGRATION=1`, uses its own `devmirror:bull:test-*` keys and probe IDs, and cleans them up. Run it inside the worker container after `migrate` (vitest needs a writable data directory, which is on `/tmp` there):
+
+Ubuntu (WSL):
+
+```sh
+node scripts/dev-compose.mjs exec -T -e DEVMIRROR_RUN_WORKER_INTEGRATION=1 -e XDG_DATA_HOME=/tmp/vitest-data worker node_modules/.bin/vitest run --configLoader runner apps/api/tests/worker.integration.test.ts
+```
 
 ## API health endpoints
 

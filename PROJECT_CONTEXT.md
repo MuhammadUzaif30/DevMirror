@@ -1697,8 +1697,11 @@ Update after each completed slice.
             New negative-control cases: escaped `\n` and `\r\n` must
             match; a double-escaped `\\n` and a 39-character body must
             not.
-    -   [ ] 1a.3b Redis worker ACL user (Slice B2a, branch
-        `worker-acl`; verified locally, not yet run on GitHub Actions).
+    -   [x] 1a.3b Redis worker ACL user (Slice B2a, PR #4, merged into
+        `main` as `9deef9d`/`0f3eb92`; CI passed on GitHub Actions for
+        branch commit `ee18383`: run 47895698588 (push) and run
+        47895770412 (pull request); and on `main` after the merge: run
+        47897666661).
         -   Scope: the owner-approved `worker` line from B0, exactly:
             keys `devmirror:bull:*`, `-@all`, `+ping +info
             +client|setname +client|setinfo +evalsha +eval +bzpopmin`
@@ -1730,6 +1733,79 @@ Update after each completed slice.
             role devmirror; a dedicated least-privilege role is
             REQUIRED before any worker job handles GitHub repository
             content.
+    -   [ ] 1a.3c BullMQ worker (Slice B2b, branch `worker-slice`;
+        verified locally, not yet run on GitHub Actions).
+        -   Shutdown: `createSignalShutdownHandler` (label, single run,
+            unref'd hard deadline, monotonic "<label> shutdown complete
+            in N ms") shared by the API and the worker; the API's
+            behaviour and tests are unchanged.
+        -   Dependency: `bullmq@6.7.13`, exact, `apps/api` only;
+            installed in a throwaway Node 24.23.0 / npm 11.21.3
+            container with `--ignore-scripts`; no allowScripts entry;
+            one `ioredis@6.1.1`; `npm audit --audit-level=high` clean;
+            the lockfile only adds packages.
+            `MSGPACKR_NATIVE_ACCELERATION_DISABLED=true` on the worker
+            service (so in the gated test too).
+        -   Worker (`apps/api/src/worker.ts`): BullMQ workers for
+            `analysis` and `cleanup`, concurrency 1, prefix
+            `devmirror:bull`, Redis user `worker` (enforced in code),
+            3 attempts with exponential backoff, bounded job history.
+            Heartbeat file on `/tmp`, written only while Redis answers
+            PING, both workers run and no error event was reported.
+            Shutdown: stop the heartbeat, `close()` for up to 5 s (BullMQ
+            6 cannot force a pending close; an unfinished job is
+            recovered as stalled later), then PostgreSQL and Redis
+            within 3 s; hard deadline 9 s. Never runs migrations
+            (import-graph test).
+        -   Compose `worker`: the api image (dev target), another
+            command; no ports, `read_only`, `/tmp` tmpfs, user
+            `1000:1000`, `cap_drop: ALL`, `no-new-privileges`, 1 GB,
+            1 CPU, 256 pids; only `apps/` and `packages/` mounted,
+            read-only (node_modules and root configuration come from
+            the image, so there is no worker dependency volume); secrets
+            `postgres_password` and `redis_worker_password` only;
+            heartbeat health check.
+        -   Probe (TEMPORARY SCAFFOLDING): job `probe` on `analysis`,
+            migration `1796671288817_create_worker_probe_results` (the
+            first migration), and the command
+            `node_modules/.bin/tsx apps/api/src/jobs/probe-cli.ts`, run
+            in the worker container without npm. The cleanup queue and
+            any other analysis job fail as unrecoverable stubs.
+        -   Tests: unit tests (connection options, queues, probe,
+            processors, CLI arguments, heartbeat, worker shutdown,
+            import graph); the gated `worker.integration.test.ts` runs
+            in the worker container as `worker` against the real ACL
+            file: add + duplicate, retry with backoff (>= 250 ms measured
+            in the processor), delayed state, unrecoverable failures,
+            lock extension beyond lockDuration, stalled-job recovery,
+            `close()` during an active job, and completed-job trimming.
+            Any worker or queue "error" event fails it. The repository-
+            migrations integration test and the production-image
+            migration check now require the probe migration (they
+            passed trivially with an empty directory).
+        -   CI (B2b only): the worker must be healthy in `up --wait`;
+            the gated worker integration test; one probe end to end
+            checked in PostgreSQL; `redis_worker_password` present in
+            `redis` and `worker` only; the worker has no other secret;
+            worker processes are scanned for passwords.
+        -   Left for Slice C (after the smoke-step split): `docker
+            inspect` hardening proofs (read-only root, capabilities,
+            no-new-privileges, user, limits, tmpfs options, no published
+            ports) and a failing write; the retry and duplicate probe
+            flows in CI; graceful worker stops (idle, active job, Redis
+            stopped); heartbeat unhealthy/healthy with Redis stopped and
+            restored; every Redis connection from the worker is
+            `user=worker`; the production `dist/worker.js`. Slice C
+            needs worker-specific stop limits: the worker's worst-case
+            shutdown is about 8 s (5 s close + 3 s resources), above the
+            API's 7000 ms bound, and the Redis-stopped case may
+            legitimately reach the 9 s hard deadline.
+        -   Tracked items: remove the probe scaffolding
+            (`worker_probe_results`, `jobs/probe.ts`, the probe command)
+            once real analysis tables exist; a dedicated least-privilege
+            PostgreSQL role before any worker job handles GitHub
+            repository content (the KNOWN GAP above still applies: the
+            API and worker use the bootstrap superuser role devmirror).
 -   [ ] 1b. Public GitHub App integration and authenticated public-repo
         access spike
 -   [ ] 1c. Authentication: Google + GitHub sign-in, server-side
