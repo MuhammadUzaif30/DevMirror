@@ -209,6 +209,20 @@ jobs:
           "${compose[@]}" exec -T -e DEVMIRROR_RUN_POSTGRES_INTEGRATION=1 api npm test -- apps/api/tests/postgres.integration.test.ts apps/api/tests/migrations.integration.test.ts
           "${compose[@]}" exec -T -e DEVMIRROR_RUN_REDIS_INTEGRATION=1 api npm test -- apps/api/tests/redis.integration.test.ts
 
+          # Worker (Slice B2b): real BullMQ against the real ACL file, logged in
+          # as the worker user, inside the read-only worker container (npm is
+          # never run there). The msgpackr setting comes from the service
+          # environment. The root file system is read-only, so vitest loads its
+          # configuration without bundling it to disk (--configLoader runner)
+          # and keeps its data directory on the /tmp tmpfs.
+          "${compose[@]}" exec -T -e DEVMIRROR_RUN_WORKER_INTEGRATION=1 -e XDG_DATA_HOME=/tmp/vitest-data worker \
+            node_modules/.bin/vitest run --configLoader runner apps/api/tests/worker.integration.test.ts
+          # One probe end to end: enqueued as the worker user, consumed by the
+          # running worker, persisted in PostgreSQL. (The retry and duplicate
+          # probe flows, hardening and graceful-stop proofs are Slice C.)
+          "${compose[@]}" exec -T worker node_modules/.bin/tsx apps/api/src/jobs/probe-cli.ts --probe-id ci-smoke
+          test "$("${compose[@]}" exec -T postgres psql -U devmirror -d devmirror -v ON_ERROR_STOP=1 -tA -c "SELECT attempts_made FROM worker_probe_results WHERE probe_id = 'ci-smoke';")" = "1"
+
           # PostgreSQL TLS through the API's socket: a throwaway server on the
           # project network, reachable as postgres-tls (the name in its
           # certificate) and postgres-tls-wrong-name (not in it). The CA and
@@ -374,13 +388,13 @@ jobs:
           "${compose[@]}" exec -T postgres sh -c 'test -e /run/secrets/postgres_password && for s in redis_password redis_api_password redis_ops_password; do test ! -e "/run/secrets/$s" || exit 1; done'
           "${compose[@]}" exec -T redis sh -c 'test -e /run/secrets/redis_api_password && test -e /run/secrets/redis_ops_password && test ! -e /run/secrets/postgres_password && test ! -e /run/secrets/redis_password'
           "${compose[@]}" exec -T api sh -c 'test -e /run/secrets/postgres_password && test -e /run/secrets/redis_api_password && test ! -e /run/secrets/redis_ops_password && test ! -e /run/secrets/redis_password'
-          # The worker password is present in redis (which hashes it) and
-          # absent from every other container. Each container answers
+          # The worker password is present in redis (which hashes it) and the
+          # worker, and absent from every other container. Each container answers
           # "present" or "absent", so a failed exec can never pass as absent.
           worker_secret_state() {
             "${compose[@]}" exec -T "$1" sh -c 'if test -e /run/secrets/redis_worker_password; then echo present; else echo absent; fi'
           }
-          for service_and_state in redis:present frontend:absent postgres:absent api:absent; do
+          for service_and_state in redis:present worker:present frontend:absent postgres:absent api:absent; do
             service="${service_and_state%%:*}"
             expected_state="${service_and_state#*:}"
             actual_state="$(worker_secret_state "$service")"
@@ -389,14 +403,16 @@ jobs:
               exit 1
             fi
           done
-          echo "redis_worker_password: present in redis; absent from frontend, postgres and api."
+          echo "redis_worker_password: present in redis and worker; absent from frontend, postgres and api."
+          # The worker gets only its Redis password and the PostgreSQL password.
+          "${compose[@]}" exec -T worker sh -c 'test -e /run/secrets/postgres_password && test -e /run/secrets/redis_worker_password && for s in redis_password redis_api_password redis_ops_password; do test ! -e "/run/secrets/$s" || exit 1; done' 
 
           # Neither password appears in docker inspect output or in any
           # container's process command lines or environment variables.
           assert_no_secrets "docker inspect" "$(docker inspect $("${compose[@]}" ps --quiet))"
           # Processes that exit during the scan, or whose environment is not
           # readable by the container user, are skipped.
-          for service in postgres redis api frontend; do
+          for service in postgres redis api worker frontend; do
             process_text="$("${compose[@]}" exec -T "$service" sh -c 'for p in /proc/[0-9]*; do tr "\0" " " < "$p/cmdline" || true; echo; tr "\0" "\n" < "$p/environ" || true; done 2>/dev/null')"
             test -n "$process_text"
             assert_no_secrets "${service} processes" "$process_text"
@@ -815,13 +831,17 @@ jobs:
           set -euo pipefail
           docker run --rm --network none --entrypoint node devmirror-api:ci --input-type=module -e "
             import { existsSync, statSync } from 'node:fs';
-            import { resolveMigrationsDir } from '/workspace/apps/api/dist/db/migrate.js';
+            import { listMigrationNames, resolveMigrationsDir } from '/workspace/apps/api/dist/db/migrate.js';
             const runner = '/workspace/apps/api/dist/db/migrate-cli.js';
             const directory = resolveMigrationsDir();
             if (!existsSync(runner)) throw new Error('missing ' + runner);
             if (directory !== '/workspace/apps/api/dist/db/migrations') throw new Error('unexpected directory ' + directory);
             if (!statSync(directory).isDirectory()) throw new Error('missing ' + directory);
-            console.log('Migration runner and directory found:', runner, directory);
+            // tsc does not copy .sql files; the Dockerfile must, or the image
+            // would run with no migrations at all.
+            const names = listMigrationNames(directory);
+            if (!names.includes('1796671288817_create_worker_probe_results')) throw new Error('SQL migrations missing from ' + directory + ': ' + JSON.stringify(names));
+            console.log('Migration runner and directory found:', runner, directory, names.length, 'migration(s)');
           "
           # Without arguments the compiled CLI must load and print its usage (exit code 2).
           set +e

@@ -108,8 +108,10 @@ describe("migration file selection", () => {
     expect(listMigrationNames(directory)).toEqual(["1700000000001_first", "1700000000002_second"]);
   });
 
-  it("finds no migrations in the repository yet (infrastructure only)", () => {
-    expect(listMigrationNames(resolveMigrationsDir())).toEqual([]);
+  it("finds the repository's migrations (the first is the worker probe table)", () => {
+    expect(listMigrationNames(resolveMigrationsDir())).toEqual([
+      "1796671288817_create_worker_probe_results",
+    ]);
   });
 });
 

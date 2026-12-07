@@ -25,3 +25,9 @@ export const REDIS_READINESS_TIMEOUT_MS = 2_000;
 // Shutdown: wait this long for QUIT before forcing disconnect(). Stays below
 // POOL_CLOSE_TIMEOUT_MS, the budget for closing all resources.
 export const REDIS_QUIT_TIMEOUT_MS = 2_000;
+
+// Worker shutdown (the worker service also has a 10s stop_grace_period):
+// wait up to WORKER_CLOSE_GRACE_MS for the active job to finish, then close
+// the database pool and Redis within POOL_CLOSE_TIMEOUT_MS. Worst case about
+// 8 s, under the SHUTDOWN_HARD_DEADLINE_MS of 9 s.
+export const WORKER_CLOSE_GRACE_MS = 5_000;
