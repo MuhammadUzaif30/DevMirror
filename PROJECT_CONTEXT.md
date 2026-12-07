@@ -1636,10 +1636,11 @@ Update after each completed slice.
         -   Criterion 12 (Redis `noeviction` and AOF, verified with
             `redis-cli CONFIG GET`): CI asserts `maxmemory-policy
             noeviction` and `appendonly yes`.
-    -   [ ] 1a.3a Redis access-control users (Slice B1, branch
-        `redis-acl`, PR #3, not merged; CI passed on GitHub Actions for
-        commit `1f4db64`: run 47882001083 (push) and run 47882099276
-        (pull request)).
+    -   [x] 1a.3a Redis access-control users (Slice B1, PR #3, merged
+        into `main` as `de9831a`/`a8b3f1b`; CI passed on GitHub Actions
+        for branch commit `1f4db64`: run 47882001083 (push) and run
+        47882099276 (pull request); and on `main` after the merge: run
+        47886062081).
         -   Scope: least-privilege Redis users before any BullMQ code.
             The rules come from a live, isolated evidence run (B0):
             MONITOR of the API's connection and of BullMQ 6.7.13 Queue
@@ -1696,6 +1697,39 @@ Update after each completed slice.
             New negative-control cases: escaped `\n` and `\r\n` must
             match; a double-escaped `\\n` and a 39-character body must
             not.
+    -   [ ] 1a.3b Redis worker ACL user (Slice B2a, branch
+        `worker-acl`; verified locally, not yet run on GitHub Actions).
+        -   Scope: the owner-approved `worker` line from B0, exactly:
+            keys `devmirror:bull:*`, `-@all`, `+ping +info
+            +client|setname +client|setinfo +evalsha +eval +bzpopmin`
+            and the 60 data commands BullMQ's Lua scripts run. No
+            `+hello/+auth/+quit` (always allowed), no `KEYS`, `SCAN`,
+            `CONFIG`, `ACL`, `FLUSH*` or pub/sub. Nothing logs in as
+            `worker` yet; the worker process is Slice B2b.
+        -   Secret: `redis_worker_password` from
+            `DEVMIRROR_REDIS_WORKER_PASSWORD_FILE`, mounted only into
+            `redis` (in B2b also into the worker, and nowhere else).
+            Redis refuses to start unless the api, ops and worker
+            passwords all differ (`distinct_hashes` block, tested in
+            `redis-secret-parity.test.ts` for every pair). The preflight
+            requires four distinct secret files (all six pairs) and the
+            new name in `.gitignore`/`.dockerignore`; the image scan
+            covers the new variable (negative-control case 7).
+        -   CI: the ACL file must hold four lines; worker positive
+            controls (`PING`, `SET`/`DEL` on `devmirror:bull:*`) and
+            refusals with `^NOPERM ` for a write to `devmirror:ci:*`,
+            `KEYS`, `SCAN` and `ACL LIST`; `redis_worker_password` is
+            present in `redis` and absent from `frontend`, `postgres`
+            and `api`.
+        -   Left for B2b: the shutdown-handler refactor, `bullmq`, the
+            worker process and Compose service, the probe job and its
+            migration, and the gated BullMQ integration test as
+            `worker`. Left for Slice C: the worker hardening, no-port,
+            graceful-stop and probe-flow CI proofs.
+        -   KNOWN GAP: the API and worker use the bootstrap superuser
+            role devmirror; a dedicated least-privilege role is
+            REQUIRED before any worker job handles GitHub repository
+            content.
 -   [ ] 1b. Public GitHub App integration and authenticated public-repo
         access spike
 -   [ ] 1c. Authentication: Google + GitHub sign-in, server-side
