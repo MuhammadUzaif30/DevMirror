@@ -36,6 +36,7 @@ services:
     secrets:
       - redis_api_password
       - redis_ops_password
+      - redis_worker_password
     # The ACL file holds only SHA-256 hashes of the passwords. It lives in
     # memory (tmpfs), never in the image or the data volume.
     tmpfs:
@@ -57,6 +58,9 @@ services:
     #   PING (readiness) and INFO (ioredis ready check).
     # - ops: the health check, CI assertions and operator commands. Keys
     #   under devmirror:ci:* only; no ACL, FLUSH*, KEYS, SCAN or CONFIG SET.
+    # - worker: the BullMQ worker (added in a later slice). Keys under
+    #   devmirror:bull:* only; the commands BullMQ sends and its Lua scripts
+    #   run, observed live (B0). No KEYS, SCAN, CONFIG, ACL, FLUSH* or pub/sub.
     command:
       - sh
       - -euc
@@ -89,18 +93,23 @@ services:
           unset password
         }
         # --- end hash_secret ---
+        # --- begin distinct_hashes (apps/api/tests/redis-secret-parity.test.ts runs this block) ---
+        # Every user needs its own password: compare the hashes of all pairs.
         api_hash="$$(hash_secret redis_api_password)"
         ops_hash="$$(hash_secret redis_ops_password)"
-        if [ "$$api_hash" = "$$ops_hash" ]; then
-          echo "The Redis api and ops users must have different passwords; refusing to start." >&2
+        worker_hash="$$(hash_secret redis_worker_password)"
+        if [ "$$api_hash" = "$$ops_hash" ] || [ "$$api_hash" = "$$worker_hash" ] || [ "$$ops_hash" = "$$worker_hash" ]; then
+          echo "The Redis api, ops and worker users must all have different passwords; refusing to start." >&2
           exit 1
         fi
+        # --- end distinct_hashes ---
         {
           printf 'user default off resetpass resetkeys resetchannels -@all\n'
           printf 'user api on #%s resetkeys resetchannels -@all +ping +info +client|setinfo\n' "$$api_hash"
           printf 'user ops on #%s resetkeys resetchannels ~devmirror:ci:* -@all +ping +config|get +client|list +get +set +del\n' "$$ops_hash"
+          printf 'user worker on #%s resetkeys resetchannels ~devmirror:bull:* -@all +ping +info +client|setname +client|setinfo +evalsha +eval +bzpopmin +exists +zscore +xadd +hset +zrem +hget +zadd +del +set +lrem +llen +lrange +get +hmget +incr +zrange +srem +sadd +pttl +pexpire +hincrby +hdel +zrangebyscore +zcard +zrangebylex +scard +pexpireat +hmset +hgetall +zremrangebyscore +zcount +ltrim +lpush +lpos +xtrim +lindex +zrevrange +xrange +xlen +unlink +smembers +rpoplpush +rpop +hexists +zrevrangebyscore +type +time +sismember +rpush +hlen +zremrangebyrank +zpopmin +zlexcount +xread +xdel +rename +persist +lset +lpop +incrby\n' "$$worker_hash"
         } > /run/redis/users.acl
-        unset api_hash ops_hash
+        unset api_hash ops_hash worker_hash
         exec redis-server \
           --aclfile /run/redis/users.acl \
           --protected-mode yes \
@@ -216,3 +225,7 @@ secrets:
     file: "${DEVMIRROR_REDIS_API_PASSWORD_FILE:?Set DEVMIRROR_REDIS_API_PASSWORD_FILE to an absolute path outside the repository}"
   redis_ops_password:
     file: "${DEVMIRROR_REDIS_OPS_PASSWORD_FILE:?Set DEVMIRROR_REDIS_OPS_PASSWORD_FILE to an absolute path outside the repository}"
+  # Mounted only into redis for now; the worker service (a later slice) will
+  # be the only other container to receive it.
+  redis_worker_password:
+    file: "${DEVMIRROR_REDIS_WORKER_PASSWORD_FILE:?Set DEVMIRROR_REDIS_WORKER_PASSWORD_FILE to an absolute path outside the repository}"

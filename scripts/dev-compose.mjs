@@ -12,6 +12,7 @@ import {
   validatePostgresPasswordFile,
   validateRedisApiPasswordFile,
   validateRedisOpsPasswordFile,
+  validateRedisWorkerPasswordFile,
 } from "./compose-preflight.mjs";
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -51,6 +52,10 @@ if (args.length === 0) {
       DEVMIRROR_REDIS_OPS_PASSWORD_FILE: validateRedisOpsPasswordFile(
         projectRoot,
         process.env.DEVMIRROR_REDIS_OPS_PASSWORD_FILE,
+      ),
+      DEVMIRROR_REDIS_WORKER_PASSWORD_FILE: validateRedisWorkerPasswordFile(
+        projectRoot,
+        process.env.DEVMIRROR_REDIS_WORKER_PASSWORD_FILE,
       ),
     };
     assertDistinctSecretFiles(secretFiles);

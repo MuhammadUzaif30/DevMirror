@@ -10,6 +10,7 @@ postgres_password
 redis_password
 redis_api_password
 redis_ops_password
+redis_worker_password
 secrets/
 
 # Dependencies and generated output

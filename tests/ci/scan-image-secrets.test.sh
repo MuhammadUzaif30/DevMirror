@@ -5,7 +5,7 @@
 # Usage: bash tests/ci/scan-image-secrets.test.sh <base-image>
 #   (CI passes the API production image, devmirror-api:ci.)
 #
-# Six throwaway images are built FROM <base-image>, each with planted
+# Seven throwaway images are built FROM <base-image>, each with planted
 # values, and each must make the scan exit 1 with the expected check:
 #   1. a freshly generated private key at /workspace/planted.pem
 #      -> file-name and private-key-pem
@@ -24,6 +24,9 @@
 #      and a blank line, planted as a plain line -> exactly one
 #      password-file-contents finding (the CR is ignored, and the blank line
 #      does not turn into a pattern that matches every file)
+#   7. a third throwaway password, given to the scan only through
+#      DEVMIRROR_REDIS_WORKER_PASSWORD_FILE, planted as a plain line ->
+#      exactly one password-file-contents finding
 # Every value is generated for this run (nothing secret-shaped is committed),
 # and none of them may appear in the scan output. The images, the build
 # context and the generated files are always removed.
@@ -43,7 +46,7 @@ tag_prefix="devmirror-scan-control-$$"
 cleanup() {
   local exit_code=$?
   trap - EXIT
-  for case_number in 1 2 3 4 5 6; do
+  for case_number in 1 2 3 4 5 6 7; do
     docker image rm --force "${tag_prefix}-${case_number}" > /dev/null 2>&1 || true
   done
   if [[ "$work_dir" == "$temp_parent"/devmirror-scan-control.* ]]; then
@@ -78,6 +81,10 @@ ops_password="$(openssl rand -hex 32)"
 ops_password_file="$work_dir/throwaway_ops_password"
 printf '%s\r\n\r\n' "$ops_password" > "$ops_password_file"
 printf 'ops: %s\n' "$ops_password" > "$context/ops-leftover.txt"
+worker_password="$(openssl rand -hex 32)"
+worker_password_file="$work_dir/throwaway_worker_password"
+printf '%s\n' "$worker_password" > "$worker_password_file"
+printf 'worker: %s\n' "$worker_password" > "$context/worker-leftover.txt"
 aws_key="AKIA$(random_chars 'A-Z0-9' 16)"
 # Case 5: '%s' keeps each backslash literal, so the files contain the
 # characters \ and n (or \\ and n), never a real line break, after the header.
@@ -130,6 +137,11 @@ FROM ${base_image}
 COPY ops-leftover.txt /workspace/ops-leftover.txt
 EOF
 
+build_case 7 <<EOF
+FROM ${base_image}
+COPY worker-leftover.txt /workspace/worker-leftover.txt
+EOF
+
 # Case 3's final file system must not contain the file: the scan has to find
 # it in the earlier layer.
 if docker run --rm --network none --entrypoint sh "${tag_prefix}-3" -c 'test ! -e /workspace/leftover.txt'; then
@@ -141,7 +153,7 @@ fi
 
 failures=0
 # The password files the scan is given; case 6 changes them.
-scan_env=(DEVMIRROR_POSTGRES_PASSWORD_FILE= "DEVMIRROR_REDIS_API_PASSWORD_FILE=$password_file" DEVMIRROR_REDIS_OPS_PASSWORD_FILE=)
+scan_env=(DEVMIRROR_POSTGRES_PASSWORD_FILE= "DEVMIRROR_REDIS_API_PASSWORD_FILE=$password_file" DEVMIRROR_REDIS_OPS_PASSWORD_FILE= DEVMIRROR_REDIS_WORKER_PASSWORD_FILE=)
 last_output=""
 # $1: case number, $2...: "check=<name> path=<path>" fragments that must be
 # in the output, or, when prefixed with "!", must not be.
@@ -167,7 +179,7 @@ expect_findings() {
     fi
   done
   # Matched content must never be printed.
-  if grep -qF -e "$github_token" -e "$aws_key" -e "$key_body" -e "$short_body" -e "$ops_password" -f "$password_file" <<< "$output" ||
+  if grep -qF -e "$github_token" -e "$aws_key" -e "$key_body" -e "$short_body" -e "$ops_password" -e "$worker_password" -f "$password_file" <<< "$output" ||
     grep -q -- '-----BEGIN' <<< "$output"; then
     echo "::error::Scan control case ${case_number}: the output contains a planted value." >&2
     failures=$((failures + 1))
@@ -184,11 +196,18 @@ expect_findings 5 \
   "!check=private-key-pem path=workspace/pem/double-escaped.json" \
   "!check=private-key-pem path=workspace/pem/short-body.txt" \
   "!check=private-key-pem path=workspace/pem/short-escaped.json"
-scan_env=(DEVMIRROR_POSTGRES_PASSWORD_FILE= DEVMIRROR_REDIS_API_PASSWORD_FILE= "DEVMIRROR_REDIS_OPS_PASSWORD_FILE=$ops_password_file")
+scan_env=(DEVMIRROR_POSTGRES_PASSWORD_FILE= DEVMIRROR_REDIS_API_PASSWORD_FILE= "DEVMIRROR_REDIS_OPS_PASSWORD_FILE=$ops_password_file" DEVMIRROR_REDIS_WORKER_PASSWORD_FILE=)
 expect_findings 6 "check=password-file-contents path=workspace/ops-leftover.txt"
 password_findings="$(grep -c 'check=password-file-contents' <<< "$last_output" || true)"
 if [ "$password_findings" != "1" ]; then
   echo "::error::Scan control case 6: expected exactly one password-file-contents finding, got ${password_findings}." >&2
+  failures=$((failures + 1))
+fi
+scan_env=(DEVMIRROR_POSTGRES_PASSWORD_FILE= DEVMIRROR_REDIS_API_PASSWORD_FILE= DEVMIRROR_REDIS_OPS_PASSWORD_FILE= "DEVMIRROR_REDIS_WORKER_PASSWORD_FILE=$worker_password_file")
+expect_findings 7 "check=password-file-contents path=workspace/worker-leftover.txt"
+password_findings="$(grep -c 'check=password-file-contents' <<< "$last_output" || true)"
+if [ "$password_findings" != "1" ]; then
+  echo "::error::Scan control case 7: expected exactly one password-file-contents finding, got ${password_findings}." >&2
   failures=$((failures + 1))
 fi
 
@@ -196,4 +215,4 @@ if [ "$failures" != "0" ]; then
   echo "Image secret scan negative control: ${failures} check(s) failed." >&2
   exit 1
 fi
-echo "Image secret scan negative control: all 6 cases behaved as expected (planted values found, near-misses not flagged)."
+echo "Image secret scan negative control: all 7 cases behaved as expected (planted values found, near-misses not flagged)."
