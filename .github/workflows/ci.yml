@@ -841,10 +841,12 @@ jobs:
             if (directory !== '/workspace/apps/api/dist/db/migrations') throw new Error('unexpected directory ' + directory);
             if (!statSync(directory).isDirectory()) throw new Error('missing ' + directory);
             // tsc does not copy .sql files; the Dockerfile must, or the image
-            // would run with no migrations at all.
+            // would run with no migrations at all. Any migration counts (the
+            // current one is temporary scaffolding).
             const names = listMigrationNames(directory);
-            if (!names.includes('1796671288817_create_worker_probe_results')) throw new Error('SQL migrations missing from ' + directory + ': ' + JSON.stringify(names));
-            console.log('Migration runner and directory found:', runner, directory, names.length, 'migration(s)');
+            if (names.length === 0) throw new Error('no SQL migrations in ' + directory);
+            console.log('Migration runner and directory found:', runner, directory);
+            console.log('Migrations in the image (' + names.length + '):', names.join(', '));
           "
           # Without arguments the compiled CLI must load and print its usage (exit code 2).
           set +e
