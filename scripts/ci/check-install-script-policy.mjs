@@ -18,7 +18,11 @@
 //   3. no workspace package.json declares allowScripts (npm ignores it there);
 //   4. npm's effective configuration in the project, which also reflects
 //      npm_config_* environment variables, has strict-allow-scripts=true,
-//      dangerously-allow-all-scripts=false and ignore-scripts=false.
+//      dangerously-allow-all-scripts=false and ignore-scripts=false;
+//   5. `npm --version` is exactly the approved npm version (also the root
+//      package.json engines.npm). An older npm may not know these settings
+//      and would print a default for them, so check 4 could pass vacuously;
+//      on any other version check 4 is not attempted and the guard fails.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -29,6 +33,10 @@ const APPROVED_ALLOW_SCRIPTS = Object.freeze({
   esbuild: false,
   "msgpackr-extract": false,
 });
+
+// The npm release whose allowScripts / strict-allow-scripts behaviour was
+// verified. Upgrading npm means re-verifying the policy and editing this.
+const APPROVED_NPM_VERSION = "11.21.3";
 
 const REQUIRED_EFFECTIVE_CONFIG = Object.freeze({
   "strict-allow-scripts": "true",
@@ -120,6 +128,24 @@ function checkWorkspaces(rootPackage) {
   }
 }
 
+// Returns true only when npm is exactly the approved version.
+function checkNpmVersion(rootPackage) {
+  if (rootPackage && rootPackage.engines?.npm !== APPROVED_NPM_VERSION) {
+    problems.push(
+      `The root package.json engines.npm is ${JSON.stringify(rootPackage.engines?.npm)}, expected "${APPROVED_NPM_VERSION}" (update this guard only after re-verifying the policy).`,
+    );
+  }
+  const result = spawnSync("npm", ["--version"], { cwd: projectRoot, encoding: "utf8" });
+  const version = result.status === 0 ? result.stdout.trim() : undefined;
+  if (version !== APPROVED_NPM_VERSION) {
+    problems.push(
+      `npm --version is ${version ?? `unavailable (${result.error?.message || `exit code ${result.status}`})`}, expected exactly ${APPROVED_NPM_VERSION}; the effective npm configuration was not checked.`,
+    );
+    return false;
+  }
+  return true;
+}
+
 function checkEffectiveConfig() {
   const keys = Object.keys(REQUIRED_EFFECTIVE_CONFIG);
   const result = spawnSync("npm", ["config", "get", ...keys], {
@@ -158,7 +184,9 @@ if (rootPackage) {
   checkRootAllowScripts(rootPackage);
   checkWorkspaces(rootPackage);
 }
-checkEffectiveConfig();
+if (checkNpmVersion(rootPackage)) {
+  checkEffectiveConfig();
+}
 
 if (problems.length > 0) {
   console.error("install-script policy check FAILED:");
@@ -166,6 +194,6 @@ if (problems.length > 0) {
   process.exitCode = 1;
 } else {
   console.log(
-    `install-script policy OK: strict-allow-scripts on; allowScripts = ${JSON.stringify(APPROVED_ALLOW_SCRIPTS)}.`,
+    `install-script policy OK: npm ${APPROVED_NPM_VERSION}; strict-allow-scripts on; allowScripts = ${JSON.stringify(APPROVED_ALLOW_SCRIPTS)}.`,
   );
 }

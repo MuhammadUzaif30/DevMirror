@@ -22,6 +22,9 @@
 #  10. positive control: the same npm ci with --dangerously-allow-all-scripts
 #      runs the scratch postinstall and writes the marker, so case 9 passes
 #      because of the policy, not because the script cannot run
+#  11. the guard fails, without checking npm's configuration, when
+#      `npm --version` is not exactly 11.21.3 (a PATH shim reports 11.21.2)
+#  12. the guard fails when the root package.json engines.npm changes
 # The scratch package is generated here and installed from a local tarball
 # (nothing from the registry). All files live in one temporary directory that
 # is always removed.
@@ -198,6 +201,26 @@ elif [ "$(cat "$marker" 2> /dev/null)" != "ran" ]; then
 else
   echo "ok: 10 positive control: the scratch postinstall writes the marker when allowed"
 fi
+
+# Case 11: an `npm` earlier on PATH that reports another version and
+# delegates everything else to the real npm.
+real_npm="$(command -v npm)"
+shim_dir="$work_dir/npm-shim"
+mkdir -p "$shim_dir"
+cat > "$shim_dir/npm" << SHIM
+#!/bin/sh
+if [ "\$1" = "--version" ]; then echo 11.21.2; exit 0; fi
+exec "$real_npm" "\$@"
+SHIM
+chmod 755 "$shim_dir/npm"
+expect_guard_failure "11 wrong npm version" \
+  "npm --version is 11.21.2, expected exactly 11.21.3; the effective npm configuration was not checked." \
+  env PATH="$shim_dir:$PATH" node "$guard"
+
+# Case 12.
+copy="$(make_copy case12)"
+edit_json "$copy/package.json" 'p.engines.npm = "11.21.2";'
+expect_guard_failure "12 engines.npm changed" 'engines.npm is "11.21.2", expected "11.21.3"' node "$guard" "$copy"
 
 if [ "$failures" -ne 0 ]; then
   echo "install-script policy test: $failures failure(s)" >&2
