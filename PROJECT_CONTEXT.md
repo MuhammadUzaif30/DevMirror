@@ -1859,9 +1859,11 @@ Update after each completed slice.
             `--dangerously-allow-all-scripts`. Shown locally: with the
             strict line removed the test fails; a Docker build with the
             strict line removed fails at the Dockerfile assertion.
-    -   [ ] 1a.3e CI smoke-step split (refactor, no behaviour change;
-        branch `smoke-step-split`; verified locally, not yet run on
-        GitHub Actions).
+    -   [x] 1a.3e CI smoke-step split (refactor, no behaviour change;
+        PR #7, merged into `main` as `610057d`..`5465497`; CI passed on
+        GitHub Actions for branch commit `1f15db5`: run 48024075884
+        (push) and run 48024388347 (pull request); and on `main` after
+        the merge: run 48026200906).
         -   The single smoke step became twelve workflow steps
             (`Smoke: …`), one per script `scripts/ci/smoke/01-…12-*.sh`,
             in the same order, with the code moved verbatim. Shared:
