@@ -9,7 +9,7 @@ set -euo pipefail
 # printed; neither password is in any of them.
 echo "::group::Compose diagnostics (a smoke step failed)"
 node scripts/dev-compose.mjs --project-name devmirror-ci ps --all || true
-for service in postgres redis api frontend; do
+for service in postgres redis api worker frontend; do
   container_id="$(node scripts/dev-compose.mjs --project-name devmirror-ci ps --all --quiet "$service" 2>/dev/null || true)"
   if [ -n "$container_id" ]; then
     echo "--- ${service}: state and health-check results"

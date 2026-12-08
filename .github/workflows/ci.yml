@@ -56,6 +56,12 @@ jobs:
       - name: Run tests
         run: npm test
 
+      # The worker identity check (smoke step 14) must fail for wrong Redis
+      # connection lists: none, too few or too many, a wrong user or name, a
+      # worker connection from elsewhere. No Docker needed.
+      - name: Verify the worker identity check refuses wrong connections
+        run: bash tests/ci/worker-identity.test.sh
+
       - name: Build applications
         run: npm run build
 
@@ -87,10 +93,10 @@ jobs:
         run: node scripts/dev-compose.mjs config --quiet
 
       # Smoke test of the frontend proxy, PostgreSQL and Redis readiness,
-      # recovery and volumes, one step per script in scripts/ci/smoke/ (run in
-      # this order; each sources scripts/ci/smoke/lib.sh). A failed step skips
-      # the rest; diagnostics then print before the cleanup step removes the
-      # containers.
+      # recovery and volumes, and the worker, one step per script in
+      # scripts/ci/smoke/ (run in this order; each sources
+      # scripts/ci/smoke/lib.sh). A failed step skips the rest; diagnostics
+      # then print before the cleanup step removes the containers.
       - name: "Smoke: start the stack, health and readiness"
         id: smoke_start
         run: bash scripts/ci/smoke/01-start.sh
@@ -128,6 +134,18 @@ jobs:
       - name: "Smoke: graceful stop 3 (PostgreSQL stopped, DNS lookup pending)"
         run: bash scripts/ci/smoke/12-graceful-stop-3-dns.sh
 
+      - name: "Smoke: worker hardening and no published ports"
+        run: bash scripts/ci/smoke/13-worker-hardening.sh
+
+      - name: "Smoke: worker Redis identity"
+        run: bash scripts/ci/smoke/14-worker-identity.sh
+
+      - name: "Smoke: worker probe flows (retry, duplicate, invalid arguments)"
+        run: bash scripts/ci/smoke/15-worker-probes.sh
+
+      - name: "Smoke: worker heartbeat (Redis stopped and restored)"
+        run: bash scripts/ci/smoke/16-worker-heartbeat.sh
+
       - name: Smoke diagnostics (a smoke step failed)
         if: failure() && steps.smoke_start.outcome != 'skipped'
         run: bash scripts/ci/smoke/diagnostics.sh
@@ -135,6 +153,12 @@ jobs:
       - name: Clean up integration services
         if: always()
         run: node scripts/dev-compose.mjs --project-name devmirror-ci down --remove-orphans --volumes
+
+      # The worker hardening checks (smoke step 13) must fail for weakened
+      # copies: scratch copies of the worker service with one setting changed,
+      # and containers of the worker image with one hardening flag changed.
+      - name: Verify the worker hardening checks refuse weakened settings
+        run: bash tests/ci/worker-hardening.test.sh devmirror-ci-worker
 
       - name: Build API production image
         run: docker build --target prod -f apps/api/Dockerfile -t devmirror-api:ci .
