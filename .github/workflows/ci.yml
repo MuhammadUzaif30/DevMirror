@@ -28,8 +28,18 @@ jobs:
           test "$(node --version)" = "v24.23.0"
           test "$(npm --version)" = "11.21.3"
 
+      # Dependency install scripts run only if the root package.json
+      # allowScripts approves them; .npmrc strict-allow-scripts=true makes an
+      # unapproved one fail npm ci. The guard fails if the policy was weakened
+      # or the allowScripts map differs from the approved one.
+      - name: Check dependency install-script policy
+        run: node scripts/ci/check-install-script-policy.mjs
+
       - name: Install locked dependencies
         run: npm ci
+
+      - name: Verify the install-script policy blocks unapproved scripts
+        run: bash tests/ci/install-script-policy.test.sh
 
       - name: Check dependency advisories
         run: npm audit --audit-level=high
