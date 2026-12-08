@@ -114,7 +114,7 @@ describe("createWorkerShutdown", () => {
     await expect(t.shutdown()).rejects.toThrow("Could not close: PostgreSQL pool.");
   });
 
-  it("finishes within grace + resource deadline even when everything hangs (about 8 s)", async () => {
+  it("settles within grace + resource deadline even when everything hangs (8 s; the handler's 9 s hard deadline then ends the process)", async () => {
     const t = setup({
       workers: [{ close: () => new Promise<void>(() => undefined) }],
       closeResources: () => new Promise<void>(() => undefined),

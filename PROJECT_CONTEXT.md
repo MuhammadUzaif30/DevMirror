@@ -1796,16 +1796,23 @@ Update after each completed slice.
             stopped); heartbeat unhealthy/healthy with Redis stopped and
             restored; every Redis connection from the worker is
             `user=worker`; the production `dist/worker.js`. Slice C
-            needs worker-specific stop limits: the worker's worst-case
-            shutdown is about 8 s (5 s close + 3 s resources), above the
-            API's 7000 ms bound, and the Redis-stopped case may
-            legitimately reach the 9 s hard deadline.
+            needs worker-specific stop limits: the worker's shutdown
+            function settles within about 8 s (5 s close + 3 s
+            resources), above the API's 7000 ms bound, and when the
+            resources fail to close (measured: a job's query still
+            running) the process ends only at the 9 s hard deadline with
+            exit code 1. An abandoned job currently exits 0 when the
+            resources close in time; decide in Slice C whether that
+            should be a non-zero exit.
         -   Tracked items: remove the probe scaffolding
             (`worker_probe_results`, `jobs/probe.ts`, the probe command)
             once real analysis tables exist; a dedicated least-privilege
             PostgreSQL role before any worker job handles GitHub
             repository content (the KNOWN GAP above still applies: the
-            API and worker use the bootstrap superuser role devmirror).
+            API and worker use the bootstrap superuser role devmirror);
+            worker ACL minimization: the worker line includes commands
+            the integration suite never uses (for example +pexpire);
+            prune with measured evidence in a separate reviewed change.
 -   [ ] 1b. Public GitHub App integration and authenticated public-repo
         access spike
 -   [ ] 1c. Authentication: Google + GitHub sign-in, server-side
