@@ -1859,12 +1859,33 @@ Update after each completed slice.
             `--dangerously-allow-all-scripts`. Shown locally: with the
             strict line removed the test fails; a Docker build with the
             strict line removed fails at the Dockerfile assertion.
-    -   [ ] 1a.3e CI smoke-step split (refactor, no behaviour change):
-        move the long smoke step of `.github/workflows/ci.yml` into
-        separate scripts under `scripts/ci/`, in its own change before
-        Slice C adds worker checks. `tests/ci/graceful-stop.test.sh`
-        must keep working (it evaluates the graceful-stop block from
-        `ci.yml` by its markers).
+    -   [ ] 1a.3e CI smoke-step split (refactor, no behaviour change;
+        branch `smoke-step-split`; verified locally, not yet run on
+        GitHub Actions).
+        -   The single smoke step became twelve workflow steps
+            (`Smoke: …`), one per script `scripts/ci/smoke/01-…12-*.sh`,
+            in the same order, with the code moved verbatim. Shared:
+            `lib.sh` (shell options, Compose command, helpers) and
+            `graceful-stop.sh` (sourced by steps 10-12). No check, limit
+            or order changed, none was added, and the only changed
+            message is the diagnostics group title (below).
+        -   Plumbing the split requires: the former EXIT trap's
+            diagnostics run in a `Smoke diagnostics` step (only after a
+            failed smoke step, before the cleanup step; its group title
+            no longer shows the exit code); its TLS removal is step 04's
+            own EXIT trap; teardown is the existing `Clean up
+            integration services` step (a failed teardown now fails that
+            step instead of the smoke step); the API container id passes
+            from step 09 to steps 10-12 through `$GITHUB_ENV`.
+        -   Proof: the old block and the flattened new scripts differ
+            only by that plumbing (full-text diff); the ordered assertion
+            inventory is identical; a local replay of the old and new
+            workflow prints the same ordered check lines; one broken
+            assertion each (Redis ACL, shutdown timing, secret isolation)
+            fails in the expected step.
+        -   `tests/ci/graceful-stop.test.sh` now sources
+            `scripts/ci/smoke/graceful-stop.sh` (the real code) and fails
+            unless steps 10, 11 and 12 each source it.
     -   [ ] 1a.3f Worker CI proofs (Slice C, after 1a.3e; the proofs
         left open by 1a.3c).
         -   Hardening and no published ports, checked with `docker

@@ -565,7 +565,9 @@ CI additionally creates throwaway PostgreSQL and Redis password files and starts
 - a Redis outage (`/ready` 503, `/health` 200), recovery without restarting the API, and Redis data surviving container recreation;
 - graceful API shutdown with Redis available, with Redis stopped, and with PostgreSQL stopped while a PostgreSQL DNS lookup is pending (controlled slow DNS in the temporary API container). Each stop must log its own `received SIGTERM` and `shutdown complete in <N> ms` lines with N below 7 seconds, and `docker wait` must see exit code 0 within 7 seconds; all durations use the monotonic clock.
 
-`bash tests/ci/graceful-stop.test.sh` runs that per-stop verification, taken verbatim from the workflow, against a throwaway container in passing and failing cases. It needs Docker, takes about two minutes, and is run manually; CI does not run it.
+These checks run as twelve workflow steps named `Smoke: …`, one per script in `scripts/ci/smoke/` (`01-start.sh` to `12-graceful-stop-3-dns.sh`, in that order), each sourcing `scripts/ci/smoke/lib.sh` for the shell options, the Compose command and the shared helpers. A failed step skips the rest; the `Smoke diagnostics` step then prints the Compose status, each service's state and health-check results and the last 200 log lines, before `Clean up integration services` removes the project.
+
+`bash tests/ci/graceful-stop.test.sh` runs that per-stop verification by sourcing `scripts/ci/smoke/graceful-stop.sh`, the same file the three graceful-stop steps source (it fails if any of them stops sourcing it), against a throwaway container in passing and failing cases. It needs Docker, takes about two minutes, and is run manually; CI does not run it.
 
 It also checks that the API production image contains the compiled migration runner and its SQL directory. The CI cleanup removes only that project's services and volumes.
 
