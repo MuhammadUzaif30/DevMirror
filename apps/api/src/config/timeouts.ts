@@ -28,6 +28,8 @@ export const REDIS_QUIT_TIMEOUT_MS = 2_000;
 
 // Worker shutdown (the worker service also has a 10s stop_grace_period):
 // wait up to WORKER_CLOSE_GRACE_MS for the active job to finish, then close
-// the database pool and Redis within POOL_CLOSE_TIMEOUT_MS. Worst case about
-// 8 s, under the SHUTDOWN_HARD_DEADLINE_MS of 9 s.
+// the database pool and Redis within POOL_CLOSE_TIMEOUT_MS. If that fails too
+// (for example a query still running holds a pool client), the shutdown
+// reports failure and the process ends at SHUTDOWN_HARD_DEADLINE_MS (9 s) with
+// exit code 1, under the 10 s stop_grace_period.
 export const WORKER_CLOSE_GRACE_MS = 5_000;
