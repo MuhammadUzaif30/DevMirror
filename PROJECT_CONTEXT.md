@@ -1733,7 +1733,7 @@ Update after each completed slice.
             role devmirror; a dedicated least-privilege role is
             REQUIRED before any worker job handles GitHub repository
             content.
-    -   [ ] 1a.3c BullMQ worker (Slice B2b, PR #5, merged into `main`
+    -   [x] 1a.3c BullMQ worker (Slice B2b, PR #5, merged into `main`
         as `f437abc`; CI passed on GitHub Actions for branch commit
         `467109a`: run 47986294115 (push) and run 47986365144 (pull
         request); and on `main` after the merge: run 47987689298).
@@ -1792,22 +1792,9 @@ Update after each completed slice.
             checked in PostgreSQL; `redis_worker_password` present in
             `redis` and `worker` only; the worker has no other secret;
             worker processes are scanned for passwords.
-        -   Left for Slice C (after the smoke-step split): `docker
-            inspect` hardening proofs (read-only root, capabilities,
-            no-new-privileges, user, limits, tmpfs options, no published
-            ports) and a failing write; the retry and duplicate probe
-            flows in CI; graceful worker stops (idle, active job, Redis
-            stopped); heartbeat unhealthy/healthy with Redis stopped and
-            restored; every Redis connection from the worker is
-            `user=worker`; the production `dist/worker.js`. Slice C
-            needs worker-specific stop limits: the worker's shutdown
-            function settles within about 8 s (5 s close + 3 s
-            resources), above the API's 7000 ms bound, and when the
-            resources fail to close (measured: a job's query still
-            running) the process ends only at the 9 s hard deadline with
-            exit code 1. An abandoned job currently exits 0 when the
-            resources close in time; decide in Slice C whether that
-            should be a non-zero exit.
+        -   Left for Slice C: the worker CI proofs, tracked as the
+            separate unticked entry 1a.3f below (after the smoke-step
+            split, 1a.3e). 1a.3c is complete without them.
         -   Tracked items: remove the probe scaffolding
             (`worker_probe_results`, `jobs/probe.ts`, the probe command)
             once real analysis tables exist; a dedicated least-privilege
@@ -1855,16 +1842,53 @@ Update after each completed slice.
             configuration (including `npm_config_*` variables); no
             workspace `allowScripts`; and an EXACT match of the root
             `allowScripts` map, so any policy change edits the guard in
-            the same diff.
+            the same diff. The guard first requires `npm --version` to
+            be exactly 11.21.3 (and `engines.npm` to match): an older npm
+            echoes unknown `.npmrc` keys (npm 10.9.4 prints
+            `strict-allow-scripts=true` without enforcing it), so the
+            configuration check could pass vacuously.
         -   Negative controls: `tests/ci/install-script-policy.test.sh`
-            (in CI) fails the guard for eight weakened copies or
-            environments, and requires `npm ci` to fail with
+            (in CI, 13 cases) fails the guard for ten weakened copies or
+            environments (including an npm that is not exactly 11.21.3
+            and a changed `engines.npm`), and requires `npm ci` to fail with
             `ESTRICTALLOWSCRIPTS` for a scratch local dependency whose
             postinstall writes a marker (never written), with a positive
             control that the marker is written under
             `--dangerously-allow-all-scripts`. Shown locally: with the
             strict line removed the test fails; a Docker build with the
             strict line removed fails at the Dockerfile assertion.
+    -   [ ] 1a.3e CI smoke-step split (refactor, no behaviour change):
+        move the long smoke step of `.github/workflows/ci.yml` into
+        separate scripts under `scripts/ci/`, in its own change before
+        Slice C adds worker checks. `tests/ci/graceful-stop.test.sh`
+        must keep working (it evaluates the graceful-stop block from
+        `ci.yml` by its markers).
+    -   [ ] 1a.3f Worker CI proofs (Slice C, after 1a.3e; the proofs
+        left open by 1a.3c).
+        -   Hardening and no published ports, checked with `docker
+            inspect`: read-only root file system, all capabilities
+            dropped, `no-new-privileges`, user `1000:1000`, memory, CPU
+            and pids limits, `/tmp` tmpfs options, no published ports;
+            and a write outside `/tmp` that must fail.
+        -   Probe flows in CI: the retry probe (`--fail-attempts`) and
+            the duplicate probe, besides the single end-to-end probe
+            1a.3c already checks.
+        -   Graceful worker stops: idle, during an active job, and with
+            Redis stopped. Worker-specific stop limits: the shutdown
+            settles within about 8 s (5 s close + 3 s resources), above
+            the API's 7000 ms bound; when the resources fail to close
+            (measured: a job's query still running) the process ends
+            only at the 9 s hard deadline with exit code 1. An abandoned
+            job currently exits 0 when the resources close in time;
+            decide here whether that should be a non-zero exit.
+        -   Heartbeat: the worker turns unhealthy with Redis stopped and
+            healthy again after Redis is restored.
+        -   Worker identity: every Redis connection from the worker is
+            `user=worker`.
+        -   Production worker start check: the production image starts
+            `dist/worker.js`, and msgpackr's native acceleration is off
+            in it (`MSGPACKR_NATIVE_ACCELERATION_DISABLED=true`; see the
+            1a.3c tracked items).
 -   [ ] 1b. Public GitHub App integration and authenticated public-repo
         access spike
 -   [ ] 1c. Authentication: Google + GitHub sign-in, server-side
