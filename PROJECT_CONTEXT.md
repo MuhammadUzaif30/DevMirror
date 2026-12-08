@@ -1888,6 +1888,12 @@ Update after each completed slice.
         -   `tests/ci/graceful-stop.test.sh` now sources
             `scripts/ci/smoke/graceful-stop.sh` (the real code) and fails
             unless steps 10, 11 and 12 each source it.
+        -   Tracked item: the gated PostgreSQL integration tests inherit
+            the app's 2 s pg connect timeout (`POSTGRES_CONNECT_TIMEOUT_MS`)
+            and can fail under extreme CPU starvation (observed at
+            0.04-0.06 CPU in 2 of 6 loaded runs after the 30 s test bound
+            in `migrations.integration.test.ts`); not observed on GitHub
+            or on the owner's machine; deliberately not changed there.
     -   [ ] 1a.3f Worker CI proofs (Slice C, after 1a.3e; the proofs
         left open by 1a.3c).
         -   Hardening and no published ports, checked with `docker
