@@ -172,10 +172,10 @@ hardened_except --memory --memory 2g
 live_case "memory 2g" fail "cgroup memory.max is 2147483648, expected 1073741824." "${replaced[@]}"
 hardened_except --cpus --cpus 2
 live_case "cpus 2" fail "cgroup cpu.max is 200000 100000, expected 100000 100000." "${replaced[@]}"
-# Explicit values: without --pids-limit, Docker applies the daemon's default
-# (unlimited locally, 17436 on GitHub's runner), which the case does not set.
-hardened_except --pids-limit --pids-limit -1
-live_case "pids limit -1 (unlimited)" fail "cgroup pids.max is max, expected 256." "${replaced[@]}"
+# An explicit wrong value. Neither a missing --pids-limit nor --pids-limit -1
+# is used: GitHub runners report a host-set pids.max even for an explicitly
+# unlimited container (17436 and 16765 seen), not "max". A missing
+# pids_limit stays covered by the config case "pids_limit removed".
 hardened_except --pids-limit --pids-limit 512
 live_case "pids limit 512" fail "cgroup pids.max is 512, expected 256." "${replaced[@]}"
 hardened_except --read-only
