@@ -1922,22 +1922,80 @@ Update after each completed slice.
             9.5-14.6 s), no restart, identity exact again. Negative
             controls in CI: `tests/ci/worker-identity.test.sh` and
             `tests/ci/worker-hardening.test.sh`.
-        -   C1b: dev worker stops 1 (idle) and 2 (an active job finishes
-            within the 5 s close), and a stop simulation in CI. Under
-            `tsx watch` a stop passes only with a "shutdown complete" line
-            and no tsx "Force killing" line (exit code 0 alone proves
-            nothing there); the simulation includes a worker that hangs
-            until tsx force-kills it, which must fail.
+        -   [x] Docker acceptance criteria 5, 7 and 13, proved by C1a
+            (PR #9, rebase-merged 2026-12-08; green on `main` in CI run
+            48111346143 at `82b72a3`):
+            -   Criterion 5 (the worker consumes a test BullMQ job and
+                persists a result): `Smoke: PostgreSQL, Redis and worker
+                integration tests and one probe` (step 03: one probe end
+                to end through the running Compose worker) and `Smoke:
+                worker probe flows (retry, duplicate, invalid arguments)`
+                (step 15: the retry probe recorded after attempt 3 with
+                two logged failures, the duplicate processed once).
+            -   Criterion 7 (no public host port): `Smoke: worker
+                hardening and no published ports` (step 13: no
+                `PortBindings`, no published `NetworkSettings.Ports`,
+                empty `docker port`; the same checks must fail for
+                `redis`), with the negative control `Verify the worker
+                hardening checks refuse weakened settings` (a published
+                port must fail).
+            -   Criterion 13 (worker hardening): the same step 13 (the
+                configuration from `docker inspect`, and through `docker
+                exec` the uid/gid, capabilities, `NoNewPrivs`, cgroup v2
+                limits, read-only root, `/tmp` tmpfs options and an
+                `EROFS` write) and its negative control (32 weakened
+                copies, each failing with its expected message).
+        -   C1b (branch `worker-ci-proofs-c1b`): dev worker stops in smoke
+            steps 17 (stop 1, idle) and 18 (stop 2, an active job held by
+            a table lock and released 2000 ms after the worker's SIGTERM
+            line), checked by `scripts/ci/smoke/worker-graceful-stop.sh`.
+            Under `tsx watch` a stop passes only with exactly one SIGTERM
+            line and then exactly one "shutdown complete in N ms" line
+            after a log boundary taken before the stop, no tsx "Force
+            killing" line (tsx exits 0 after a force kill, so exit 0 alone
+            proves nothing), no abandonment, "shutdown failed" or deadline
+            line, exit code 0 from `docker wait` and `docker inspect`, the
+            container's exit less than 5000 ms after this stop's SIGTERM
+            line (before tsx's force-kill 5 s after SIGTERM), the stop
+            command within 15 s and the worker healthy again within 60 s.
+            The 5 s window uses the Docker daemon's own times only:
+            `.State.FinishedAt` minus the `docker logs --timestamps` time of
+            the SIGTERM line, both converted to epoch nanoseconds and
+            rounded up to whole milliseconds. It is not measured from the
+            client, whose start-up (the Compose wrapper) once took about
+            4 s locally before SIGTERM was even sent.
+            Stop 1: N < 2000 ms. Stop 2: exactly one probe INSERT waiting
+            on the lock before the stop; 2000 <= N < 5000 ms; while the
+            job is held, the heartbeat file is gone and the health command
+            exits 1; the release (`pg_terminate_backend`) returns exactly
+            one row; the probe is recorded after attempt 1. The heartbeat
+            probe and the release are `docker exec` sessions opened before
+            the stop and fired through a FIFO, because starting `docker
+            exec` at the timed moment took up to 3.7 s locally under load.
+            10 local runs: stop 1 N 10-15 ms, SIGTERM line to exit
+            39-66 ms; stop 2 N 2090-2153 ms, SIGTERM line to exit
+            2146-2192 ms; healthy again 11.5-12.5 s. A scratch step 17
+            whose stop command waited 6 s on the client side still passed
+            (SIGTERM line to exit 207 ms, stop command 7.7 s). CI also runs
+            `tests/ci/worker-graceful-stop.test.sh`: 14 time-arithmetic
+            cases (minute, day, year and leap-day boundaries, short
+            fractions, rounding up, refused formats) and 18 simulated stops
+            on the worker image, including workers that hang until the real
+            `tsx watch` force-kills them, which must fail.
         -   C2a: a production worker run step (production image, plain
             `node apps/api/dist/worker.js`, same hardening) with production
             stops 3 (job outlives the 5 s close; spike: exit 0, N about
             7.0 s), 4 (connections stuck; spike: exit 1 at the 9 s deadline,
             seen about 9.37 s) and 5 (Redis stopped), at today's exit codes.
-            Every stop step prints N, the time `docker wait` saw the exit,
-            and the margin; if GitHub ever shows 9.7 s or more, or exit
-            137, the owner gets a proposal before any timeout change. The
-            failure line is asserted through "deadline" only (it currently
-            ends with a doubled period, fixed in C2b).
+            Every stop step prints N, the exit code from `docker wait`, and
+            the time from the SIGTERM line to the exit with its margin. That
+            time, including stop 4's margin to Docker's 10 s kill, is
+            measured from Docker's own timestamps (the SIGTERM line's
+            `docker logs --timestamps` time to `.State.FinishedAt`), not
+            from the client, as in C1b; if GitHub ever shows 9.7 s or more,
+            or exit 137, the owner gets a proposal before any timeout
+            change. The failure line is asserted through "deadline" only
+            (it currently ends with a doubled period, fixed in C2b).
         -   C2b: whether an abandoned job should exit 1. Not decided; it
             comes back to the owner with its honest cost.
         -   C2c: a worker start guard requiring
@@ -1955,6 +2013,9 @@ Update after each completed slice.
             4 s after logging "shutdown complete in N ms" with N about
             10 ms, in the dev worker and the production image alike;
             not yet explained.
+        -   Tracked item: `.github/workflows/ci.yml` has no job-level
+            `timeout-minutes` (GitHub's default is 360 minutes); to be added
+            in a separate tiny change.
 -   [ ] 1b. Public GitHub App integration and authenticated public-repo
         access spike
 -   [ ] 1c. Authentication: Google + GitHub sign-in, server-side
