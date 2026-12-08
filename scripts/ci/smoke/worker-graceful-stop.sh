@@ -1,0 +1,424 @@
+# The worker graceful-stop verification, sourced by the CI smoke steps 17
+# and 18 and by tests/ci/worker-graceful-stop.test.sh, which runs it against
+# simulated workers to prove that each check can fail. It uses only docker,
+# the compose array, worker_container and RUNNER_TEMP.
+#
+# The Compose worker runs under `tsx watch`, which sends the worker SIGTERM
+# and, if it is still running 5 s later, prints "[tsx] Process didn't exit
+# in 5s. Force killing..." and kills it; tsx then exits 0 (tsx 4.23.15). So
+# exit code 0 alone proves nothing for the dev worker. A stop passes only if:
+# - exactly one "DevMirror worker received SIGTERM; shutting down." line and
+#   then exactly one "DevMirror worker shutdown complete in <N> ms" line
+#   appear after a log line-count boundary taken before the stop, so lines
+#   from an earlier stop never count;
+# - N is within the stop's own range (the worker's process.hrtime
+#   measurement);
+# - there is no tsx force-kill line, no "active job did not finish" line, no
+#   "shutdown failed" line and no "exceeded its deadline" line;
+# - exit code 0, from docker wait and from docker inspect (SIGKILL by Docker
+#   at 10 s: 137);
+# - the container exited less than 5000 ms after this stop's SIGTERM line:
+#   before tsx's force-kill 5 s after SIGTERM, and it catches a process that
+#   hangs after logging "complete". Both times are the Docker daemon's own
+#   (the `docker logs --timestamps` time of the SIGTERM line and
+#   .State.FinishedAt), so how slowly the docker or Compose client starts
+#   cannot change the result;
+# - the stop command returns within 15000 ms (monotonic, /proc/uptime: the
+#   end-to-end bound, which does include the client).
+#
+# worker_container and compose are set by the script that sources this file
+# (steps 17 and 18, or the stop simulation).
+# shellcheck shell=bash disable=SC2154
+worker_stop_exit_limit_ms=5000
+worker_stop_command_limit_ms=15000
+worker_healthy_again_limit_ms=60000
+# /proc/uptime has 10 ms resolution, so a measured duration can be up to
+# 10 ms short; it is added before comparing with a limit.
+worker_monotonic_resolution_ms=10
+worker_sigterm_line="DevMirror worker received SIGTERM; shutting down."
+worker_complete_pattern='DevMirror worker shutdown complete in (0|[1-9][0-9]{0,8}) ms'
+worker_abandon_line="DevMirror worker: the active job did not finish within 5000 ms; it will be retried after the worker restarts."
+# tsx prefixes this text with the local time of day, so it is matched as
+# text inside a line, never as a whole line.
+worker_force_kill_text="Process didn't exit in 5s. Force killing"
+worker_heartbeat_file=/tmp/devmirror-worker/heartbeat
+# The worker's health-check command (compose.yaml). Step 18 checks that the
+# running worker is configured with exactly this command.
+worker_health_js="try { process.exit(Date.now() - require('fs').statSync('/tmp/devmirror-worker/heartbeat').mtimeMs < 20000 ? 0 : 1) } catch { process.exit(1) }"
+
+# Monotonic milliseconds since boot, read without starting a process.
+worker_monotonic_ms() {
+  local uptime
+  read -r uptime _ < /proc/uptime
+  echo "$(( 10#${uptime/./} * 10 ))"
+}
+worker_log_lines() {
+  docker logs "$worker_container" 2>&1
+}
+
+# worker_epoch_ns <RFC 3339 UTC time>: nanoseconds since 1970-01-01 for a
+# time as Docker prints it (.State.FinishedAt, docker logs --timestamps):
+# YYYY-MM-DDTHH:MM:SS[.fraction]Z, fraction 1-9 digits (Docker drops trailing
+# zeros). The date becomes a day count (days-from-civil, proleptic
+# Gregorian), so minute, day, month and year boundaries need no special
+# case. Fails for any other format (another time zone included).
+worker_epoch_ns() {
+  local y m d hh mm ss fraction era yoe doy doe days
+  if ! [[ "$1" =~ ^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(\.([0-9]{1,9}))?Z$ ]]; then
+    return 1
+  fi
+  y="$((10#${BASH_REMATCH[1]}))" m="$((10#${BASH_REMATCH[2]}))" d="$((10#${BASH_REMATCH[3]}))"
+  hh="$((10#${BASH_REMATCH[4]}))" mm="$((10#${BASH_REMATCH[5]}))" ss="$((10#${BASH_REMATCH[6]}))"
+  fraction="${BASH_REMATCH[8]}000000000"
+  fraction="$((10#${fraction:0:9}))"
+  if [ "$m" -lt 1 ] || [ "$m" -gt 12 ] || [ "$d" -lt 1 ] || [ "$d" -gt 31 ] || [ "$hh" -gt 23 ] || [ "$mm" -gt 59 ] || [ "$ss" -gt 60 ]; then
+    return 1
+  fi
+  if [ "$m" -le 2 ]; then y="$(( y - 1 ))"; fi
+  era="$(( y / 400 ))"
+  yoe="$(( y - era * 400 ))"
+  doy="$(( (153 * (m > 2 ? m - 3 : m + 9) + 2) / 5 + d - 1 ))"
+  doe="$(( yoe * 365 + yoe / 4 - yoe / 100 + doy ))"
+  days="$(( era * 146097 + doe - 719468 ))"
+  echo "$(( ((days * 86400 + hh * 3600 + mm * 60 + ss) * 1000000000) + fraction ))"
+}
+# worker_elapsed_ms <from> <to>: milliseconds from one Docker time to a later
+# one, rounded UP to a whole millisecond, so it is never shorter than the
+# real interval (4999.000001 ms counts as 5000). Fails if either time cannot
+# be read or if <to> is before <from>.
+worker_elapsed_ms() {
+  local from_ns to_ns
+  from_ns="$(worker_epoch_ns "$1")" || return 1
+  to_ns="$(worker_epoch_ns "$2")" || return 1
+  if [ "$to_ns" -lt "$from_ns" ]; then return 2; fi
+  echo "$(( (to_ns - from_ns + 999999) / 1000000 ))"
+}
+
+# Triggers: a command in a container, started with docker exec BEFORE the
+# stop, which prints "ready" and then waits for one line on a FIFO. Firing it
+# is a single write to the FIFO, so starting docker exec (which took up to
+# 2 s locally under load) never falls inside a timed part of a stop.
+# worker_trigger_open <name> <container> <shell command>
+worker_trigger_open() {
+  local name="$1" container="$2" command="$3" fifo="$RUNNER_TEMP/devmirror-trigger-$1" _
+  rm -f -- "$fifo" "$fifo.out"
+  mkfifo "$fifo"
+  # Opened read-write, so neither side blocks before the other is there.
+  docker exec -i "$container" sh -c 'echo ready; read -r go; if [ "$go" = fire ]; then eval "$1"; echo "trigger-exit=$?"; fi' sh "$command" 0<> "$fifo" > "$fifo.out" 2>&1 &
+  echo "$!" > "$fifo.pid"
+  for _ in $(seq 1 300); do
+    if grep -qx ready "$fifo.out" 2> /dev/null; then return 0; fi
+    if ! kill -0 "$(cat "$fifo.pid")" 2> /dev/null; then
+      echo "::error::Worker graceful stop: the ${name} trigger (docker exec in ${container}) ended before it was ready: $(head -n 1 "$fifo.out" 2> /dev/null | cut -c1-160)" >&2
+      return 1
+    fi
+    sleep 0.05
+  done
+  echo "::error::Worker graceful stop: the ${name} trigger (docker exec in ${container}) was not ready within 15 s." >&2
+  return 1
+}
+# worker_hold_open <release container> <release command>: opens the two
+# triggers of a held stop (the heartbeat probe in the worker and the
+# release). A step may open them early; stop_worker_gracefully opens them
+# itself if they are not open yet. worker_stop_cleanup closes them.
+worker_hold_open() {
+  if [ ! -e "$RUNNER_TEMP/devmirror-trigger-heartbeat.pid" ]; then
+    # worker_health_js contains no ", $, ` or \, so it can be double-quoted.
+    worker_trigger_open heartbeat "$worker_container" 'if [ -e '"$worker_heartbeat_file"' ]; then echo file=present; else echo file=absent; fi; node -e "'"$worker_health_js"'"; echo "health=$?"' || return 1
+  fi
+  if [ ! -e "$RUNNER_TEMP/devmirror-trigger-release.pid" ]; then
+    worker_trigger_open release "$1" "$2" || return 1
+  fi
+}
+# Kills a process and all its descendants.
+worker_kill_tree() {
+  local child
+  for child in $(pgrep -P "$1" 2> /dev/null); do worker_kill_tree "$child"; done
+  kill "$1" 2> /dev/null || true
+}
+# Background processes of the stop in progress (the log helper and docker
+# wait), for worker_stop_cleanup.
+worker_stop_pids=()
+# worker_stop_cleanup: ends everything a stop started, whatever happened:
+# open triggers get "skip" (their command never runs) and are killed if they
+# have not ended within 2 s, the background processes are killed with their
+# children, and the FIFOs and helper files are removed. Safe to call twice.
+worker_stop_cleanup() {
+  local pid_file pid pids=() alive _
+  for pid_file in "$RUNNER_TEMP"/devmirror-trigger-*.pid; do
+    [ -e "$pid_file" ] || continue
+    printf 'skip\n' 1<> "${pid_file%.pid}" 2> /dev/null || true
+    pids+=("$(cat "$pid_file")")
+  done
+  for _ in $(seq 1 100); do
+    alive=no
+    for pid in "${pids[@]}" "${worker_stop_pids[@]}"; do
+      if kill -0 "$pid" 2> /dev/null; then alive=yes; fi
+    done
+    if [ "$alive" = no ]; then break; fi
+    sleep 0.02
+  done
+  for pid in "${pids[@]}" "${worker_stop_pids[@]}"; do
+    if kill -0 "$pid" 2> /dev/null; then worker_kill_tree "$pid"; fi
+  done
+  worker_stop_pids=()
+  rm -f -- "$RUNNER_TEMP"/devmirror-trigger-* "$RUNNER_TEMP"/devmirror-worker-stop-helper "$RUNNER_TEMP"/devmirror-worker-stop-helper.release "$RUNNER_TEMP"/devmirror-worker-wait
+}
+# worker_trigger_fire <name> [fire|skip]: a skipped trigger ends without
+# running its command. The FIFO is opened read-write, so the write never
+# blocks, even if the docker exec session has already ended.
+worker_trigger_fire() {
+  printf '%s\n' "${2:-fire}" 1<> "$RUNNER_TEMP/devmirror-trigger-$1"
+}
+# worker_trigger_wait <name> <timeout ms>: waits for the trigger's docker
+# exec to end and prints the command's output (without the "ready" and exit
+# lines); fails unless the command ran and exited 0 in time. (The exit status
+# comes from the output: the waiting shell may not be the one that started
+# docker exec, so it cannot use wait.)
+worker_trigger_wait() {
+  local fifo="$RUNNER_TEMP/devmirror-trigger-$1" limit_ms="$2" started_ms pid status=0
+  started_ms="$(worker_monotonic_ms)"
+  pid="$(cat "$fifo.pid")"
+  while kill -0 "$pid" 2> /dev/null; do
+    if [ "$(( $(worker_monotonic_ms) - started_ms ))" -ge "$limit_ms" ]; then
+      kill "$pid" 2> /dev/null || true
+      status=124
+      break
+    fi
+    sleep 0.02
+  done
+  if [ "$status" = 0 ] && ! grep -qx 'trigger-exit=0' "$fifo.out"; then status=1; fi
+  grep -vx -e ready -e 'trigger-exit=[0-9]*' "$fifo.out" || true
+  rm -f -- "$fifo" "$fifo.out" "$fifo.pid"
+  return "$status"
+}
+
+# stop_worker_gracefully <stop> <N minimum ms> <N limit ms>
+#   [<hold ms> <release container> <release command> <expected release output>]
+# Stops the worker with `compose stop --timeout 10 worker` and checks the
+# stop; N must be >= the minimum and < the limit. With a hold (a job held by
+# something the release command ends), a background helper follows the
+# worker's log; once this stop's SIGTERM line appears it fires a probe in the
+# worker that must find the heartbeat file gone and the health command
+# exiting 1, and must finish before the release; <hold ms> after the SIGTERM
+# line it fires the release, whose output must be exactly the expected text.
+# Reports every failed check, then fails. Whatever happens, the stop's
+# triggers, background processes and files are cleaned up before it returns.
+stop_worker_gracefully() {
+  local status=0
+  worker_stop_check "$@" || status=$?
+  worker_stop_cleanup
+  return "$status"
+}
+worker_stop_check() {
+  local stop="$1" n_min="$2" n_limit="$3" hold_ms="${4:-}" release_container="${5:-}" release_command="${6:-}" release_expected="${7:-}" failures=0
+  local boundary started_ms wait_file helper_file wait_pid helper_pid="" state running inspect_exit_code exit_code=""
+  local command_ms window timestamped sigterm_time finished_at sigterm_to_exit_ms="" sigterm_matches complete_matches sigterm_at complete_at n_ms count
+  local release_shown="" helper_seen="" helper_probe_done="" helper_file_state="" helper_health="" helper_released_ms="" helper_release_done_ms="" helper_release_output=""
+  worker_stop_failed() {
+    echo "::error::Worker graceful stop ${stop}: $1" >&2
+    failures="$(( failures + 1 ))"
+  }
+  # The triggers are opened before the stop (unless the step opened them
+  # already); they log nothing in the worker and do nothing until fired.
+  if [ -n "$hold_ms" ]; then
+    worker_hold_open "$release_container" "$release_command" || return 1
+  fi
+  # The log boundary and the start time come first, before anything else
+  # about this stop, so nothing it logs or does can fall outside them.
+  boundary="$(worker_log_lines | wc -l)"
+  started_ms="$(worker_monotonic_ms)"
+  state="$(docker inspect --format '{{.State.Running}}' "$worker_container")"
+  if [ "$state" != "true" ]; then
+    echo "::error::Worker graceful stop ${stop}: the worker container was not running before the stop (Running=${state})." >&2
+    return 1
+  fi
+  if [ -n "$hold_ms" ]; then
+    helper_file="$RUNNER_TEMP/devmirror-worker-stop-helper"
+    rm -f -- "$helper_file"
+    (
+      set +e
+      seen=none probe_done=none released=0 release_done=0
+      # The whole log is replayed and the lines before the boundary are
+      # skipped, so no line of this stop can be missed and none of an
+      # earlier stop can match. The lines are counted by read, which does
+      # not buffer (tail would hold them back until the log ends).
+      line_number=0 found=no
+      while IFS= read -r line; do
+        line_number="$(( line_number + 1 ))"
+        if [ "$line_number" -gt "$boundary" ] && [ "$line" = "$worker_sigterm_line" ]; then
+          found=yes
+          break
+        fi
+      done < <(timeout 20 docker logs --follow "$worker_container" 2>&1)
+      if [ "$found" = "yes" ]; then
+        seen="$(worker_monotonic_ms)"
+        worker_trigger_fire heartbeat
+        # The probe must have finished before the release: poll its output.
+        while [ "$(( $(worker_monotonic_ms) - seen ))" -lt "$hold_ms" ]; do
+          if [ "$probe_done" = none ] && grep -q '^health=' "$RUNNER_TEMP/devmirror-trigger-heartbeat.out" 2> /dev/null; then
+            probe_done="$(worker_monotonic_ms)"
+          fi
+          sleep 0.01
+        done
+        if [ "$probe_done" = none ] && grep -q '^health=' "$RUNNER_TEMP/devmirror-trigger-heartbeat.out" 2> /dev/null; then
+          probe_done=late
+        fi
+        released="$(worker_monotonic_ms)"
+        worker_trigger_fire release
+        release_output="$(worker_trigger_wait release 10000)" || release_output="<failed: ${release_output}>"
+        release_done="$(worker_monotonic_ms)"
+      else
+        worker_trigger_fire heartbeat skip
+        worker_trigger_fire release skip
+        worker_trigger_wait release 10000 > /dev/null
+      fi
+      probe_output="$(worker_trigger_wait heartbeat 10000)"
+      file_state="$(sed -n 's/^file=//p' <<< "$probe_output")"
+      health="$(sed -n 's/^health=//p' <<< "$probe_output")"
+      # A probe that did not run (the worker had exited) reads as "unknown",
+      # never as "absent" or exit 1.
+      printf '%s %s %s %s %s %s\n' "$seen" "$probe_done" "${file_state:-unknown}" "${health:-unknown}" "$released" "$release_done" > "$helper_file"
+      printf '%s' "${release_output:-}" > "$helper_file.release"
+    ) &
+    helper_pid=$!
+    worker_stop_pids+=("$helper_pid")
+  fi
+  # docker wait starts before the stop and supplies the exit code only; the
+  # exit's time comes from the daemon (.State.FinishedAt).
+  wait_file="$RUNNER_TEMP/devmirror-worker-wait"
+  rm -f -- "$wait_file"
+  (
+    result="$(timeout 30 docker wait "$worker_container")"
+    printf '%s\n' "$result" > "$wait_file"
+  ) &
+  wait_pid=$!
+  worker_stop_pids+=("$wait_pid")
+  if ! "${compose[@]}" stop --timeout 10 worker; then
+    worker_stop_failed "the stop command failed."
+  fi
+  command_ms="$(( $(worker_monotonic_ms) - started_ms ))"
+  if wait "$wait_pid"; then
+    read -r exit_code < "$wait_file" || true
+  fi
+  rm -f -- "$wait_file"
+  if [ -n "$helper_pid" ]; then
+    wait "$helper_pid" || true
+    read -r helper_seen helper_probe_done helper_file_state helper_health helper_released_ms helper_release_done_ms < "$helper_file" || true
+    helper_release_output="$(cat "$helper_file.release" 2> /dev/null || true)"
+    rm -f -- "$helper_file" "$helper_file.release"
+  fi
+  if ! [[ "$exit_code" =~ ^[0-9]+$ ]]; then
+    echo "::error::Worker graceful stop ${stop}: docker wait did not report the exit within 30 s." >&2
+    return 1
+  fi
+
+  # The container has exited, with code 0, from both sources, in time.
+  if [ "$exit_code" != "0" ]; then
+    worker_stop_failed "docker wait reported exit code ${exit_code}, not 0 (137 means Docker killed it)."
+  fi
+  read -r running inspect_exit_code finished_at <<< "$(docker inspect --format '{{.State.Running}} {{.State.ExitCode}} {{.State.FinishedAt}}' "$worker_container")"
+  state="${running} ${inspect_exit_code}"
+  if [ "$state" != "false 0" ]; then
+    worker_stop_failed "docker inspect reported Running and ExitCode \"${state}\", not \"false 0\"."
+  fi
+  if [ "$(( command_ms + worker_monotonic_resolution_ms ))" -ge "$worker_stop_command_limit_ms" ]; then
+    worker_stop_failed "the stop command took ${command_ms} ms, not within ${worker_stop_command_limit_ms} ms."
+  fi
+
+  # This stop's log lines only, also with the daemon's timestamps (the same
+  # lines in the same order, each prefixed with its time and a space).
+  timestamped="$(docker logs --timestamps "$worker_container" 2>&1 | tail -n "+$(( boundary + 1 ))")"
+  window="$(sed -E 's/^[^ ]+ //' <<< "$timestamped")"
+  sigterm_matches="$(grep -nxF -- "$worker_sigterm_line" <<< "$window" || true)"
+  complete_matches="$(grep -nxE -- "$worker_complete_pattern" <<< "$window" || true)"
+  count="$(grep -c . <<< "$sigterm_matches" || true)"
+  if [ "$count" != "1" ]; then
+    worker_stop_failed "expected exactly one \"${worker_sigterm_line}\" line after the stop began; found ${count}."
+  fi
+  count="$(grep -c . <<< "$complete_matches" || true)"
+  if [ "$count" != "1" ]; then
+    worker_stop_failed "expected exactly one \"DevMirror worker shutdown complete in <N> ms\" line after the stop began; found ${count}."
+  fi
+  n_ms=""
+  if [ "$(grep -c . <<< "$sigterm_matches" || true)" = "1" ] && [ "$count" = "1" ]; then
+    sigterm_at="${sigterm_matches%%:*}"
+    complete_at="${complete_matches%%:*}"
+    n_ms="$(sed -E 's/^[0-9]+:DevMirror worker shutdown complete in ([0-9]+) ms$/\1/' <<< "$complete_matches")"
+    if [ "$complete_at" -le "$sigterm_at" ]; then
+      worker_stop_failed "the shutdown-complete line came before the SIGTERM line."
+    fi
+    if [ "$n_ms" -lt "$n_min" ] || [ "$n_ms" -ge "$n_limit" ]; then
+      worker_stop_failed "the worker logged shutdown complete in ${n_ms} ms, expected at least ${n_min} ms and below ${n_limit} ms."
+    fi
+  fi
+  # The 5 s window, from the daemon's times only: this stop's SIGTERM line
+  # (the one counted above) to .State.FinishedAt.
+  if [ "$(grep -c . <<< "$sigterm_matches" || true)" = "1" ]; then
+    sigterm_time="$(sed -n "${sigterm_matches%%:*}p" <<< "$timestamped" | cut -d ' ' -f 1)"
+    if sigterm_to_exit_ms="$(worker_elapsed_ms "$sigterm_time" "$finished_at")"; then
+      if [ "$sigterm_to_exit_ms" -ge "$worker_stop_exit_limit_ms" ]; then
+        worker_stop_failed "the worker exited ${sigterm_to_exit_ms} ms after its SIGTERM line (Docker's times: SIGTERM line ${sigterm_time}, FinishedAt ${finished_at}), not within ${worker_stop_exit_limit_ms} ms (tsx force-kills the worker 5 s after SIGTERM)."
+      fi
+    else
+      worker_stop_failed "could not compute the time from the SIGTERM line (\"${sigterm_time}\") to FinishedAt (\"${finished_at}\"): unreadable, or FinishedAt is earlier."
+      sigterm_to_exit_ms=""
+    fi
+  fi
+  count="$(grep -cF -- "$worker_force_kill_text" <<< "$window" || true)"
+  if [ "$count" != "0" ]; then
+    worker_stop_failed "tsx force-killed the worker (found ${count} \"${worker_force_kill_text}\" line(s)); after a force kill tsx exits 0, so the exit code proves nothing."
+  fi
+  count="$(grep -cxF -- "$worker_abandon_line" <<< "$window" || true)"
+  if [ "$count" != "0" ]; then
+    worker_stop_failed "the worker abandoned its active job (found ${count} \"the active job did not finish\" line(s))."
+  fi
+  count="$(grep -cE -- '^DevMirror worker shutdown (failed: |exceeded its deadline)' <<< "$window" || true)"
+  if [ "$count" != "0" ]; then
+    worker_stop_failed "the worker logged ${count} \"shutdown failed\" or \"exceeded its deadline\" line(s)."
+  fi
+
+  # The held job: checked while it was still running, then released.
+  if [ -n "$hold_ms" ]; then
+    if ! [[ "$helper_seen" =~ ^[0-9]+$ ]]; then
+      worker_stop_failed "the hold helper never saw this stop's SIGTERM line, so the held job was not released by it."
+    else
+      if [ "$helper_file_state" != "absent" ]; then
+        worker_stop_failed "the heartbeat file ${worker_heartbeat_file} was ${helper_file_state} after the SIGTERM line; it must be removed when shutdown starts."
+      fi
+      if [ "$helper_health" != "1" ]; then
+        worker_stop_failed "the health command exited ${helper_health} during shutdown, expected 1."
+      fi
+      if ! [[ "$helper_probe_done" =~ ^[0-9]+$ ]]; then
+        worker_stop_failed "the heartbeat probe did not finish before the held job was released (${helper_probe_done:-none}), so it did not check the worker while the job was held."
+      fi
+      if [ "$helper_release_output" != "$release_expected" ]; then
+        release_shown="$(tr '\n' ' ' <<< "$helper_release_output" | sed -E 's/^ +//; s/ +$//' | cut -c1-200)"
+        worker_stop_failed "the release of the held job printed ${release_shown:+\"}${release_shown:-<nothing>}${release_shown:+\"}, expected \"${release_expected}\"."
+      fi
+      echo "Worker graceful stop ${stop}: SIGTERM line seen $(( helper_seen - started_ms )) ms after the stop began; heartbeat file ${helper_file_state}, health command exit ${helper_health}$([[ "$helper_probe_done" =~ ^[0-9]+$ ]] && echo " ($(( helper_probe_done - helper_seen )) ms after the SIGTERM line was seen)"); release of the held job fired $(( helper_released_ms - helper_seen )) ms and finished $(( helper_release_done_ms - helper_seen )) ms after the SIGTERM line was seen (${hold_ms} ms planned)."
+    fi
+  fi
+
+  echo "Worker graceful stop ${stop}: exit code ${exit_code}; SIGTERM line to exit ${sigterm_to_exit_ms:-<unknown>} ms by Docker's times (limit ${worker_stop_exit_limit_ms} ms${sigterm_to_exit_ms:+, margin $(( worker_stop_exit_limit_ms - sigterm_to_exit_ms )) ms}); shutdown complete in ${n_ms:-<none>} ms (range ${n_min} <= N < ${n_limit}${n_ms:+, margins $(( n_ms - n_min )) ms and $(( n_limit - n_ms )) ms}); stop command ${command_ms} ms (limit ${worker_stop_command_limit_ms} ms, margin $(( worker_stop_command_limit_ms - command_ms )) ms)."
+  [ "$failures" = "0" ]
+}
+
+# worker_start_and_wait_healthy <stop>: starts the stopped worker again and
+# requires it healthy within 60 s.
+worker_start_and_wait_healthy() {
+  local stop="$1" started_ms status="" elapsed_ms
+  started_ms="$(worker_monotonic_ms)"
+  "${compose[@]}" start worker
+  while :; do
+    status="$(docker inspect --format '{{.State.Health.Status}}' "$worker_container" 2> /dev/null || true)"
+    elapsed_ms="$(( $(worker_monotonic_ms) - started_ms ))"
+    if [ "$status" = "healthy" ]; then break; fi
+    if [ "$elapsed_ms" -ge "$worker_healthy_again_limit_ms" ]; then
+      echo "::error::Worker graceful stop ${stop}: the worker was not healthy within ${worker_healthy_again_limit_ms} ms after it was started again (status ${status:-unknown})." >&2
+      return 1
+    fi
+    sleep 0.5
+  done
+  echo "Worker graceful stop ${stop}: healthy again ${elapsed_ms} ms after it was started (limit ${worker_healthy_again_limit_ms} ms, margin $(( worker_healthy_again_limit_ms - elapsed_ms )) ms)."
+}
