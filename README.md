@@ -402,6 +402,20 @@ node scripts/dev-compose.mjs up --detach --wait redis
 
 This permanently deletes everything stored in Redis (in later phases: queued and in-progress jobs). The API stays running, reports Redis as unavailable while it is gone, and reconnects to the new, empty Redis by itself. Do not use `FLUSHALL` or `FLUSHDB` for this; removing the volume is explicit and leaves no partial state.
 
+## Dependency install scripts
+
+No dependency install script (`preinstall`, `install`, `postinstall`) runs unless the project explicitly allows it: in CI, in every Docker image build, and in a local `npm ci` (npm 11.21.3).
+
+- The root `package.json` field `allowScripts` is the policy. `false` skips a package's install scripts (its binaries are still linked). An approval (`true`) must be pinned to the exact reviewed version, for example `"pkg@1.2.3": true`, so an upgrade needs a new review. npm reads this field only from the root `package.json`.
+- `.npmrc` sets `strict-allow-scripts=true`: a dependency with an install script that `allowScripts` does not cover makes `npm ci` and `npm install` fail with `ESTRICTALLOWSCRIPTS` before anything is installed, instead of running the script with a warning.
+- Current policy: both locked packages with install scripts are denied. `esbuild` (its postinstall only swaps in the native binary; without it esbuild loads the binary from its `@esbuild/<platform>` package) and `msgpackr-extract` (its install script only builds the native addon from source when no prebuilt one loads). Denying `msgpackr-extract`'s script does **not** remove msgpackr's prebuilt native addon; `MSGPACKR_NATIVE_ACCELERATION_DISABLED=true` is what keeps it off (see [Background worker](#background-worker)).
+- Each Dockerfile refuses to run `npm ci` if the policy did not reach the build (`strict-allow-scripts` not `true`, or `dangerously-allow-all-scripts` set).
+- CI runs `node scripts/ci/check-install-script-policy.mjs` before `npm ci`. It fails if `.npmrc` loses the strict line or sets a bypass, if the effective npm configuration (including `npm_config_*` environment variables) is weakened, if a workspace declares `allowScripts`, or if the root `allowScripts` map differs in any way from the approved map written in that script. Any policy change therefore edits the guard in the same diff, and needs the owner's approval.
+
+If `npm ci` fails with `ESTRICTALLOWSCRIPTS` after a dependency change, do not bypass it (`--dangerously-allow-all-scripts`, `--ignore-scripts` or `npm_config_*` overrides). Read what the listed script does, check whether the package works without it, and propose either a deny (`npm install-scripts deny <pkg>`) or a pinned approval (`npm install-scripts approve <pkg>`) together with the matching guard change, for the owner to approve. Run `npm install-scripts ls` to list packages whose install scripts are not yet covered.
+
+Existing dependency volumes keep packages installed before this policy (for example esbuild's swapped-in native binary). They work either way. To get policy-installed packages, refresh them as described in [Refresh dependency volumes](#refresh-dependency-volumes-after-dependency-changes).
+
 ## Run the applications directly in WSL
 
 Install the locked workspace dependencies once:
@@ -554,5 +568,7 @@ CI additionally creates throwaway PostgreSQL and Redis password files and starts
 `bash tests/ci/graceful-stop.test.sh` runs that per-stop verification, taken verbatim from the workflow, against a throwaway container in passing and failing cases. It needs Docker, takes about two minutes, and is run manually; CI does not run it.
 
 It also checks that the API production image contains the compiled migration runner and its SQL directory. The CI cleanup removes only that project's services and volumes.
+
+CI also runs `bash tests/ci/install-script-policy.test.sh` after `npm ci`. It proves that the install-script guard fails for eight weakened copies of the policy or environments, and that `npm ci` fails with `ESTRICTALLOWSCRIPTS` for a generated scratch dependency whose `postinstall` writes a marker file (the marker must not exist). A positive control installs the same package with `--dangerously-allow-all-scripts` and requires the marker. It needs Node.js and npm 11.21.3, uses a local tarball (no registry access), and removes its temporary directory.
 
 The Redis integration test runs only when `DEVMIRROR_RUN_REDIS_INTEGRATION=1` is set, inside the Compose `api` container, and writes only keys under its own random prefix, which it deletes afterwards; it never flushes a database.
