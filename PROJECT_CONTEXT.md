@@ -1895,31 +1895,66 @@ Update after each completed slice.
             in `migrations.integration.test.ts`); not observed on GitHub
             or on the owner's machine; deliberately not changed there.
     -   [ ] 1a.3f Worker CI proofs (Slice C, after 1a.3e; the proofs
-        left open by 1a.3c).
-        -   Hardening and no published ports, checked with `docker
-            inspect`: read-only root file system, all capabilities
-            dropped, `no-new-privileges`, user `1000:1000`, memory, CPU
-            and pids limits, `/tmp` tmpfs options, no published ports;
-            and a write outside `/tmp` that must fail.
-        -   Probe flows in CI: the retry probe (`--fail-attempts`) and
-            the duplicate probe, besides the single end-to-end probe
-            1a.3c already checks.
-        -   Graceful worker stops: idle, during an active job, and with
-            Redis stopped. Worker-specific stop limits: the shutdown
-            settles within about 8 s (5 s close + 3 s resources), above
-            the API's 7000 ms bound; when the resources fail to close
-            (measured: a job's query still running) the process ends
-            only at the 9 s hard deadline with exit code 1. An abandoned
-            job currently exits 0 when the resources close in time;
-            decide here whether that should be a non-zero exit.
-        -   Heartbeat: the worker turns unhealthy with Redis stopped and
-            healthy again after Redis is restored.
-        -   Worker identity: every Redis connection from the worker is
-            `user=worker`.
-        -   Production worker start check: the production image starts
-            `dist/worker.js`, and msgpackr's native acceleration is off
-            in it (`MSGPACKR_NATIVE_ACCELERATION_DISABLED=true`; see the
-            1a.3c tracked items).
+        left open by 1a.3c). Split after a local spike (2026-12-08) into
+        five pull requests, each on its own branch from `main`:
+        -   C1a (branch `worker-ci-proofs-c1a`): smoke steps 13-16 on the
+            running Compose worker. 13: hardening from `docker inspect`
+            (read-only root, `/tmp` tmpfs options compared as a set,
+            `cap_drop ALL`, no `cap_add`, `no-new-privileges`, 1 GB, 1 CPU,
+            256 pids, user `1000:1000`, not privileged, stop timeout 10 s)
+            and no published port (`PortBindings`, `NetworkSettings.Ports`,
+            `docker port`); through `docker exec`, every process's uid/gid
+            1000, zero capabilities and `NoNewPrivs` 1, the cgroup v2
+            limits, `/` read-only, `/tmp` `rw,nosuid,nodev,noexec` and 512
+            MiB, and a write to `/workspace` (owned by uid 1000) that fails
+            with `EROFS` next to a `/tmp` write that succeeds; the same
+            checks must fail for the `redis` container. 14: exactly five
+            Redis connections from the worker's address, all
+            `user=worker`, two named `devmirror:bull:<base64 queue name>`
+            and three unnamed (measured), no `worker` connection from
+            elsewhere; the frontend's address (zero connections) and the
+            API's (`user=api`) must fail. 15: the retry probe (two logged
+            failures, recorded after attempt 3), the duplicate probe
+            (`finishedOn` and attempts unchanged) and invalid arguments
+            (exit 2, usage text). 16: heartbeat file not rewritten from 7 s
+            to 18 s after Redis stops, unhealthy within 75 s, healthy again
+            within 40 s of Redis returning (10 local runs: 29.4-33.9 s and
+            9.5-14.6 s), no restart, identity exact again. Negative
+            controls in CI: `tests/ci/worker-identity.test.sh` and
+            `tests/ci/worker-hardening.test.sh`.
+        -   C1b: dev worker stops 1 (idle) and 2 (an active job finishes
+            within the 5 s close), and a stop simulation in CI. Under
+            `tsx watch` a stop passes only with a "shutdown complete" line
+            and no tsx "Force killing" line (exit code 0 alone proves
+            nothing there); the simulation includes a worker that hangs
+            until tsx force-kills it, which must fail.
+        -   C2a: a production worker run step (production image, plain
+            `node apps/api/dist/worker.js`, same hardening) with production
+            stops 3 (job outlives the 5 s close; spike: exit 0, N about
+            7.0 s), 4 (connections stuck; spike: exit 1 at the 9 s deadline,
+            seen about 9.37 s) and 5 (Redis stopped), at today's exit codes.
+            Every stop step prints N, the time `docker wait` saw the exit,
+            and the margin; if GitHub ever shows 9.7 s or more, or exit
+            137, the owner gets a proposal before any timeout change. The
+            failure line is asserted through "deadline" only (it currently
+            ends with a doubled period, fixed in C2b).
+        -   C2b: whether an abandoned job should exit 1. Not decided; it
+            comes back to the owner with its honest cost.
+        -   C2c: a worker start guard requiring
+            `MSGPACKR_NATIVE_ACCELERATION_DISABLED=true`, and that variable
+            in the production image.
+        -   Stalled-job recovery is not a smoke step (it took 33-94 s in the
+            spike); the gated integration test covers it. Docker acceptance
+            criteria 5, 7 and 13 are ticked in the documentation commit
+            after the pull request that proves them.
+        -   Tracked item: under `tsx watch` (the Compose dev worker), tsx
+            4.23.15 force-kills the worker 5 s after SIGTERM and exits 0,
+            so the dev worker never runs the 3 s connection close or the
+            9 s deadline, and never exits 1.
+        -   Tracked item: with Redis stopped, the worker process exits about
+            4 s after logging "shutdown complete in N ms" with N about
+            10 ms, in the dev worker and the production image alike;
+            not yet explained.
 -   [ ] 1b. Public GitHub App integration and authenticated public-repo
         access spike
 -   [ ] 1c. Authentication: Google + GitHub sign-in, server-side
