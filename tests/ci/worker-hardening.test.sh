@@ -65,6 +65,9 @@ docker compose --project-directory "$repo_root" -f "$repo_root/compose.yaml" -p 
 passed=0
 failed=0
 # record <description> <pass|fail> <status> <output> [message the output must contain]
+# The message is matched as fixed text; a message starting with "re:" is an
+# extended regular expression instead, used only where part of the text is
+# a host default (Docker version, runner) and not set by the case itself.
 record() {
   local description="$1" expected="$2" status="$3" output="$4" message="${5:-}" got verdict
   got=pass
@@ -74,7 +77,9 @@ record() {
     verdict=UNEXPECTED
   elif [ "$expected" = fail ] && [ -z "$message" ]; then
     verdict="UNEXPECTED (no expected message given)"
-  elif [ -n "$message" ] && ! grep -qF -- "$message" <<< "$output"; then
+  elif [[ "$message" == re:* ]] && ! grep -qE -- "${message#re:}" <<< "$output"; then
+    verdict="UNEXPECTED (wrong reason)"
+  elif [ -n "$message" ] && [[ "$message" != re:* ]] && ! grep -qF -- "$message" <<< "$output"; then
     verdict="UNEXPECTED (wrong reason)"
   fi
   if [ "$verdict" = OK ]; then passed=$((passed + 1)); else failed=$((failed + 1)); fi
@@ -156,7 +161,9 @@ live_case "fully hardened, as compose.yaml (positive control)" pass "" "${harden
 hardened_except --cap-drop --cap-drop ALL --cap-add NET_RAW
 live_case "cap_add NET_RAW" fail "has CapBnd: 0000000000002000, expected 0000000000000000." "${replaced[@]}"
 hardened_except --cap-drop
-live_case "no cap_drop" fail ", expected 0000000000000000." "${replaced[@]}"
+# Without cap_drop the bounding set is Docker's default, which depends on
+# the Docker version: any 16-digit hex value, as long as it is reported.
+live_case "no cap_drop" fail "re:has CapBnd: [0-9a-f]{16}, expected 0000000000000000\\.$" "${replaced[@]}"
 hardened_except --security-opt
 live_case "no no-new-privileges" fail "has NoNewPrivs: 0, expected 1." "${replaced[@]}"
 hardened_except --user --user 0:0
@@ -165,8 +172,12 @@ hardened_except --memory --memory 2g
 live_case "memory 2g" fail "cgroup memory.max is 2147483648, expected 1073741824." "${replaced[@]}"
 hardened_except --cpus --cpus 2
 live_case "cpus 2" fail "cgroup cpu.max is 200000 100000, expected 100000 100000." "${replaced[@]}"
-hardened_except --pids-limit
-live_case "no pids limit" fail "cgroup pids.max is max, expected 256." "${replaced[@]}"
+# Explicit values: without --pids-limit, Docker applies the daemon's default
+# (unlimited locally, 17436 on GitHub's runner), which the case does not set.
+hardened_except --pids-limit --pids-limit -1
+live_case "pids limit -1 (unlimited)" fail "cgroup pids.max is max, expected 256." "${replaced[@]}"
+hardened_except --pids-limit --pids-limit 512
+live_case "pids limit 512" fail "cgroup pids.max is 512, expected 256." "${replaced[@]}"
 hardened_except --read-only
 live_case "no read-only root" fail "/ is mounted rw, expected ro." "${replaced[@]}"
 hardened_except --read-only
