@@ -29,7 +29,9 @@ function assertTemporaryDatabaseName(name: string, adminDatabase: string): void 
   }
 }
 
-describe.skipIf(!shouldRun)("PostgreSQL migrations integration", () => {
+// Each test creates and drops its own database, which can take seconds on a
+// loaded machine: bound tests and hooks at 30 s instead of the 5 s/10 s defaults.
+describe.skipIf(!shouldRun)("PostgreSQL migrations integration", { timeout: 30_000 }, () => {
   let baseConfig: ClientConfig;
   let adminDatabase: string;
   let admin: Client;
@@ -110,13 +112,13 @@ describe.skipIf(!shouldRun)("PostgreSQL migrations integration", () => {
     adminDatabase = config.database;
     admin = new Client(baseConfig);
     await admin.connect();
-  });
+  }, 30_000);
 
   afterEach(async () => {
     for (const name of [...created]) {
       await dropTemporaryDatabase(name);
     }
-  });
+  }, 30_000);
 
   afterAll(async () => {
     try {
@@ -126,7 +128,7 @@ describe.skipIf(!shouldRun)("PostgreSQL migrations integration", () => {
     } finally {
       await admin?.end();
     }
-  });
+  }, 30_000);
 
   it("refuses unsafe temporary database names", () => {
     expect(() => assertTemporaryDatabaseName("devmirror", "devmirror")).toThrow(/Refusing/);
