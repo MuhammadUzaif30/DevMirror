@@ -7,7 +7,15 @@ COPY package.json package-lock.json .npmrc ./
 COPY apps/api/package.json apps/api/package.json
 COPY apps/web/package.json apps/web/package.json
 COPY packages/shared/package.json packages/shared/package.json
-RUN npm ci
+# Dependency install scripts run only when the root package.json allowScripts
+# approves them: .npmrc sets strict-allow-scripts, so an unreviewed script fails
+# the install. Refuse to install if that setting did not reach this stage.
+RUN if [ "$(npm config get strict-allow-scripts)" != "true" ] \
+        || [ "$(npm config get dangerously-allow-all-scripts)" != "false" ]; then \
+        echo "npm install-script policy is not active (.npmrc strict-allow-scripts=true required); refusing to install dependencies." >&2; \
+        exit 1; \
+    fi \
+    && npm ci
 COPY . .
 RUN chown -R node:node /workspace
 USER node
@@ -30,7 +38,15 @@ COPY apps/api/package.json apps/api/package.json
 COPY apps/web/package.json apps/web/package.json
 COPY packages/shared/package.json packages/shared/package.json
 COPY packages/shared/src/index.d.ts packages/shared/src/index.d.ts
-RUN npm ci --omit=dev --workspace=@devmirror/api --workspace=@devmirror/shared --include-workspace-root=false
+# Dependency install scripts run only when the root package.json allowScripts
+# approves them: .npmrc sets strict-allow-scripts, so an unreviewed script fails
+# the install. Refuse to install if that setting did not reach this stage.
+RUN if [ "$(npm config get strict-allow-scripts)" != "true" ] \
+        || [ "$(npm config get dangerously-allow-all-scripts)" != "false" ]; then \
+        echo "npm install-script policy is not active (.npmrc strict-allow-scripts=true required); refusing to install dependencies." >&2; \
+        exit 1; \
+    fi \
+    && npm ci --omit=dev --workspace=@devmirror/api --workspace=@devmirror/shared --include-workspace-root=false
 COPY --from=build --chown=node:node /workspace/apps/api/dist apps/api/dist
 # tsc does not copy .sql files. The migration runner resolves its directory
 # next to itself, so the SQL migrations must sit at dist/db/migrations.

@@ -7,7 +7,15 @@ COPY package.json package-lock.json .npmrc ./
 COPY apps/api/package.json apps/api/package.json
 COPY apps/web/package.json apps/web/package.json
 COPY packages/shared/package.json packages/shared/package.json
-RUN npm ci
+# Dependency install scripts run only when the root package.json allowScripts
+# approves them: .npmrc sets strict-allow-scripts, so an unreviewed script fails
+# the install. Refuse to install if that setting did not reach this stage.
+RUN if [ "$(npm config get strict-allow-scripts)" != "true" ] \
+        || [ "$(npm config get dangerously-allow-all-scripts)" != "false" ]; then \
+        echo "npm install-script policy is not active (.npmrc strict-allow-scripts=true required); refusing to install dependencies." >&2; \
+        exit 1; \
+    fi \
+    && npm ci
 COPY . .
 RUN mkdir -p apps/web/node_modules
 RUN chown -R node:node /workspace
