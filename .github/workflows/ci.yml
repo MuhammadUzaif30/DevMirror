@@ -146,6 +146,14 @@ jobs:
       - name: "Smoke: worker heartbeat (Redis stopped and restored)"
         run: bash scripts/ci/smoke/16-worker-heartbeat.sh
 
+      - name: "Smoke: worker graceful stop 1 (idle)"
+        timeout-minutes: 5
+        run: bash scripts/ci/smoke/17-worker-graceful-stop-1.sh
+
+      - name: "Smoke: worker graceful stop 2 (active job finishes inside the 5 s close)"
+        timeout-minutes: 5
+        run: bash scripts/ci/smoke/18-worker-graceful-stop-2.sh
+
       - name: Smoke diagnostics (a smoke step failed)
         if: failure() && steps.smoke_start.outcome != 'skipped'
         run: bash scripts/ci/smoke/diagnostics.sh
@@ -159,6 +167,13 @@ jobs:
       # and containers of the worker image with one hardening flag changed.
       - name: Verify the worker hardening checks refuse weakened settings
         run: bash tests/ci/worker-hardening.test.sh devmirror-ci-worker
+
+      # The worker stop check (smoke steps 17 and 18) must fail for simulated
+      # workers that stop badly, including one that hangs until the real
+      # `tsx watch` force-kills it (exit 0).
+      - name: Verify the worker stop checks refuse bad shutdowns
+        timeout-minutes: 5
+        run: bash tests/ci/worker-graceful-stop.test.sh devmirror-ci-worker
 
       - name: Build API production image
         run: docker build --target prod -f apps/api/Dockerfile -t devmirror-api:ci .
