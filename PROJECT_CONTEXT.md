@@ -1733,15 +1733,19 @@ Update after each completed slice.
             role devmirror; a dedicated least-privilege role is
             REQUIRED before any worker job handles GitHub repository
             content.
-    -   [ ] 1a.3c BullMQ worker (Slice B2b, branch `worker-slice`;
-        verified locally, not yet run on GitHub Actions).
+    -   [ ] 1a.3c BullMQ worker (Slice B2b, PR #5, merged into `main`
+        as `f437abc`; CI passed on GitHub Actions for branch commit
+        `467109a`: run 47986294115 (push) and run 47986365144 (pull
+        request); and on `main` after the merge: run 47987689298).
         -   Shutdown: `createSignalShutdownHandler` (label, single run,
             unref'd hard deadline, monotonic "<label> shutdown complete
             in N ms") shared by the API and the worker; the API's
             behaviour and tests are unchanged.
         -   Dependency: `bullmq@6.7.13`, exact, `apps/api` only;
             installed in a throwaway Node 24.23.0 / npm 11.21.3
-            container with `--ignore-scripts`; no allowScripts entry;
+            container with `--ignore-scripts`. No allowScripts entry at
+            the time, so a normal `npm ci` still ran msgpackr-extract's
+            install script until 1a.3d denied it;
             one `ioredis@6.1.1`; `npm audit --audit-level=high` clean;
             the lockfile only adds packages.
             `MSGPACKR_NATIVE_ACCELERATION_DISABLED=true` on the worker
@@ -1812,7 +1816,55 @@ Update after each completed slice.
             API and worker use the bootstrap superuser role devmirror);
             worker ACL minimization: the worker line includes commands
             the integration suite never uses (for example +pexpire);
-            prune with measured evidence in a separate reviewed change.
+            prune with measured evidence in a separate reviewed change;
+            any future production worker service must set
+            `MSGPACKR_NATIVE_ACCELERATION_DISABLED=true` (the prebuilt
+            msgpackr native addon is installed in the production image
+            too; denying msgpackr-extract's install script does not
+            remove it), with a CI check on the production image that
+            msgpackr's native acceleration is off (Slice C's production
+            worker check covers this).
+    -   [ ] 1a.3d Dependency install-script policy (branch
+        `install-script-policy`; verified locally, not yet run on GitHub
+        Actions).
+        -   Policy (npm 11.21.3): the root `package.json` `allowScripts`
+            denies the only two locked install scripts, `esbuild`
+            (postinstall) and `msgpackr-extract` (install), name-only
+            `false`; `.npmrc` sets `strict-allow-scripts=true`, so any
+            other unreviewed dependency install script fails `npm ci`
+            and `npm install` (`ESTRICTALLOWSCRIPTS`, before anything is
+            installed) instead of running with a warning. Approvals, if
+            ever needed, are exact-version pins (`"pkg@1.2.3": true`)
+            and need owner approval.
+        -   Evidence (throwaway Node 24.23.0 / npm 11.21.3 containers):
+            no script runs during `npm ci`; format, lint, typecheck,
+            tests, build, `tsx`, the vite dev server and the gated worker
+            integration test (isolated Compose project) pass. esbuild
+            loads its binary from `@esbuild/<platform>` at runtime
+            without its postinstall; fallback if that ever breaks:
+            `"esbuild@0.28.2": true` (measured: runs only esbuild's
+            postinstall). msgpackr's prebuilt native addon is still
+            installed and stays off only through
+            `MSGPACKR_NATIVE_ACCELERATION_DISABLED=true`.
+        -   Enforcement: each Dockerfile `npm ci` (api dependencies, api
+            prod, web dependencies) refuses to run unless
+            `strict-allow-scripts` is `true` and
+            `dangerously-allow-all-scripts` is `false`. CI runs
+            `scripts/ci/check-install-script-policy.mjs` before `npm ci`:
+            the strict line and no bypass in `.npmrc`; the effective npm
+            configuration (including `npm_config_*` variables); no
+            workspace `allowScripts`; and an EXACT match of the root
+            `allowScripts` map, so any policy change edits the guard in
+            the same diff.
+        -   Negative controls: `tests/ci/install-script-policy.test.sh`
+            (in CI) fails the guard for eight weakened copies or
+            environments, and requires `npm ci` to fail with
+            `ESTRICTALLOWSCRIPTS` for a scratch local dependency whose
+            postinstall writes a marker (never written), with a positive
+            control that the marker is written under
+            `--dangerously-allow-all-scripts`. Shown locally: with the
+            strict line removed the test fails; a Docker build with the
+            strict line removed fails at the Dockerfile assertion.
 -   [ ] 1b. Public GitHub App integration and authenticated public-repo
         access spike
 -   [ ] 1c. Authentication: Google + GitHub sign-in, server-side
