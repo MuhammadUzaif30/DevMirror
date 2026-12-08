@@ -13,6 +13,10 @@
     "apps/api",
     "packages/shared"
   ],
+  "allowScripts": {
+    "esbuild": false,
+    "msgpackr-extract": false
+  },
   "scripts": {
     "dev:web": "npm run dev --workspace=@devmirror/web",
     "dev:api": "npm run dev --workspace=@devmirror/api",
