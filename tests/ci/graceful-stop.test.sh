@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Scenario tests for the CI smoke test's graceful-stop verification.
 #
-# Runs the "graceful-stop verification" block of .github/workflows/ci.yml
-# verbatim (between its >>> and <<< marker lines) against a throwaway container
+# Sources scripts/ci/smoke/graceful-stop.sh, the same file the CI smoke steps
+# 10, 11 and 12 source (scripts/ci/smoke/1[0-2]-*.sh), and runs that
+# graceful-stop verification against a throwaway container
 # that imitates the API's shutdown in different ways, and checks that each case
 # passes or fails, and fails for the intended reason.
 #
@@ -15,20 +16,22 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-workflow="$repo_root/.github/workflows/ci.yml"
+verification="$repo_root/scripts/ci/smoke/graceful-stop.sh"
 node_image="$(awk '$1 == "FROM" { print $2; exit }' "$repo_root/apps/api/Dockerfile")"
 [[ "$node_image" =~ ^node:[0-9.]+-bookworm-slim$ ]]
 
-# The verification block, verbatim, without the YAML indentation.
-block="$(awk '
-  index($0, "# >>> graceful-stop verification") { on = 1 }
-  on { print substr($0, 11) }
-  on && index($0, "# <<< graceful-stop verification") { exit }
-' "$workflow")"
-grep -q "^stop_api_gracefully() {" <<< "$block"
-grep -q "^# <<< graceful-stop verification" <<< "$block"
-eval "$block"
-echo "Loaded the graceful-stop verification from ci.yml ($(wc -l <<< "$block") lines); image ${node_image}"
+# The real verification, not a copy: every CI smoke step that stops the API
+# must source this same file.
+grep -q "^stop_api_gracefully() {" "$verification"
+grep -q "^# <<< graceful-stop verification" "$verification"
+for step in 10-graceful-stop-1.sh 11-graceful-stop-2.sh 12-graceful-stop-3-dns.sh; do
+  if ! grep -qxF 'source "$(dirname "${BASH_SOURCE[0]}")/graceful-stop.sh"' "$repo_root/scripts/ci/smoke/$step"; then
+    echo "scripts/ci/smoke/${step} does not source graceful-stop.sh" >&2
+    exit 1
+  fi
+done
+source "$verification"
+echo "Loaded the graceful-stop verification from scripts/ci/smoke/graceful-stop.sh ($(wc -l < "$verification") lines); image ${node_image}"
 
 api_container="devmirror-gracefulstop-sim-$$"
 RUNNER_TEMP="$(mktemp -d)"
