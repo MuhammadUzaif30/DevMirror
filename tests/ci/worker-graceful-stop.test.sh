@@ -1,0 +1,243 @@
+#!/usr/bin/env bash
+# Stop simulation for the worker graceful-stop verification (CI smoke steps
+# 17 and 18).
+#
+# Sources scripts/ci/smoke/worker-graceful-stop.sh, the same file steps 17
+# and 18 source, and runs stop_worker_gracefully against throwaway containers
+# that imitate the worker's shutdown in different ways. Each case must pass or
+# fail as expected, and fail for the intended reason. The containers use the
+# worker's own image, so the force-kill case runs the real `tsx watch` that
+# the Compose worker runs.
+#
+# Usage: bash tests/ci/worker-graceful-stop.test.sh <worker image>
+#   (CI: devmirror-ci-worker, after the smoke steps built it). Needs Docker.
+# It creates one container at a time, named devmirror-workerstop-sim-<pid>,
+# and a temporary directory, and removes both. It touches no other
+# container, volume or network.
+set -euo pipefail
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+image="${1:?Usage: bash tests/ci/worker-graceful-stop.test.sh <worker image>}"
+command docker image inspect "$image" > /dev/null
+verification="$repo_root/scripts/ci/smoke/worker-graceful-stop.sh"
+
+# The real verification, not a copy: both worker stop steps must source it.
+for step in 17-worker-graceful-stop-1.sh 18-worker-graceful-stop-2.sh; do
+  if ! grep -qxF 'source "$(dirname "${BASH_SOURCE[0]}")/worker-graceful-stop.sh"' "$repo_root/scripts/ci/smoke/$step"; then
+    echo "scripts/ci/smoke/${step} does not source worker-graceful-stop.sh" >&2
+    exit 1
+  fi
+done
+# shellcheck source=scripts/ci/smoke/worker-graceful-stop.sh
+source "$verification"
+echo "Loaded the worker graceful-stop verification ($(wc -l < "$verification") lines); image ${image}"
+
+worker_container="devmirror-workerstop-sim-$$"
+sim_dir="$(mktemp -d)"
+RUNNER_TEMP="$sim_dir/runner"
+mkdir "$RUNNER_TEMP"
+export RUNNER_TEMP
+cleanup() {
+  worker_stop_cleanup
+  command docker rm --force "$worker_container" > /dev/null 2>&1 || true
+  rm -rf -- "$sim_dir"
+}
+trap cleanup EXIT
+
+# The steps stop the worker with `compose stop --timeout 10 worker`.
+sim_compose() {
+  [ "$*" = "stop --timeout 10 worker" ] || { echo "unexpected compose call: $*" >&2; return 1; }
+  command docker stop --timeout 10 "$worker_container" > /dev/null
+}
+compose=(sim_compose)
+
+# The imitation worker. It writes the heartbeat file every second while it
+# runs; its behaviour on SIGTERM is read from /tmp/mode, which persists
+# across stop and start of the same container.
+cat > "$sim_dir/worker.cjs" << 'SIM'
+const fs = require("node:fs");
+const mode = () => { try { return fs.readFileSync("/tmp/mode", "utf8").trim(); } catch { return "normal"; } };
+const log = (line) => process.stdout.write(line + "\n");
+const heartbeatFile = "/tmp/devmirror-worker/heartbeat";
+fs.mkdirSync("/tmp/devmirror-worker", { recursive: true });
+let beating = true;
+const beat = () => { if (beating) fs.writeFileSync(heartbeatFile, String(Date.now())); };
+beat();
+setInterval(beat, 1000);
+const stopBeating = () => { beating = false; fs.rmSync(heartbeatFile, { force: true }); };
+const elapsed = (started) => Number((process.hrtime.bigint() - started) / 1000000n);
+const complete = (started) => "DevMirror worker shutdown complete in " + elapsed(started) + " ms";
+const sigterm = "DevMirror worker received SIGTERM; shutting down.";
+process.on("SIGTERM", () => {
+  const started = process.hrtime.bigint();
+  const m = mode();
+  if (m === "complete-first") { stopBeating(); log("DevMirror worker shutdown complete in 4 ms"); log(sigterm); process.exit(0); }
+  log(sigterm);
+  if (m !== "heartbeat-kept") stopBeating();
+  if (m === "normal") setTimeout(() => { log(complete(started)); process.exit(0); }, 30);
+  else if (m.startsWith("logged:")) { log("DevMirror worker shutdown complete in " + m.slice(7) + " ms"); process.exit(0); }
+  else if (m === "no-complete") process.exit(0);
+  else if (m === "slow") setTimeout(() => { log(complete(started)); process.exit(0); }, 5200);
+  else if (m === "hang") { log(complete(started)); setTimeout(() => process.exit(0), 5500); }
+  else if (m === "twice") { log(complete(started)); log(complete(started)); process.exit(0); }
+  else if (m === "held" || m === "heartbeat-kept") {
+    const poll = setInterval(() => {
+      if (fs.existsSync("/tmp/released")) { clearInterval(poll); log(complete(started)); process.exit(0); }
+    }, 20);
+  }
+  else if (m === "ignore") { /* keeps running: Docker (plain node) or tsx (tsx watch) kills it */ }
+  else { log("unknown mode " + m); process.exit(2); }
+});
+log("DevMirror worker started (simulation).");
+SIM
+chmod 755 "$sim_dir"
+chmod 644 "$sim_dir/worker.cjs"
+
+wait_running() {
+  local _
+  for _ in $(seq 1 100); do
+    if [ "$(command docker inspect --format '{{.State.Running}}' "$worker_container")" = "true" ] &&
+      [ "$(command docker logs "$worker_container" 2>&1 | grep -cxF "DevMirror worker started (simulation).")" = "$1" ]; then
+      return 0
+    fi
+    sleep 0.1
+  done
+  echo "The simulated worker did not start." >&2
+  return 1
+}
+# --init, as in compose.yaml: node (or tsx) is not PID 1. "node" runs the
+# imitation directly (Docker kills it at 10 s); "tsx" runs it under the real
+# `tsx watch` of the worker image, as the Compose worker does.
+start_worker() {
+  local runner="$1"
+  command docker rm --force "$worker_container" > /dev/null 2>&1 || true
+  if [ "$runner" = "tsx" ]; then
+    command docker run --detach --init --name "$worker_container" --network none -v "$sim_dir/worker.cjs:/sim/worker.cjs:ro" \
+      --entrypoint /workspace/node_modules/.bin/tsx "$image" watch /sim/worker.cjs > /dev/null
+  else
+    command docker run --detach --init --name "$worker_container" --network none -v "$sim_dir/worker.cjs:/sim/worker.cjs:ro" \
+      --entrypoint node "$image" /sim/worker.cjs > /dev/null
+  fi
+  wait_running 1
+}
+restart_worker() {
+  command docker start "$worker_container" > /dev/null
+  wait_running "$1"
+}
+set_mode() {
+  command docker exec "$worker_container" sh -c "rm -f /tmp/released; printf '%s\n' '$1' > /tmp/mode"
+}
+
+# The release for the held cases: the imitation finishes its "job".
+sim_release="touch /tmp/released && echo released"
+
+passed=0
+failed=0
+
+# The 5 s window is computed from two Docker times (worker_elapsed_ms): each
+# is converted to epoch nanoseconds, never subtracted as HH:MM:SS.
+# ts_case <description> <from> <to> <expected ms, or "error">
+ts_case() {
+  local got verdict=OK
+  got="$(worker_elapsed_ms "$2" "$3")" || got=error
+  if [ "$got" != "$4" ]; then verdict=UNEXPECTED; fi
+  if [ "$verdict" = "OK" ]; then passed=$((passed + 1)); else failed=$((failed + 1)); fi
+  printf '[%s] time arithmetic, %s: expected %s, got %s\n' "$verdict" "$1" "$4" "$got"
+}
+ts_case "same second" 2026-12-08T18:29:02.845172437Z 2026-12-08T18:29:02.903172437Z 58
+ts_case "minute boundary (59.9 -> 00.1)" 2026-12-08T18:29:59.9Z 2026-12-08T18:30:00.1Z 200
+ts_case "hour boundary" 2026-12-08T18:59:59.95Z 2026-12-08T19:00:00.05Z 100
+ts_case "day, month and year boundary" 2026-12-31T23:59:59.9Z 2027-01-01T00:00:00.1Z 200
+ts_case "leap day (Feb 28 -> Feb 29)" 2028-02-28T23:59:59.9Z 2028-02-29T00:00:00.1Z 200
+ts_case "end of a leap February (Feb 29 -> Mar 1)" 2028-02-29T23:59:59.9Z 2028-03-01T00:00:00.1Z 200
+ts_case "no leap day in 2100 (Feb 28 -> Mar 1)" 2100-02-28T23:59:59.9Z 2100-03-01T00:00:00.1Z 200
+ts_case "short fraction is tenths, not nanoseconds (.5 -> .500000001)" 2026-12-08T18:29:00.5Z 2026-12-08T18:29:00.500000001Z 1
+ts_case "rounded up: 4999.000001 ms counts as 5000" 2026-12-08T18:29:00.999999999Z 2026-12-08T18:29:05.999Z 5000
+ts_case "exactly 4999 ms" 2026-12-08T18:29:00Z 2026-12-08T18:29:04.999Z 4999
+ts_case "a measured stop 2 (2198.349098 ms)" 2026-12-08T18:29:24.005631723Z 2026-12-08T18:29:26.203980821Z 2199
+ts_case "exit before the SIGTERM line" 2026-12-08T18:29:26Z 2026-12-08T18:29:24Z error
+ts_case "not UTC (+01:00)" 2026-12-08T18:29:24+01:00 2026-12-08T18:29:26Z error
+ts_case "not a time" "" 2026-12-08T18:29:26Z error
+
+# run_stop <description> <pass|fail> <message or ""> <stop_worker_gracefully arguments...>
+run_stop() {
+  local description="$1" expected="$2" expected_message="$3" output status got verdict
+  shift 3
+  set +e
+  output="$(
+    set -euo pipefail
+    stop_worker_gracefully "$@" 2>&1
+  )"
+  status=$?
+  set -e
+  got=pass
+  [ "$status" -eq 0 ] || got=fail
+  verdict=OK
+  if [ "$got" != "$expected" ]; then
+    verdict=UNEXPECTED
+  elif [ "$expected" = fail ] && [ -z "$expected_message" ]; then
+    verdict="UNEXPECTED (no expected message given)"
+  elif [ -n "$expected_message" ] && ! grep -qF -- "$expected_message" <<< "$output"; then
+    verdict="UNEXPECTED (wrong reason)"
+  fi
+  if [ "$verdict" = "OK" ]; then passed=$((passed + 1)); else failed=$((failed + 1)); fi
+  printf '[%s] %s: expected %s, got %s\n' "$verdict" "$description" "$expected" "$got"
+  sed 's/^/      /' <<< "$output" | cut -c1-260
+}
+# idle <description> <runner> <mode> <pass|fail> [message]: stop 1's limits.
+idle() {
+  start_worker "$2"
+  set_mode "$3"
+  run_stop "$1" "$4" "${5:-}" 1 0 2000
+}
+# held <description> <mode> <pass|fail> [message]: stop 2's limits, with the
+# job released 2000 ms after the SIGTERM line.
+held() {
+  start_worker node
+  set_mode "$2"
+  run_stop "$1" "$3" "${4:-}" 2 2000 5000 2000 "$worker_container" "$sim_release" released
+}
+
+idle "normal stop" node normal pass
+idle "normal stop under tsx watch" tsx normal pass
+idle "logged duration 1999 ms (just below the limit)" node logged:1999 pass
+held "active job released 2000 ms after SIGTERM, then complete" held pass
+idle "logged duration 2000 ms (at the limit)" node logged:2000 fail \
+  "the worker logged shutdown complete in 2000 ms, expected at least 0 ms and below 2000 ms."
+idle "shutdown really takes 5.2 s" node slow fail \
+  ", not within 5000 ms (tsx force-kills the worker 5 s after SIGTERM)."
+idle "logs shutdown complete at once, then hangs 5.5 s before exiting" node hang fail \
+  ", not within 5000 ms (tsx force-kills the worker 5 s after SIGTERM)."
+idle "logs shutdown complete, then hangs until tsx force-kills it (exit 0)" tsx hang fail \
+  "tsx force-killed the worker (found 1 \"Process didn't exit in 5s. Force killing\" line(s)); after a force kill tsx exits 0, so the exit code proves nothing."
+idle "ignores SIGTERM: Docker kills it at 10 s (137)" node ignore fail \
+  "docker wait reported exit code 137, not 0 (137 means Docker killed it)."
+idle "two shutdown-complete lines" node twice fail \
+  'expected exactly one "DevMirror worker shutdown complete in <N> ms" line after the stop began; found 2.'
+idle "shutdown complete logged before SIGTERM" node complete-first fail \
+  "the shutdown-complete line came before the SIGTERM line."
+idle "hangs until tsx force-kills it (exit 0, no complete line)" tsx ignore fail \
+  "tsx force-killed the worker (found 1 \"Process didn't exit in 5s. Force killing\" line(s)); after a force kill tsx exits 0, so the exit code proves nothing."
+held "heartbeat file kept during shutdown" heartbeat-kept fail \
+  "the heartbeat file /tmp/devmirror-worker/heartbeat was present after the SIGTERM line; it must be removed when shutdown starts."
+held "does not wait for the active job (complete at once)" normal fail \
+  "expected at least 2000 ms and below 5000 ms."
+
+# Earlier stops' lines must not count: four stops of one container, as in CI.
+# In stop 2 the hold helper must not react to stop 1's SIGTERM line (a
+# release at once would make N fall below 2000 ms).
+start_worker node
+run_stop "sequence, stop 1: normal" pass "" 1 0 2000
+restart_worker 2
+set_mode held
+run_stop "sequence, stop 2: held job (stop 1's SIGTERM line must not release it)" pass "" 2 2000 5000 2000 "$worker_container" "$sim_release" released
+restart_worker 3
+set_mode no-complete
+run_stop "sequence, stop 3: logs SIGTERM only (stops 1 and 2's complete lines must not count)" fail \
+  'Worker graceful stop 3: expected exactly one "DevMirror worker shutdown complete in <N> ms" line after the stop began; found 0.' 3 0 2000
+restart_worker 4
+set_mode normal
+run_stop "sequence, stop 4: normal again" pass "" 4 0 2000
+
+echo "=== ${passed} as expected, ${failed} unexpected"
+[ "$failed" -eq 0 ]
