@@ -1811,9 +1811,11 @@ Update after each completed slice.
             remove it), with a CI check on the production image that
             msgpackr's native acceleration is off (Slice C's production
             worker check covers this).
-    -   [ ] 1a.3d Dependency install-script policy (branch
-        `install-script-policy`; verified locally, not yet run on GitHub
-        Actions).
+    -   [x] 1a.3d Dependency install-script policy (PR #6, merged
+        into `main` as `026c8a9`..`cdcaf5b`; CI passed on GitHub Actions
+        for branch commit `d2d497c`: run 48012560973 (push) and run
+        48012576320 (pull request); and on `main` after the merge: run
+        48013649409).
         -   Policy (npm 11.21.3): the root `package.json` `allowScripts`
             denies the only two locked install scripts, `esbuild`
             (postinstall) and `msgpackr-extract` (install), name-only
