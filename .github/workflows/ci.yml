@@ -154,27 +154,8 @@ jobs:
         timeout-minutes: 5
         run: bash scripts/ci/smoke/18-worker-graceful-stop-2.sh
 
-      - name: Smoke diagnostics (a smoke step failed)
-        if: failure() && steps.smoke_start.outcome != 'skipped'
-        run: bash scripts/ci/smoke/diagnostics.sh
-
-      - name: Clean up integration services
-        if: always()
-        run: node scripts/dev-compose.mjs --project-name devmirror-ci down --remove-orphans --volumes
-
-      # The worker hardening checks (smoke step 13) must fail for weakened
-      # copies: scratch copies of the worker service with one setting changed,
-      # and containers of the worker image with one hardening flag changed.
-      - name: Verify the worker hardening checks refuse weakened settings
-        run: bash tests/ci/worker-hardening.test.sh devmirror-ci-worker
-
-      # The worker stop check (smoke steps 17 and 18) must fail for simulated
-      # workers that stop badly, including one that hangs until the real
-      # `tsx watch` force-kills it (exit 0).
-      - name: Verify the worker stop checks refuse bad shutdowns
-        timeout-minutes: 5
-        run: bash tests/ci/worker-graceful-stop.test.sh devmirror-ci-worker
-
+      # The production worker (step 19) runs the production image, so it is built
+      # here, while the Compose stack is still up.
       - name: Build API production image
         run: docker build --target prod -f apps/api/Dockerfile -t devmirror-api:ci .
 
@@ -203,6 +184,44 @@ jobs:
           usage_exit_code=$?
           set -e
           test "$usage_exit_code" = "2"
+
+      - name: "Smoke: production worker (hardening, identity, health check, probe, msgpackr)"
+        timeout-minutes: 5
+        run: bash scripts/ci/smoke/19-production-worker.sh
+
+      - name: Smoke diagnostics (a smoke step failed)
+        if: failure() && steps.smoke_start.outcome != 'skipped'
+        run: bash scripts/ci/smoke/diagnostics.sh
+
+      # The production worker (step 19) and its helper containers are not
+      # Compose containers: they are removed first, because compose down exits 0
+      # but leaves the network behind while a container is still attached to it.
+      - name: Clean up integration services
+        if: always()
+        run: |
+          set -euo pipefail
+          for container in $(docker ps --all --quiet --filter 'name=^devmirror-ci-prodworker'); do
+            docker rm --force "$container" > /dev/null
+          done
+          node scripts/dev-compose.mjs --project-name devmirror-ci down --remove-orphans --volumes
+          if docker network inspect devmirror-ci_default > /dev/null 2>&1; then
+            echo "Containers still attached: $(docker network inspect --format '{{range .Containers}}{{.Name}} {{end}}' devmirror-ci_default)"
+            echo "::error::Cleanup: the network devmirror-ci_default still exists after compose down (a container outside Compose is still attached to it)." >&2
+            exit 1
+          fi
+
+      # The worker hardening checks (smoke step 13) must fail for weakened
+      # copies: scratch copies of the worker service with one setting changed,
+      # and containers of the worker image with one hardening flag changed.
+      - name: Verify the worker hardening checks refuse weakened settings
+        run: bash tests/ci/worker-hardening.test.sh devmirror-ci-worker
+
+      # The worker stop check (smoke steps 17 and 18) must fail for simulated
+      # workers that stop badly, including one that hangs until the real
+      # `tsx watch` force-kills it (exit 0).
+      - name: Verify the worker stop checks refuse bad shutdowns
+        timeout-minutes: 5
+        run: bash tests/ci/worker-graceful-stop.test.sh devmirror-ci-worker
 
       - name: Build frontend static artifact
         run: docker build --target prod -f apps/web/Dockerfile -t devmirror-web:ci .

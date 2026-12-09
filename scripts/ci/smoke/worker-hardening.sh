@@ -9,6 +9,11 @@
 # the /tmp tmpfs options as a set; Docker adds noexec to the live mount on
 # its own (checked by H13), so it is not part of the configured set.
 worker_hardening_expected_tmpfs="size=512m,mode=1777,nosuid,nodev"
+# H14 writes into this directory, which must belong to uid 1000. The Compose
+# worker uses /workspace. In the production image only /workspace/apps/api/dist
+# belongs to uid 1000 (the rest of /workspace belongs to root), so step 19 sets
+# this to that directory after sourcing this file.
+worker_hardening_write_dir=/workspace
 
 # H1-H10 and P1: checks the output of `docker inspect <container>` ($1,
 # JSON) for one container. $2 labels the messages. Needs only node.
@@ -80,13 +85,14 @@ worker_ports_failures() {
 # - H12 the cgroup v2 limits;
 # - H13 / mounted read-only; /tmp a tmpfs with rw,nosuid,nodev,noexec and
 #   512 MiB, mode 1777 (other options, such as relatime, are not checked);
-# - H14 /workspace belongs to uid 1000 (so a refused write can only be the
+# - H14 worker_hardening_write_dir (default /workspace) belongs to uid 1000
+#   (so a refused write can only be the
 #   read-only file system) and a write there fails with EROFS, while the same
 #   write to /tmp succeeds (positive control).
 worker_hardening_live_failures() {
   local container="$1" label="$2" output
   # One exec prints facts; the comparison happens here.
-  output="$(docker exec -i "$container" sh -s << 'IN_CONTAINER'
+  output="$(docker exec -i "$container" sh -s -- "$worker_hardening_write_dir" << 'IN_CONTAINER'
 for process in /proc/[0-9]*; do
   status="$(cat "$process/status" 2> /dev/null)" || continue
   printf 'process %s %s' "${process#/proc/}" "$(printf '%s\n' "$status" | sed -n 's/^Name:[[:space:]]*//p')"
@@ -96,20 +102,20 @@ if [ -f /sys/fs/cgroup/cgroup.controllers ]; then echo "cgroup v2"; else echo "c
 for file in memory.max cpu.max pids.max; do printf 'cgroup %s %s\n' "$file" "$(cat "/sys/fs/cgroup/$file" 2> /dev/null || echo missing)"; done
 awk '$2 == "/" || $2 == "/tmp" { print "mount", $2, $3, $4 }' /proc/mounts
 printf 'tmpmode %s\n' "$(stat -c %a /tmp)"
-printf 'workspace-owner %s\n' "$(stat -c %u /workspace)"
+printf 'workspace-owner %s\n' "$(stat -c %u "$1")"
 node -e '
   const fs = require("node:fs");
-  for (const [name, file] of [["workspace", "/workspace/.devmirror-ci-rofs-probe"], ["tmp", "/tmp/devmirror-ci-write-probe"]]) {
+  for (const [name, file] of [["workspace", process.argv[1] + "/.devmirror-ci-rofs-probe"], ["tmp", "/tmp/devmirror-ci-write-probe"]]) {
     try { fs.writeFileSync(file, "x"); fs.rmSync(file); console.log("write", name, "WRITTEN"); }
     catch (error) { console.log("write", name, error.code || "unknown"); }
   }
-'
+' "$1"
 IN_CONTAINER
 )" || {
     echo "::error::Worker hardening (${label}, live): docker exec failed."
     return 1
   }
-  awk -v label="$label" '
+  awk -v label="$label" -v dir="$worker_hardening_write_dir" '
     function fail(message) { print "::error::Worker hardening (" label ", live): " message; failures++ }
     $1 == "process" {
       processes++
@@ -146,8 +152,8 @@ IN_CONTAINER
       for (i in forbidden) if (forbidden[i] in have) fail("/tmp mount options are " $4 ", must not include " forbidden[i] ".")
     }
     $1 == "tmpmode" && $2 != "1777" { fail("/tmp mode is " $2 ", expected 1777.") }
-    $1 == "workspace-owner" && $2 != "1000" { fail("/workspace belongs to uid " $2 ", expected 1000 (a refused write would not prove a read-only file system).") }
-    $1 == "write" && $2 == "workspace" { write_seen++; if ($3 != "EROFS") fail("a write to /workspace/.devmirror-ci-rofs-probe was not refused with EROFS (got: " $3 ").") }
+    $1 == "workspace-owner" && $2 != "1000" { fail(dir " belongs to uid " $2 ", expected 1000 (a refused write would not prove a read-only file system).") }
+    $1 == "write" && $2 == "workspace" { write_seen++; if ($3 != "EROFS") fail("a write to " dir "/.devmirror-ci-rofs-probe was not refused with EROFS (got: " $3 ").") }
     $1 == "write" && $2 == "tmp" { control_seen++; if ($3 != "WRITTEN") fail("the /tmp write control failed (got: " $3 ").") }
     END {
       if (processes < 1) fail("no process was listed.")

@@ -17,4 +17,12 @@ for service in postgres redis api worker frontend; do
   fi
 done
 node scripts/dev-compose.mjs --project-name devmirror-ci logs --no-color --timestamps --tail 200 || true
+# The production worker (step 19) is not a Compose container: printed only
+# if it exists. Its environment holds only file paths, never a password.
+if docker container inspect devmirror-ci-prodworker > /dev/null 2>&1; then
+  echo "--- production worker (devmirror-ci-prodworker): state and health-check results"
+  docker inspect --format '{{json .State}}' devmirror-ci-prodworker || true
+  echo "--- production worker (devmirror-ci-prodworker): last 200 log lines"
+  docker logs --timestamps --tail 200 devmirror-ci-prodworker 2>&1 || true
+fi
 echo "::endgroup::"
