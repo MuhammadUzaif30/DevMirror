@@ -1996,6 +1996,43 @@ Update after each completed slice.
             or exit 137, the owner gets a proposal before any timeout
             change. The failure line is asserted through "deadline" only
             (it currently ends with a doubled period, fixed in C2b).
+            Split after a spike (2026-12-09) into C2a-1 and C2a-2.
+        -   C2a-1 (branch `worker-ci-proofs-c2a-1`): smoke step 19, the
+            production worker run, checked by
+            `scripts/ci/smoke/production-worker.sh`. "Build API production
+            image" and "Verify migration runner" now run right after step 18,
+            while the stack is up. Step 19 stops the Compose worker (it stays
+            stopped) and starts `devmirror-api:ci` with `docker run` as
+            `node apps/api/dist/worker.js` on `devmirror-ci_default`, with
+            the worker service's hardening, secrets (read-only mounts) and
+            environment, plus `MSGPACKR_NATIVE_ACCELERATION_DISABLED=true`
+            (C2c puts it in the image). Proofs: R1 parity with the stopped
+            Compose worker over an explicit field list and every environment
+            value except `NODE_ENV` (values never printed); R2-R4 the step 13
+            hardening checks, with H14 writing into `apps/api/dist`, the only
+            uid-1000 directory of the production image
+            (`worker_hardening_write_dir`, default `/workspace`), and a live
+            control that H14 in `/workspace` fails; R5 PID 1 `docker-init`,
+            exactly one `node apps/api/dist/worker.js`, no tsx, `NODE_ENV`
+            production; R6 msgpackr native acceleration off, and on for an
+            exec with the variable false (the add-on is in the image); R7 the
+            health command is `worker_health_js` (stored as CMD-SHELL), healthy
+            within 60 s, and the stored command run in one-off containers
+            exits 1 with no heartbeat file and with one 21 s old, each beside
+            a fresh file that exits 0; R8/R9 the step 14 identity (5
+            connections, 2 named, 3 unnamed, measured the same as the Compose
+            worker; none from elsewhere, so the production worker is the only
+            consumer) with the frontend and API live controls; R10 a probe
+            through `dist/jobs/probe-cli.js` recorded after attempt 1. The
+            container is never removed by step 19 (diagnostics print its
+            state and logs); the cleanup step removes it first, because
+            `compose down` exits 0 but leaves the network while it is
+            attached, and then requires `devmirror-ci_default` to be gone. 10
+            local runs: healthy 10.45-11.49 s (median 10.66 s), step 17.8-23.7
+            s. `DEVMIRROR_CI_PRODUCTION_IMAGE` (never set in CI) lets a local
+            run use another tag than `devmirror-api:ci`.
+        -   C2a-2: production stops 3, 5 and 4 (in that order) and their
+            simulation cases, with the limits measured in the C2a spike.
         -   C2b: whether an abandoned job should exit 1. Not decided; it
             comes back to the owner with its honest cost.
         -   C2c: a worker start guard requiring
