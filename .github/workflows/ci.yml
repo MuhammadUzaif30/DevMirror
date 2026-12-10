@@ -189,6 +189,23 @@ jobs:
         timeout-minutes: 5
         run: bash scripts/ci/smoke/19-production-worker.sh
 
+      # The production worker's graceful stops, on the container of step 19,
+      # in the order 3, 5, 4 (plain `docker stop`; limits in
+      # scripts/ci/smoke/production-worker-stop.sh, the same the stop
+      # simulation tests). Stop 4 runs last: it leaves the worker stopped with
+      # one active job, which the cleanup step removes.
+      - name: "Smoke: production worker stop 3 (active job outlives the 5 s close)"
+        timeout-minutes: 5
+        run: bash scripts/ci/smoke/20-production-worker-stop-3.sh
+
+      - name: "Smoke: production worker stop 5 (Redis stopped)"
+        timeout-minutes: 5
+        run: bash scripts/ci/smoke/21-production-worker-stop-5.sh
+
+      - name: "Smoke: production worker stop 4 (job never released, 9 s deadline, exit 1)"
+        timeout-minutes: 5
+        run: bash scripts/ci/smoke/22-production-worker-stop-4.sh
+
       - name: Smoke diagnostics (a smoke step failed)
         if: failure() && steps.smoke_start.outcome != 'skipped'
         run: bash scripts/ci/smoke/diagnostics.sh
