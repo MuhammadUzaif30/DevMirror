@@ -223,6 +223,14 @@ jobs:
         timeout-minutes: 5
         run: bash tests/ci/worker-graceful-stop.test.sh devmirror-ci-worker
 
+      # The production worker's stop checks (stops 3, 4 and 5, with the
+      # profiles in scripts/ci/smoke/production-worker-stop.sh) must fail for
+      # simulated workers that stop badly, on the production image; the
+      # compiled files must still contain the texts the simulation imitates.
+      - name: Verify the production worker stop checks refuse bad shutdowns
+        timeout-minutes: 5
+        run: bash tests/ci/worker-graceful-stop.test.sh devmirror-api:ci production
+
       - name: Build frontend static artifact
         run: docker build --target prod -f apps/web/Dockerfile -t devmirror-web:ci .
 

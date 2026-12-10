@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Stop simulation for the worker graceful-stop verification (CI smoke steps
-# 17 and 18).
+# Stop simulation for the worker graceful-stop verification: the dev suite
+# for CI smoke steps 17 and 18 (the dev worker's stops 1 and 2), the
+# production suite for the production worker's stops 3, 4 and 5 (their
+# profiles in scripts/ci/smoke/production-worker-stop.sh).
 #
 # Sources scripts/ci/smoke/worker-graceful-stop.sh, the same file steps 17
 # and 18 source, and runs stop_worker_gracefully against throwaway containers
@@ -10,14 +12,24 @@
 # the Compose worker runs.
 #
 # Usage: bash tests/ci/worker-graceful-stop.test.sh <worker image>
-#   (CI: devmirror-ci-worker, after the smoke steps built it). Needs Docker.
+#   (CI: devmirror-ci-worker, after the smoke steps built it), or
+#   bash tests/ci/worker-graceful-stop.test.sh <production image> production
+#   (CI: devmirror-api:ci). The production suite first checks that the
+#   production image's compiled files still contain every text the imitation
+#   logs, then runs 13 stops: plain node under --init with StopTimeout 10, as
+#   the production worker, stopped with plain `docker stop`. Needs Docker.
 # It creates one container at a time, named devmirror-workerstop-sim-<pid>,
 # and a temporary directory, and removes both. It touches no other
 # container, volume or network.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-image="${1:?Usage: bash tests/ci/worker-graceful-stop.test.sh <worker image>}"
+image="${1:?Usage: bash tests/ci/worker-graceful-stop.test.sh <worker image> [dev|production]}"
+# dev (default): the dev worker's stops 1 and 2 on the worker image (steps 17
+# and 18). production: the production worker's stops 3, 4 and 5 on the
+# production image (CI: devmirror-api:ci); their smoke steps follow in C2a-2b.
+suite="${2:-dev}"
+case "$suite" in dev|production) ;; *) echo "Unknown suite ${suite}; expected dev or production." >&2; exit 2 ;; esac
 command docker image inspect "$image" > /dev/null
 verification="$repo_root/scripts/ci/smoke/worker-graceful-stop.sh"
 
@@ -85,6 +97,27 @@ process.on("SIGTERM", () => {
       if (fs.existsSync("/tmp/released")) { clearInterval(poll); log(complete(started)); process.exit(0); }
     }, 20);
   }
+  else if (m.startsWith("prod-")) {
+    // The production worker's shutdown lines; the worker logs the
+    // abandonment, failed and deadline lines on stderr (console.error).
+    const err = (line) => process.stderr.write(line + "\n");
+    const abandon = "DevMirror worker: the active job did not finish within 5000 ms; it will be retried after the worker restarts.";
+    const failed = (end) => "DevMirror worker shutdown failed: Database and Redis connections did not close before the deadline" + end;
+    const exceeded = "DevMirror worker shutdown exceeded its deadline; exiting.";
+    const at = (ms, f) => setTimeout(f, ms);
+    if (m === "prod-held") at(5000, () => { err(abandon); const poll = setInterval(() => { if (fs.existsSync("/tmp/released")) { clearInterval(poll); log(complete(started)); process.exit(0); } }, 20); });
+    else if (m === "prod-deadline" || m === "prod-deadline-single" || m === "prod-deadline-complete") {
+      at(5000, () => err(abandon));
+      at(8000, () => { err(failed(m === "prod-deadline-single" ? "." : "..")); if (m === "prod-deadline-complete") log(complete(started)); });
+      at(9000, () => { err(exceeded); process.exit(1); });
+    }
+    else if (m === "prod-failed-exit") { at(5000, () => err(abandon)); at(8000, () => { err(failed("..")); process.exit(1); }); }
+    else if (m === "prod-no-failed") { at(5000, () => err(abandon)); at(9000, () => { err(exceeded); process.exit(1); }); }
+    else if (m === "prod-exceeded-first") { at(5000, () => err(abandon)); at(8000, () => err(exceeded)); at(8800, () => err(failed(".."))); at(9000, () => process.exit(1)); }
+    else if (m === "prod-late") { at(5000, () => err(abandon)); at(8000, () => err(failed(".."))); at(9750, () => { err(exceeded); process.exit(1); }); }
+    else if (m === "prod-hang-9200") { log(complete(started)); at(9200, () => process.exit(0)); }
+    else { log("unknown mode " + m); process.exit(2); }
+  }
   else if (m === "ignore") { /* keeps running: Docker (plain node) or tsx (tsx watch) kills it */ }
   else { log("unknown mode " + m); process.exit(2); }
 });
@@ -133,6 +166,100 @@ sim_release="touch /tmp/released && echo released"
 
 passed=0
 failed=0
+
+if [ "$suite" = production ]; then
+  # The real profiles, the ones the production stop steps (C2a-2b) will use.
+  # shellcheck source=scripts/ci/smoke/production-worker-stop.sh
+  source "$repo_root/scripts/ci/smoke/production-worker-stop.sh"
+
+  # The simulated lines must still be the real worker's: the fixed texts the
+  # imitation logs must be in the production image's compiled files (the
+  # label and the 5000 are joined at run time; the C2a-2b steps check whole
+  # lines on the real worker).
+  production_text_checks=(
+    "apps/api/dist/jobs/worker-lifecycle.js|the active job did not finish within "
+    "apps/api/dist/jobs/worker-lifecycle.js|Database and Redis connections did not close before the deadline."
+    "apps/api/dist/server-lifecycle.js| received "
+    "apps/api/dist/server-lifecycle.js| shutdown complete in "
+    "apps/api/dist/server-lifecycle.js| shutdown failed: "
+    "apps/api/dist/server-lifecycle.js| shutdown exceeded its deadline; exiting."
+  )
+  text_failures=0
+  for check in "${production_text_checks[@]}"; do
+    file="${check%%|*}" text="${check#*|}"
+    compiled="$(command docker run --rm --network none --entrypoint cat "$image" "/workspace/$file" 2> /dev/null || true)"
+    if ! grep -qF -- "$text" <<< "$compiled"; then
+      echo "::error::Production stop simulation: the production image's ${file} does not contain \"${text}\"; the simulated lines would no longer match the real worker's." >&2
+      text_failures=$((text_failures + 1))
+    fi
+  done
+  if [ "$text_failures" != 0 ]; then exit 1; fi
+  echo "The production image's compiled files contain every text the simulation imitates (${#production_text_checks[@]} checks)."
+
+  # Plain node under --init with StopTimeout 10, as the production worker.
+  start_production_worker() {
+    command docker rm --force "$worker_container" > /dev/null 2>&1 || true
+    command docker run --detach --init --stop-timeout 10 --name "$worker_container" --network none -v "$sim_dir/worker.cjs:/sim/worker.cjs:ro" \
+      --entrypoint node "$image" /sim/worker.cjs > /dev/null
+    wait_running 1
+  }
+  # prod_case <description> <profile> <mode> <pass|fail> <message or ""> <stop_worker_gracefully arguments...>
+  prod_case() {
+    local description="$1" profile="$2" mode="$3" expected="$4" expected_message="$5" output status got verdict
+    shift 5
+    start_production_worker
+    set_mode "$mode"
+    set +e
+    output="$(
+      set -euo pipefail
+      production_stop_profile "$profile"
+      stop_worker_gracefully "$@" 2>&1
+    )"
+    status=$?
+    set -e
+    got=pass
+    [ "$status" -eq 0 ] || got=fail
+    verdict=OK
+    if [ "$got" != "$expected" ]; then
+      verdict=UNEXPECTED
+    elif [ "$expected" = fail ] && [ -z "$expected_message" ]; then
+      verdict="UNEXPECTED (no expected message given)"
+    elif [ -n "$expected_message" ] && ! grep -qF -- "$expected_message" <<< "$output"; then
+      verdict="UNEXPECTED (wrong reason)"
+    fi
+    if [ "$verdict" = "OK" ]; then passed=$((passed + 1)); else failed=$((failed + 1)); fi
+    printf '[%s] production %s: expected %s, got %s\n' "$verdict" "$description" "$expected" "$got"
+    awk '{ print "      " $0 }' <<< "$output" | cut -c1-300
+  }
+  stop3=(3 6000 8000 6500 "$worker_container" "$sim_release" released)
+  stop4=(4 0 0 4000)
+  stop5=(5 0 3000)
+  prod_case "stop 3: abandonment at 5 s, released at 6.5 s, then complete" 3 prod-held pass "" "${stop3[@]}"
+  prod_case "stop 4: abandonment, failed (doubled period), deadline, exit 1" 4 prod-deadline pass "" "${stop4[@]}"
+  prod_case "stop 4: failed line with a single period (after C2b)" 4 prod-deadline-single pass "" "${stop4[@]}"
+  prod_case "stop 5: complete at once" 5 normal pass "" "${stop5[@]}"
+  prod_case "stop 3: the job finishes inside the close (no abandonment)" 3 held fail \
+    'expected exactly one "DevMirror worker: the active job did not finish within 5000 ms; it will be retried after the worker restarts." line after the stop began; found 0.' "${stop3[@]}"
+  prod_case "stop 3: on the deadline path (exit 1)" 3 prod-deadline fail \
+    "docker wait reported exit code 1, not 0 (137 means Docker killed it)." "${stop3[@]}"
+  prod_case "stop 4: exits at 8 s right after the failed line" 4 prod-failed-exit fail \
+    "expected at least 8500 ms (the 9 s hard deadline must end the stop)." "${stop4[@]}"
+  prod_case "stop 4: ignores SIGTERM, Docker kills it at 10 s (137)" 4 ignore fail \
+    "docker wait reported exit code 137, not 1 (137 means Docker killed it). Bring the owner a proposal before any timeout change." "${stop4[@]}"
+  prod_case "stop 4: no failed line" 4 prod-no-failed fail \
+    '(asserted through "deadline") after the stop began; found 0' "${stop4[@]}"
+  prod_case "stop 4: also logs shutdown complete" 4 prod-deadline-complete fail \
+    'expected no "DevMirror worker shutdown complete in <N> ms" line on the deadline path; found 1.' "${stop4[@]}"
+  prod_case "stop 4: deadline line before the failed line" 4 prod-exceeded-first fail \
+    "the shutdown lines were not in the order SIGTERM, abandonment, shutdown failed, exceeded its deadline" "${stop4[@]}"
+  prod_case "stop 4: exits at 9.75 s" 4 prod-late fail \
+    "not within 9700 ms (Docker's 10 s SIGKILL; at 9700 ms or more bring the owner a proposal before any timeout change)." "${stop4[@]}"
+  prod_case "stop 5: exits at 9.2 s after logging complete" 5 prod-hang-9200 fail \
+    "not within 5000 ms (with Redis stopped the worker exits about 10 ms after SIGTERM)." "${stop5[@]}"
+  echo "=== ${passed} as expected, ${failed} unexpected"
+  [ "$failed" -eq 0 ]
+  exit
+fi
 
 # The 5 s window is computed from two Docker times (worker_elapsed_ms): each
 # is converted to epoch nanoseconds, never subtracted as HH:MM:SS.
