@@ -74,10 +74,21 @@ describe("createSignalShutdownHandler", () => {
     await t.handler("SIGTERM");
 
     expect(t.error).toHaveBeenCalledWith(
-      "DevMirror worker shutdown failed: Could not close: Redis connection..",
+      "DevMirror worker shutdown failed: Could not close: Redis connection.",
     );
     expect(t.setExitCode).toHaveBeenCalledExactlyOnceWith(1);
     expect(t.exit).not.toHaveBeenCalled();
+  });
+
+  it("adds exactly one final period to a failure message without one", async () => {
+    const t = setup(() => Promise.reject(new Error("Could not close: Redis connection")));
+
+    await t.handler("SIGTERM");
+
+    expect(t.error).toHaveBeenCalledExactlyOnceWith(
+      "DevMirror worker shutdown failed: Could not close: Redis connection.",
+    );
+    expect(t.setExitCode).toHaveBeenCalledExactlyOnceWith(1);
   });
 
   it("treats a synchronous throw from shutdown as a failure", async () => {

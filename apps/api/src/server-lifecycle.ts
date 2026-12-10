@@ -171,9 +171,10 @@ export function elapsedMs(startedNs: bigint, endedNs: bigint): number {
  *   Node waits for them even in process.exit(). DevMirror avoids them: Redis
  *   connects through its own connector and the PostgreSQL pool through
  *   CancellableDnsSocket (db/socket.ts), both using cancellable DNS queries.
- * - Failure: logs "<label> shutdown failed: <message>." (these messages
- *   never contain credentials) and sets exit code 1 without forcing an exit;
- *   the hard deadline still ends the process if it stays alive.
+ * - Failure: logs "<label> shutdown failed: <message>." with exactly one
+ *   final period (these messages never contain credentials) and sets exit
+ *   code 1 without forcing an exit; the hard deadline still ends the process
+ *   if it stays alive.
  * - A hard deadline (unref'd, so it never holds the process open by itself)
  *   ends the process with exit code 1 if shutdown hangs. It fires before
  *   Docker's stop grace period ends in SIGKILL.
@@ -220,12 +221,9 @@ export function createSignalShutdownHandler({
         exit(0);
       },
       (error: unknown) => {
-        log.error(
-          label +
-            " shutdown failed: " +
-            (error instanceof Error ? error.message : "unknown error") +
-            ".",
-        );
+        const message = error instanceof Error ? error.message : "unknown error";
+        // One final period: messages that already end with one keep it.
+        log.error(label + " shutdown failed: " + message + (message.endsWith(".") ? "" : "."));
         setExitCode(1);
       },
     );
