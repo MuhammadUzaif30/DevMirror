@@ -2033,6 +2033,54 @@ Update after each completed slice.
             run use another tag than `devmirror-api:ci`.
         -   C2a-2: production stops 3, 5 and 4 (in that order) and their
             simulation cases, with the limits measured in the C2a spike.
+            Split after a spike (2026-12-10) into C2a-2a (the checks and
+            their simulation) and C2a-2b (the smoke steps). In that spike,
+            draft steps 20-22 passed 10 of 10 runs on the real production
+            worker, and 3 of 3 under CPU load. Unloaded: stop 3 N 6536-6638
+            ms, SIGTERM line to exit 6546-6651 ms, exit 0; stop 5 N 3-5 ms,
+            11-18 ms, exit 0; stop 4 exit 1 at 9008-9011 ms, with the
+            abandonment, failed and deadline lines at +5001-5005,
+            +8003-8006 and +9001-9003 ms after the SIGTERM line. Loaded
+            (not in those ranges): stop 4 at 9017-9061 ms, lines at
+            +5004-5008, +8005-8006 and +9000-9002 ms. The spike's live
+            mutations ran on those draft steps, which are not in C2a-2a;
+            one of them (S3-10) proves a check, not a live stop. The live
+            mutation proofs are redone in C2a-2b.
+        -   C2a-2a (branch `worker-ci-proofs-c2a-2a`): the production stop
+            checks and their simulation, no smoke step yet.
+            `scripts/ci/smoke/worker-graceful-stop.sh` gets a stop profile
+            whose defaults are today's dev stops 1 and 2 (steps 17 and 18
+            unchanged): `worker_stop_label`, `worker_stop_via` (compose, or
+            plain `docker stop` so the container's StopTimeout is tested),
+            `worker_stop_expected_exit`, `worker_stop_exit_min_ms` and
+            `worker_stop_exit_limit_ms` with their reasons,
+            `worker_stop_kill_advice` (exit 137), `worker_stop_abandon_expected`,
+            `worker_stop_outcome` (complete, or deadline: no complete line,
+            one failed line asserted through "deadline", one deadline line,
+            in the order SIGTERM, abandonment, failed, deadline by Docker's
+            timestamps) and `worker_stop_hold_release` (never: the job stays
+            held and the heartbeat probe must finish within the hold time).
+            `scripts/ci/smoke/production-worker-stop.sh` holds
+            `production_stop_profile` 3, 4 and 5: stop 3 exit 0, one
+            abandonment line, SIGTERM line to exit below 9000 ms (N 6000-8000
+            ms in the step); stop 5 exit 0, below 5000 ms (N below 3000 ms);
+            stop 4 exit 1, 8500 <= t < 9700 ms, and an exit 137 message that
+            asks for a proposal before any timeout change.
+            `tests/ci/worker-graceful-stop.test.sh <image> production` (new
+            CI step "Verify the production worker stop checks refuse bad
+            shutdowns", on `devmirror-api:ci`) first requires the compiled
+            files of the production image to contain every text the
+            simulation imitates, then runs 13 simulated stops (plain node,
+            `--init`, StopTimeout 10, plain `docker stop`): 4 that must pass
+            (stop 3, stop 4 with the doubled and with a single period, stop
+            5) and 9 that must fail with their messages. The 32 dev cases
+            are byte-identical; the dev suite's verdicts were identical on
+            main and the branch, and every other line too except the
+            detail lines of "does not wait for the active job (complete at
+            once)", whose worker exits about 30 ms after SIGTERM and races
+            the heartbeat probe on unchanged main as well.
+        -   C2a-2b: smoke steps 20 (stop 3), 21 (stop 5) and 22 (stop 4) on
+            the production worker of step 19, with their helpers.
         -   C2b: whether an abandoned job should exit 1. Not decided; it
             comes back to the owner with its honest cost.
         -   C2c: a worker start guard requiring
@@ -2046,10 +2094,20 @@ Update after each completed slice.
             4.23.15 force-kills the worker 5 s after SIGTERM and exits 0,
             so the dev worker never runs the 3 s connection close or the
             9 s deadline, and never exits 1.
-        -   Tracked item: with Redis stopped, the worker process exits about
-            4 s after logging "shutdown complete in N ms" with N about
-            10 ms, in the dev worker and the production image alike;
-            not yet explained.
+        -   Tracked item (the ~4 s exit with Redis stopped): Not the
+            worker process. Measured 2026-12-10, 12 runs per stop: with
+            Redis stopped the production worker exits 11-18 ms after
+            SIGTERM, but Docker's die and stop events arrive about 3.8-3.9 s
+            after the container's FinishedAt (0.14-0.2 s with Redis up). The
+            delay is in Docker's own stop handling after the process has
+            exited; the cause is unexplained and not investigated. CI judges
+            stops by FinishedAt, so it is unaffected.
+        -   Tracked item: CI does not run shellcheck, and `main` has
+            pre-existing findings (SC2148 and others); to be a separate
+            pull request.
+        -   Tracked item: the worker Redis user can write arbitrary
+            `devmirror:bull:*` keys (`+set`); to be pruned in the
+            ACL-minimization pull request, with evidence.
         -   Tracked item: `.github/workflows/ci.yml` has no job-level
             `timeout-minutes` (GitHub's default is 360 minutes); to be added
             in a separate tiny change.
