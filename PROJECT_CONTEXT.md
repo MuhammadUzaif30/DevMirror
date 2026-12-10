@@ -2135,8 +2135,32 @@ Update after each completed slice.
             simulation's source check were each shown red with their
             message; S3-10 (the row query) and the lowered limits prove that
             a check can fire, not a live stop.
-        -   C2b: whether an abandoned job should exit 1. Not decided; it
-            comes back to the owner with its honest cost.
+        -   C2b: whether an abandoned job should exit 1. Decided by the
+            owner on 2026-12-11: no (Option A); see the next entry.
+        -   C2b (branch `worker-ci-proofs-c2b`), owner decision: an
+            abandoned job keeps exit 0. BullMQ's stalled-job recovery
+            retries the job whatever the worker's exit code, and Docker
+            ignores the exit code after `docker stop`. Exit 1 would risk a
+            9 s exit (the failure path only sets the exit code and waits for
+            the hard deadline) or false failures (in stop 3 the job
+            completed), and would make routine deploys look like failures.
+            Changes: the shutdown handler
+            (`apps/api/src/server-lifecycle.ts`) adds a final period to the
+            "shutdown failed" line only when the message does not already
+            end with one, which fixes the doubled period of the worker's and
+            the API's failed lines (noted in the C2a entries above); the
+            worker's failed line is now matched whole in
+            `scripts/ci/smoke/worker-graceful-stop.sh` (variable
+            `worker_failed_line`), by step 22 and by both simulations; the
+            production simulation's doubled-period case is now a failing
+            case, and its text checks require the handler's `endsWith(".")`
+            check in the production image. Exit codes, limits and the dev
+            stops are unchanged. Local runs (2026-12-11, steps 01-22 twice):
+            stop 3 N 6615-6635 ms, t 6644-6665 ms; stop 5 N 7-9 ms, t 24-26
+            ms; stop 4 exit 1 at 9028-9037 ms, lines at +5006-5008,
+            +8008-8009 and +8999-9002 ms. A production image built with the
+            old handler turned step 22 red ("found 0 (shutdown failed lines:
+            1)") and the production simulation red at the new text check.
         -   C2c: a worker start guard requiring
             `MSGPACKR_NATIVE_ACCELERATION_DISABLED=true`, and that variable
             in the production image.
@@ -2155,7 +2179,9 @@ Update after each completed slice.
             after the container's FinishedAt (0.14-0.2 s with Redis up). The
             delay is in Docker's own stop handling after the process has
             exited; the cause is unexplained and not investigated. CI judges
-            stops by FinishedAt, so it is unaffected.
+            stops by FinishedAt, so it is unaffected. On GitHub, stop 5's
+            stop command took 80-130 ms (C2a-2b pull request and main runs),
+            against about 3.9 s locally.
         -   Tracked item: CI does not run shellcheck, and `main` has
             pre-existing findings (SC2148 and others); to be a separate
             pull request.
@@ -2166,9 +2192,35 @@ Update after each completed slice.
             hit a PostgreSQL connection timeout under 6 local busy loops,
             once (2026-12-10, C2a-2b verification); the retry passed. Not
             seen on GitHub.
-        -   Tracked item: `scripts/ci/smoke/worker-graceful-stop.sh` line 39
-            still says the smoke steps "follow in C2a-2b"; fix it in C2b,
-            where that file changes anyway.
+        -   Closed in C2b: `scripts/ci/smoke/worker-graceful-stop.sh` line 39
+            said the smoke steps "follow in C2a-2b"; the comment now names
+            steps 20-22. Also closed in C2b: the doubled period of the
+            "shutdown failed" line.
+        -   Tracked item: two abandonments of the same job fail it
+            permanently. BullMQ's default `maxStalledCount` is 1
+            (`node_modules/bullmq/dist/cjs/classes/worker.js:43`); the
+            second stall sets the deferred failure "job stalled more than
+            allowable limit" (`commands/moveStalledJobsToWait-9.lua:96-99`),
+            and the next worker fails the job without running it or using
+            its attempts (`classes/worker.js:587-591`, `:620-623`). Decide
+            an explicit `maxStalledCount` or cooperative cancellation (an
+            `AbortSignal` passed to the processor) BEFORE the first real
+            analysis handler.
+        -   Tracked item: the abandonment line says "it will be retried
+            after the worker restarts", although in stop 3 the job
+            completed during the resource close. Reword it together with
+            the previous item, because steps 17-22 and both simulations
+            match that line.
+        -   Tracked item: step 20's "job completed" check depends on
+            `exit(0)` racing the job's completion in Redis (BullMQ's
+            `moveToCompleted` against the pool close). It held in 7 of 7
+            local runs and in every CI run so far. If step 20 ever reports
+            "completed no", bring the log to the owner; do not loosen the
+            check.
+        -   Tracked item: the probe stores `attemptsMade + 1`
+            (`apps/api/src/jobs/probe.ts:84`), and a stalled job's rerun
+            does not increment `attemptsMade` (only `moveToFinished`
+            does), so the probe under-reports attempts after a stall.
         -   Tracked item: `.github/workflows/ci.yml` has no job-level
             `timeout-minutes` (GitHub's default is 360 minutes); to be added
             in a separate tiny change.
