@@ -6,8 +6,8 @@
 # SIGTERM line to exit at 9700 ms or more, or exit 137: bring the owner a
 # proposal before any timeout change; never widen the limit.
 #
-# The "shutdown failed" line is matched only through "deadline" until C2b
-# fixes its doubled period; the other shutdown lines are matched whole.
+# Every shutdown line, the "shutdown failed" line included, is matched
+# whole.
 #
 # It runs LAST and leaves the worker stopped (exit 1, not restarted) with one
 # job active and its lock in Redis, which a restarted worker would recover

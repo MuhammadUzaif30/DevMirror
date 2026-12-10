@@ -34,9 +34,9 @@ worker_stop_exit_limit_ms=5000
 # The stop profile. These defaults are the dev worker's stops 1 and 2 (steps
 # 17 and 18) and keep them exactly as they were. The production worker's
 # stops 3, 4 and 5 set them with production_stop_profile
-# (production-worker-stop.sh): today only the production stop simulation
-# (tests/ci/worker-graceful-stop.test.sh production); the smoke steps follow
-# in C2a-2b.
+# (production-worker-stop.sh): the smoke steps 20, 21 and 22 and the
+# production stop simulation (tests/ci/worker-graceful-stop.test.sh
+# production).
 # - worker_stop_via: compose (`compose stop --timeout 10 worker`) or docker
 #   (plain `docker stop <container>`, so the container's StopTimeout is used);
 # - worker_stop_expected_exit: the exit code from docker wait and inspect;
@@ -46,9 +46,9 @@ worker_stop_exit_limit_ms=5000
 # - worker_stop_kill_advice: appended to the exit-code message for exit 137;
 # - worker_stop_abandon_expected: how many abandonment lines (0 or 1);
 # - worker_stop_outcome: complete (one "shutdown complete" line, no failed or
-#   deadline line) or deadline (no complete line; one failed line, asserted
-#   through "deadline", and one deadline line, in the order SIGTERM,
-#   abandonment, failed, deadline by Docker's timestamps);
+#   deadline line) or deadline (no complete line; one failed line, matched
+#   whole, and one deadline line, in the order SIGTERM, abandonment, failed,
+#   deadline by Docker's timestamps);
 # - worker_stop_hold_release: yes (a held stop releases its job <hold ms>
 #   after the SIGTERM line) or never (the job stays held; the heartbeat probe
 #   must finish within <hold ms> of the SIGTERM line).
@@ -62,9 +62,8 @@ worker_stop_kill_advice=""
 worker_stop_abandon_expected=0
 worker_stop_outcome=complete
 worker_stop_hold_release=yes
-# The failed line is matched through "deadline" only: today it ends with a
-# doubled period (fixed in C2b).
-worker_failed_prefix="DevMirror worker shutdown failed: Database and Redis connections did not close before the deadline"
+# The deadline outcome's failed line, matched whole (one final period).
+worker_failed_line="DevMirror worker shutdown failed: Database and Redis connections did not close before the deadline."
 worker_exceeded_line="DevMirror worker shutdown exceeded its deadline; exiting."
 worker_stop_command_limit_ms=15000
 worker_healthy_again_limit_ms=60000
@@ -234,14 +233,15 @@ worker_trigger_wait() {
 # sigterm_time). Each line's time is its Docker timestamp minus the SIGTERM
 # line's, so the order never depends on how stdout and stderr were merged.
 worker_stop_deadline_lines() {
-  local failed_matches exceeded_matches abandon_matches
+  local failed_matches exceeded_matches abandon_matches whole
   deadline_abandon_ms="" deadline_failed_ms="" deadline_exceeded_ms=""
   abandon_matches="$(grep -nxF -- "$worker_abandon_line" <<< "$window" || true)"
   failed_matches="$(grep -n -- '^DevMirror worker shutdown failed: ' <<< "$window" || true)"
   exceeded_matches="$(grep -nxF -- "$worker_exceeded_line" <<< "$window" || true)"
   count="$(grep -c . <<< "$failed_matches" || true)"
-  if [ "$count" != "1" ] || [ "$(grep -cF -- ":${worker_failed_prefix}" <<< "$failed_matches" || true)" != "1" ]; then
-    worker_stop_failed "expected exactly one \"${worker_failed_prefix}\" line (asserted through \"deadline\") after the stop began; found $(grep -cF -- ":${worker_failed_prefix}" <<< "$failed_matches" || true) (shutdown failed lines: ${count})."
+  whole="$(grep -cxF -- "$worker_failed_line" <<< "$window" || true)"
+  if [ "$count" != "1" ] || [ "$whole" != "1" ]; then
+    worker_stop_failed "expected exactly one \"${worker_failed_line}\" line after the stop began; found ${whole} (shutdown failed lines: ${count})."
   fi
   count="$(grep -c . <<< "$exceeded_matches" || true)"
   if [ "$count" != "1" ]; then

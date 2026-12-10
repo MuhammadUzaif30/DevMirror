@@ -102,19 +102,19 @@ process.on("SIGTERM", () => {
     // abandonment, failed and deadline lines on stderr (console.error).
     const err = (line) => process.stderr.write(line + "\n");
     const abandon = "DevMirror worker: the active job did not finish within 5000 ms; it will be retried after the worker restarts.";
-    const failed = (end) => "DevMirror worker shutdown failed: Database and Redis connections did not close before the deadline" + end;
+    const failed = (end = ".") => "DevMirror worker shutdown failed: Database and Redis connections did not close before the deadline" + end;
     const exceeded = "DevMirror worker shutdown exceeded its deadline; exiting.";
     const at = (ms, f) => setTimeout(f, ms);
     if (m === "prod-held") at(5000, () => { err(abandon); const poll = setInterval(() => { if (fs.existsSync("/tmp/released")) { clearInterval(poll); log(complete(started)); process.exit(0); } }, 20); });
-    else if (m === "prod-deadline" || m === "prod-deadline-single" || m === "prod-deadline-complete") {
+    else if (m === "prod-deadline" || m === "prod-deadline-doubled" || m === "prod-deadline-complete") {
       at(5000, () => err(abandon));
-      at(8000, () => { err(failed(m === "prod-deadline-single" ? "." : "..")); if (m === "prod-deadline-complete") log(complete(started)); });
+      at(8000, () => { err(failed(m === "prod-deadline-doubled" ? ".." : ".")); if (m === "prod-deadline-complete") log(complete(started)); });
       at(9000, () => { err(exceeded); process.exit(1); });
     }
-    else if (m === "prod-failed-exit") { at(5000, () => err(abandon)); at(8000, () => { err(failed("..")); process.exit(1); }); }
+    else if (m === "prod-failed-exit") { at(5000, () => err(abandon)); at(8000, () => { err(failed()); process.exit(1); }); }
     else if (m === "prod-no-failed") { at(5000, () => err(abandon)); at(9000, () => { err(exceeded); process.exit(1); }); }
-    else if (m === "prod-exceeded-first") { at(5000, () => err(abandon)); at(8000, () => err(exceeded)); at(8800, () => err(failed(".."))); at(9000, () => process.exit(1)); }
-    else if (m === "prod-late") { at(5000, () => err(abandon)); at(8000, () => err(failed(".."))); at(9750, () => { err(exceeded); process.exit(1); }); }
+    else if (m === "prod-exceeded-first") { at(5000, () => err(abandon)); at(8000, () => err(exceeded)); at(8800, () => err(failed())); at(9000, () => process.exit(1)); }
+    else if (m === "prod-late") { at(5000, () => err(abandon)); at(8000, () => err(failed())); at(9750, () => { err(exceeded); process.exit(1); }); }
     else if (m === "prod-hang-9200") { log(complete(started)); at(9200, () => process.exit(0)); }
     else { log("unknown mode " + m); process.exit(2); }
   }
@@ -202,13 +202,15 @@ if [ "$suite" = production ]; then
   # The simulated lines must still be the real worker's: the fixed texts the
   # imitation logs must be in the production image's compiled files (the
   # label and the 5000 are joined at run time; smoke steps 20-22 check whole
-  # lines on the real worker).
+  # lines on the real worker). The failed line's single final period comes
+  # from the handler's endsWith(".") check.
   production_text_checks=(
     "apps/api/dist/jobs/worker-lifecycle.js|the active job did not finish within "
     "apps/api/dist/jobs/worker-lifecycle.js|Database and Redis connections did not close before the deadline."
     "apps/api/dist/server-lifecycle.js| received "
     "apps/api/dist/server-lifecycle.js| shutdown complete in "
     "apps/api/dist/server-lifecycle.js| shutdown failed: "
+    "apps/api/dist/server-lifecycle.js|endsWith(\".\") ? \"\" : \".\""
     "apps/api/dist/server-lifecycle.js| shutdown exceeded its deadline; exiting."
   )
   text_failures=0
@@ -266,8 +268,9 @@ if [ "$suite" = production ]; then
   # shellcheck disable=SC2206
   stop5=(${production_stop_numbers_5})
   prod_case "stop 3: abandonment at 5 s, released at 6.5 s, then complete" 3 prod-held pass "" "${stop3[@]}"
-  prod_case "stop 4: abandonment, failed (doubled period), deadline, exit 1" 4 prod-deadline pass "" "${stop4[@]}"
-  prod_case "stop 4: failed line with a single period (after C2b)" 4 prod-deadline-single pass "" "${stop4[@]}"
+  prod_case "stop 4: abandonment, failed, deadline, exit 1" 4 prod-deadline pass "" "${stop4[@]}"
+  prod_case "stop 4: failed line with a doubled period (before C2b)" 4 prod-deadline-doubled fail \
+    'expected exactly one "DevMirror worker shutdown failed: Database and Redis connections did not close before the deadline." line after the stop began; found 0 (shutdown failed lines: 1).' "${stop4[@]}"
   prod_case "stop 5: complete at once" 5 normal pass "" "${stop5[@]}"
   prod_case "stop 3: the job finishes inside the close (no abandonment)" 3 held fail \
     'expected exactly one "DevMirror worker: the active job did not finish within 5000 ms; it will be retried after the worker restarts." line after the stop began; found 0.' "${stop3[@]}"
@@ -278,7 +281,7 @@ if [ "$suite" = production ]; then
   prod_case "stop 4: ignores SIGTERM, Docker kills it at 10 s (137)" 4 ignore fail \
     "docker wait reported exit code 137, not 1 (137 means Docker killed it). Bring the owner a proposal before any timeout change." "${stop4[@]}"
   prod_case "stop 4: no failed line" 4 prod-no-failed fail \
-    '(asserted through "deadline") after the stop began; found 0' "${stop4[@]}"
+    'expected exactly one "DevMirror worker shutdown failed: Database and Redis connections did not close before the deadline." line after the stop began; found 0 (shutdown failed lines: 0).' "${stop4[@]}"
   prod_case "stop 4: also logs shutdown complete" 4 prod-deadline-complete fail \
     'expected no "DevMirror worker shutdown complete in <N> ms" line on the deadline path; found 1.' "${stop4[@]}"
   prod_case "stop 4: deadline line before the failed line" 4 prod-exceeded-first fail \

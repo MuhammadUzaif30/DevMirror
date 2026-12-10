@@ -589,7 +589,7 @@ describe("createShutdownHandler", () => {
     expect(spies.exit).not.toHaveBeenCalled();
     expect(spies.setExitCode.mock.calls).toEqual([[1]]);
     expect(spies.log.error.mock.calls.map(([message]) => message)).toEqual([
-      "DevMirror API shutdown failed: Could not close: PostgreSQL pool..",
+      "DevMirror API shutdown failed: Could not close: PostgreSQL pool.",
     ]);
     expect(JSON.stringify(spies.log.error.mock.calls)).not.toContain("must-not-be-logged");
   });
