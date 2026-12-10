@@ -27,7 +27,7 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 image="${1:?Usage: bash tests/ci/worker-graceful-stop.test.sh <worker image> [dev|production]}"
 # dev (default): the dev worker's stops 1 and 2 on the worker image (steps 17
 # and 18). production: the production worker's stops 3, 4 and 5 on the
-# production image (CI: devmirror-api:ci); their smoke steps follow in C2a-2b.
+# production image (CI: devmirror-api:ci), as smoke steps 20, 21 and 22 run them.
 suite="${2:-dev}"
 case "$suite" in dev|production) ;; *) echo "Unknown suite ${suite}; expected dev or production." >&2; exit 2 ;; esac
 command docker image inspect "$image" > /dev/null
@@ -168,13 +168,40 @@ passed=0
 failed=0
 
 if [ "$suite" = production ]; then
-  # The real profiles, the ones the production stop steps (C2a-2b) will use.
+  # The real profiles, the ones smoke steps 20, 21 and 22 use.
   # shellcheck source=scripts/ci/smoke/production-worker-stop.sh
   source "$repo_root/scripts/ci/smoke/production-worker-stop.sh"
+  # The stop numbers (<stop> <N minimum> <N limit> [<hold ms>]), defined once:
+  # the simulation below runs them, and each production stop step must call
+  # stop_worker_gracefully exactly once with them (stop 3 then with its real
+  # release arguments, the simulation with its own).
+  production_stop_numbers_3="3 6000 8000 6500"
+  production_stop_numbers_4="4 0 0 4000"
+  production_stop_numbers_5="5 0 3000"
+  production_stop_steps=(
+    "20-production-worker-stop-3.sh|stop_worker_gracefully ${production_stop_numbers_3} \"\$postgres_container\" \"\$production_release_command\" t"
+    "21-production-worker-stop-5.sh|stop_worker_gracefully ${production_stop_numbers_5}"
+    "22-production-worker-stop-4.sh|stop_worker_gracefully ${production_stop_numbers_4}"
+  )
+  # The production stop steps must use these same profiles, checks and numbers.
+  for entry in "${production_stop_steps[@]}"; do
+    step="${entry%%|*}" call="${entry#*|}"
+    for sourced in worker-graceful-stop.sh production-worker-stop.sh; do
+      if ! grep -qxF "source \"\$(dirname \"\${BASH_SOURCE[0]}\")/${sourced}\"" "$repo_root/scripts/ci/smoke/$step"; then
+        echo "::error::Production stop simulation: scripts/ci/smoke/${step} does not source ${sourced}, so the simulation would not test its limits." >&2
+        exit 1
+      fi
+    done
+    calls="$(grep -E '^[^#]*stop_worker_gracefully' "$repo_root/scripts/ci/smoke/$step" || true)"
+    if [ "$calls" != "$call" ]; then
+      echo "::error::Production stop simulation: scripts/ci/smoke/${step} must call stop_worker_gracefully exactly once, as '${call}' (the numbers the simulation tests); found: '$(tr '\n' '|' <<< "$calls" | sed 's/|$//')'." >&2
+      exit 1
+    fi
+  done
 
   # The simulated lines must still be the real worker's: the fixed texts the
   # imitation logs must be in the production image's compiled files (the
-  # label and the 5000 are joined at run time; the C2a-2b steps check whole
+  # label and the 5000 are joined at run time; smoke steps 20-22 check whole
   # lines on the real worker).
   production_text_checks=(
     "apps/api/dist/jobs/worker-lifecycle.js|the active job did not finish within "
@@ -231,9 +258,13 @@ if [ "$suite" = production ]; then
     printf '[%s] production %s: expected %s, got %s\n' "$verdict" "$description" "$expected" "$got"
     awk '{ print "      " $0 }' <<< "$output" | cut -c1-300
   }
-  stop3=(3 6000 8000 6500 "$worker_container" "$sim_release" released)
-  stop4=(4 0 0 4000)
-  stop5=(5 0 3000)
+  # From the one definition above (word splitting intended).
+  # shellcheck disable=SC2206
+  stop3=(${production_stop_numbers_3} "$worker_container" "$sim_release" released)
+  # shellcheck disable=SC2206
+  stop4=(${production_stop_numbers_4})
+  # shellcheck disable=SC2206
+  stop5=(${production_stop_numbers_5})
   prod_case "stop 3: abandonment at 5 s, released at 6.5 s, then complete" 3 prod-held pass "" "${stop3[@]}"
   prod_case "stop 4: abandonment, failed (doubled period), deadline, exit 1" 4 prod-deadline pass "" "${stop4[@]}"
   prod_case "stop 4: failed line with a single period (after C2b)" 4 prod-deadline-single pass "" "${stop4[@]}"
