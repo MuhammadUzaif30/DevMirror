@@ -2081,6 +2081,60 @@ Update after each completed slice.
             the heartbeat probe on unchanged main as well.
         -   C2a-2b: smoke steps 20 (stop 3), 21 (stop 5) and 22 (stop 4) on
             the production worker of step 19, with their helpers.
+        -   C2a-2b (branch `worker-ci-proofs-c2a-2b`): three workflow steps
+            after step 19, "Smoke: production worker stop 3 (active job
+            outlives the 5 s close)", "Smoke: production worker stop 5 (Redis
+            stopped)" and "Smoke: production worker stop 4 (job never
+            released, 9 s deadline, exit 1)", each with `timeout-minutes: 5`
+            (49 workflow steps). They stop `devmirror-ci-prodworker` with a
+            plain `docker stop`, in the order 3, 5, 4, with
+            `production_stop_profile` from
+            `scripts/ci/smoke/production-worker-stop.sh` (the limits the
+            stop simulation tests, unchanged), and judge time from Docker's
+            timestamps only. That file gains the steps' helpers:
+            preconditions (the container exists, running, healthy, 0
+            restarts; Compose worker stopped; health command
+            `worker_health_js`; probe queue empty, read as the `worker`
+            Redis user in one `docker exec` with plain read commands and
+            the password from its mounted file), the table-lock hold, the
+            enqueuer (a one-off production-image container running
+            probe-cli), the restart and the EXIT-trap cleanup. No step
+            removes the production worker; the existing diagnostics step
+            (`if: failure()`, not step-specific) prints it and the
+            always-run cleanup removes it and every
+            `devmirror-ci-prodworker*` container. Stop 3: exit 0, one
+            abandonment line, 6000 <= N < 8000, t < 9000, the probe
+            recorded after attempt 1, then queue 0/0/0 with the job
+            completed and its lock gone; restarted. Stop 5: Redis stopped
+            first, exit 0, N < 3000, t < 5000, no abandonment, failed or
+            deadline line; Redis and the worker restarted. Stop 4: exit 1,
+            8500 <= t < 9700, abandonment, failed and deadline lines in that
+            order and no complete line; the "shutdown failed" line is matched
+            only through "deadline" until C2b fixes its doubled period (the
+            other lines are matched whole); 5 s later Running false with 0
+            restarts, the orphaned INSERT terminated before the lock is
+            released, no row, and the queue holding exactly
+            `active=[probe-<id>]`. Step 22 leaves the worker stopped with
+            that job active, so no step may be added after it without
+            handling that state; `compose down --volumes` removes it. Every
+            stop command < 15 s, every restart healthy within 60 s. The
+            production simulation also requires steps 20-22 to source
+            `worker-graceful-stop.sh` and `production-worker-stop.sh` and to
+            call `stop_worker_gracefully` exactly once with the stop numbers
+            it simulates, which both take from one definition in
+            `tests/ci/worker-graceful-stop.test.sh`.
+            Local runs (2026-12-10, Docker data on D:, steps 01-22 three
+            times plus one under CPU load): stop 3 N 6580-6748 ms, t
+            6610-6780 ms (loaded N 6636, t 6691); stop 5 N 4 ms, t 11-13 ms
+            (loaded 6 and 22); stop 4 exit 1 at 9010-9012 ms (loaded 9114),
+            lines at +5002-5006, +8004-8007 and +9001-9002 ms (loaded +5008,
+            +8009, +9010). The first loaded attempt went red at the
+            unchanged step 03 (a PostgreSQL connection timeout in the
+            migrations integration test under load); the retry passed. In
+            scratch copies, 26 mutations on these steps and one on the
+            simulation's source check were each shown red with their
+            message; S3-10 (the row query) and the lowered limits prove that
+            a check can fire, not a live stop.
         -   C2b: whether an abandoned job should exit 1. Not decided; it
             comes back to the owner with its honest cost.
         -   C2c: a worker start guard requiring
@@ -2108,6 +2162,13 @@ Update after each completed slice.
         -   Tracked item: the worker Redis user can write arbitrary
             `devmirror:bull:*` keys (`+set`); to be pruned in the
             ACL-minimization pull request, with evidence.
+        -   Tracked item: the migrations integration test (smoke step 03)
+            hit a PostgreSQL connection timeout under 6 local busy loops,
+            once (2026-12-10, C2a-2b verification); the retry passed. Not
+            seen on GitHub.
+        -   Tracked item: `scripts/ci/smoke/worker-graceful-stop.sh` line 39
+            still says the smoke steps "follow in C2a-2b"; fix it in C2b,
+            where that file changes anyway.
         -   Tracked item: `.github/workflows/ci.yml` has no job-level
             `timeout-minutes` (GitHub's default is 360 minutes); to be added
             in a separate tiny change.
