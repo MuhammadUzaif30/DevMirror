@@ -1,7 +1,8 @@
 # The worker graceful-stop verification, sourced by the CI smoke steps 17
 # and 18 and by tests/ci/worker-graceful-stop.test.sh, which runs it against
-# simulated workers to prove that each check can fail. It uses only docker,
-# the compose array, worker_container and RUNNER_TEMP.
+# simulated workers to prove that each check can fail (the dev suite for the
+# dev worker's stops, the production suite for the production worker's). It
+# uses only docker, the compose array, worker_container and RUNNER_TEMP.
 #
 # The Compose worker runs under `tsx watch`, which sends the worker SIGTERM
 # and, if it is still running 5 s later, prints "[tsx] Process didn't exit
@@ -30,6 +31,41 @@
 # (steps 17 and 18, or the stop simulation).
 # shellcheck shell=bash disable=SC2154
 worker_stop_exit_limit_ms=5000
+# The stop profile. These defaults are the dev worker's stops 1 and 2 (steps
+# 17 and 18) and keep them exactly as they were. The production worker's
+# stops 3, 4 and 5 set them with production_stop_profile
+# (production-worker-stop.sh): today only the production stop simulation
+# (tests/ci/worker-graceful-stop.test.sh production); the smoke steps follow
+# in C2a-2b.
+# - worker_stop_via: compose (`compose stop --timeout 10 worker`) or docker
+#   (plain `docker stop <container>`, so the container's StopTimeout is used);
+# - worker_stop_expected_exit: the exit code from docker wait and inspect;
+# - worker_stop_exit_min_ms and worker_stop_exit_limit_ms: the bounds for the
+#   time from this stop's SIGTERM line to .State.FinishedAt, with the reasons
+#   shown in their messages; a minimum of 0 is never checked;
+# - worker_stop_kill_advice: appended to the exit-code message for exit 137;
+# - worker_stop_abandon_expected: how many abandonment lines (0 or 1);
+# - worker_stop_outcome: complete (one "shutdown complete" line, no failed or
+#   deadline line) or deadline (no complete line; one failed line, asserted
+#   through "deadline", and one deadline line, in the order SIGTERM,
+#   abandonment, failed, deadline by Docker's timestamps);
+# - worker_stop_hold_release: yes (a held stop releases its job <hold ms>
+#   after the SIGTERM line) or never (the job stays held; the heartbeat probe
+#   must finish within <hold ms> of the SIGTERM line).
+worker_stop_label="Worker graceful stop"
+worker_stop_via=compose
+worker_stop_expected_exit=0
+worker_stop_exit_min_ms=0
+worker_stop_exit_min_reason=""
+worker_stop_exit_limit_reason="tsx force-kills the worker 5 s after SIGTERM"
+worker_stop_kill_advice=""
+worker_stop_abandon_expected=0
+worker_stop_outcome=complete
+worker_stop_hold_release=yes
+# The failed line is matched through "deadline" only: today it ends with a
+# doubled period (fixed in C2b).
+worker_failed_prefix="DevMirror worker shutdown failed: Database and Redis connections did not close before the deadline"
+worker_exceeded_line="DevMirror worker shutdown exceeded its deadline; exiting."
 worker_stop_command_limit_ms=15000
 worker_healthy_again_limit_ms=60000
 # /proc/uptime has 10 ms resolution, so a measured duration can be up to
@@ -109,12 +145,12 @@ worker_trigger_open() {
   for _ in $(seq 1 300); do
     if grep -qx ready "$fifo.out" 2> /dev/null; then return 0; fi
     if ! kill -0 "$(cat "$fifo.pid")" 2> /dev/null; then
-      echo "::error::Worker graceful stop: the ${name} trigger (docker exec in ${container}) ended before it was ready: $(head -n 1 "$fifo.out" 2> /dev/null | cut -c1-160)" >&2
+      echo "::error::${worker_stop_label}: the ${name} trigger (docker exec in ${container}) ended before it was ready: $(head -n 1 "$fifo.out" 2> /dev/null | cut -c1-160)" >&2
       return 1
     fi
     sleep 0.05
   done
-  echo "::error::Worker graceful stop: the ${name} trigger (docker exec in ${container}) was not ready within 15 s." >&2
+  echo "::error::${worker_stop_label}: the ${name} trigger (docker exec in ${container}) was not ready within 15 s." >&2
   return 1
 }
 # worker_hold_open <release container> <release command>: opens the two
@@ -126,7 +162,7 @@ worker_hold_open() {
     # worker_health_js contains no ", $, ` or \, so it can be double-quoted.
     worker_trigger_open heartbeat "$worker_container" 'if [ -e '"$worker_heartbeat_file"' ]; then echo file=present; else echo file=absent; fi; node -e "'"$worker_health_js"'"; echo "health=$?"' || return 1
   fi
-  if [ ! -e "$RUNNER_TEMP/devmirror-trigger-release.pid" ]; then
+  if [ "$worker_stop_hold_release" != never ] && [ ! -e "$RUNNER_TEMP/devmirror-trigger-release.pid" ]; then
     worker_trigger_open release "$1" "$2" || return 1
   fi
 }
@@ -193,6 +229,42 @@ worker_trigger_wait() {
   return "$status"
 }
 
+# The deadline outcome's line checks, called by worker_stop_check (it uses
+# that function's local variables: window, timestamped, sigterm_matches,
+# sigterm_time). Each line's time is its Docker timestamp minus the SIGTERM
+# line's, so the order never depends on how stdout and stderr were merged.
+worker_stop_deadline_lines() {
+  local failed_matches exceeded_matches abandon_matches
+  deadline_abandon_ms="" deadline_failed_ms="" deadline_exceeded_ms=""
+  abandon_matches="$(grep -nxF -- "$worker_abandon_line" <<< "$window" || true)"
+  failed_matches="$(grep -n -- '^DevMirror worker shutdown failed: ' <<< "$window" || true)"
+  exceeded_matches="$(grep -nxF -- "$worker_exceeded_line" <<< "$window" || true)"
+  count="$(grep -c . <<< "$failed_matches" || true)"
+  if [ "$count" != "1" ] || [ "$(grep -cF -- ":${worker_failed_prefix}" <<< "$failed_matches" || true)" != "1" ]; then
+    worker_stop_failed "expected exactly one \"${worker_failed_prefix}\" line (asserted through \"deadline\") after the stop began; found $(grep -cF -- ":${worker_failed_prefix}" <<< "$failed_matches" || true) (shutdown failed lines: ${count})."
+  fi
+  count="$(grep -c . <<< "$exceeded_matches" || true)"
+  if [ "$count" != "1" ]; then
+    worker_stop_failed "expected exactly one \"${worker_exceeded_line}\" line after the stop began; found ${count}."
+  fi
+  if [ -z "${sigterm_time:-}" ]; then return 0; fi
+  # <matches>: the time after the SIGTERM line of its single line, or "".
+  worker_stop_line_ms() {
+    local line_time
+    [ "$(grep -c . <<< "$1" || true)" = "1" ] || return 0
+    line_time="$(sed -n "${1%%:*}p" <<< "$timestamped" | cut -d ' ' -f 1)"
+    worker_elapsed_ms "$sigterm_time" "$line_time" || echo "-1"
+  }
+  deadline_abandon_ms="$(worker_stop_line_ms "$abandon_matches")"
+  deadline_failed_ms="$(worker_stop_line_ms "$failed_matches")"
+  deadline_exceeded_ms="$(worker_stop_line_ms "$exceeded_matches")"
+  if [ -n "$deadline_abandon_ms" ] && [ -n "$deadline_failed_ms" ] && [ -n "$deadline_exceeded_ms" ]; then
+    if ! [ "$deadline_abandon_ms" -ge 0 ] || ! [ "$deadline_failed_ms" -gt "$deadline_abandon_ms" ] || ! [ "$deadline_exceeded_ms" -gt "$deadline_failed_ms" ]; then
+      worker_stop_failed "the shutdown lines were not in the order SIGTERM, abandonment, shutdown failed, exceeded its deadline (Docker's times: +${deadline_abandon_ms}, +${deadline_failed_ms}, +${deadline_exceeded_ms} ms after the SIGTERM line)."
+    fi
+  fi
+}
+
 # stop_worker_gracefully <stop> <N minimum ms> <N limit ms>
 #   [<hold ms> <release container> <release command> <expected release output>]
 # Stops the worker with `compose stop --timeout 10 worker` and checks the
@@ -216,7 +288,7 @@ worker_stop_check() {
   local command_ms window timestamped sigterm_time finished_at sigterm_to_exit_ms="" sigterm_matches complete_matches sigterm_at complete_at n_ms count
   local release_shown="" helper_seen="" helper_probe_done="" helper_file_state="" helper_health="" helper_released_ms="" helper_release_done_ms="" helper_release_output=""
   worker_stop_failed() {
-    echo "::error::Worker graceful stop ${stop}: $1" >&2
+    echo "::error::${worker_stop_label} ${stop}: $1" >&2
     failures="$(( failures + 1 ))"
   }
   # The triggers are opened before the stop (unless the step opened them
@@ -230,7 +302,7 @@ worker_stop_check() {
   started_ms="$(worker_monotonic_ms)"
   state="$(docker inspect --format '{{.State.Running}}' "$worker_container")"
   if [ "$state" != "true" ]; then
-    echo "::error::Worker graceful stop ${stop}: the worker container was not running before the stop (Running=${state})." >&2
+    echo "::error::${worker_stop_label} ${stop}: the worker container was not running before the stop (Running=${state})." >&2
     return 1
   fi
   if [ -n "$hold_ms" ]; then
@@ -254,24 +326,38 @@ worker_stop_check() {
       if [ "$found" = "yes" ]; then
         seen="$(worker_monotonic_ms)"
         worker_trigger_fire heartbeat
-        # The probe must have finished before the release: poll its output.
-        while [ "$(( $(worker_monotonic_ms) - seen ))" -lt "$hold_ms" ]; do
+        if [ "$worker_stop_hold_release" = never ]; then
+          # The job stays held: the probe must finish within <hold ms>.
+          while [ "$(( $(worker_monotonic_ms) - seen ))" -lt "$hold_ms" ]; do
+            if grep -q '^health=' "$RUNNER_TEMP/devmirror-trigger-heartbeat.out" 2> /dev/null; then
+              probe_done="$(worker_monotonic_ms)"
+              break
+            fi
+            sleep 0.01
+          done
+          released=never release_done=never
+        else
+          # The probe must have finished before the release: poll its output.
+          while [ "$(( $(worker_monotonic_ms) - seen ))" -lt "$hold_ms" ]; do
+            if [ "$probe_done" = none ] && grep -q '^health=' "$RUNNER_TEMP/devmirror-trigger-heartbeat.out" 2> /dev/null; then
+              probe_done="$(worker_monotonic_ms)"
+            fi
+            sleep 0.01
+          done
           if [ "$probe_done" = none ] && grep -q '^health=' "$RUNNER_TEMP/devmirror-trigger-heartbeat.out" 2> /dev/null; then
-            probe_done="$(worker_monotonic_ms)"
+            probe_done=late
           fi
-          sleep 0.01
-        done
-        if [ "$probe_done" = none ] && grep -q '^health=' "$RUNNER_TEMP/devmirror-trigger-heartbeat.out" 2> /dev/null; then
-          probe_done=late
+          released="$(worker_monotonic_ms)"
+          worker_trigger_fire release
+          release_output="$(worker_trigger_wait release 10000)" || release_output="<failed: ${release_output}>"
+          release_done="$(worker_monotonic_ms)"
         fi
-        released="$(worker_monotonic_ms)"
-        worker_trigger_fire release
-        release_output="$(worker_trigger_wait release 10000)" || release_output="<failed: ${release_output}>"
-        release_done="$(worker_monotonic_ms)"
       else
         worker_trigger_fire heartbeat skip
-        worker_trigger_fire release skip
-        worker_trigger_wait release 10000 > /dev/null
+        if [ "$worker_stop_hold_release" != never ]; then
+          worker_trigger_fire release skip
+          worker_trigger_wait release 10000 > /dev/null
+        fi
       fi
       probe_output="$(worker_trigger_wait heartbeat 10000)"
       file_state="$(sed -n 's/^file=//p' <<< "$probe_output")"
@@ -294,7 +380,11 @@ worker_stop_check() {
   ) &
   wait_pid=$!
   worker_stop_pids+=("$wait_pid")
-  if ! "${compose[@]}" stop --timeout 10 worker; then
+  if [ "$worker_stop_via" = docker ]; then
+    if ! docker stop "$worker_container" > /dev/null; then
+      worker_stop_failed "the stop command failed."
+    fi
+  elif ! "${compose[@]}" stop --timeout 10 worker; then
     worker_stop_failed "the stop command failed."
   fi
   command_ms="$(( $(worker_monotonic_ms) - started_ms ))"
@@ -309,18 +399,18 @@ worker_stop_check() {
     rm -f -- "$helper_file" "$helper_file.release"
   fi
   if ! [[ "$exit_code" =~ ^[0-9]+$ ]]; then
-    echo "::error::Worker graceful stop ${stop}: docker wait did not report the exit within 30 s." >&2
+    echo "::error::${worker_stop_label} ${stop}: docker wait did not report the exit within 30 s." >&2
     return 1
   fi
 
   # The container has exited, with code 0, from both sources, in time.
-  if [ "$exit_code" != "0" ]; then
-    worker_stop_failed "docker wait reported exit code ${exit_code}, not 0 (137 means Docker killed it)."
+  if [ "$exit_code" != "$worker_stop_expected_exit" ]; then
+    worker_stop_failed "docker wait reported exit code ${exit_code}, not ${worker_stop_expected_exit} (137 means Docker killed it).$([ "$exit_code" = 137 ] && printf '%s' "$worker_stop_kill_advice")"
   fi
   read -r running inspect_exit_code finished_at <<< "$(docker inspect --format '{{.State.Running}} {{.State.ExitCode}} {{.State.FinishedAt}}' "$worker_container")"
   state="${running} ${inspect_exit_code}"
-  if [ "$state" != "false 0" ]; then
-    worker_stop_failed "docker inspect reported Running and ExitCode \"${state}\", not \"false 0\"."
+  if [ "$state" != "false ${worker_stop_expected_exit}" ]; then
+    worker_stop_failed "docker inspect reported Running and ExitCode \"${state}\", not \"false ${worker_stop_expected_exit}\"."
   fi
   if [ "$(( command_ms + worker_monotonic_resolution_ms ))" -ge "$worker_stop_command_limit_ms" ]; then
     worker_stop_failed "the stop command took ${command_ms} ms, not within ${worker_stop_command_limit_ms} ms."
@@ -337,11 +427,15 @@ worker_stop_check() {
     worker_stop_failed "expected exactly one \"${worker_sigterm_line}\" line after the stop began; found ${count}."
   fi
   count="$(grep -c . <<< "$complete_matches" || true)"
-  if [ "$count" != "1" ]; then
+  if [ "$worker_stop_outcome" = deadline ]; then
+    if [ "$count" != "0" ]; then
+      worker_stop_failed "expected no \"DevMirror worker shutdown complete in <N> ms\" line on the deadline path; found ${count}."
+    fi
+  elif [ "$count" != "1" ]; then
     worker_stop_failed "expected exactly one \"DevMirror worker shutdown complete in <N> ms\" line after the stop began; found ${count}."
   fi
   n_ms=""
-  if [ "$(grep -c . <<< "$sigterm_matches" || true)" = "1" ] && [ "$count" = "1" ]; then
+  if [ "$worker_stop_outcome" != deadline ] && [ "$(grep -c . <<< "$sigterm_matches" || true)" = "1" ] && [ "$count" = "1" ]; then
     sigterm_at="${sigterm_matches%%:*}"
     complete_at="${complete_matches%%:*}"
     n_ms="$(sed -E 's/^[0-9]+:DevMirror worker shutdown complete in ([0-9]+) ms$/\1/' <<< "$complete_matches")"
@@ -358,7 +452,10 @@ worker_stop_check() {
     sigterm_time="$(sed -n "${sigterm_matches%%:*}p" <<< "$timestamped" | cut -d ' ' -f 1)"
     if sigterm_to_exit_ms="$(worker_elapsed_ms "$sigterm_time" "$finished_at")"; then
       if [ "$sigterm_to_exit_ms" -ge "$worker_stop_exit_limit_ms" ]; then
-        worker_stop_failed "the worker exited ${sigterm_to_exit_ms} ms after its SIGTERM line (Docker's times: SIGTERM line ${sigterm_time}, FinishedAt ${finished_at}), not within ${worker_stop_exit_limit_ms} ms (tsx force-kills the worker 5 s after SIGTERM)."
+        worker_stop_failed "the worker exited ${sigterm_to_exit_ms} ms after its SIGTERM line (Docker's times: SIGTERM line ${sigterm_time}, FinishedAt ${finished_at}), not within ${worker_stop_exit_limit_ms} ms (${worker_stop_exit_limit_reason})."
+      fi
+      if [ "$worker_stop_exit_min_ms" -gt 0 ] && [ "$sigterm_to_exit_ms" -lt "$worker_stop_exit_min_ms" ]; then
+        worker_stop_failed "the worker exited ${sigterm_to_exit_ms} ms after its SIGTERM line (Docker's times: SIGTERM line ${sigterm_time}, FinishedAt ${finished_at}), expected at least ${worker_stop_exit_min_ms} ms (${worker_stop_exit_min_reason})."
       fi
     else
       worker_stop_failed "could not compute the time from the SIGTERM line (\"${sigterm_time}\") to FinishedAt (\"${finished_at}\"): unreadable, or FinishedAt is earlier."
@@ -370,12 +467,20 @@ worker_stop_check() {
     worker_stop_failed "tsx force-killed the worker (found ${count} \"${worker_force_kill_text}\" line(s)); after a force kill tsx exits 0, so the exit code proves nothing."
   fi
   count="$(grep -cxF -- "$worker_abandon_line" <<< "$window" || true)"
-  if [ "$count" != "0" ]; then
-    worker_stop_failed "the worker abandoned its active job (found ${count} \"the active job did not finish\" line(s))."
+  if [ "$worker_stop_abandon_expected" = "0" ]; then
+    if [ "$count" != "0" ]; then
+      worker_stop_failed "the worker abandoned its active job (found ${count} \"the active job did not finish\" line(s))."
+    fi
+  elif [ "$count" != "$worker_stop_abandon_expected" ]; then
+    worker_stop_failed "expected exactly one \"${worker_abandon_line}\" line after the stop began; found ${count}."
   fi
-  count="$(grep -cE -- '^DevMirror worker shutdown (failed: |exceeded its deadline)' <<< "$window" || true)"
-  if [ "$count" != "0" ]; then
-    worker_stop_failed "the worker logged ${count} \"shutdown failed\" or \"exceeded its deadline\" line(s)."
+  if [ "$worker_stop_outcome" = deadline ]; then
+    worker_stop_deadline_lines
+  else
+    count="$(grep -cE -- '^DevMirror worker shutdown (failed: |exceeded its deadline)' <<< "$window" || true)"
+    if [ "$count" != "0" ]; then
+      worker_stop_failed "the worker logged ${count} \"shutdown failed\" or \"exceeded its deadline\" line(s)."
+    fi
   fi
 
   # The held job: checked while it was still running, then released.
@@ -389,18 +494,31 @@ worker_stop_check() {
       if [ "$helper_health" != "1" ]; then
         worker_stop_failed "the health command exited ${helper_health} during shutdown, expected 1."
       fi
-      if ! [[ "$helper_probe_done" =~ ^[0-9]+$ ]]; then
+      if [ "$worker_stop_hold_release" = never ]; then
+        if ! [[ "$helper_probe_done" =~ ^[0-9]+$ ]]; then
+          worker_stop_failed "the heartbeat probe did not finish within ${hold_ms} ms of the SIGTERM line (${helper_probe_done:-none}), so it did not check the worker while the job was held."
+        fi
+      elif ! [[ "$helper_probe_done" =~ ^[0-9]+$ ]]; then
         worker_stop_failed "the heartbeat probe did not finish before the held job was released (${helper_probe_done:-none}), so it did not check the worker while the job was held."
       fi
-      if [ "$helper_release_output" != "$release_expected" ]; then
+      if [ "$worker_stop_hold_release" != never ] && [ "$helper_release_output" != "$release_expected" ]; then
         release_shown="$(tr '\n' ' ' <<< "$helper_release_output" | sed -E 's/^ +//; s/ +$//' | cut -c1-200)"
         worker_stop_failed "the release of the held job printed ${release_shown:+\"}${release_shown:-<nothing>}${release_shown:+\"}, expected \"${release_expected}\"."
       fi
-      echo "Worker graceful stop ${stop}: SIGTERM line seen $(( helper_seen - started_ms )) ms after the stop began; heartbeat file ${helper_file_state}, health command exit ${helper_health}$([[ "$helper_probe_done" =~ ^[0-9]+$ ]] && echo " ($(( helper_probe_done - helper_seen )) ms after the SIGTERM line was seen)"); release of the held job fired $(( helper_released_ms - helper_seen )) ms and finished $(( helper_release_done_ms - helper_seen )) ms after the SIGTERM line was seen (${hold_ms} ms planned)."
+      if [ "$worker_stop_hold_release" = never ]; then
+        echo "${worker_stop_label} ${stop}: SIGTERM line seen $(( helper_seen - started_ms )) ms after the stop began; heartbeat file ${helper_file_state}, health command exit ${helper_health}$([[ "$helper_probe_done" =~ ^[0-9]+$ ]] && echo " ($(( helper_probe_done - helper_seen )) ms after the SIGTERM line was seen)"); the held job was never released (held to the deadline)."
+      else
+        echo "${worker_stop_label} ${stop}: SIGTERM line seen $(( helper_seen - started_ms )) ms after the stop began; heartbeat file ${helper_file_state}, health command exit ${helper_health}$([[ "$helper_probe_done" =~ ^[0-9]+$ ]] && echo " ($(( helper_probe_done - helper_seen )) ms after the SIGTERM line was seen)"); release of the held job fired $(( helper_released_ms - helper_seen )) ms and finished $(( helper_release_done_ms - helper_seen )) ms after the SIGTERM line was seen (${hold_ms} ms planned)."
+      fi
     fi
   fi
 
-  echo "Worker graceful stop ${stop}: exit code ${exit_code}; SIGTERM line to exit ${sigterm_to_exit_ms:-<unknown>} ms by Docker's times (limit ${worker_stop_exit_limit_ms} ms${sigterm_to_exit_ms:+, margin $(( worker_stop_exit_limit_ms - sigterm_to_exit_ms )) ms}); shutdown complete in ${n_ms:-<none>} ms (range ${n_min} <= N < ${n_limit}${n_ms:+, margins $(( n_ms - n_min )) ms and $(( n_limit - n_ms )) ms}); stop command ${command_ms} ms (limit ${worker_stop_command_limit_ms} ms, margin $(( worker_stop_command_limit_ms - command_ms )) ms)."
+  if [ "$worker_stop_outcome" = deadline ]; then
+    echo "${worker_stop_label} ${stop}: exit code ${exit_code}; SIGTERM line to exit ${sigterm_to_exit_ms:-<unknown>} ms by Docker's times (range ${worker_stop_exit_min_ms} <= t < ${worker_stop_exit_limit_ms}${sigterm_to_exit_ms:+, margins $(( sigterm_to_exit_ms - worker_stop_exit_min_ms )) ms and $(( worker_stop_exit_limit_ms - sigterm_to_exit_ms )) ms}); abandonment +${deadline_abandon_ms:-?} ms, failed +${deadline_failed_ms:-?} ms, deadline +${deadline_exceeded_ms:-?} ms after the SIGTERM line; stop command ${command_ms} ms (limit ${worker_stop_command_limit_ms} ms, margin $(( worker_stop_command_limit_ms - command_ms )) ms)."
+    [ "$failures" = "0" ]
+    return
+  fi
+  echo "${worker_stop_label} ${stop}: exit code ${exit_code}; SIGTERM line to exit ${sigterm_to_exit_ms:-<unknown>} ms by Docker's times (limit ${worker_stop_exit_limit_ms} ms${sigterm_to_exit_ms:+, margin $(( worker_stop_exit_limit_ms - sigterm_to_exit_ms )) ms}); shutdown complete in ${n_ms:-<none>} ms (range ${n_min} <= N < ${n_limit}${n_ms:+, margins $(( n_ms - n_min )) ms and $(( n_limit - n_ms )) ms}); stop command ${command_ms} ms (limit ${worker_stop_command_limit_ms} ms, margin $(( worker_stop_command_limit_ms - command_ms )) ms)."
   [ "$failures" = "0" ]
 }
 
@@ -415,10 +533,10 @@ worker_start_and_wait_healthy() {
     elapsed_ms="$(( $(worker_monotonic_ms) - started_ms ))"
     if [ "$status" = "healthy" ]; then break; fi
     if [ "$elapsed_ms" -ge "$worker_healthy_again_limit_ms" ]; then
-      echo "::error::Worker graceful stop ${stop}: the worker was not healthy within ${worker_healthy_again_limit_ms} ms after it was started again (status ${status:-unknown})." >&2
+      echo "::error::${worker_stop_label} ${stop}: the worker was not healthy within ${worker_healthy_again_limit_ms} ms after it was started again (status ${status:-unknown})." >&2
       return 1
     fi
     sleep 0.5
   done
-  echo "Worker graceful stop ${stop}: healthy again ${elapsed_ms} ms after it was started (limit ${worker_healthy_again_limit_ms} ms, margin $(( worker_healthy_again_limit_ms - elapsed_ms )) ms)."
+  echo "${worker_stop_label} ${stop}: healthy again ${elapsed_ms} ms after it was started (limit ${worker_healthy_again_limit_ms} ms, margin $(( worker_healthy_again_limit_ms - elapsed_ms )) ms)."
 }
