@@ -1804,13 +1804,13 @@ Update after each completed slice.
             worker ACL minimization: the worker line includes commands
             the integration suite never uses (for example +pexpire);
             prune with measured evidence in a separate reviewed change;
-            any future production worker service must set
+            the production worker needs
             `MSGPACKR_NATIVE_ACCELERATION_DISABLED=true` (the prebuilt
             msgpackr native addon is installed in the production image
             too; denying msgpackr-extract's install script does not
-            remove it), with a CI check on the production image that
-            msgpackr's native acceleration is off (Slice C's production
-            worker check covers this).
+            remove it): since C2c the production image sets it, the
+            worker refuses to start without it, and smoke step 19 (R6,
+            R11) checks both on the production image.
     -   [x] 1a.3d Dependency install-script policy (PR #6, merged
         into `main` as `026c8a9`..`cdcaf5b`; CI passed on GitHub Actions
         for branch commit `d2d497c`: run 48012560973 (push) and run
@@ -2006,7 +2006,7 @@ Update after each completed slice.
             `node apps/api/dist/worker.js` on `devmirror-ci_default`, with
             the worker service's hardening, secrets (read-only mounts) and
             environment, plus `MSGPACKR_NATIVE_ACCELERATION_DISABLED=true`
-            (C2c puts it in the image). Proofs: R1 parity with the stopped
+            (passed with `-e` until C2c put it in the image). Proofs: R1 parity with the stopped
             Compose worker over an explicit field list and every environment
             value except `NODE_ENV` (values never printed); R2-R4 the step 13
             hardening checks, with H14 writing into `apps/api/dist`, the only
@@ -2164,6 +2164,68 @@ Update after each completed slice.
         -   C2c: a worker start guard requiring
             `MSGPACKR_NATIVE_ACCELERATION_DISABLED=true`, and that variable
             in the production image.
+        -   C2c (branch `worker-ci-proofs-c2c`), owner decisions: the guard
+            is imported first (option A), its CI proof extends smoke step
+            19 (no new workflow step), and 1a.3f is ticked in a separate
+            documentation pull request. Why: msgpackr (BullMQ's
+            serializer) reads the variable once, when its module is
+            evaluated (`node_modules/msgpackr/node-index.js:10`), and loads
+            its prebuilt native add-on, present in every image, unless the
+            value is "true". The guard: `apps/api/src/config/msgpackr-guard.ts`
+            (a pure function, no imports, no side effects) passes only the
+            exact string `true` (no trimming, no case folding, although
+            msgpackr also accepts `TRUE`); `msgpackr-guard-run.ts` (its only
+            import is the pure guard) runs it on `process.env` and, on a
+            failure, logs one line with `console.error` and exits 1;
+            `apps/api/src/worker.ts` imports it first, because ES modules
+            evaluate imports in order, so it runs before bullmq loads
+            msgpackr (a check in the worker's body would run after every
+            import). The two lines, which never repeat the value:
+            `DevMirror worker could not start:
+            MSGPACKR_NATIVE_ACCELERATION_DISABLED is not set; it must be
+            "true" so that msgpackr's native add-on stays off.` and
+            `DevMirror worker could not start:
+            MSGPACKR_NATIVE_ACCELERATION_DISABLED must be exactly "true" so
+            that msgpackr's native add-on stays off.` The production image
+            sets `ENV MSGPACKR_NATIVE_ACCELERATION_DISABLED=true`
+            (`apps/api/Dockerfile`, `prod` stage); the API never loads
+            msgpackr, so its behaviour is unchanged. Step 19 no longer
+            passes the variable with `-e`, so R1, R5, R6 and steps 19-22
+            prove that the image's value reaches the worker. Tests:
+            `apps/api/tests/msgpackr-guard.test.ts` (16): the pure function
+            (unset, empty, `false`, `1`, `TRUE`, `True`, ` true`, `true `,
+            `yes`, each beside the `true` control; the value never in the
+            message); the static order (the guard run is the worker's first
+            import, its only import is the pure guard, which imports
+            nothing); the worker started through tsx with an explicit
+            environment (no inherited variables, no Redis or database
+            settings, 30 s timeout): unset and `false` exit 1 with exactly
+            one guard line, and `true` reaches the next check, `DevMirror
+            worker could not start: REDIS_URL is required.` Step 19's R11,
+            in one-off containers of the production image (`timeout 30`,
+            `--rm`, no network, the worker's hardening, no secrets): R11a
+            the image's `Config.Env` has exactly one
+            `MSGPACKR_NATIVE_ACCELERATION_DISABLED=true`; R11b unset (`env
+            -u`) and `false` exit 1 with exactly one guard line, beside the
+            image's own value, which reaches the REDIS_URL line; R11c a
+            preload (`module.registerHooks`) prints a marker if anything
+            resolves `msgpackr-extract`: the refused worker with `false`
+            shows none, and the control, `import("bullmq")` with `false`,
+            shows one. Can-fail proofs (scratch copies, 2026-12-11): guard
+            import deleted (subprocess and order tests red; R11b red, the
+            worker reached REDIS_URL; R11c red, marker 1); guard import
+            moved below bullmq (only the order test and R11c red, marker 1:
+            every other test still passed); case-insensitive guard (`TRUE`
+            and `True` red); the value in the message (10 tests red);
+            Dockerfile ENV removed (R11a red, 0 entries; R11b control red,
+            the worker refused with the image's own value); ENV `TRUE`
+            (R11a and the R11b control red); R11b expecting exit 0 or the
+            other line (red against the real image). Local runs
+            (2026-12-11, a fresh Docker data root, so timings are not
+            comparable with earlier ones): steps 01-22 green twice; step 19
+            29.3-31.6 s, the R11 block about 5-6 s; stop 3 N 6622-6627 ms;
+            stop 5 N 8 ms; stop 4 exit 1 at 9013-9018 ms; the dev stop suite
+            32/32 and the production simulation 13/13.
         -   Stalled-job recovery is not a smoke step (it took 33-94 s in the
             spike); the gated integration test covers it. Docker acceptance
             criteria 5, 7 and 13 are ticked in the documentation commit
@@ -2224,6 +2286,10 @@ Update after each completed slice.
         -   Tracked item: `.github/workflows/ci.yml` has no job-level
             `timeout-minutes` (GitHub's default is 360 minutes); to be added
             in a separate tiny change.
+        -   Tracked item: stop 5 once took N 1898 ms (run 48641112114,
+            push c569573) vs 2-3 ms elsewhere; watch rule: if N >= 2500 ms
+            or a failed line appears, bring the log, do not widen the
+            limit.
 -   [ ] 1b. Public GitHub App integration and authenticated public-repo
         access spike
 -   [ ] 1c. Authentication: Google + GitHub sign-in, server-side
