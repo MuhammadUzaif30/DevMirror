@@ -1894,8 +1894,11 @@ Update after each completed slice.
             0.04-0.06 CPU in 2 of 6 loaded runs after the 30 s test bound
             in `migrations.integration.test.ts`); not observed on GitHub
             or on the owner's machine; deliberately not changed there.
-    -   [ ] 1a.3f Worker CI proofs (Slice C, after 1a.3e; the proofs
-        left open by 1a.3c). Split after a local spike (2026-12-08) into
+    -   [x] 1a.3f Worker CI proofs (Slice C, after 1a.3e; the proofs
+        left open by 1a.3c). Completed 2026-12-11: PRs #9 to #15
+        (C1a, C1b, C2a-1, C2a-2a, C2a-2b, C2b, C2c) rebase-merged into
+        `main`; CI passed on GitHub Actions on `main` after the last
+        merge: run 48802825978 at `cfee93c`. Split after a local spike (2026-12-08) into
         five pull requests, each on its own branch from `main`:
         -   C1a (branch `worker-ci-proofs-c1a`): smoke steps 13-16 on the
             running Compose worker. 13: hardening from `docker inspect`
