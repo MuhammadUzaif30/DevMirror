@@ -44,8 +44,10 @@ production_worker_runtime=(
   -e REDIS_URL=redis://redis:6379/0
   -e REDIS_USERNAME=worker
   -e REDIS_PASSWORD_FILE=/run/secrets/redis_worker_password
-  # The production image does not set this yet (C2c); passed explicitly.
-  -e MSGPACKR_NATIVE_ACCELERATION_DISABLED=true
+  # MSGPACKR_NATIVE_ACCELERATION_DISABLED=true is not passed: the production
+  # image sets it (apps/api/Dockerfile, prod stage), and R1, R5, R6 and R11a
+  # prove it reaches the worker. A local run's DEVMIRROR_CI_PRODUCTION_IMAGE
+  # must therefore name an image built from this commit's Dockerfile.
 )
 # docker run stores a health command as CMD-SHELL; compose.yaml stores it as
 # CMD. worker_health_js contains no ", $, ` or \, so it can be double-quoted.
@@ -256,5 +258,97 @@ production_worker_health_control_failures() {
       echo "Production worker health control: the stored health command exited ${status} with ${label}, as expected."
     fi
   done
+  [ "$failures" = 0 ]
+}
+
+# R11 (C2c): the msgpackr start guard on the production image. The worker
+# must refuse to start unless MSGPACKR_NATIVE_ACCELERATION_DISABLED is exactly
+# "true" (apps/api/src/config/msgpackr-guard.ts), the image must set it, and
+# the guard must run before msgpackr is evaluated. Each case is a one-off
+# container of the production image: --rm, no network, the worker's hardening
+# without its restart policy and stop timeout (--rm refuses a restart
+# policy), no secrets or credentials, and `timeout 30`. The name starts with
+# devmirror-ci-prodworker, so the cleanup step removes any leftover.
+production_worker_guard_container=devmirror-ci-prodworker-guard
+production_worker_guard_not_set="DevMirror worker could not start: MSGPACKR_NATIVE_ACCELERATION_DISABLED is not set; it must be \"true\" so that msgpackr's native add-on stays off."
+production_worker_guard_not_exact="DevMirror worker could not start: MSGPACKR_NATIVE_ACCELERATION_DISABLED must be exactly \"true\" so that msgpackr's native add-on stays off."
+# The worker's next check after the guard (worker.ts, loadRedisConfig).
+production_worker_guard_next="DevMirror worker could not start: REDIS_URL is required."
+# R11c: a preload that prints this marker if anything resolves
+# msgpackr-extract, which msgpackr does only while it is evaluated with its
+# native add-on enabled (node_modules/msgpackr/node-index.js).
+production_worker_guard_marker="R11c-marker:msgpackr-extract-resolved"
+production_worker_guard_hook="data:text/javascript,import{registerHooks}from\"node:module\";registerHooks({resolve(s,c,n){if(s===\"msgpackr-extract\")process.stderr.write(\"${production_worker_guard_marker}\\n\");return n(s,c)}});"
+
+# production_worker_guard_run <docker run flags...> -- <command...>: runs one
+# case and prints its combined output; the exit code is the case's.
+production_worker_guard_run() {
+  local flags=() hardening=() skip=0 flag
+  while [ "$1" != "--" ]; do flags+=("$1"); shift; done
+  shift
+  for flag in "${production_worker_hardening[@]}"; do
+    if [ "$skip" = 1 ]; then skip=0; continue; fi
+    case "$flag" in --restart | --stop-timeout) skip=1; continue ;; esac
+    hardening+=("$flag")
+  done
+  timeout 30 docker run --rm --name "$production_worker_guard_container" --network none \
+    "${hardening[@]}" "${flags[@]}" "$production_worker_image" "$@" 2>&1
+}
+
+# production_worker_guard_case <label> <expected exit> <expected line>
+# <expected marker count> <docker run flags...> -- <command...>
+production_worker_guard_case() {
+  local label="$1" expected_status="$2" expected_line="$3" expected_markers="$4" output status=0 lines=1 markers guard_lines=0
+  shift 4
+  output="$(production_worker_guard_run "$@")" || status=$?
+  if [ -n "$expected_line" ]; then
+    lines="$(grep -cxF -- "$expected_line" <<< "$output" || true)"
+  fi
+  markers="$(grep -cxF -- "$production_worker_guard_marker" <<< "$output" || true)"
+  # Cases that must pass the guard must not print either guard line.
+  if [ "$expected_line" != "$production_worker_guard_not_set" ] && [ "$expected_line" != "$production_worker_guard_not_exact" ]; then
+    guard_lines="$(grep -cxF -e "$production_worker_guard_not_set" -e "$production_worker_guard_not_exact" <<< "$output" || true)"
+  fi
+  if [ "$status" != "$expected_status" ] || [ "$lines" != 1 ] || [ "$markers" != "$expected_markers" ] || [ "$guard_lines" != 0 ]; then
+    echo "::error::Production worker guard: ${label}: exit ${status} (expected ${expected_status}), ${lines} expected line(s) (expected 1: \"${expected_line:-none required}\"), ${markers} msgpackr-extract marker(s) (expected ${expected_markers}), ${guard_lines} guard line(s) where none may appear."
+    echo "Output (first 5 lines): $(head -n 5 <<< "$output" | cut -c1-300)"
+    return 1
+  fi
+  echo "Production worker guard: ${label}: exit ${status}${expected_line:+, exactly one \"${expected_line}\" line}, ${markers} msgpackr-extract marker(s), as expected."
+}
+
+# R11a: the image's environment holds exactly one
+# MSGPACKR_NATIVE_ACCELERATION_DISABLED entry, and it is "true".
+production_worker_image_env_failures() {
+  local entries
+  entries="$(docker image inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$production_worker_image" | grep -c '^MSGPACKR_NATIVE_ACCELERATION_DISABLED=' || true)"
+  if [ "$entries" != 1 ] || ! docker image inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$production_worker_image" | grep -qxF 'MSGPACKR_NATIVE_ACCELERATION_DISABLED=true'; then
+    echo "::error::Production worker guard: the image ${production_worker_image} has ${entries} MSGPACKR_NATIVE_ACCELERATION_DISABLED entries in Config.Env, expected exactly one, MSGPACKR_NATIVE_ACCELERATION_DISABLED=true (apps/api/Dockerfile, prod stage)."
+    return 1
+  fi
+  echo "Production worker guard: R11a: the image's Config.Env has exactly one MSGPACKR_NATIVE_ACCELERATION_DISABLED entry, =true."
+}
+
+# R11b and R11c: every case reports; fails if any case failed.
+production_worker_guard_failures() {
+  local failures=0
+  production_worker_image_env_failures || failures=$((failures + 1))
+  # R11b: refusals, unset (env -u, because docker run -e cannot remove an
+  # image ENV) and "false", each with exit 1 and exactly one guard line.
+  production_worker_guard_case "R11b unset" 1 "$production_worker_guard_not_set" 0 \
+    --entrypoint env -- -u MSGPACKR_NATIVE_ACCELERATION_DISABLED node "${production_worker_command[@]:1}" || failures=$((failures + 1))
+  production_worker_guard_case "R11b false" 1 "$production_worker_guard_not_exact" 0 \
+    -e MSGPACKR_NATIVE_ACCELERATION_DISABLED=false -- "${production_worker_command[@]}" || failures=$((failures + 1))
+  # R11b control: the image's own value passes the guard; the worker stops at
+  # its next check (no Redis settings here) and prints no guard line.
+  production_worker_guard_case "R11b control (the image's value)" 1 "$production_worker_guard_next" 0 \
+    -- "${production_worker_command[@]}" || failures=$((failures + 1))
+  # R11c: with "false" and the preload, the refused worker must never have
+  # evaluated msgpackr (no marker); the control imports bullmq itself, the
+  # worker's real path to msgpackr, and must show the marker once.
+  production_worker_guard_case "R11c refused worker, preload, false" 1 "$production_worker_guard_not_exact" 0 \
+    -e MSGPACKR_NATIVE_ACCELERATION_DISABLED=false -- node --import "$production_worker_guard_hook" "${production_worker_command[@]:1}" || failures=$((failures + 1))
+  production_worker_guard_case "R11c control: import bullmq, preload, false" 0 "" 1 \
+    -e MSGPACKR_NATIVE_ACCELERATION_DISABLED=false -- node --import "$production_worker_guard_hook" --input-type=module -e 'await import("bullmq");' || failures=$((failures + 1))
   [ "$failures" = 0 ]
 }

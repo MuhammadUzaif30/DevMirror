@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CI smoke step 19: the production worker (proofs R1-R10). The production
+# CI smoke step 19: the production worker (proofs R1-R11). The production
 # image (devmirror-api:ci, built by the "Build API production image" step
 # just before this one) runs plain `node apps/api/dist/worker.js` with the
 # hardening, secrets and environment of the Compose worker, on the Compose
@@ -169,6 +169,14 @@ else
   fi
 fi
 
+# R11 (C2c): the msgpackr start guard on the production image, in one-off
+# containers with no network (production_worker_guard_failures): R11a the
+# image sets MSGPACKR_NATIVE_ACCELERATION_DISABLED=true, R11b the worker
+# refuses to start without it or with "false" (beside a control that passes),
+# R11c the refused worker never evaluated msgpackr (beside a control that
+# imports bullmq and shows it does).
+check "R11 msgpackr start guard (image value, refusals, ordering)" production_worker_guard_failures
+
 # The worker started once, was never restarted and is still healthy.
 read -r restarts health <<< "$(docker inspect --format '{{.RestartCount}} {{.State.Health.Status}}' "$production_worker_container")"
 started_lines="$(docker logs "$production_worker_container" 2>&1 | grep -c '^DevMirror worker started ' || true)"
@@ -182,4 +190,4 @@ if [ "$failures" != 0 ]; then
   echo "::error::Production worker: ${failures} check(s) failed (see above). The container is left for the diagnostics step." >&2
   exit 1
 fi
-echo "Production worker: all checks passed (R1-R10)."
+echo "Production worker: all checks passed (R1-R11)."

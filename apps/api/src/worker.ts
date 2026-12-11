@@ -1,6 +1,13 @@
 // DevMirror background worker: consumes the analysis and cleanup BullMQ
 // queues. It never runs migrations (they are a one-off command run through
 // the api service) and never executes code from analyzed repositories.
+//
+// This import must stay first: it refuses to start unless
+// MSGPACKR_NATIVE_ACCELERATION_DISABLED is "true", and ES modules evaluate
+// imports in order, so it runs before bullmq loads msgpackr (which reads the
+// variable once, when it is evaluated). tests/msgpackr-guard.test.ts checks
+// the order; CI smoke step 19 (R11c) proves it on the production image.
+import "./config/msgpackr-guard-run.js";
 import { Worker } from "bullmq";
 import { Redis } from "ioredis";
 import { loadRedisConfig } from "./config/redis.js";
