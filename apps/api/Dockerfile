@@ -52,6 +52,10 @@ COPY --from=build --chown=node:node /workspace/apps/api/dist apps/api/dist
 # next to itself, so the SQL migrations must sit at dist/db/migrations.
 COPY --from=build --chown=node:node /workspace/apps/api/src/db/migrations apps/api/dist/db/migrations
 ENV NODE_ENV=production
+# The worker refuses to start without this (apps/api/src/config/msgpackr-guard.ts):
+# msgpackr, a BullMQ dependency, must never load its prebuilt native add-on,
+# which this image still contains. The API never loads msgpackr.
+ENV MSGPACKR_NATIVE_ACCELERATION_DISABLED=true
 USER node
 EXPOSE 4000
 CMD ["node", "apps/api/dist/server.js"]
