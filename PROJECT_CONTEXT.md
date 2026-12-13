@@ -1,10 +1,10 @@
 # DevMirror — Project Context and System Design
 
-- **Status:** Implementation is in progress. Phase 1a.1 (project
-  scaffolding), Phase 1a.2a (PostgreSQL service and API readiness) and
-  Phase 1a.2b (database migrations) and Phase 1a.2c (Redis service and
-  API connection) are complete; the remaining Phase 1a foundation work
-  (BullMQ and the worker) is pending. Phase 1a as a whole is not complete. (Update this line and Section 21 as slices are
+- **Status:** Implementation is in progress. Phase 1a (foundation:
+  scaffolding, PostgreSQL, migrations, Redis, BullMQ and the worker, CI
+  and every Docker acceptance criterion) is complete (2026-12-13).
+  Phase 1b (public GitHub App integration and authenticated public-repo
+  access) is next. (Update this line and Section 21 as slices are
   completed.)
 - **Document precedence:** This file is the source of truth for product
   scope and architecture. `AGENTS.md` holds the working rules. If the two
@@ -85,10 +85,10 @@ Do not build six independent analyzers.
     disclosure and user consent.
 -   Do not assume zero operating cost. Present AWS service options and
     estimated costs and obtain owner approval before provisioning.
--   Phase 1a.1 project scaffolding, Phase 1a.2a PostgreSQL service and
-    API readiness, Phase 1a.2b database migrations, and Phase 1a.2c
-    Redis are complete. BullMQ and the worker are pending. Do not silently change product decisions
-    or begin large implementation without approval.
+-   Phase 1a (foundation) is complete; Phase 1b (public GitHub App
+    integration and authenticated public-repo access) is next. Do not
+    silently change product decisions or begin large implementation
+    without approval.
 
 ## 4. Technical architecture
 
@@ -355,8 +355,9 @@ here ticks Phase 1a):
   because its entrypoint starts as root and drops to uid 999 itself, the
   init process stays root; it is reported in the step's output, not
   counted.
-- 10: no automated proof; the README's stop/reset passages await the
-  owner's review. Not ticked.
+- 10 (ticked 2026-12-13): README:86, 125, 151 and 246 each state the
+  data-loss effect of `down --volumes`, reviewed and accepted by the
+  independent reviewer on 2026-12-13.
 - 11: `02-migrations.sh:9-15`: on the fresh database `migrate:check` fails,
   then the documented one-off commands (README: `node
   scripts/dev-compose.mjs run --rm api npm run migrate`, `migrate:status`,
@@ -1392,8 +1393,13 @@ planning response; do not change them silently.
 Update after each completed slice.
 
 -   [ ] Phase 0: validation with potential users
--   [ ] 1a. Foundation: monorepo, TypeScript, Docker Compose, PostgreSQL,
-        Redis, health-checked API, basic CI
+-   [x] 1a. Foundation: monorepo, TypeScript, Docker Compose, PostgreSQL,
+        Redis, health-checked API, basic CI. Completed 2026-12-13: every
+        sub-item below is done and all 13 Docker acceptance criteria have
+        a recorded proof (Section 4A). The last pull requests, #17
+        (heartbeat-probe wait) and #18 (criteria 2 and 9), were
+        rebase-merged into `main`; CI passed on GitHub Actions on `main`
+        after the last merge: run 49128866940 at `45804f2`.
     -   [x] 1a.1 Project scaffolding: npm workspaces, React + Vite, Express health API, shared types, quality tooling, and frontend/API development containers.
     -   [x] 1a.2a PostgreSQL service and API readiness (completed
         2026-12-06; owner-accepted after a successful first local run).
@@ -1935,7 +1941,7 @@ Update after each completed slice.
         (C1a, C1b, C2a-1, C2a-2a, C2a-2b, C2b, C2c) rebase-merged into
         `main`; CI passed on GitHub Actions on `main` after the last
         merge: run 48802825978 at `cfee93c`. Split after a local spike (2026-12-08) into
-        five pull requests, each on its own branch from `main`:
+        seven pull requests (C1a to C2c), each on its own branch from `main`:
         -   C1a (branch `worker-ci-proofs-c1a`): smoke steps 13-16 on the
             running Compose worker. 13: hardening from `docker inspect`
             (read-only root, `/tmp` tmpfs options compared as a set,
