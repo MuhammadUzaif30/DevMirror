@@ -540,6 +540,29 @@ Ubuntu (WSL):
 node scripts/dev-compose.mjs exec -T -e DEVMIRROR_RUN_WORKER_INTEGRATION=1 -e XDG_DATA_HOME=/tmp/vitest-data worker node_modules/.bin/vitest run --configLoader runner apps/api/tests/worker.integration.test.ts
 ```
 
+## GitHub App (optional)
+
+DevMirror reads GitHub only through a GitHub App (read-only Contents and Metadata, webhooks off), never with a personal token and never without authentication. GitHub is optional: with nothing configured the stack starts as usual and the API logs `DevMirror API: GitHub App not configured; GitHub features are disabled.` Phase 1b has the client code only; nothing in the API uses it yet.
+
+To connect your own development App, you need three things from GitHub: the **App ID** (the App's settings page), the **installation ID** (the number at the end of the installation's settings URL, `.../installations/<ID>`), and a **private key** file (`.pem`, generated on the App's settings page). Store the key outside the repository, readable only by you (mode 600 works because the api container runs as uid 1000, the default WSL user; check with `id -u`), and never paste it anywhere:
+
+```sh
+mkdir -p "$HOME/.config/devmirror"
+mv ~/Downloads/<your-app>.*.private-key.pem "$HOME/.config/devmirror/github_app_private_key.pem"
+chmod 600 "$HOME/.config/devmirror/github_app_private_key.pem"
+```
+
+Then export all three in the same Ubuntu (WSL) shell before using the Compose wrapper:
+
+```sh
+export DEVMIRROR_GITHUB_APP_PRIVATE_KEY_FILE="$HOME/.config/devmirror/github_app_private_key.pem"
+export GITHUB_APP_ID="<App ID>"
+export GITHUB_APP_INSTALLATION_ID="<installation ID>"
+node scripts/dev-compose.mjs up --build --detach --wait
+```
+
+When `DEVMIRROR_GITHUB_APP_PRIVATE_KEY_FILE` is exported, `scripts/dev-compose.mjs` checks it like the password files (absolute path, a regular file outside the repository, also through symlinks, no hard links, at most 16 KiB; the key itself is never opened) and then adds `compose.github.yaml`, which mounts the key into the **api** service only, at `/run/secrets/github_app_private_key`. Exporting only some of the three settings, or a non-numeric ID, stops the wrapper with a message naming what is wrong; so does the API, which also refuses a key that is not an unencrypted RSA private key of at least 2048 bits. Unset all three to run without GitHub again. Running the API directly in WSL instead, export `GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID` and `GITHUB_APP_PRIVATE_KEY_FILE` (the key's absolute path).
+
 ## API health endpoints
 
 - `/api/v1/health` is liveness: it confirms that the API process can answer requests.

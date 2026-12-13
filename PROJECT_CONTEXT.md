@@ -2394,6 +2394,55 @@ Update after each completed slice.
             later.
 -   [ ] 1b. Public GitHub App integration and authenticated public-repo
         access spike
+    -   PR 1 of 2 (branch `github-app-client`): the GitHub App client
+        (slices 1b.1 and 1b.2), not used by any route or job yet.
+        -   Decisions (owner, 2026-12-13): one development GitHub App on
+            the owner's account, webhooks off, read-only Contents and
+            Metadata; no Octokit (Node `crypto` and `fetch`, zero new
+            dependencies); the private key is mounted into the api
+            service only (the worker gets it in Phase 2); PR 2 is a CLI.
+        -   Compose design: GitHub is optional, so the default stack and
+            CI (no GitHub credentials) run unchanged. The key secret lives
+            in `compose.github.yaml`, which Compose never loads by itself;
+            `scripts/dev-compose.mjs` adds it (both files named with
+            `--file`) only when `DEVMIRROR_GITHUB_APP_PRIVATE_KEY_FILE`,
+            `GITHUB_APP_ID` and `GITHUB_APP_INSTALLATION_ID` are all
+            exported. It refuses a partial set, non-numeric IDs, and a key
+            file that fails the password files' metadata rules (absolute,
+            regular file, outside the workspace also through symlinks, no
+            hard links) or is empty or over 16 KiB. The key is mounted at
+            `/run/secrets/github_app_private_key` in api only. A required
+            `${...:?}` secret in `compose.yaml` was rejected: it would break
+            `docker compose up` for everyone without a key, CI included.
+        -   API: `loadGitHubAppConfig` (none of the three settings: "not
+            configured", one startup line, no effect on `/health` or
+            `/ready`; some: startup refusal naming the missing ones;
+            non-numeric IDs refused). The key is parsed once at startup
+            into a `KeyObject` and must be an unencrypted RSA key of at
+            least 2048 bits; messages never contain the path or the key.
+        -   Client (`apps/api/src/github/`): RS256 app JWT (iat now - 60 s,
+            exp now + 9 min, iss App ID); installation tokens requested
+            for and accepted only with exactly `contents:read` and
+            `metadata:read`, kept in memory only until 5 minutes before
+            their stated expiry, one shared in-flight mint, never logged;
+            fixed origin `https://api.github.com`; `redirect: "manual"`
+            and every redirect refused; 10 s headers and 30 s total
+            timeouts; a 1 MiB response cap enforced while reading; strict
+            owner and repository regexes ("." and ".." refused) and URL
+            encoding; pinned `Accept`, `X-GitHub-Api-Version: 2022-11-28`
+            and `User-Agent: DevMirror-API`; rate-limit headers returned;
+            `Retry-After` or `x-ratelimit-reset` honoured with one retry
+            only when the wait is at most 30 s, otherwise a typed
+            `RATE_LIMITED` error; every error and log line redacted.
+        -   Tests: no network and no GitHub credentials (injected fetch and
+            a 127.0.0.1 server; throwaway keys); smoke step 07 also checks
+            that no container has the key and that the API logged "not
+            configured" (no new workflow step; still 49 steps and 53
+            entries).
+        -   Not done yet: the CLI and the integration spike against the
+            real App (PR 2); the archive download and its redirect
+            handling (Phase 2 spike); the ADR for the GitHub client; the
+            worker's access to the key (Phase 2).
 -   [ ] 1c. Authentication: Google + GitHub sign-in, server-side
         sessions, and backend allowlist
 -   [ ] 2. Public repository scanner, archive safety, and filtering
