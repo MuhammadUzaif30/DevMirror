@@ -326,6 +326,42 @@ Before calling the Docker foundation complete, verify:
 13. The worker runs with the hardening settings above (read-only
     filesystem, capped tmpfs, dropped capabilities, resource limits).
 
+Proofs recorded so far (CI smoke steps in `scripts/ci/smoke/`; nothing
+here ticks Phase 1a):
+
+- 1: `01-start.sh:7` builds the Compose images from the CI checkout with
+  the documented `node scripts/dev-compose.mjs up --build` (README).
+  The production image builds (`.github/workflows/ci.yml`) are not in the
+  README and are not part of this criterion.
+- 2: `01-start.sh:15-23`: the running services, sorted and compared whole,
+  must be exactly `api frontend postgres redis worker`.
+- 3: `08-postgres-outage.sh:11-14` and `09-redis-outage.sh:15-16`:
+  `/ready` answers 503 while PostgreSQL or Redis is down (and `/health`
+  stays 200).
+- 4: `01-start.sh:13`: `/ready` reports both dependencies ok, through the
+  service names in `compose.yaml` (`postgres:5432`, `redis:6379`); step 03
+  runs the integration tests against them.
+- 5, 7, 13: recorded in 1a.3f (C1a): steps 03 and 15; step 13 and its
+  negative control.
+- 6: `08-postgres-outage.sh:7,18-19`: a marker row survives
+  `--force-recreate` of postgres (and the migration history, `:22`).
+- 8, 12: recorded in 1a.2d.
+- 9: `01-start.sh:25-79`: in each of the five containers the main process
+  (the only child of Docker's init) has real, effective and saved uid all
+  non-zero, and no other process the init started runs as root, read from
+  the running processes (`docker top`), not from the image's `USER`.
+  "Where supported": Docker's init itself (`init: true`) runs as the
+  container's configured user, so in `postgres`, which sets no `user:`
+  because its entrypoint starts as root and drops to uid 999 itself, the
+  init process stays root; it is reported in the step's output, not
+  counted.
+- 10: no automated proof; the README's stop/reset passages await the
+  owner's review. Not ticked.
+- 11: `02-migrations.sh:9-15`: on the fresh database `migrate:check` fails,
+  then the documented one-off commands (README: `node
+  scripts/dev-compose.mjs run --rm api npm run migrate`, `migrate:status`,
+  `migrate:check`) pass.
+
 ## 4B. Monorepo layout
 
 This is the starting layout. Review it in the planning task and propose
