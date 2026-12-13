@@ -1,4 +1,5 @@
 import { createApp } from "./app.js";
+import { describeGitHubAppConfig, loadGitHubAppConfig } from "./config/github.js";
 import { createDatabasePool } from "./db/pool.js";
 import { createPostgresProbe } from "./db/readiness.js";
 import { closeRedisClient, createRedisClient } from "./redis/client.js";
@@ -10,6 +11,12 @@ const port = Number(process.env.API_PORT ?? "4000");
 if (!Number.isInteger(port) || port < 1 || port > 65_535) {
   throw new Error("API_PORT must be an integer from 1 to 65535.");
 }
+
+// GitHub is optional: not configured, the API starts and /health and /ready
+// are unaffected. A partial or invalid configuration stops the startup here.
+// The key is parsed now, so a bad key file fails at startup, not on first use.
+const gitHubApp = loadGitHubAppConfig();
+console.info(describeGitHubAppConfig(gitHubApp));
 
 const pool = createDatabasePool();
 // Connects in the background: the API starts even while Redis is down and

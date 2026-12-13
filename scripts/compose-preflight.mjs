@@ -42,6 +42,29 @@ const SECRET_FILES = {
   },
 };
 
+/**
+ * The optional GitHub App private key. Unlike the files above it is not
+ * required: the wrapper checks it, and adds compose.github.yaml, only when
+ * DEVMIRROR_GITHUB_APP_PRIVATE_KEY_FILE is exported.
+ */
+const GITHUB_APP_PRIVATE_KEY = {
+  variable: "DEVMIRROR_GITHUB_APP_PRIVATE_KEY_FILE",
+  label: "GitHub App private key",
+  fileName: "github_app_private_key.pem",
+};
+/** The settings that must be exported together to enable the GitHub App. */
+export const GITHUB_APP_COMPOSE_VARIABLES = [
+  GITHUB_APP_PRIVATE_KEY.variable,
+  "GITHUB_APP_ID",
+  "GITHUB_APP_INSTALLATION_ID",
+];
+/** The Compose file that wires the GitHub App into the api service. */
+export const GITHUB_APP_COMPOSE_FILE = "compose.github.yaml";
+// The API refuses larger key files (apps/api/src/config/secret-file.ts).
+const GITHUB_APP_PRIVATE_KEY_MAX_BYTES = 16_384;
+// Same rule as the API (apps/api/src/config/github.ts).
+const NUMERIC_ID = /^[1-9][0-9]{0,14}$/;
+
 /** Every secret-file variable the wrapper requires, in a fixed order. */
 export const SECRET_FILE_VARIABLES = Object.values(SECRET_FILES).map((secret) => secret.variable);
 
@@ -147,6 +170,74 @@ export function validateRedisWorkerPasswordFile(workspacePath, configuredPath) {
 }
 
 /**
+ * Decides whether the optional GitHub App wiring is used. None of
+ * DEVMIRROR_GITHUB_APP_PRIVATE_KEY_FILE, GITHUB_APP_ID and
+ * GITHUB_APP_INSTALLATION_ID exported: not configured, and the stack starts
+ * exactly as without this feature. Some but not all exported: refused. All
+ * three: the IDs must be numeric and the key file passes the same metadata
+ * checks as the password files (absolute, existing regular file, outside the
+ * workspace even through symlinks, no hard links) plus a size limit. The key
+ * is never opened here.
+ *
+ * Returns undefined when not configured, else the canonical key path.
+ */
+export function resolveGitHubAppKeyFile(environment, workspacePath) {
+  const values = GITHUB_APP_COMPOSE_VARIABLES.map((name) =>
+    typeof environment[name] === "string" ? environment[name].trim() : "",
+  );
+  const missing = GITHUB_APP_COMPOSE_VARIABLES.filter((_name, index) => values[index] === "");
+
+  if (missing.length === GITHUB_APP_COMPOSE_VARIABLES.length) {
+    let dotEnv;
+
+    try {
+      dotEnv = readFileSync(join(workspacePath, ".env"), "utf8");
+    } catch {
+      return undefined;
+    }
+
+    for (const line of dotEnv.split(/\r?\n/)) {
+      const assignment = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$/.exec(line);
+
+      if (
+        assignment &&
+        assignment[1] === GITHUB_APP_PRIVATE_KEY.variable &&
+        unquote(assignment[2]) !== ""
+      ) {
+        throw new Error(
+          `${GITHUB_APP_PRIVATE_KEY.variable} is set in .env, but this wrapper checks only exported shell variables. Export it, GITHUB_APP_ID and GITHUB_APP_INSTALLATION_ID in your shell, or remove it from .env to run without GitHub.`,
+        );
+      }
+    }
+
+    return undefined;
+  }
+
+  if (missing.length > 0) {
+    throw new Error(
+      `The GitHub App configuration is incomplete: export ${GITHUB_APP_COMPOSE_VARIABLES.join(", ")} together, or none of them to run without GitHub (missing: ${missing.join(", ")}).`,
+    );
+  }
+
+  for (const [index, name] of GITHUB_APP_COMPOSE_VARIABLES.entries()) {
+    if (index > 0 && !NUMERIC_ID.test(values[index])) {
+      throw new Error(`${name} must be a positive whole number (digits only).`);
+    }
+  }
+
+  const keyPath = validateSecretFile(workspacePath, values[0], GITHUB_APP_PRIVATE_KEY);
+  const { size } = statSync(keyPath);
+
+  if (size === 0 || size > GITHUB_APP_PRIVATE_KEY_MAX_BYTES) {
+    throw new Error(
+      `The ${GITHUB_APP_PRIVATE_KEY.label} file must be non-empty and at most ${GITHUB_APP_PRIVATE_KEY_MAX_BYTES} bytes.`,
+    );
+  }
+
+  return keyPath;
+}
+
+/**
  * Every secret must use its own file, so one leaked or rotated password never
  * affects another service or user. Takes a map from variable name to path and
  * compares every pair by canonical path and by file identity (device and
@@ -224,6 +315,7 @@ const REQUIRED_IGNORE_PATTERNS = {
     "redis_api_password",
     "redis_ops_password",
     "redis_worker_password",
+    "*.pem",
   ],
   ".dockerignore": [
     ".env",
@@ -239,6 +331,8 @@ const REQUIRED_IGNORE_PATTERNS = {
     "**/redis_ops_password",
     "redis_worker_password",
     "**/redis_worker_password",
+    "*.pem",
+    "**/*.pem",
   ],
 };
 

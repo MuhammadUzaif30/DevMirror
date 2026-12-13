@@ -1,7 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { dirname, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  GITHUB_APP_COMPOSE_FILE,
   SECRET_FILE_VARIABLES,
   assertDistinctSecretFiles,
   assertNoComposeFileOverrides,
@@ -9,6 +10,7 @@ import {
   assertSafeComposeArguments,
   assertSecretPatternsIgnored,
   describeMissingSecretVariable,
+  resolveGitHubAppKeyFile,
   validatePostgresPasswordFile,
   validateRedisApiPasswordFile,
   validateRedisOpsPasswordFile,
@@ -58,9 +60,25 @@ if (args.length === 0) {
         process.env.DEVMIRROR_REDIS_WORKER_PASSWORD_FILE,
       ),
     };
+    // Optional: the GitHub App key, only when its settings are exported. Then
+    // the wrapper itself names both Compose files; otherwise Compose loads
+    // compose.yaml exactly as before.
+    const gitHubAppKeyFile = resolveGitHubAppKeyFile(process.env, projectRoot);
+    const composeFiles = [];
+
+    if (gitHubAppKeyFile !== undefined) {
+      secretFiles.DEVMIRROR_GITHUB_APP_PRIVATE_KEY_FILE = gitHubAppKeyFile;
+      composeFiles.push(
+        "--file",
+        join(projectRoot, "compose.yaml"),
+        "--file",
+        join(projectRoot, GITHUB_APP_COMPOSE_FILE),
+      );
+    }
+
     assertDistinctSecretFiles(secretFiles);
 
-    const result = spawnSync("docker", ["compose", ...args], {
+    const result = spawnSync("docker", ["compose", ...composeFiles, ...args], {
       cwd: projectRoot,
       env: { ...process.env, ...secretFiles },
       stdio: "inherit",

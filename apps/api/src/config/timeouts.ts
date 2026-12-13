@@ -33,3 +33,13 @@ export const REDIS_QUIT_TIMEOUT_MS = 2_000;
 // reports failure and the process ends at SHUTDOWN_HARD_DEADLINE_MS (9 s) with
 // exit code 1, under the 10 s stop_grace_period.
 export const WORKER_CLOSE_GRACE_MS = 5_000;
+
+// GitHub REST API client (apps/api/src/github). The headers timeout covers
+// connecting (DNS, TCP, TLS) and waiting for the response headers; the total
+// timeout also covers reading the body. A rate-limited response is retried
+// once, and only if GitHub asks for a wait of at most
+// GITHUB_RATE_LIMIT_MAX_WAIT_MS; a longer wait fails at once with a
+// rate-limit error.
+export const GITHUB_HEADERS_TIMEOUT_MS = 10_000;
+export const GITHUB_TOTAL_TIMEOUT_MS = 30_000;
+export const GITHUB_RATE_LIMIT_MAX_WAIT_MS = 30_000;

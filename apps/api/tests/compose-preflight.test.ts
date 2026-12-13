@@ -471,7 +471,7 @@ describe("assertSecretPatternsIgnored", () => {
   it("rejects a workspace without a .dockerignore", () => {
     writeFileSync(
       join(workspacePath, ".gitignore"),
-      ".env\npostgres_password\nredis_password\nredis_api_password\nredis_ops_password\nredis_worker_password\n",
+      ".env\npostgres_password\nredis_password\nredis_api_password\nredis_ops_password\nredis_worker_password\n*.pem\n",
     );
 
     expect(() => assertSecretPatternsIgnored(workspacePath)).toThrow(".dockerignore must exist");
@@ -489,6 +489,8 @@ describe("assertSecretPatternsIgnored", () => {
     "**/redis_ops_password",
     "redis_worker_password",
     "**/redis_worker_password",
+    "*.pem",
+    "**/*.pem",
   ])(
     "rejects a .dockerignore that does not exclude secret files (%s missing)",
     (missingPattern) => {
@@ -506,12 +508,14 @@ describe("assertSecretPatternsIgnored", () => {
         "**/redis_ops_password",
         "redis_worker_password",
         "**/redis_worker_password",
+        "*.pem",
+        "**/*.pem",
       ]
         .filter((pattern) => pattern !== missingPattern)
         .join("\n");
       writeFileSync(
         join(workspacePath, ".gitignore"),
-        ".env\npostgres_password\nredis_password\nredis_api_password\nredis_ops_password\nredis_worker_password\n",
+        ".env\npostgres_password\nredis_password\nredis_api_password\nredis_ops_password\nredis_worker_password\n*.pem\n",
       );
       writeFileSync(join(workspacePath, ".dockerignore"), dockerIgnore + "\n");
 
@@ -521,32 +525,36 @@ describe("assertSecretPatternsIgnored", () => {
     },
   );
 
-  it.each(["redis_password", "redis_api_password", "redis_ops_password", "redis_worker_password"])(
-    "rejects a .gitignore that does not ignore %s",
-    (missingPattern) => {
-      const gitIgnore = [
-        ".env",
-        "postgres_password",
-        "redis_password",
-        "redis_api_password",
-        "redis_ops_password",
-        "redis_worker_password",
-      ]
-        .filter((pattern) => pattern !== missingPattern)
-        .join("\n");
-      writeFileSync(join(workspacePath, ".gitignore"), gitIgnore + "\n");
-      writeFileSync(join(workspacePath, ".dockerignore"), "");
+  it.each([
+    "redis_password",
+    "redis_api_password",
+    "redis_ops_password",
+    "redis_worker_password",
+    "*.pem",
+  ])("rejects a .gitignore that does not ignore %s", (missingPattern) => {
+    const gitIgnore = [
+      ".env",
+      "postgres_password",
+      "redis_password",
+      "redis_api_password",
+      "redis_ops_password",
+      "redis_worker_password",
+      "*.pem",
+    ]
+      .filter((pattern) => pattern !== missingPattern)
+      .join("\n");
+    writeFileSync(join(workspacePath, ".gitignore"), gitIgnore + "\n");
+    writeFileSync(join(workspacePath, ".dockerignore"), "");
 
-      expect(() => assertSecretPatternsIgnored(workspacePath)).toThrow(
-        `.gitignore must contain the line "${missingPattern}"`,
-      );
-    },
-  );
+    expect(() => assertSecretPatternsIgnored(workspacePath)).toThrow(
+      `.gitignore must contain the line "${missingPattern}"`,
+    );
+  });
 
   it("requires the nested forms even when the root-only patterns are present", () => {
     writeFileSync(
       join(workspacePath, ".gitignore"),
-      ".env\npostgres_password\nredis_password\nredis_api_password\nredis_ops_password\nredis_worker_password\n",
+      ".env\npostgres_password\nredis_password\nredis_api_password\nredis_ops_password\nredis_worker_password\n*.pem\n",
     );
     writeFileSync(join(workspacePath, ".dockerignore"), ".env\n.env.*\npostgres_password\n");
 
