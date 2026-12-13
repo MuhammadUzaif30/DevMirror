@@ -19,6 +19,8 @@ fi
 
 # With no job running, the worker closes everything at once: N below 2000 ms
 # and the exit less than 5000 ms after the SIGTERM line (10 local runs: N
-# 10-15 ms, SIGTERM line to exit 39-66 ms by Docker's times).
+# 10-15 ms, SIGTERM line to exit 39-66 ms by Docker's times). The numbers
+# are defined once, in tests/ci/worker-graceful-stop.test.sh
+# (dev_stop_numbers_1), which checks this call.
 stop_worker_gracefully 1 0 2000
 worker_start_and_wait_healthy 1

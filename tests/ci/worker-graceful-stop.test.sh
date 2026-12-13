@@ -16,7 +16,7 @@
 #   bash tests/ci/worker-graceful-stop.test.sh <production image> production
 #   (CI: devmirror-api:ci). The production suite first checks that the
 #   production image's compiled files still contain every text the imitation
-#   logs, then runs 13 stops: plain node under --init with StopTimeout 10, as
+#   logs, then runs 17 stops: plain node under --init with StopTimeout 10, as
 #   the production worker, stopped with plain `docker stop`. Needs Docker.
 # It creates one container at a time, named devmirror-workerstop-sim-<pid>,
 # and a temporary directory, and removes both. It touches no other
@@ -65,7 +65,10 @@ compose=(sim_compose)
 
 # The imitation worker. It writes the heartbeat file every second while it
 # runs; its behaviour on SIGTERM is read from /tmp/mode, which persists
-# across stop and start of the same container.
+# across stop and start of the same container. On SIGTERM it stops writing
+# and removes the file at once, or <ms> later if /tmp/heartbeat-removal
+# holds <ms> (as the real worker does after an in-flight check); in mode
+# heartbeat-kept it keeps writing and never removes it.
 cat > "$sim_dir/worker.cjs" << 'SIM'
 const fs = require("node:fs");
 const mode = () => { try { return fs.readFileSync("/tmp/mode", "utf8").trim(); } catch { return "normal"; } };
@@ -77,6 +80,8 @@ const beat = () => { if (beating) fs.writeFileSync(heartbeatFile, String(Date.no
 beat();
 setInterval(beat, 1000);
 const stopBeating = () => { beating = false; fs.rmSync(heartbeatFile, { force: true }); };
+const removalDelay = () => { try { return Number(fs.readFileSync("/tmp/heartbeat-removal", "utf8").trim()); } catch { return 0; } };
+const stopBeatingAfterDelay = () => { const delay = removalDelay(); beating = false; if (delay > 0) setTimeout(stopBeating, delay); else stopBeating(); };
 const elapsed = (started) => Number((process.hrtime.bigint() - started) / 1000000n);
 const complete = (started) => "DevMirror worker shutdown complete in " + elapsed(started) + " ms";
 const sigterm = "DevMirror worker received SIGTERM; shutting down.";
@@ -85,7 +90,7 @@ process.on("SIGTERM", () => {
   const m = mode();
   if (m === "complete-first") { stopBeating(); log("DevMirror worker shutdown complete in 4 ms"); log(sigterm); process.exit(0); }
   log(sigterm);
-  if (m !== "heartbeat-kept") stopBeating();
+  if (m !== "heartbeat-kept") stopBeatingAfterDelay();
   if (m === "normal") setTimeout(() => { log(complete(started)); process.exit(0); }, 30);
   else if (m.startsWith("logged:")) { log("DevMirror worker shutdown complete in " + m.slice(7) + " ms"); process.exit(0); }
   else if (m === "no-complete") process.exit(0);
@@ -157,9 +162,24 @@ restart_worker() {
   command docker start "$worker_container" > /dev/null
   wait_running "$1"
 }
+# set_mode <mode> [<heartbeat removal delay ms>]
 set_mode() {
-  command docker exec "$worker_container" sh -c "rm -f /tmp/released; printf '%s\n' '$1' > /tmp/mode"
+  command docker exec "$worker_container" sh -c "rm -f /tmp/released /tmp/heartbeat-removal; printf '%s\n' '$1' > /tmp/mode; if [ -n '${2:-}' ]; then printf '%s\n' '${2:-}' > /tmp/heartbeat-removal; fi"
 }
+
+# set_mode_spec <mode>[+<heartbeat removal delay ms>]
+set_mode_spec() {
+  if [[ "$1" == *+* ]]; then set_mode "${1%%+*}" "${1#*+}"; else set_mode "$1"; fi
+}
+# message_matches <expected> <output>: the expected text appears in the
+# output; "re:<ERE>" matches an extended regular expression instead (for
+# messages that contain a measured time).
+message_matches() {
+  if [[ "$1" == re:* ]]; then grep -qE -- "${1#re:}" <<< "$2"; else grep -qF -- "$1" <<< "$2"; fi
+}
+# The heartbeat-file failure messages (worker-graceful-stop.sh), with the
+# measured wait as any number.
+heartbeat_present_message="re:the heartbeat file /tmp/devmirror-worker/heartbeat was present [0-9]+ ms after the heartbeat probe started \\(the probe waits up to ${worker_heartbeat_removal_bound_ms} ms: HEARTBEAT_PING_TIMEOUT_MS 2000 ms \\+ a stated 250 ms allowance\\); it must be removed when shutdown starts\\."
 
 # The release for the held cases: the imitation finishes its "job".
 sim_release="touch /tmp/released && echo released"
@@ -237,7 +257,7 @@ if [ "$suite" = production ]; then
     local description="$1" profile="$2" mode="$3" expected="$4" expected_message="$5" output status got verdict
     shift 5
     start_production_worker
-    set_mode "$mode"
+    set_mode_spec "$mode"
     set +e
     output="$(
       set -euo pipefail
@@ -253,7 +273,7 @@ if [ "$suite" = production ]; then
       verdict=UNEXPECTED
     elif [ "$expected" = fail ] && [ -z "$expected_message" ]; then
       verdict="UNEXPECTED (no expected message given)"
-    elif [ -n "$expected_message" ] && ! grep -qF -- "$expected_message" <<< "$output"; then
+    elif [ -n "$expected_message" ] && ! message_matches "$expected_message" "$output"; then
       verdict="UNEXPECTED (wrong reason)"
     fi
     if [ "$verdict" = "OK" ]; then passed=$((passed + 1)); else failed=$((failed + 1)); fi
@@ -268,6 +288,12 @@ if [ "$suite" = production ]; then
   # shellcheck disable=SC2206
   stop5=(${production_stop_numbers_5})
   prod_case "stop 3: abandonment at 5 s, released at 6.5 s, then complete" 3 prod-held pass "" "${stop3[@]}"
+  prod_case "stop 3: heartbeat file removed 1500 ms after SIGTERM (within the 2250 ms bound)" 3 prod-held+1500 pass "" "${stop3[@]}"
+  prod_case "stop 3: heartbeat file removed 2600 ms after SIGTERM (beyond the 2250 ms bound)" 3 prod-held+2600 fail \
+    "$heartbeat_present_message" "${stop3[@]}"
+  prod_case "stop 3: heartbeat file kept during shutdown" 3 heartbeat-kept fail \
+    "$heartbeat_present_message" "${stop3[@]}"
+  prod_case "stop 4: heartbeat file removed 1500 ms after SIGTERM (within the 2250 ms bound)" 4 prod-deadline+1500 pass "" "${stop4[@]}"
   prod_case "stop 4: abandonment, failed, deadline, exit 1" 4 prod-deadline pass "" "${stop4[@]}"
   prod_case "stop 4: failed line with a doubled period (before C2b)" 4 prod-deadline-doubled fail \
     'expected exactly one "DevMirror worker shutdown failed: Database and Redis connections did not close before the deadline." line after the stop began; found 0 (shutdown failed lines: 1).' "${stop4[@]}"
@@ -338,31 +364,93 @@ run_stop() {
     verdict=UNEXPECTED
   elif [ "$expected" = fail ] && [ -z "$expected_message" ]; then
     verdict="UNEXPECTED (no expected message given)"
-  elif [ -n "$expected_message" ] && ! grep -qF -- "$expected_message" <<< "$output"; then
+  elif [ -n "$expected_message" ] && ! message_matches "$expected_message" "$output"; then
     verdict="UNEXPECTED (wrong reason)"
   fi
   if [ "$verdict" = "OK" ]; then passed=$((passed + 1)); else failed=$((failed + 1)); fi
   printf '[%s] %s: expected %s, got %s\n' "$verdict" "$description" "$expected" "$got"
   sed 's/^/      /' <<< "$output" | cut -c1-260
 }
+# The dev stop numbers (<stop> <N minimum> <N limit> [<hold ms>]), defined
+# once: the simulation below runs them, and steps 17 and 18 must call
+# stop_worker_gracefully exactly once with them. Stop 2 holds its job
+# 3000 ms, so the heartbeat probe (up to worker_heartbeat_removal_bound_ms,
+# 2250 ms, then the health command) finishes before the release.
+dev_stop_numbers_1="1 0 2000"
+dev_stop_numbers_2="2 3000 5000 3000"
+dev_stop_steps=(
+  "17-worker-graceful-stop-1.sh|stop_worker_gracefully ${dev_stop_numbers_1}"
+  "18-worker-graceful-stop-2.sh|stop_worker_gracefully ${dev_stop_numbers_2} \"\$postgres_container\" \"\$release_command\" t"
+)
+for entry in "${dev_stop_steps[@]}"; do
+  step="${entry%%|*}" call="${entry#*|}"
+  calls="$(grep -E '^[^#]*stop_worker_gracefully' "$repo_root/scripts/ci/smoke/$step" || true)"
+  if [ "$calls" != "$call" ]; then
+    echo "::error::Dev stop simulation: scripts/ci/smoke/${step} must call stop_worker_gracefully exactly once, as '${call}' (the numbers the simulation tests); found: '$(tr '\n' '|' <<< "$calls" | sed 's/|$//')'." >&2
+    exit 1
+  fi
+done
+# From the one definition above (word splitting intended).
+# shellcheck disable=SC2206
+stop1=(${dev_stop_numbers_1})
+# shellcheck disable=SC2206
+stop2=(${dev_stop_numbers_2} "$worker_container" "$sim_release" released)
+
 # idle <description> <runner> <mode> <pass|fail> [message]: stop 1's limits.
 idle() {
   start_worker "$2"
   set_mode "$3"
-  run_stop "$1" "$4" "${5:-}" 1 0 2000
+  run_stop "$1" "$4" "${5:-}" "${stop1[@]}"
 }
-# held <description> <mode> <pass|fail> [message]: stop 2's limits, with the
-# job released 2000 ms after the SIGTERM line.
+# held <description> <mode>[+<heartbeat removal delay ms>] <pass|fail>
+# [message]: stop 2's limits, with the job released 3000 ms after the SIGTERM
+# line.
 held() {
   start_worker node
-  set_mode "$2"
-  run_stop "$1" "$3" "${4:-}" 2 2000 5000 2000 "$worker_container" "$sim_release" released
+  set_mode_spec "$2"
+  run_stop "$1" "$3" "${4:-}" "${stop2[@]}"
 }
+# guard_case <description> <HEARTBEAT_PING_TIMEOUT_MS line, or "" for none>
+# <pass|fail> [message]: worker_heartbeat_guard against a copy of heartbeat.ts
+# with that line replaced (the real file when the line is "real").
+guard_case() {
+  local description="$1" line="$2" expected="$3" expected_message="${4:-}" source output status got verdict=OK
+  source="$sim_dir/heartbeat.ts"
+  if [ "$line" = real ]; then
+    source="$worker_heartbeat_source"
+  else
+    grep -vE '^export const HEARTBEAT_PING_TIMEOUT_MS = ' "$worker_heartbeat_source" > "$source"
+    if [ -n "$line" ]; then printf '%s\n' "$line" >> "$source"; fi
+  fi
+  set +e
+  output="$(worker_heartbeat_source="$source"; worker_heartbeat_guard 2>&1)"
+  status=$?
+  set -e
+  got=pass
+  [ "$status" -eq 0 ] || got=fail
+  if [ "$got" != "$expected" ]; then
+    verdict=UNEXPECTED
+  elif [ "$expected" = fail ] && ! message_matches "$expected_message" "$output"; then
+    verdict="UNEXPECTED (wrong reason)"
+  fi
+  if [ "$verdict" = "OK" ]; then passed=$((passed + 1)); else failed=$((failed + 1)); fi
+  printf '[%s] heartbeat bound guard, %s: expected %s, got %s\n' "$verdict" "$description" "$expected" "$got"
+  [ -z "$output" ] || awk '{ print "      " $0 }' <<< "$output" | cut -c1-260
+}
+
+guard_case "the worker's own heartbeat.ts" real pass
+guard_case "HEARTBEAT_PING_TIMEOUT_MS changed to 3_000" "export const HEARTBEAT_PING_TIMEOUT_MS = 3_000;" fail \
+  "HEARTBEAT_PING_TIMEOUT_MS in $sim_dir/heartbeat.ts is not 'export const HEARTBEAT_PING_TIMEOUT_MS = 2_000;' (found: 'export const HEARTBEAT_PING_TIMEOUT_MS = 3_000;')"
+guard_case "HEARTBEAT_PING_TIMEOUT_MS no longer defined" "" fail \
+  "(found: '<none>')"
 
 idle "normal stop" node normal pass
 idle "normal stop under tsx watch" tsx normal pass
 idle "logged duration 1999 ms (just below the limit)" node logged:1999 pass
-held "active job released 2000 ms after SIGTERM, then complete" held pass
+held "active job released 3000 ms after SIGTERM, then complete" held pass
+held "heartbeat file removed 1500 ms after SIGTERM (within the 2250 ms bound)" held+1500 pass
+held "heartbeat file removed 2600 ms after SIGTERM (beyond the 2250 ms bound)" held+2600 fail \
+  "$heartbeat_present_message"
 idle "logged duration 2000 ms (at the limit)" node logged:2000 fail \
   "the worker logged shutdown complete in 2000 ms, expected at least 0 ms and below 2000 ms."
 idle "shutdown really takes 5.2 s" node slow fail \
@@ -380,18 +468,18 @@ idle "shutdown complete logged before SIGTERM" node complete-first fail \
 idle "hangs until tsx force-kills it (exit 0, no complete line)" tsx ignore fail \
   "tsx force-killed the worker (found 1 \"Process didn't exit in 5s. Force killing\" line(s)); after a force kill tsx exits 0, so the exit code proves nothing."
 held "heartbeat file kept during shutdown" heartbeat-kept fail \
-  "the heartbeat file /tmp/devmirror-worker/heartbeat was present after the SIGTERM line; it must be removed when shutdown starts."
+  "$heartbeat_present_message"
 held "does not wait for the active job (complete at once)" normal fail \
-  "expected at least 2000 ms and below 5000 ms."
+  "expected at least 3000 ms and below 5000 ms."
 
 # Earlier stops' lines must not count: four stops of one container, as in CI.
 # In stop 2 the hold helper must not react to stop 1's SIGTERM line (a
-# release at once would make N fall below 2000 ms).
+# release at once would make N fall below 3000 ms).
 start_worker node
-run_stop "sequence, stop 1: normal" pass "" 1 0 2000
+run_stop "sequence, stop 1: normal" pass "" "${stop1[@]}"
 restart_worker 2
 set_mode held
-run_stop "sequence, stop 2: held job (stop 1's SIGTERM line must not release it)" pass "" 2 2000 5000 2000 "$worker_container" "$sim_release" released
+run_stop "sequence, stop 2: held job (stop 1's SIGTERM line must not release it)" pass "" "${stop2[@]}"
 restart_worker 3
 set_mode no-complete
 run_stop "sequence, stop 3: logs SIGTERM only (stops 1 and 2's complete lines must not count)" fail \
