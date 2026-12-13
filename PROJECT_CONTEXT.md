@@ -2229,6 +2229,57 @@ Update after each completed slice.
             29.3-31.6 s, the R11 block about 5-6 s; stop 3 N 6622-6627 ms;
             stop 5 N 8 ms; stop 4 exit 1 at 9013-9018 ms; the dev stop suite
             32/32 and the production simulation 13/13.
+        -   Heartbeat-probe wait (branch `worker-ci-heartbeat-wait`, after
+            1a.3f; nothing ticked): the held stops' heartbeat probe
+            (`scripts/ci/smoke/worker-graceful-stop.sh`, steps 18, 20 and
+            22) no longer looks once: it polls every 10 ms, timed with
+            `date +%s%N` inside the container, until the file is gone or a
+            bound B has passed, prints `file=absent waited=<ms>` or
+            `file=present waited=<ms>`, then runs the health command as
+            before. B = 2250 ms = `HEARTBEAT_PING_TIMEOUT_MS` (2000 ms,
+            `apps/api/src/jobs/heartbeat.ts:8`) + a stated 250 ms
+            allowance (the in-flight check's write, the removal and
+            event-loop delay, none of which has a timeout), as named
+            constants. Why: `stop()` (`heartbeat.ts:147-155`) removes the
+            file only after an in-flight check ends, by design, so that
+            the check cannot write it again; PR #16's pull-request run
+            48805143161 (attempt 1) failed stop 3 when the single look ran
+            40 ms after the SIGTERM line was seen and found the file still
+            there (the health command, a few ms later, already exited 1).
+            Still strict: a file still present at B, or first seen gone at
+            or after B, fails, and the message reports the time waited; the
+            probe must still finish before the release. A guard
+            (`worker_heartbeat_guard`) fails the held stops if
+            `heartbeat.ts` no longer reads `export const
+            HEARTBEAT_PING_TIMEOUT_MS = 2_000;`. The summary lines of steps
+            18, 20 and 22 show the waited ms. Owner-approved timing change,
+            only this: the dev stop 2 hold (step 18 and the simulation) is
+            3000 ms (was 2000 ms) and its N range 3000 <= N < 5000 (was
+            2000), so the probe finishes before the release; no production
+            limit changed. The dev stop numbers are now defined once
+            (`dev_stop_numbers_1` and `_2` in
+            `tests/ci/worker-graceful-stop.test.sh`), which checks the calls
+            in steps 17 and 18, as the production suite already did. No
+            worker code changed. Simulation: the dev suite has 37 cases
+            (was 32): removal 1500 ms after SIGTERM passes, 2600 ms fails,
+            the kept file fails with the new message, and three guard cases
+            (the real file passes; `3_000` and a missing line fail); the
+            production suite has 17 (was 13): stop 3 with removal at
+            1500 ms passes, at 2600 ms and never fail, stop 4 with removal
+            at 1500 ms passes. The dev block's SHA-256 (from "The 5 s
+            window is computed" to the end of the file) changed from
+            `cf3003574d107af2b677920005bb396f1a5bdbea04bc5d72477f71c4e1d037f4`
+            to
+            `a36f7763b19e1cf16c39d3cf35e5ea6eafb8313ec022b24a2fcd98b4b871c8ee`.
+            Can-fail proofs (scratch copies, 2026-12-13): `main`'s
+            single-look helper fails the 1500 ms case ("was present after
+            the SIGTERM line", health exit 0); `heartbeat.ts:8` changed to
+            `3_000` trips the guard and fails every held stop. Local runs
+            (2026-12-13, workflow steps from the password files to the end,
+            twice, both green): file gone after 0-1 ms in steps 18, 20 and
+            22; stop 2 N 3043-3058 ms; stop 3 N 6547-6563 ms; stop 5 N 3 ms;
+            stop 4 exit 1 at 9009-9011 ms; dev suite 37/37, production
+            simulation 17/17.
         -   Stalled-job recovery is not a smoke step (it took 33-94 s in the
             spike); the gated integration test covers it. Docker acceptance
             criteria 5, 7 and 13 are ticked in the documentation commit
@@ -2293,6 +2344,12 @@ Update after each completed slice.
             push c569573) vs 2-3 ms elsewhere; watch rule: if N >= 2500 ms
             or a failed line appears, bring the log, do not widen the
             limit.
+        -   Closed (branch `worker-ci-heartbeat-wait`): stop 3's heartbeat
+            check failed once in about 13 runs (run 48805143161, attempt 1:
+            the file present 40 ms after the SIGTERM line was seen, which
+            the worker's stop order allows); the probe now waits up to the
+            derived 2250 ms bound and still fails a file kept or removed
+            later.
 -   [ ] 1b. Public GitHub App integration and authenticated public-repo
         access spike
 -   [ ] 1c. Authentication: Google + GitHub sign-in, server-side
