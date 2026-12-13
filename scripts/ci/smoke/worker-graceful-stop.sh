@@ -77,9 +77,39 @@ worker_abandon_line="DevMirror worker: the active job did not finish within 5000
 # text inside a line, never as a whole line.
 worker_force_kill_text="Process didn't exit in 5s. Force killing"
 worker_heartbeat_file=/tmp/devmirror-worker/heartbeat
+# The heartbeat probe of a held stop polls (every 10 ms, timed with
+# `date +%s%N` inside the container) until the file is gone or
+# worker_heartbeat_removal_bound_ms has passed; a file still there then
+# fails the stop. The bound comes from the worker's stop() order
+# (apps/api/src/jobs/heartbeat.ts): it waits for an in-flight check, whose
+# PING can take up to HEARTBEAT_PING_TIMEOUT_MS, before it removes the file,
+# so that the check cannot write the file again after its removal.
+worker_heartbeat_ping_timeout_ms=2000
+# A stated allowance, not a derived number: the in-flight check's file write,
+# the removal itself and event-loop delay (none of them has a timeout in the
+# worker's code).
+worker_heartbeat_removal_allowance_ms=250
+worker_heartbeat_removal_bound_ms="$(( worker_heartbeat_ping_timeout_ms + worker_heartbeat_removal_allowance_ms ))"
+worker_heartbeat_bound_reason="HEARTBEAT_PING_TIMEOUT_MS ${worker_heartbeat_ping_timeout_ms} ms + a stated ${worker_heartbeat_removal_allowance_ms} ms allowance"
+# The worker source the bound is derived from; worker_heartbeat_guard checks
+# that its PING timeout is still worker_heartbeat_ping_timeout_ms.
+worker_heartbeat_source="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)/apps/api/src/jobs/heartbeat.ts"
 # The worker's health-check command (compose.yaml). Step 18 checks that the
 # running worker is configured with exactly this command.
 worker_health_js="try { process.exit(Date.now() - require('fs').statSync('/tmp/devmirror-worker/heartbeat').mtimeMs < 20000 ? 0 : 1) } catch { process.exit(1) }"
+
+# worker_heartbeat_guard: fails unless the worker's source still defines
+# HEARTBEAT_PING_TIMEOUT_MS as worker_heartbeat_ping_timeout_ms (written
+# 2_000), so the probe's bound cannot silently fall behind the worker.
+worker_heartbeat_guard() {
+  local line expected
+  expected="export const HEARTBEAT_PING_TIMEOUT_MS = $(( worker_heartbeat_ping_timeout_ms / 1000 ))_$(printf '%03d' "$(( worker_heartbeat_ping_timeout_ms % 1000 ))");"
+  line="$(grep -E '^export const HEARTBEAT_PING_TIMEOUT_MS = ' "$worker_heartbeat_source" 2> /dev/null || true)"
+  if [ "$line" != "$expected" ]; then
+    echo "::error::${worker_stop_label}: HEARTBEAT_PING_TIMEOUT_MS in ${worker_heartbeat_source} is not '${expected}' (found: '${line:-<none>}'); the heartbeat probe's ${worker_heartbeat_removal_bound_ms} ms bound in scripts/ci/smoke/worker-graceful-stop.sh is derived from it, so update both together." >&2
+    return 1
+  fi
+}
 
 # Monotonic milliseconds since boot, read without starting a process.
 worker_monotonic_ms() {
@@ -157,9 +187,15 @@ worker_trigger_open() {
 # release). A step may open them early; stop_worker_gracefully opens them
 # itself if they are not open yet. worker_stop_cleanup closes them.
 worker_hold_open() {
+  worker_heartbeat_guard || return 1
   if [ ! -e "$RUNNER_TEMP/devmirror-trigger-heartbeat.pid" ]; then
+    # Polls for the file's removal (worker_heartbeat_removal_bound_ms), then
+    # runs the health command. waited is the time from the probe's start (it
+    # is fired as soon as the SIGTERM line is seen) to the last look.
     # worker_health_js contains no ", $, ` or \, so it can be double-quoted.
-    worker_trigger_open heartbeat "$worker_container" 'if [ -e '"$worker_heartbeat_file"' ]; then echo file=present; else echo file=absent; fi; node -e "'"$worker_health_js"'"; echo "health=$?"' || return 1
+    # The single-quoted parts are expanded by sh in the container (SC2016).
+    # shellcheck disable=SC2016
+    worker_trigger_open heartbeat "$worker_container" 'started=$(date +%s%N); while :; do waited=$(( ($(date +%s%N) - started) / 1000000 )); if [ ! -e '"$worker_heartbeat_file"' ]; then echo "file=absent waited=$waited"; break; fi; if [ "$waited" -ge '"$worker_heartbeat_removal_bound_ms"' ]; then echo "file=present waited=$waited"; break; fi; sleep 0.01; done; node -e "'"$worker_health_js"'"; echo "health=$?"' || return 1
   fi
   if [ "$worker_stop_hold_release" != never ] && [ ! -e "$RUNNER_TEMP/devmirror-trigger-release.pid" ]; then
     worker_trigger_open release "$1" "$2" || return 1
@@ -271,7 +307,8 @@ worker_stop_deadline_lines() {
 # stop; N must be >= the minimum and < the limit. With a hold (a job held by
 # something the release command ends), a background helper follows the
 # worker's log; once this stop's SIGTERM line appears it fires a probe in the
-# worker that must find the heartbeat file gone and the health command
+# worker that must see the heartbeat file gone within
+# worker_heartbeat_removal_bound_ms and the health command
 # exiting 1, and must finish before the release; <hold ms> after the SIGTERM
 # line it fires the release, whose output must be exactly the expected text.
 # Reports every failed check, then fails. Whatever happens, the stop's
@@ -286,7 +323,7 @@ worker_stop_check() {
   local stop="$1" n_min="$2" n_limit="$3" hold_ms="${4:-}" release_container="${5:-}" release_command="${6:-}" release_expected="${7:-}" failures=0
   local boundary started_ms wait_file helper_file wait_pid helper_pid="" state running inspect_exit_code exit_code=""
   local command_ms window timestamped sigterm_time finished_at sigterm_to_exit_ms="" sigterm_matches complete_matches sigterm_at complete_at n_ms count
-  local release_shown="" helper_seen="" helper_probe_done="" helper_file_state="" helper_health="" helper_released_ms="" helper_release_done_ms="" helper_release_output=""
+  local release_shown="" helper_seen="" helper_probe_done="" helper_file_state="" helper_waited="" helper_health="" helper_released_ms="" helper_release_done_ms="" helper_release_output=""
   worker_stop_failed() {
     echo "::error::${worker_stop_label} ${stop}: $1" >&2
     failures="$(( failures + 1 ))"
@@ -360,11 +397,12 @@ worker_stop_check() {
         fi
       fi
       probe_output="$(worker_trigger_wait heartbeat 10000)"
-      file_state="$(sed -n 's/^file=//p' <<< "$probe_output")"
+      file_state="$(sed -nE 's/^file=(absent|present) waited=[0-9]+$/\1/p' <<< "$probe_output")"
+      waited="$(sed -nE 's/^file=(absent|present) waited=([0-9]+)$/\2/p' <<< "$probe_output")"
       health="$(sed -n 's/^health=//p' <<< "$probe_output")"
       # A probe that did not run (the worker had exited) reads as "unknown",
       # never as "absent" or exit 1.
-      printf '%s %s %s %s %s %s\n' "$seen" "$probe_done" "${file_state:-unknown}" "${health:-unknown}" "$released" "$release_done" > "$helper_file"
+      printf '%s %s %s %s %s %s %s\n' "$seen" "$probe_done" "${file_state:-unknown}" "${health:-unknown}" "$released" "$release_done" "${waited:-unknown}" > "$helper_file"
       printf '%s' "${release_output:-}" > "$helper_file.release"
     ) &
     helper_pid=$!
@@ -394,7 +432,7 @@ worker_stop_check() {
   rm -f -- "$wait_file"
   if [ -n "$helper_pid" ]; then
     wait "$helper_pid" || true
-    read -r helper_seen helper_probe_done helper_file_state helper_health helper_released_ms helper_release_done_ms < "$helper_file" || true
+    read -r helper_seen helper_probe_done helper_file_state helper_health helper_released_ms helper_release_done_ms helper_waited < "$helper_file" || true
     helper_release_output="$(cat "$helper_file.release" 2> /dev/null || true)"
     rm -f -- "$helper_file" "$helper_file.release"
   fi
@@ -488,8 +526,12 @@ worker_stop_check() {
     if ! [[ "$helper_seen" =~ ^[0-9]+$ ]]; then
       worker_stop_failed "the hold helper never saw this stop's SIGTERM line, so the held job was not released by it."
     else
-      if [ "$helper_file_state" != "absent" ]; then
-        worker_stop_failed "the heartbeat file ${worker_heartbeat_file} was ${helper_file_state} after the SIGTERM line; it must be removed when shutdown starts."
+      # Strict: the file must be seen gone before the bound; a file still
+      # there at the bound, or first seen gone at or after it, fails.
+      if [ "$helper_file_state" = "absent" ] && [[ "$helper_waited" =~ ^[0-9]+$ ]] && [ "$helper_waited" -ge "$worker_heartbeat_removal_bound_ms" ]; then
+        worker_stop_failed "the heartbeat file ${worker_heartbeat_file} was first seen gone ${helper_waited} ms after the heartbeat probe started, not within ${worker_heartbeat_removal_bound_ms} ms (${worker_heartbeat_bound_reason}); it must be removed when shutdown starts."
+      elif [ "$helper_file_state" != "absent" ] || ! [[ "$helper_waited" =~ ^[0-9]+$ ]]; then
+        worker_stop_failed "the heartbeat file ${worker_heartbeat_file} was ${helper_file_state} ${helper_waited} ms after the heartbeat probe started (the probe waits up to ${worker_heartbeat_removal_bound_ms} ms: ${worker_heartbeat_bound_reason}); it must be removed when shutdown starts."
       fi
       if [ "$helper_health" != "1" ]; then
         worker_stop_failed "the health command exited ${helper_health} during shutdown, expected 1."
@@ -506,9 +548,9 @@ worker_stop_check() {
         worker_stop_failed "the release of the held job printed ${release_shown:+\"}${release_shown:-<nothing>}${release_shown:+\"}, expected \"${release_expected}\"."
       fi
       if [ "$worker_stop_hold_release" = never ]; then
-        echo "${worker_stop_label} ${stop}: SIGTERM line seen $(( helper_seen - started_ms )) ms after the stop began; heartbeat file ${helper_file_state}, health command exit ${helper_health}$([[ "$helper_probe_done" =~ ^[0-9]+$ ]] && echo " ($(( helper_probe_done - helper_seen )) ms after the SIGTERM line was seen)"); the held job was never released (held to the deadline)."
+        echo "${worker_stop_label} ${stop}: SIGTERM line seen $(( helper_seen - started_ms )) ms after the stop began; heartbeat file ${helper_file_state} after ${helper_waited} ms (bound ${worker_heartbeat_removal_bound_ms} ms), health command exit ${helper_health}$([[ "$helper_probe_done" =~ ^[0-9]+$ ]] && echo " ($(( helper_probe_done - helper_seen )) ms after the SIGTERM line was seen)"); the held job was never released (held to the deadline)."
       else
-        echo "${worker_stop_label} ${stop}: SIGTERM line seen $(( helper_seen - started_ms )) ms after the stop began; heartbeat file ${helper_file_state}, health command exit ${helper_health}$([[ "$helper_probe_done" =~ ^[0-9]+$ ]] && echo " ($(( helper_probe_done - helper_seen )) ms after the SIGTERM line was seen)"); release of the held job fired $(( helper_released_ms - helper_seen )) ms and finished $(( helper_release_done_ms - helper_seen )) ms after the SIGTERM line was seen (${hold_ms} ms planned)."
+        echo "${worker_stop_label} ${stop}: SIGTERM line seen $(( helper_seen - started_ms )) ms after the stop began; heartbeat file ${helper_file_state} after ${helper_waited} ms (bound ${worker_heartbeat_removal_bound_ms} ms), health command exit ${helper_health}$([[ "$helper_probe_done" =~ ^[0-9]+$ ]] && echo " ($(( helper_probe_done - helper_seen )) ms after the SIGTERM line was seen)"); release of the held job fired $(( helper_released_ms - helper_seen )) ms and finished $(( helper_release_done_ms - helper_seen )) ms after the SIGTERM line was seen (${hold_ms} ms planned)."
       fi
     fi
   fi
