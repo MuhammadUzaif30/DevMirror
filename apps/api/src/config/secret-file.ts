@@ -1,4 +1,5 @@
-import { readFileSync, realpathSync } from "node:fs";
+import { type KeyObject, createPrivateKey } from "node:crypto";
+import { readFileSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -31,6 +32,96 @@ export function readExternalSecretFile(
   configuredPath: string | undefined,
   workspaceRoot: string = repositoryRoot,
 ): string {
+  const realPasswordFile = resolveExternalSecretPath(variableName, configuredPath, workspaceRoot);
+  let password: string;
+
+  try {
+    password = readFileSync(realPasswordFile, "utf8").replace(/[\r\n]+$/, "");
+  } catch {
+    throw new Error(`${variableName} must refer to a readable external file.`);
+  }
+
+  if (!password) {
+    throw new Error(`${variableName} must refer to a non-empty file.`);
+  }
+
+  return password;
+}
+
+/** A PEM private key file larger than this is refused before it is read. */
+export const PRIVATE_KEY_FILE_MAX_BYTES = 16_384;
+/** The smallest RSA modulus accepted (GitHub App keys are 2048-bit). */
+export const PRIVATE_KEY_MIN_RSA_BITS = 2_048;
+
+/**
+ * Reads an RSA private key (PEM, multi-line, unencrypted) from an external
+ * secret file named by an environment variable, with the same path rules as
+ * readExternalSecretFile, and parses it once into a KeyObject. The PEM text
+ * is not kept or returned.
+ *
+ * Error messages name only the variable and the rule that failed, never the
+ * path, the file contents or the parser's own message.
+ */
+export function readExternalRsaPrivateKey(
+  variableName: string,
+  configuredPath: string | undefined,
+  workspaceRoot: string = repositoryRoot,
+): KeyObject {
+  const realKeyFile = resolveExternalSecretPath(variableName, configuredPath, workspaceRoot);
+  let size: number;
+
+  try {
+    const stats = statSync(realKeyFile);
+
+    if (!stats.isFile()) {
+      throw new Error("not a regular file");
+    }
+
+    size = stats.size;
+  } catch {
+    throw new Error(`${variableName} must refer to a readable external file.`);
+  }
+
+  if (size === 0) {
+    throw new Error(`${variableName} must refer to a non-empty file.`);
+  }
+
+  if (size > PRIVATE_KEY_FILE_MAX_BYTES) {
+    throw new Error(
+      `${variableName} must refer to a file of at most ${PRIVATE_KEY_FILE_MAX_BYTES} bytes.`,
+    );
+  }
+
+  let privateKey: KeyObject;
+
+  try {
+    privateKey = createPrivateKey({ key: readFileSync(realKeyFile), format: "pem" });
+  } catch {
+    throw new Error(`${variableName} must contain an unencrypted PEM private key.`);
+  }
+
+  if (privateKey.asymmetricKeyType !== "rsa") {
+    throw new Error(`${variableName} must contain an RSA private key.`);
+  }
+
+  if ((privateKey.asymmetricKeyDetails?.modulusLength ?? 0) < PRIVATE_KEY_MIN_RSA_BITS) {
+    throw new Error(
+      `${variableName} must contain an RSA key of at least ${PRIVATE_KEY_MIN_RSA_BITS} bits.`,
+    );
+  }
+
+  return privateKey;
+}
+
+/**
+ * The shared path rules: absolute, outside the repository workspace both as
+ * written and after resolving symlinks. Returns the real path.
+ */
+function resolveExternalSecretPath(
+  variableName: string,
+  configuredPath: string | undefined,
+  workspaceRoot: string,
+): string {
   const passwordFile = configuredPath?.trim();
 
   if (!passwordFile || !isAbsolute(passwordFile)) {
@@ -56,17 +147,5 @@ export function readExternalSecretFile(
     throw new Error(`${variableName} must point outside the repository workspace.`);
   }
 
-  let password: string;
-
-  try {
-    password = readFileSync(realPasswordFile, "utf8").replace(/[\r\n]+$/, "");
-  } catch {
-    throw new Error(`${variableName} must refer to a readable external file.`);
-  }
-
-  if (!password) {
-    throw new Error(`${variableName} must refer to a non-empty file.`);
-  }
-
-  return password;
+  return realPasswordFile;
 }

@@ -46,3 +46,12 @@ export function describeMissingSecretVariable(
   workspacePath: string,
   variable?: SecretFileVariable,
 ): string | undefined;
+
+export const GITHUB_APP_COMPOSE_VARIABLES: readonly string[];
+
+export const GITHUB_APP_COMPOSE_FILE: string;
+
+export function resolveGitHubAppKeyFile(
+  environment: Readonly<Record<string, string | undefined>>,
+  workspacePath: string,
+): string | undefined;
