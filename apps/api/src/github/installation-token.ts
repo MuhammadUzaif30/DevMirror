@@ -202,10 +202,13 @@ export function createInstallationTokenProvider({
       );
     }
 
-    if (typeof token !== "string" || !/^[\x21-\x7e]{20,255}$/.test(token)) {
+    // Installation tokens are opaque (the stateless format is about 520
+    // characters and its length varies): only printable ASCII and a length
+    // of 20-4096 are checked, never a prefix or pattern.
+    if (typeof token !== "string" || !/^[\x21-\x7e]{20,4096}$/.test(token)) {
       throw mintFailure(
         "token-shape",
-        'The answer has no usable "token" value (missing, or not 20-255 printable ASCII characters). ' +
+        'The answer has no usable "token" value (missing, or not 20-4096 printable ASCII characters). ' +
           describeAnswerShape(response, data, token),
         details,
       );

@@ -56,6 +56,17 @@ function setup(handler: (call: RecordedCall, index: number) => Response | Promis
 // source. n (0-9) tells tokens apart.
 const token = (n: number) => "ghs" + "_" + ("Qz7" + String(n)).repeat(9);
 
+// A realistic fake in the stateless format GitHub rolled out in October 2026
+// (ghs_<app id>_<header>.<payload>.<signature>, base64url segments, about
+// 520 characters), built at run time from short pieces.
+const APP_ID_DIGITS = "7351862";
+const newFormatToken = () =>
+  "ghs" +
+  "_" +
+  APP_ID_DIGITS +
+  "_" +
+  ["eyJ" + "Ab-9_xY".repeat(10), "Kq3-Zw_".repeat(50), "Rt7_Pm-".repeat(13)].join(".");
+
 /** Every 4-character piece of a value: none may appear in a message. */
 function piecesOf(value: string): string[] {
   const pieces: string[] = [];
@@ -198,6 +209,104 @@ describe("createInstallationTokenProvider", () => {
     for (const piece of piecesOf(realistic)) expect(printed).not.toContain(piece);
   });
 
+  describe("the stateless installation token format (opaque, about 520 characters)", () => {
+    const answer = (value: string) =>
+      new Response(
+        JSON.stringify({
+          token: value,
+          expires_at: new Date(EXPIRES_AT_MS).toISOString(),
+          permissions: { contents: "read", metadata: "read" },
+          repository_selection: "selected",
+        }),
+        { status: 201, headers: { "content-type": "application/json; charset=utf-8" } },
+      );
+
+    it("builds a realistic fake: about 520 characters, ghs_<app id>_<3 dotted segments>", () => {
+      const value = newFormatToken();
+      expect(value.length).toBe(528);
+      expect(value.split(".")).toHaveLength(3);
+      expect(value.startsWith("ghs" + "_" + APP_ID_DIGITS + "_eyJ")).toBe(true);
+    });
+
+    it("is accepted through the real transport and cached for reuse", async () => {
+      const value = newFormatToken();
+      const { provider, calls, setNow } = setup(() => answer(value));
+
+      expect(await provider.getToken()).toBe(value);
+      setNow(T0 + 30 * 60 * 1000);
+      expect(await provider.getToken()).toBe(value);
+      expect(calls).toHaveLength(1);
+    });
+
+    it.each([
+      ["19 characters", "a".repeat(19), false],
+      ["20 characters", "a".repeat(20), true],
+      ["4096 characters", "a".repeat(4096), true],
+      ["4097 characters", "a".repeat(4097), false],
+      ["a space", "a".repeat(20) + " " + "a".repeat(20), false],
+      ["a control character", "a".repeat(20) + "\u0001" + "a".repeat(20), false],
+      ["a non-ASCII character", "a".repeat(20) + "\u00e9" + "a".repeat(20), false],
+    ])("length and character bounds: %s", async (_name, value, accepted) => {
+      const { provider } = setup(() => answer(value));
+
+      if (accepted) {
+        expect(await provider.getToken()).toBe(value);
+      } else {
+        const error = (await rejectionOf(provider.getToken())) as GitHubError;
+        expect(error.message).toContain("Failed check: token-shape.");
+        expect(error.message).toContain("not 20-4096 printable ASCII characters");
+      }
+    });
+
+    it("is redacted whole by the pattern alone, in an error, a GitHub message and a log line", async () => {
+      const value = newFormatToken();
+      const expectGone = (text: string) => {
+        expect(text).toContain("[REDACTED]");
+        for (const piece of piecesOf(value)) expect(text).not.toContain(piece);
+      };
+
+      // A transport error during the mint: the request's secrets list holds
+      // only the app JWT, so only the pattern can remove this value.
+      const mintFailure = (await rejectionOf(
+        setup(() => {
+          throw new TypeError(`connection reset after ${value} was sent`);
+        }).provider.getToken(),
+      )) as GitHubError;
+      expect(mintFailure.code).toBe("NETWORK_ERROR");
+      expectGone(mintFailure.message);
+
+      // GitHub's message on a request made with a different credential.
+      const { fetch } = recordingFetch(() =>
+        jsonResponse(404, { message: `unknown installation credential ${value}, sorry` }),
+      );
+      const httpError = await rejectionOf(
+        createGitHubHttp({ fetch }).request({
+          method: "GET",
+          path: "/repos/o/r",
+          authorization: "Bearer another-credential-value-0123",
+        }),
+      );
+      expectGone((httpError as GitHubError).githubMessage ?? "");
+      expect((httpError as GitHubError).githubMessage).toBe(
+        "unknown installation credential [REDACTED], sorry",
+      );
+
+      // A log line and an error text, through the redactor with no secrets list.
+      const logLine = redactSecrets(`DevMirror API: retrying with ${value}; waiting 1000 ms.`);
+      expect(logLine).toBe("DevMirror API: retrying with [REDACTED]; waiting 1000 ms.");
+      const errorText = redactSecrets(`github:resolve failed [X]: ${value}.`);
+      expect(errorText).toBe("github:resolve failed [X]: [REDACTED]");
+      expectGone(logLine);
+      expectGone(errorText);
+    });
+
+    it("is removed whole by exact-value redaction (the request's secrets list)", () => {
+      const value = newFormatToken();
+      const text = redactSecrets(`x ${value} y`, [value]);
+      expect(text).toBe("x [REDACTED] y");
+    });
+  });
+
   // Every mint failure starts with this, names the failed check, and must
   // survive redactSecrets unchanged (the CLI redacts what it prints).
   const PREFIX = "Could not mint the installation access token. Failed check: ";
@@ -314,7 +423,7 @@ describe("createInstallationTokenProvider", () => {
   });
 
   describe("token-shape failures: safe metadata only, never a character of the value", () => {
-    const SHAPE = `${PREFIX}token-shape. The answer has no usable "token" value (missing, or not 20-255 printable ASCII characters). `;
+    const SHAPE = `${PREFIX}token-shape. The answer has no usable "token" value (missing, or not 20-4096 printable ASCII characters). `;
     const KEYS = "[token, expires_at, permissions, repository_selection, message]";
     const bytesOf = (body: unknown) => Buffer.byteLength(JSON.stringify(body));
     const answerBody = (value: unknown) => ({
@@ -336,9 +445,9 @@ describe("createInstallationTokenProvider", () => {
         "type string, length 41",
       ],
       [
-        "a value longer than 255 (like the new stateless format, about 520)",
-        token(4) + "." + "Ab9_".repeat(120),
-        "type string, length 521",
+        "a value longer than 4096",
+        token(4) + "." + "Ab9_".repeat(1024),
+        "type string, length 4137",
       ],
     ])(
       "%s: status, content type, bytes, key names, value type and length",
