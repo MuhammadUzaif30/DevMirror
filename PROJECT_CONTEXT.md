@@ -4,7 +4,8 @@
   scaffolding, PostgreSQL, migrations, Redis, BullMQ and the worker, CI
   and every Docker acceptance criterion) is complete (2026-12-13).
   Phase 1b (public GitHub App integration and authenticated public-repo
-  access) is next. (Update this line and Section 21 as slices are
+  access) is complete (2026-12-14; ADR 0001). Phase 1c is next. (Update
+  this line and Section 21 as slices are
   completed.)
 - **Document precedence:** This file is the source of truth for product
   scope and architecture. `AGENTS.md` holds the working rules. If the two
@@ -86,7 +87,8 @@ Do not build six independent analyzers.
 -   Do not assume zero operating cost. Present AWS service options and
     estimated costs and obtain owner approval before provisioning.
 -   Phase 1a (foundation) is complete; Phase 1b (public GitHub App
-    integration and authenticated public-repo access) is next. Do not
+    integration and authenticated public-repo access) is complete
+    (2026-12-14, ADR 0001); Phase 1c is next. Do not
     silently change product decisions or begin large implementation
     without approval.
 
@@ -2394,8 +2396,32 @@ Update after each completed slice.
             the worker's stop order allows); the probe now waits up to the
             derived 2250 ms bound and still fails a file kept or removed
             later.
--   [ ] 1b. Public GitHub App integration and authenticated public-repo
-        access spike
+-   [x] 1b. Public GitHub App integration and authenticated public-repo
+        access spike (completed 2026-12-14: ADR 0001,
+        `docs/adr/0001-github-app-public-repository-access-spike.md`,
+        status "Spike passed for public repositories, with findings")
+    -   Live run (owner, 2026-12-14, `main` `582b270`, development App,
+        token granted exactly `contents:read` and `metadata:read`):
+        `octocat/Hello-World` and `expressjs/express` (not selected in the
+        installation) and `MuhammadUzaif30/DevMirror` (selected, control).
+        All five Section 6B items passed: default branch and commit SHA,
+        metadata and one non-truncated recursive tree each, the tarball at
+        the SHA (`302` on the API host, one hop to `codeload.github.com`,
+        `200`, `application/x-gzip`, 265 / 136,124 / 344,857 bytes),
+        rate-limit headers on the API host (limit 5000, resource `core`;
+        none on the archive host). No unauthenticated request was made.
+        The first run failed to mint because of GitHub's stateless token
+        format; fixed by PRs #27 and #28.
+    -   Tracked item (a): large-repository behaviour. The recursive tree
+        request for `torvalds/linux` failed with `TIMEOUT` after 30,000 ms,
+        so the 50 MB archive cap was not proven live (unit tests only); a
+        live cap test needs a repository whose tree call succeeds but
+        whose archive exceeds 50 MB. Phase 2 must treat `TIMEOUT` and a
+        truncated tree as expected outcomes with a defined behaviour.
+    -   Tracked item (b): the rate-limit counters did not line up across
+        calls (separate windows, a repeated reading, used 0 on one
+        tarball request); read the headers from each response and never
+        keep one remembered counter.
     -   PR 1 of 2 (branch `github-app-client`, PR #20): the GitHub App
         client (slices 1b.1 and 1b.2), not used by any route or job yet.
         Merged 2026-12-14 (rebase; main `a44a443`) after push run
@@ -2569,7 +2595,7 @@ Update after each completed slice.
         `d7538df3f922993a8c575e4df74408b4e43deaa130f8e2ef4318220bb209222a`.
         Real stop 2 N in CI: 3037 ms (main runs 49286037483 and
         49293603137), 3044 and 3038 ms (run 49300230604 attempts 1 and 2).
--   [ ] Phase 1b: clearer installation-token mint errors (branch
+-   [x] Phase 1b: clearer installation-token mint errors (branch
         `token-mint-errors`)
     -   Every mint failure reads "Could not mint the installation access
         token. Failed check: <status | token-shape | expiry |
@@ -2596,6 +2622,9 @@ Update after each completed slice.
         installation token.
     -   Tracked item (ii): revisit the redaction that eats the word after
         "token" in GitHub's own messages (cosmetic).
+    -   Merged as PRs #27 (`0c6b3a3`) and #28 (`582b270`); the owner's live
+        run on 2026-12-14 showed the token-shape failure by name, and the
+        mint succeeded after #28.
 -   [ ] 1c. Authentication: Google + GitHub sign-in, server-side
         sessions, and backend allowlist
 -   [ ] 2. Public repository scanner, archive safety, and filtering
