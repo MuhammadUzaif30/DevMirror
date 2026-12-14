@@ -116,6 +116,32 @@ describe("GitHub HTTP transport: errors and responses", () => {
     expect(error.code).toBe("HTTP_ERROR");
     expect(error.status).toBe(404);
     expect(error.message).toBe("GitHub API request GET /repos/o/r failed with HTTP 404.");
+    expect(error.githubMessage).toBe("Not Found");
+    expect(JSON.stringify(error)).not.toContain("body-text-never-shown");
+  });
+
+  it.each([
+    ["a non-JSON error body", new Response("<html>oops</html>", { status: 502 })],
+    ["a body without a message", jsonResponse(500, { error: "x" })],
+    ["a non-string message", jsonResponse(500, { message: ["x"] })],
+    ["an array body", jsonResponse(500, [{ message: "x" }])],
+    ["a message of only control characters", jsonResponse(500, { message: "\u0000\u001b\t" })],
+  ])("keeps no GitHub message for %s", async (_name, response) => {
+    const { fetch } = recordingFetch(() => response);
+    const error = await githubError(createGitHubHttp({ fetch }).request(get()));
+    expect(error.code).toBe("HTTP_ERROR");
+    expect(error.githubMessage).toBeUndefined();
+  });
+
+  it("redacts the request's own credential from GitHub's message", async () => {
+    const credential = "a-credential-value-only-this-request-knows";
+    const { fetch } = recordingFetch(() =>
+      jsonResponse(403, { message: `nope ${credential} nope` }),
+    );
+    const error = await githubError(
+      createGitHubHttp({ fetch }).request({ ...get(), authorization: `Bearer ${credential}` }),
+    );
+    expect(error.githubMessage).toBe("nope [REDACTED] nope");
   });
 
   it("maps invalid JSON to INVALID_RESPONSE and an empty body to null", async () => {

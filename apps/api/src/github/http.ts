@@ -13,6 +13,8 @@ export const GITHUB_API_ORIGIN = "https://api.github.com";
 export const GITHUB_API_VERSION = "2022-11-28";
 export const GITHUB_ACCEPT = "application/vnd.github+json";
 export const GITHUB_USER_AGENT = "DevMirror-API";
+/** The longest GitHub error message kept (after redaction). */
+export const GITHUB_MESSAGE_MAX_CHARS = 200;
 /** Default response-size cap; a request may set its own. */
 export const GITHUB_MAX_RESPONSE_BYTES = 1_048_576;
 /**
@@ -129,6 +131,40 @@ function apiUrl(path: string, query: GitHubRequest["query"], fail: Fail): URL {
   }
 
   return url;
+}
+
+/**
+ * The top-level "message" string of a non-2xx JSON body, or undefined.
+ * Control characters are removed, then the request's credentials and any
+ * credential-shaped text are redacted, then it is cut to
+ * GITHUB_MESSAGE_MAX_CHARS (redaction first, so a cut can never leave part
+ * of a credential behind). Never used on a 2xx body.
+ */
+function errorBodyMessage(text: string, secrets: readonly string[]): string | undefined {
+  let body: unknown;
+
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+
+  if (typeof body !== "object" || body === null || Array.isArray(body)) {
+    return undefined;
+  }
+
+  const message = (body as Record<string, unknown>).message;
+
+  if (typeof message !== "string") {
+    return undefined;
+  }
+
+  // eslint-disable-next-line no-control-regex
+  const cleaned = redactSecrets(message.replace(/[\u0000-\u001f\u007f-\u009f]/g, ""), secrets)
+    .trim()
+    .slice(0, GITHUB_MESSAGE_MAX_CHARS);
+
+  return cleaned === "" ? undefined : cleaned;
 }
 
 function printableHost(host: string): string {
@@ -262,9 +298,11 @@ export function createGitHubHttp(options: GitHubHttpOptions = {}) {
         );
 
         if (!response.ok) {
+          const githubMessage = errorBodyMessage(text, secrets);
           throw fail("HTTP_ERROR", `GitHub API request ${label} failed with HTTP ${status}.`, {
             status,
             rateLimit,
+            ...(githubMessage === undefined ? {} : { githubMessage }),
           });
         }
 

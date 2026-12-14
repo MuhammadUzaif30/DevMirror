@@ -24,11 +24,22 @@ export class GitHubError extends Error {
   readonly rateLimit: RateLimitInfo | undefined;
   /** RATE_LIMITED only: how long GitHub asked to wait. */
   readonly retryAfterMs: number | undefined;
+  /**
+   * HTTP_ERROR only: the top-level "message" string of GitHub's error body
+   * (never of a 2xx body), without control characters, redacted, at most
+   * GITHUB_MESSAGE_MAX_CHARS characters.
+   */
+  readonly githubMessage: string | undefined;
 
   constructor(
     code: GitHubErrorCode,
     message: string,
-    details: { status?: number; rateLimit?: RateLimitInfo; retryAfterMs?: number } = {},
+    details: {
+      status?: number;
+      rateLimit?: RateLimitInfo;
+      retryAfterMs?: number;
+      githubMessage?: string;
+    } = {},
   ) {
     super(message);
     this.name = "GitHubError";
@@ -36,5 +47,6 @@ export class GitHubError extends Error {
     this.status = details.status;
     this.rateLimit = details.rateLimit;
     this.retryAfterMs = details.retryAfterMs;
+    this.githubMessage = details.githubMessage;
   }
 }

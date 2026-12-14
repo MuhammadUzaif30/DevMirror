@@ -317,6 +317,34 @@ describe("github:resolve failures", () => {
     });
   });
 
+  it.each([
+    [
+      "HTTP 401",
+      () => jsonResponse(401, { message: "Bad credentials" }),
+      '[HTTP_ERROR]: Could not mint the installation access token. Failed check: status. GitHub answered HTTP 401 with the message "Bad credentials". Hint: check the App ID, that the private key belongs to this App, and that the system clock is correct.',
+    ],
+    [
+      "a 201 with wrong permissions",
+      () =>
+        jsonResponse(201, {
+          token: CANARY_TOKEN,
+          expires_at: "2099-01-01T00:00:00Z",
+          permissions: { contents: "write", metadata: "read" },
+        }),
+      "[INVALID_RESPONSE]: Could not mint the installation access token. Failed check: granted-permissions. GitHub granted contents:write, metadata:read instead of exactly contents:read and metadata:read; the minted value was discarded.",
+    ],
+  ])(
+    "prints a mint failure (%s) whole: the redactor leaves our text intact",
+    async (_name, mint, expected) => {
+      const { fetch } = fakeGitHub({ mint });
+      const result = await run(["octo/hello"], fetch);
+
+      expect(result).toEqual({ code: 1, out: [], err: [`github:resolve failed ${expected}`] });
+      expect(result.err.join("\n")).not.toContain("[REDACTED]");
+      expectNoCanary(result);
+    },
+  );
+
   it("refuses a default branch name it cannot pass on safely, without echoing it", async () => {
     const { fetch, calls } = fakeGitHub({
       repository: () =>
