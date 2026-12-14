@@ -2,10 +2,12 @@ const REDACTED = "[REDACTED]";
 
 // Shapes of GitHub credentials, removed even when the exact value is not
 // known to the caller: tokens with a gh*_ prefix (installation tokens are
-// ghs_), JSON Web Tokens (the app JWT), and anything after "Bearer" or
-// "token" in an Authorization-style text.
+// ghs_; the stateless format, ghs_<app id>_<header>.<payload>.<signature>,
+// has dots, hyphens and underscores and is removed whole), JSON Web Tokens
+// (the app JWT), and anything after "Bearer" or "token" in an
+// Authorization-style text.
 const CREDENTIAL_PATTERNS = [
-  /\bgh[a-z]_[A-Za-z0-9_]{8,}/g,
+  /\bgh[a-z]_[A-Za-z0-9._-]+/g,
   /\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g,
   /\b(Bearer|token)\s+[^\s"',;]+/gi,
 ];

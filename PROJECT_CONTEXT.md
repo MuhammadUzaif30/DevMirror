@@ -2555,6 +2555,17 @@ Update after each completed slice.
         `INVALID_RESPONSE`. GitHub's real 401 text "A JSON web token could
         not be decoded" prints as "A JSON web token [REDACTED] not be
         decoded", because the redactor's rules are deliberately unchanged.
+    -   Installation tokens are opaque and about 520 characters in
+        GitHub's stateless format (`ghs_<app id>_<header>.<payload>.<signature>`,
+        GitHub changelog 2026-10-02); their length varies. The mint checks
+        only printable ASCII and a length of 20-4096 (owner-approved; was
+        255), with no prefix or pattern. The redactor's `gh*_` pattern now
+        removes the whole token, dots and hyphens included (broadened,
+        no pattern removed).
+    -   Tracked item (i): a 401 on an API call should drop the cached
+        installation token.
+    -   Tracked item (ii): revisit the redaction that eats the word after
+        "token" in GitHub's own messages (cosmetic).
 -   [ ] 1c. Authentication: Google + GitHub sign-in, server-side
         sessions, and backend allowlist
 -   [ ] 2. Public repository scanner, archive safety, and filtering
