@@ -23,8 +23,9 @@
 # Checks (the names printed in findings):
 # - file-name: names the ignore files keep out of images: .env and .env.*
 #   (except .env.example), *.pem, *.key, *.p12, postgres_password,
-#   redis_password, redis_*_password (one per Redis ACL user), and
-#   directories named secrets or .git.
+#   redis_password, redis_*_password (one per Redis ACL user),
+#   google_oauth_client_secret, github_app_client_secret (the sign-in client
+#   secrets), and directories named secrets or .git.
 # - password-file-contents: the contents of the files named by
 #   DEVMIRROR_POSTGRES_PASSWORD_FILE, DEVMIRROR_REDIS_API_PASSWORD_FILE,
 #   DEVMIRROR_REDIS_OPS_PASSWORD_FILE and DEVMIRROR_REDIS_WORKER_PASSWORD_FILE,
@@ -36,6 +37,11 @@
 # - github-token: gh[pousr]_ followed by 36 letters or digits.
 # - github-pat: github_pat_ followed by at least 22 characters.
 # - aws-access-key-id: AKIA followed by 16 uppercase letters or digits.
+# - google-client-secret: GOCSPX- followed by at least 24 letters, digits,
+#   "-" or "_" (Google OAuth client secrets).
+# - google-access-token: ya29. followed by at least 20 letters, digits, "-"
+#   or "_" (Google OAuth access tokens).
+# GitHub user tokens (ghu_) and refresh tokens (ghr_) are github-token.
 # Tokens count only when they stand alone (not inside a longer run of
 # letters, digits or base64 characters).
 #
@@ -48,7 +54,7 @@
 # only after inspecting the file and confirming it holds no real secret.
 set -euo pipefail
 
-readonly CHECKS="file-name password-file-contents private-key-pem github-token github-pat aws-access-key-id"
+readonly CHECKS="file-name password-file-contents private-key-pem github-token github-pat aws-access-key-id google-client-secret google-access-token"
 
 # ---------------------------------------------------------------------------
 # Inside the scanner container.
@@ -93,6 +99,10 @@ content_matches() {
       sed 's/^/github-pat\t/'
     grep_paths "${grep_common[@]}" -E -e '(^|[^A-Za-z0-9+/])AKIA[0-9A-Z]{16}([^A-Za-z0-9+/]|$)' -- "$target" |
       sed 's/^/aws-access-key-id\t/'
+    grep_paths "${grep_common[@]}" -E -e '(^|[^A-Za-z0-9_-])GOCSPX-[A-Za-z0-9_-]{24,}' -- "$target" |
+      sed 's/^/google-client-secret\t/'
+    grep_paths "${grep_common[@]}" -E -e '(^|[^A-Za-z0-9_.-])ya29\.[A-Za-z0-9_-]{20,}' -- "$target" |
+      sed 's/^/google-access-token\t/'
   } | while IFS=$'\t' read -r check path; do
     printf '%s\t%s\n' "$check" "${path#"$base"/}"
   done
@@ -104,6 +114,7 @@ file_name_matches() {
     -name '.env' -o \( -name '.env.*' ! -name '.env.example' \) \
     -o -name '*.pem' -o -name '*.key' -o -name '*.p12' \
     -o -name 'postgres_password' -o -name 'redis_password' -o -name 'redis_*_password' \
+    -o -name 'google_oauth_client_secret' -o -name 'github_app_client_secret' \
     -o \( -type d \( -name 'secrets' -o -name '.git' \) \) \
     \) -print | while IFS= read -r path; do
     printf 'file-name\t%s\n' "${path#"$root"/}"

@@ -1,4 +1,5 @@
 import {
+  chmodSync,
   linkSync,
   lstatSync,
   mkdtempSync,
@@ -21,6 +22,7 @@ import {
   assertSecretPatternsIgnored,
   buildComposeFileArguments,
   describeMissingSecretVariable,
+  resolveSignInSecretFile,
   validatePostgresPasswordFile,
   validateRedisApiPasswordFile,
   validateRedisOpsPasswordFile,
@@ -472,7 +474,7 @@ describe("assertSecretPatternsIgnored", () => {
   it("rejects a workspace without a .dockerignore", () => {
     writeFileSync(
       join(workspacePath, ".gitignore"),
-      ".env\npostgres_password\nredis_password\nredis_api_password\nredis_ops_password\nredis_worker_password\n*.pem\n",
+      ".env\npostgres_password\nredis_password\nredis_api_password\nredis_ops_password\nredis_worker_password\ngoogle_oauth_client_secret\ngithub_app_client_secret\n*.pem\n",
     );
 
     expect(() => assertSecretPatternsIgnored(workspacePath)).toThrow(".dockerignore must exist");
@@ -490,6 +492,10 @@ describe("assertSecretPatternsIgnored", () => {
     "**/redis_ops_password",
     "redis_worker_password",
     "**/redis_worker_password",
+    "google_oauth_client_secret",
+    "**/google_oauth_client_secret",
+    "github_app_client_secret",
+    "**/github_app_client_secret",
     "*.pem",
     "**/*.pem",
   ])(
@@ -509,6 +515,10 @@ describe("assertSecretPatternsIgnored", () => {
         "**/redis_ops_password",
         "redis_worker_password",
         "**/redis_worker_password",
+        "google_oauth_client_secret",
+        "**/google_oauth_client_secret",
+        "github_app_client_secret",
+        "**/github_app_client_secret",
         "*.pem",
         "**/*.pem",
       ]
@@ -516,7 +526,7 @@ describe("assertSecretPatternsIgnored", () => {
         .join("\n");
       writeFileSync(
         join(workspacePath, ".gitignore"),
-        ".env\npostgres_password\nredis_password\nredis_api_password\nredis_ops_password\nredis_worker_password\n*.pem\n",
+        ".env\npostgres_password\nredis_password\nredis_api_password\nredis_ops_password\nredis_worker_password\ngoogle_oauth_client_secret\ngithub_app_client_secret\n*.pem\n",
       );
       writeFileSync(join(workspacePath, ".dockerignore"), dockerIgnore + "\n");
 
@@ -531,6 +541,8 @@ describe("assertSecretPatternsIgnored", () => {
     "redis_api_password",
     "redis_ops_password",
     "redis_worker_password",
+    "google_oauth_client_secret",
+    "github_app_client_secret",
     "*.pem",
   ])("rejects a .gitignore that does not ignore %s", (missingPattern) => {
     const gitIgnore = [
@@ -540,6 +552,8 @@ describe("assertSecretPatternsIgnored", () => {
       "redis_api_password",
       "redis_ops_password",
       "redis_worker_password",
+      "google_oauth_client_secret",
+      "github_app_client_secret",
       "*.pem",
     ]
       .filter((pattern) => pattern !== missingPattern)
@@ -555,7 +569,7 @@ describe("assertSecretPatternsIgnored", () => {
   it("requires the nested forms even when the root-only patterns are present", () => {
     writeFileSync(
       join(workspacePath, ".gitignore"),
-      ".env\npostgres_password\nredis_password\nredis_api_password\nredis_ops_password\nredis_worker_password\n*.pem\n",
+      ".env\npostgres_password\nredis_password\nredis_api_password\nredis_ops_password\nredis_worker_password\ngoogle_oauth_client_secret\ngithub_app_client_secret\n*.pem\n",
     );
     writeFileSync(join(workspacePath, ".dockerignore"), ".env\n.env.*\npostgres_password\n");
 
@@ -747,5 +761,195 @@ describe("describeMissingSecretVariable", () => {
     expect(describeMissingSecretVariable(workspacePath)).toBe(
       'DEVMIRROR_POSTGRES_PASSWORD_FILE is set in .env, but this wrapper checks only exported shell variables. Run: export DEVMIRROR_POSTGRES_PASSWORD_FILE="$HOME/.config/devmirror/postgres_password"',
     );
+  });
+});
+
+describe("resolveSignInSecretFile (Phase 1c PR2)", () => {
+  let workspacePath: string;
+  let externalDirectory: string;
+  const GOOGLE_ID = "123456789012-fakeclientidfortests.apps.googleusercontent.com";
+  const GITHUB_ID = "Iv23liFakeClientId0000";
+
+  beforeEach(() => {
+    workspacePath = mkdtempSync(join(tmpdir(), "devmirror-project-"));
+    externalDirectory = mkdtempSync(join(tmpdir(), "devmirror-external-oauth-"));
+  });
+
+  afterEach(() => {
+    rmSync(workspacePath, { recursive: true, force: true });
+    rmSync(externalDirectory, { recursive: true, force: true });
+  });
+
+  function secret(
+    name = "client_secret",
+    mode = 0o600,
+    contents = "fake-client-secret-0123456789",
+  ) {
+    const path = join(externalDirectory, name);
+    writeFileSync(path, contents);
+    chmodSync(path, mode);
+    return path;
+  }
+
+  it("is not configured when neither setting is exported (stack unchanged)", () => {
+    expect(resolveSignInSecretFile({}, workspacePath, "google")).toBeUndefined();
+    expect(
+      resolveSignInSecretFile(
+        { GITHUB_APP_CLIENT_ID: " ", DEVMIRROR_GITHUB_APP_CLIENT_SECRET_FILE: "" },
+        workspacePath,
+        "github",
+      ),
+    ).toBeUndefined();
+  });
+
+  it("returns the canonical path for a mode-600 file outside the workspace", () => {
+    const path = secret();
+
+    expect(
+      resolveSignInSecretFile(
+        { GOOGLE_OAUTH_CLIENT_ID: GOOGLE_ID, DEVMIRROR_GOOGLE_OAUTH_CLIENT_SECRET_FILE: path },
+        workspacePath,
+        "google",
+      ),
+    ).toBe(realpathSync(path));
+    expect(
+      resolveSignInSecretFile(
+        { GITHUB_APP_CLIENT_ID: GITHUB_ID, DEVMIRROR_GITHUB_APP_CLIENT_SECRET_FILE: path },
+        workspacePath,
+        "github",
+      ),
+    ).toBe(realpathSync(path));
+  });
+
+  it("refuses one setting without the other", () => {
+    expect(() =>
+      resolveSignInSecretFile({ GOOGLE_OAUTH_CLIENT_ID: GOOGLE_ID }, workspacePath, "google"),
+    ).toThrow("(missing: DEVMIRROR_GOOGLE_OAUTH_CLIENT_SECRET_FILE)");
+    expect(() =>
+      resolveSignInSecretFile(
+        { DEVMIRROR_GITHUB_APP_CLIENT_SECRET_FILE: secret() },
+        workspacePath,
+        "github",
+      ),
+    ).toThrow("(missing: GITHUB_APP_CLIENT_ID)");
+  });
+
+  it("refuses a client ID of the wrong form", () => {
+    expect(() =>
+      resolveSignInSecretFile(
+        {
+          GITHUB_APP_CLIENT_ID: "not-a-client-id",
+          DEVMIRROR_GITHUB_APP_CLIENT_SECRET_FILE: secret(),
+        },
+        workspacePath,
+        "github",
+      ),
+    ).toThrow("GITHUB_APP_CLIENT_ID does not have the form of a GitHub client ID.");
+  });
+
+  it.each([0o644, 0o640, 0o400, 0o700])("refuses mode %o (only 600 is accepted)", (mode) => {
+    expect(() =>
+      resolveSignInSecretFile(
+        {
+          GOOGLE_OAUTH_CLIENT_ID: GOOGLE_ID,
+          DEVMIRROR_GOOGLE_OAUTH_CLIENT_SECRET_FILE: secret("s", mode),
+        },
+        workspacePath,
+        "google",
+      ),
+    ).toThrow("must have mode 600");
+  });
+
+  it("refuses a file inside the workspace, a symlink into it, a directory, a hard link, empty and oversized files", () => {
+    const inside = join(workspacePath, "google_oauth_client_secret");
+    writeFileSync(inside, "fake-client-secret-0123456789");
+    chmodSync(inside, 0o600);
+    const link = join(externalDirectory, "link");
+    symlinkSync(inside, link);
+    const hardLinked = secret("hard");
+    linkSync(hardLinked, join(externalDirectory, "hard-2"));
+    const env = (path: string) => ({
+      GOOGLE_OAUTH_CLIENT_ID: GOOGLE_ID,
+      DEVMIRROR_GOOGLE_OAUTH_CLIENT_SECRET_FILE: path,
+    });
+
+    for (const path of [inside, link, externalDirectory, hardLinked, "relative/path"]) {
+      expect(() => resolveSignInSecretFile(env(path), workspacePath, "google")).toThrow();
+    }
+
+    expect(() =>
+      resolveSignInSecretFile(env(secret("empty", 0o600, "")), workspacePath, "google"),
+    ).toThrow("must be non-empty and at most 1024 bytes");
+    expect(() =>
+      resolveSignInSecretFile(env(secret("big", 0o600, "x".repeat(1025))), workspacePath, "google"),
+    ).toThrow("must be non-empty and at most 1024 bytes");
+  });
+
+  it("never names the path or the contents in an error", () => {
+    const path = secret("s", 0o644, "fake-client-secret-0123456789");
+    let message = "";
+
+    try {
+      resolveSignInSecretFile(
+        { GOOGLE_OAUTH_CLIENT_ID: GOOGLE_ID, DEVMIRROR_GOOGLE_OAUTH_CLIENT_SECRET_FILE: path },
+        workspacePath,
+        "google",
+      );
+    } catch (error) {
+      message = (error as Error).message;
+    }
+
+    expect(message).not.toBe("");
+    expect(message).not.toContain(path);
+    expect(message).not.toContain("fake-client-secret");
+  });
+
+  it("adds the overlays after compose.yaml, the override and compose.github.yaml", () => {
+    writeFileSync(join(workspacePath, "compose.yaml"), "services: {}\n");
+
+    expect(buildComposeFileArguments(workspacePath, false, ["compose.auth-google.yaml"])).toEqual([
+      "--file",
+      join(workspacePath, "compose.yaml"),
+      "--file",
+      join(workspacePath, "compose.auth-google.yaml"),
+    ]);
+
+    writeFileSync(join(workspacePath, "compose.override.yaml"), "services: {}\n");
+    expect(
+      buildComposeFileArguments(workspacePath, true, [
+        "compose.auth-google.yaml",
+        "compose.auth-github.yaml",
+      ]),
+    ).toEqual(
+      [
+        "compose.yaml",
+        "compose.override.yaml",
+        "compose.github.yaml",
+        "compose.auth-google.yaml",
+        "compose.auth-github.yaml",
+      ].flatMap((file) => ["--file", join(workspacePath, file)]),
+    );
+  });
+
+  it("each overlay mounts its secret into the api service only, from the exported path", () => {
+    for (const [file, secretName, variable] of [
+      [
+        "compose.auth-google.yaml",
+        "google_oauth_client_secret",
+        "DEVMIRROR_GOOGLE_OAUTH_CLIENT_SECRET_FILE",
+      ],
+      [
+        "compose.auth-github.yaml",
+        "github_app_client_secret",
+        "DEVMIRROR_GITHUB_APP_CLIENT_SECRET_FILE",
+      ],
+    ] as const) {
+      const text = readFileSync(join(repositoryRoot, file), "utf8");
+      const services = text.slice(text.indexOf("services:"), text.indexOf("\nsecrets:"));
+
+      expect(services.match(/^ {2}[a-z]+:$/gm)).toEqual(["  api:"]);
+      expect(services).toContain(`      - ${secretName}`);
+      expect(text).toContain(`  ${secretName}:\n    file: "\${${variable}:?`);
+    }
   });
 });

@@ -237,6 +237,85 @@ export function resolveGitHubAppKeyFile(environment, workspacePath) {
   return keyPath;
 }
 
+/**
+ * The optional sign-in providers (Phase 1c, ADR 0002). Each is all-or-nothing:
+ * the client ID and the secret-file path are exported together, or neither.
+ * The client ID forms match apps/api/src/auth/provider-config.ts.
+ */
+export const SIGN_IN_PROVIDERS = {
+  google: {
+    label: "Google OAuth client secret",
+    clientIdVariable: "GOOGLE_OAUTH_CLIENT_ID",
+    clientIdForm: /^[0-9]{1,30}-[a-z0-9]{1,64}\.apps\.googleusercontent\.com$/,
+    variable: "DEVMIRROR_GOOGLE_OAUTH_CLIENT_SECRET_FILE",
+    fileName: "google_oauth_client_secret",
+    composeFile: "compose.auth-google.yaml",
+  },
+  github: {
+    label: "GitHub App client secret",
+    clientIdVariable: "GITHUB_APP_CLIENT_ID",
+    clientIdForm: /^Iv[A-Za-z0-9.]{8,60}$/,
+    variable: "DEVMIRROR_GITHUB_APP_CLIENT_SECRET_FILE",
+    fileName: "github_app_client_secret",
+    composeFile: "compose.auth-github.yaml",
+  },
+};
+// A client secret file is tiny; larger files are refused unread.
+const CLIENT_SECRET_FILE_MAX_BYTES = 1024;
+
+/**
+ * Decides whether one sign-in provider's wiring is used. Neither setting
+ * exported: not configured (undefined), and the stack starts unchanged. One
+ * without the other: refused. Both: the client ID must have the provider's
+ * form, and the secret file passes the password-file checks (absolute,
+ * existing regular file, outside the workspace even through symlinks, no hard
+ * links) plus mode 600 exactly and a size limit. The file is never opened.
+ *
+ * Returns undefined when not configured, else the canonical secret path.
+ */
+export function resolveSignInSecretFile(environment, workspacePath, providerName) {
+  const provider = SIGN_IN_PROVIDERS[providerName];
+  const clientId =
+    typeof environment[provider.clientIdVariable] === "string"
+      ? environment[provider.clientIdVariable].trim()
+      : "";
+  const secretPath =
+    typeof environment[provider.variable] === "string" ? environment[provider.variable].trim() : "";
+
+  if (clientId === "" && secretPath === "") {
+    return undefined;
+  }
+
+  if (clientId === "" || secretPath === "") {
+    throw new Error(
+      `The ${providerName === "google" ? "Google" : "GitHub"} sign-in configuration is incomplete: export ${provider.clientIdVariable} and ${provider.variable} together, or neither to run without it (missing: ${clientId === "" ? provider.clientIdVariable : provider.variable}).`,
+    );
+  }
+
+  if (!provider.clientIdForm.test(clientId)) {
+    throw new Error(
+      `${provider.clientIdVariable} does not have the form of a ${providerName === "google" ? "Google" : "GitHub"} client ID.`,
+    );
+  }
+
+  const canonical = validateSecretFile(workspacePath, secretPath, provider);
+  const { mode, size } = statSync(canonical);
+
+  if ((mode & 0o777) !== 0o600) {
+    throw new Error(
+      `The ${provider.label} file must have mode 600 (owner read and write only). Run chmod 600 on it.`,
+    );
+  }
+
+  if (size === 0 || size > CLIENT_SECRET_FILE_MAX_BYTES) {
+    throw new Error(
+      `The ${provider.label} file must be non-empty and at most ${CLIENT_SECRET_FILE_MAX_BYTES} bytes.`,
+    );
+  }
+
+  return canonical;
+}
+
 /** The Compose files that Compose loads by itself when no --file is given. */
 export const COMPOSE_BASE_FILE = "compose.yaml";
 export const COMPOSE_OVERRIDE_FILE = "compose.override.yaml";
@@ -253,14 +332,23 @@ const COMPOSE_OVERRIDE_FILE_YML = "compose.override.yml";
  * exists) and compose.github.yaml, in that order. The configured stack is
  * then the default stack plus the GitHub App key.
  */
-export function buildComposeFileArguments(workspacePath, gitHubAppConfigured) {
-  if (!gitHubAppConfigured) {
+export function buildComposeFileArguments(
+  workspacePath,
+  gitHubAppConfigured,
+  signInComposeFiles = [],
+) {
+  const overlays = [
+    ...(gitHubAppConfigured ? [GITHUB_APP_COMPOSE_FILE] : []),
+    ...signInComposeFiles,
+  ];
+
+  if (overlays.length === 0) {
     return [];
   }
 
   if (existsSync(join(workspacePath, COMPOSE_OVERRIDE_FILE_YML))) {
     throw new Error(
-      `${COMPOSE_OVERRIDE_FILE_YML} is not supported with the GitHub App settings exported: rename it to ${COMPOSE_OVERRIDE_FILE}, so the wrapper can load it before ${GITHUB_APP_COMPOSE_FILE}.`,
+      `${COMPOSE_OVERRIDE_FILE_YML} is not supported with ${signInComposeFiles.length === 0 ? "the GitHub App settings" : "optional settings"} exported: rename it to ${COMPOSE_OVERRIDE_FILE}, so the wrapper can load it before ${overlays.join(", ")}.`,
     );
   }
 
@@ -270,7 +358,7 @@ export function buildComposeFileArguments(workspacePath, gitHubAppConfigured) {
     files.push(COMPOSE_OVERRIDE_FILE);
   }
 
-  files.push(GITHUB_APP_COMPOSE_FILE);
+  files.push(...overlays);
 
   return files.flatMap((file) => ["--file", join(workspacePath, file)]);
 }
@@ -353,6 +441,8 @@ const REQUIRED_IGNORE_PATTERNS = {
     "redis_api_password",
     "redis_ops_password",
     "redis_worker_password",
+    "google_oauth_client_secret",
+    "github_app_client_secret",
     "*.pem",
   ],
   ".dockerignore": [
@@ -369,6 +459,10 @@ const REQUIRED_IGNORE_PATTERNS = {
     "**/redis_ops_password",
     "redis_worker_password",
     "**/redis_worker_password",
+    "google_oauth_client_secret",
+    "**/google_oauth_client_secret",
+    "github_app_client_secret",
+    "**/github_app_client_secret",
     "*.pem",
     "**/*.pem",
   ],

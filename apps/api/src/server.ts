@@ -1,5 +1,15 @@
 import { createApp } from "./app.js";
 import { describeAuthConfig, loadAuthConfig } from "./auth/config.js";
+import { createGitHubProvider } from "./auth/github.js";
+import { createGoogleProvider } from "./auth/google.js";
+import { createAuthHttp } from "./auth/http.js";
+import { createPostgresIdentityStore } from "./auth/identity.js";
+import { createPostgresOAuthTransactionStore, startAuthSweep } from "./auth/oauth-transactions.js";
+import {
+  describeProviderConfig,
+  loadGitHubSignInConfig,
+  loadGoogleSignInConfig,
+} from "./auth/provider-config.js";
 import { createSessionService } from "./auth/session-service.js";
 import { createPostgresSessionStore } from "./auth/session-store.js";
 import { describeGitHubAppConfig, loadGitHubAppConfig } from "./config/github.js";
@@ -26,6 +36,13 @@ console.info(describeGitHubAppConfig(gitHubApp));
 // closed) and /health and /ready are unaffected. The line names settings only.
 const authConfig = loadAuthConfig();
 console.info(describeAuthConfig(authConfig));
+// Each sign-in provider is optional (all-or-nothing settings). A partial or
+// invalid configuration, or an unreadable secret file, stops startup here.
+const googleSignIn = loadGoogleSignInConfig();
+const gitHubSignIn = loadGitHubSignInConfig();
+console.info(describeProviderConfig("Google", googleSignIn));
+console.info(describeProviderConfig("GitHub", gitHubSignIn));
+const authHttp = createAuthHttp();
 
 const pool = createDatabasePool();
 // Connects in the background: the API starts even while Redis is down and
@@ -42,10 +59,25 @@ const app = createApp({
           owner: authConfig.owner,
         })
       : undefined,
+    signIn: {
+      transactions: createPostgresOAuthTransactionStore(pool),
+      identities: createPostgresIdentityStore(pool),
+      google: googleSignIn.configured
+        ? createGoogleProvider({ credentials: googleSignIn, http: authHttp })
+        : undefined,
+      github: gitHubSignIn.configured
+        ? createGitHubProvider({ credentials: gitHubSignIn, http: authHttp })
+        : undefined,
+    },
   },
 });
 
+// Expired sessions and sign-in transactions: swept at startup and hourly
+// (only with a valid auth configuration; the timer never keeps the API alive).
+const stopAuthSweep = authConfig.ok ? startAuthSweep(pool) : () => undefined;
+
 function closeResources(): Promise<void> {
+  stopAuthSweep();
   return closeResourcesInParallel([
     { name: "PostgreSQL pool", close: () => pool.end() },
     { name: "Redis client", close: () => closeRedisClient(redis) },

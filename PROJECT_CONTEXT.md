@@ -5,7 +5,8 @@
   and every Docker acceptance criterion) is complete (2026-12-13).
   Phase 1b (public GitHub App integration and authenticated public-repo
   access) is complete (2026-12-14; ADR 0001). Phase 1c (authentication)
-  is in progress (ADR 0002). (Update
+  is in progress (ADR 0002): sessions (PR1) and provider sign-in (PR2)
+  are implemented; the web UI (PR3) and the live proofs are pending. (Update
   this line and Section 21 as slices are
   completed.)
 - **Document precedence:** This file is the source of truth for product
@@ -232,7 +233,14 @@ corresponding modules are implemented:
   key is a secret: never commit it; use an env var or a mounted secret
   file)
 - GitHub webhook secret (required: used to verify webhook signatures)
-- Google OAuth client ID and client secret
+- Google OAuth client ID and client secret. Implemented (Phase 1c PR2,
+  ADR 0002) as `GOOGLE_OAUTH_CLIENT_ID` (plain setting) and the secret
+  file named by `DEVMIRROR_GOOGLE_OAUTH_CLIENT_SECRET_FILE` on the host
+  (`GOOGLE_OAUTH_CLIENT_SECRET_FILE` inside the api container); the GitHub
+  App's client ID and client secret for sign-in likewise as
+  `GITHUB_APP_CLIENT_ID` and `DEVMIRROR_GITHUB_APP_CLIENT_SECRET_FILE`
+  (`GITHUB_APP_CLIENT_SECRET_FILE`). Each provider is all-or-nothing; an
+  unconfigured provider's routes answer 503.
 - Access allowlist settings (for example an enable flag plus allowed
   verified emails and GitHub numeric user IDs), or an equivalent table.
   Implemented as the `access_allowlist` table plus the owner-only gate
@@ -2646,8 +2654,9 @@ Update after each completed slice.
 -   [ ] 1c. Authentication: Google + GitHub sign-in, server-side
         sessions, and backend allowlist (ADR 0002; PR1 sessions, PR2
         providers, PR3 web UI)
-    -   [ ] 1c PR1: sessions, cookies, CSRF, allowlist and the owner-only
-            gate (branch `auth-sessions`; no provider code)
+    -   [x] 1c PR1: sessions, cookies, CSRF, allowlist and the owner-only
+            gate (branch `auth-sessions`; no provider code). Merged as PR
+            #31 (main `66d6381`); main's push run was green.
         -   Migration `1797267394150_create_auth_tables`: `users`,
             `auth_identities` (unique provider + provider_user_id),
             `access_allowlist`, `sessions` (SHA-256 of the session ID, the
@@ -2660,17 +2669,38 @@ Update after each completed slice.
         -   CI: smoke step 23 (`scripts/ci/smoke/23-auth.sh`); the
             `quality-and-images` job is now 50 steps / 54 entries (was
             49 / 53). CI's owner values are dummies.
+    -   [x] 1c PR2: Google and GitHub sign-in (branch `auth-providers`;
+            ADR 0002 decisions 12-19)
+        -   Routes `GET /auth/{google,github}` and
+            `GET /auth/{google,github}/callback`; redirect URIs from
+            `WEB_ORIGIN`; fixed error codes only; `__Host-dm_oauth`
+            transaction cookie; single-use `oauth_transactions` rows with a
+            cap of 100 live rows.
+        -   Google: `openid email`, PKCE S256, nonce, ID token verified in
+            code (RS256 only, JWKS cache). GitHub: the App's user
+            authorization with PKCE S256; the user token is always revoked.
+        -   Owner gate decided before any row is written; refused sign-ins
+            create nothing.
+        -   Periodic sweep of expired `sessions` and `oauth_transactions`
+            (startup and hourly) closes tracked item (b).
+        -   Optional overlays `compose.auth-google.yaml` and
+            `compose.auth-github.yaml` (mode-600 secret files); the default
+            stack and CI are unchanged without them.
+        -   CI: smoke step 23 extended (no new step; still 50 steps / 54
+            entries): start routes, refused callbacks and no provider call,
+            with dummy client IDs and generated dummy secrets; image scan
+            checks `google-client-secret` and `google-access-token`.
     -   Tracked item (a), HARD GATE: the PostgreSQL least-privilege role
         (the KNOWN GAP above: the API and worker use the bootstrap
         superuser) must exist before Phase 2. Until it does, the
         owner-only gate (ADR 0002) is enforced in code: only the owner may
         hold an allowlist entry or a session; there is no off flag.
-    -   Tracked item (b): expired sessions that are never presented again
-        are never deleted. PR2 adds a periodic sweep of `sessions` and
-        `oauth_transactions`.
-    -   Tracked item (c): 1c live proofs, owner-run. All **pending, not
-        tested**; they belong to overall Phase 1c acceptance and are not
-        PR1 blockers (PR1 has no provider code):
+    -   Tracked item (b), closed by PR2: expired sessions that are never
+        presented again were never deleted; the startup and hourly sweep
+        now deletes them and expired `oauth_transactions`.
+    -   Tracked item (c): 1c live proofs, owner-run (procedure in the
+        README). All **pending, not tested**; they belong to overall Phase
+        1c acceptance and are not PR1 or PR2 blockers:
         -   real Google and GitHub sign-in;
         -   a not-allowlisted account is refused;
         -   the GitHub token revoke log shows 204;

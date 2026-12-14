@@ -10,7 +10,9 @@ import {
   assertSecretPatternsIgnored,
   buildComposeFileArguments,
   describeMissingSecretVariable,
+  SIGN_IN_PROVIDERS,
   resolveGitHubAppKeyFile,
+  resolveSignInSecretFile,
   validatePostgresPasswordFile,
   validateRedisApiPasswordFile,
   validateRedisOpsPasswordFile,
@@ -65,7 +67,25 @@ if (args.length === 0) {
     // if present, compose.github.yaml); otherwise it names none and Compose
     // picks its files exactly as before.
     const gitHubAppKeyFile = resolveGitHubAppKeyFile(process.env, projectRoot);
-    const composeFiles = buildComposeFileArguments(projectRoot, gitHubAppKeyFile !== undefined);
+    // Optional: each sign-in provider, only when its client ID and secret
+    // file are exported (compose.auth-google.yaml, compose.auth-github.yaml).
+    const signInComposeFiles = [];
+
+    for (const name of ["google", "github"]) {
+      const provider = SIGN_IN_PROVIDERS[name];
+      const secretFile = resolveSignInSecretFile(process.env, projectRoot, name);
+
+      if (secretFile !== undefined) {
+        secretFiles[provider.variable] = secretFile;
+        signInComposeFiles.push(provider.composeFile);
+      }
+    }
+
+    const composeFiles = buildComposeFileArguments(
+      projectRoot,
+      gitHubAppKeyFile !== undefined,
+      signInComposeFiles,
+    );
 
     if (gitHubAppKeyFile !== undefined) {
       secretFiles.DEVMIRROR_GITHUB_APP_PRIVATE_KEY_FILE = gitHubAppKeyFile;

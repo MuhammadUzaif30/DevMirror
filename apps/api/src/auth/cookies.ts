@@ -14,6 +14,13 @@
  */
 
 export const SESSION_COOKIE_NAME = "__Host-dm_session";
+/**
+ * The sign-in transaction cookie (PR2): the 32-byte ID of an
+ * oauth_transactions row, set by the start route and cleared by the callback.
+ */
+export const OAUTH_COOKIE_NAME = "__Host-dm_oauth";
+/** The transaction cookie lives as long as the transaction (10 minutes). */
+export const OAUTH_COOKIE_MAX_AGE_SECONDS = 600;
 /** Requests whose Cookie header is longer than this (in bytes) are refused. */
 export const COOKIE_HEADER_MAX_BYTES = 4096;
 /** A session ID is 32 random bytes. */
@@ -29,7 +36,8 @@ const COOKIE_NAME_FORM = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 const CONTROL_CHARACTER = /[\u0000-\u001f\u007f]/;
 
 export type CookieHeaderResult =
-  { kind: "ok"; sessionValue: string | undefined } | { kind: "invalid-header" };
+  | { kind: "ok"; sessionValue: string | undefined; oauthValue?: string | undefined }
+  | { kind: "invalid-header" };
 
 /**
  * Parses a Cookie request header. Pairs are separated by exactly "; " (what
@@ -47,6 +55,8 @@ export function parseCookieHeader(header: string | undefined): CookieHeaderResul
 
   let sessionValue: string | undefined;
   let sessionCookieCount = 0;
+  let oauthValue: string | undefined;
+  let oauthCookieCount = 0;
 
   for (const pair of header.split("; ")) {
     const separator = pair.indexOf("=");
@@ -66,13 +76,18 @@ export function parseCookieHeader(header: string | undefined): CookieHeaderResul
       sessionCookieCount += 1;
       sessionValue = value;
     }
+
+    if (name === OAUTH_COOKIE_NAME) {
+      oauthCookieCount += 1;
+      oauthValue = value;
+    }
   }
 
-  if (sessionCookieCount > 1) {
+  if (sessionCookieCount > 1 || oauthCookieCount > 1) {
     return { kind: "invalid-header" };
   }
 
-  return { kind: "ok", sessionValue };
+  return { kind: "ok", sessionValue, oauthValue };
 }
 
 /**
@@ -122,4 +137,23 @@ export function sessionSetCookie(value: string, maxAgeSeconds: number): string {
 /** The Set-Cookie value that removes the session cookie from the browser. */
 export function sessionClearCookie(): string {
   return `${SESSION_COOKIE_NAME}=; Max-Age=0; ${COOKIE_ATTRIBUTES}`;
+}
+
+// The transaction cookie must reach the callback, a cross-site top-level
+// navigation from the provider, so it is SameSite=Lax (ADR 0002). Otherwise
+// it has the session cookie's attributes; the clearing cookie matches.
+const OAUTH_COOKIE_ATTRIBUTES = "Path=/; HttpOnly; Secure; SameSite=Lax";
+
+/** The Set-Cookie value of a started sign-in (the transaction ID). */
+export function oauthSetCookie(value: string): string {
+  if (decodeSessionId(value) === undefined) {
+    throw new Error("Refusing to set a sign-in cookie that is not a valid transaction ID.");
+  }
+
+  return `${OAUTH_COOKIE_NAME}=${value}; Max-Age=${OAUTH_COOKIE_MAX_AGE_SECONDS}; ${OAUTH_COOKIE_ATTRIBUTES}`;
+}
+
+/** The Set-Cookie value that removes the sign-in cookie. */
+export function oauthClearCookie(): string {
+  return `${OAUTH_COOKIE_NAME}=; Max-Age=0; ${OAUTH_COOKIE_ATTRIBUTES}`;
 }

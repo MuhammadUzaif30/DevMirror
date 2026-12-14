@@ -11,11 +11,17 @@ import {
   sendAuthError,
 } from "./middleware.js";
 import type { ActiveSession, SessionService } from "./session-service.js";
+import { type SignInDependencies, createSignInRouter } from "./sign-in-routes.js";
 
 export interface AuthDependencies {
   config: AuthConfig;
   /** Present only when config.ok; without it every auth route answers 503. */
   sessions?: SessionService | undefined;
+  /**
+   * Provider sign-in (PR2). Without it the start and callback routes do not
+   * exist (404 after the session check), as in PR1.
+   */
+  signIn?: Omit<SignInDependencies, "owner" | "webOrigin" | "sessions"> | undefined;
 }
 
 /** The session requireSession attached; the routes run only after it. */
@@ -56,6 +62,21 @@ export function createAuthRouter(auth: AuthDependencies | undefined): Router {
   const sessions = auth.sessions;
 
   router.use(parseSessionCookie);
+
+  // Sign-in start and callback: GET navigations without a session, so they
+  // come before the session and CSRF checks (the state, PKCE and the
+  // transaction cookie protect them instead).
+  if (auth.signIn !== undefined) {
+    router.use(
+      createSignInRouter({
+        ...auth.signIn,
+        owner: auth.config.owner,
+        webOrigin: auth.config.webOrigin,
+        sessions,
+      }),
+    );
+  }
+
   router.use(requireSameOrigin(auth.config.webOrigin));
   router.use(requireSession(sessions));
   router.use(requireCsrfToken);

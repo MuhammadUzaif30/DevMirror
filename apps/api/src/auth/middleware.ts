@@ -14,6 +14,7 @@ import type { ActiveSession, SessionService } from "./session-service.js";
 
 export type AuthErrorCode =
   | "AUTH_NOT_CONFIGURED"
+  | "PROVIDER_NOT_CONFIGURED"
   | "INVALID_COOKIE"
   | "CSRF_REJECTED"
   | "UNAUTHENTICATED"
@@ -26,6 +27,8 @@ export const CSRF_HEADER = "x-csrf-token";
 export interface AuthLocals {
   /** The session cookie's value, if the request had one. */
   sessionCookieValue?: string | undefined;
+  /** The sign-in transaction cookie's value, if the request had one. */
+  oauthCookieValue?: string | undefined;
   session?: ActiveSession | undefined;
 }
 
@@ -52,6 +55,7 @@ export const parseSessionCookie: RequestHandler = (request, response, next) => {
   }
 
   authLocals(response).sessionCookieValue = parsed.sessionValue;
+  authLocals(response).oauthCookieValue = parsed.oauthValue;
   next();
 };
 

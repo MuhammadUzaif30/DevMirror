@@ -1,0 +1,23 @@
+# Optional GitHub sign-in wiring for local development (Phase 1c, ADR 0002):
+# the existing GitHub App's user authorization, not a separate OAuth app.
+# Compose never loads this file by itself: scripts/dev-compose.mjs adds it,
+# after its preflight checks (absolute path outside the repository, regular
+# file, mode 600, no hard links), only when GITHUB_APP_CLIENT_ID and
+# DEVMIRROR_GITHUB_APP_CLIENT_SECRET_FILE are both exported. Without it the
+# stack starts unchanged and the GitHub sign-in routes answer 503.
+#
+# The client secret is mounted into the api service only. The client ID is
+# an identifier, not a secret, so it is a plain environment setting. This is
+# independent of compose.github.yaml (the App's private key for repository
+# access): signing in with GitHub never grants repository access.
+services:
+  api:
+    environment:
+      GITHUB_APP_CLIENT_ID: "${GITHUB_APP_CLIENT_ID:?Export GITHUB_APP_CLIENT_ID (the GitHub App's client ID)}"
+      GITHUB_APP_CLIENT_SECRET_FILE: /run/secrets/github_app_client_secret
+    secrets:
+      - github_app_client_secret
+
+secrets:
+  github_app_client_secret:
+    file: "${DEVMIRROR_GITHUB_APP_CLIENT_SECRET_FILE:?Set DEVMIRROR_GITHUB_APP_CLIENT_SECRET_FILE to an absolute path outside the repository}"
