@@ -1,14 +1,14 @@
 import { spawnSync } from "node:child_process";
-import { dirname, join, resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  GITHUB_APP_COMPOSE_FILE,
   SECRET_FILE_VARIABLES,
   assertDistinctSecretFiles,
   assertNoComposeFileOverrides,
   assertRetiredSecretVariablesUnset,
   assertSafeComposeArguments,
   assertSecretPatternsIgnored,
+  buildComposeFileArguments,
   describeMissingSecretVariable,
   resolveGitHubAppKeyFile,
   validatePostgresPasswordFile,
@@ -61,19 +61,14 @@ if (args.length === 0) {
       ),
     };
     // Optional: the GitHub App key, only when its settings are exported. Then
-    // the wrapper itself names both Compose files; otherwise Compose loads
-    // compose.yaml exactly as before.
+    // the wrapper itself names the Compose files (compose.yaml, the override
+    // if present, compose.github.yaml); otherwise it names none and Compose
+    // picks its files exactly as before.
     const gitHubAppKeyFile = resolveGitHubAppKeyFile(process.env, projectRoot);
-    const composeFiles = [];
+    const composeFiles = buildComposeFileArguments(projectRoot, gitHubAppKeyFile !== undefined);
 
     if (gitHubAppKeyFile !== undefined) {
       secretFiles.DEVMIRROR_GITHUB_APP_PRIVATE_KEY_FILE = gitHubAppKeyFile;
-      composeFiles.push(
-        "--file",
-        join(projectRoot, "compose.yaml"),
-        "--file",
-        join(projectRoot, GITHUB_APP_COMPOSE_FILE),
-      );
     }
 
     assertDistinctSecretFiles(secretFiles);

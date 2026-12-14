@@ -1,4 +1,4 @@
-import { readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
 function isInside(parent, candidate) {
@@ -235,6 +235,44 @@ export function resolveGitHubAppKeyFile(environment, workspacePath) {
   }
 
   return keyPath;
+}
+
+/** The Compose files that Compose loads by itself when no --file is given. */
+export const COMPOSE_BASE_FILE = "compose.yaml";
+export const COMPOSE_OVERRIDE_FILE = "compose.override.yaml";
+// Compose would also load this spelling of the override; the wrapper does not
+// pass it on, so it is refused rather than silently dropped.
+const COMPOSE_OVERRIDE_FILE_YML = "compose.override.yml";
+
+/**
+ * The --file arguments the wrapper puts before the caller's Compose
+ * arguments. Not configured: none, so Compose picks its files exactly as
+ * without this feature (compose.yaml plus compose.override.yaml if present).
+ * Configured: naming any file stops Compose from loading the override by
+ * itself, so the wrapper names compose.yaml, compose.override.yaml (only if it
+ * exists) and compose.github.yaml, in that order. The configured stack is
+ * then the default stack plus the GitHub App key.
+ */
+export function buildComposeFileArguments(workspacePath, gitHubAppConfigured) {
+  if (!gitHubAppConfigured) {
+    return [];
+  }
+
+  if (existsSync(join(workspacePath, COMPOSE_OVERRIDE_FILE_YML))) {
+    throw new Error(
+      `${COMPOSE_OVERRIDE_FILE_YML} is not supported with the GitHub App settings exported: rename it to ${COMPOSE_OVERRIDE_FILE}, so the wrapper can load it before ${GITHUB_APP_COMPOSE_FILE}.`,
+    );
+  }
+
+  const files = [COMPOSE_BASE_FILE];
+
+  if (existsSync(join(workspacePath, COMPOSE_OVERRIDE_FILE))) {
+    files.push(COMPOSE_OVERRIDE_FILE);
+  }
+
+  files.push(GITHUB_APP_COMPOSE_FILE);
+
+  return files.flatMap((file) => ["--file", join(workspacePath, file)]);
 }
 
 /**
