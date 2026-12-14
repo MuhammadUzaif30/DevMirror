@@ -34,3 +34,49 @@ export function repositoryPath(owner: string, repository: string): string {
 
   return `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repository)}`;
 }
+
+// Branch names this client accepts: ASCII letters, digits, ".", "_", "+",
+// "-" and "/" separators, at most 255 characters. Stricter than Git (which
+// also allows, for example, "#" or "@"): other names are refused, never
+// passed on.
+const BRANCH = /^[A-Za-z0-9._+/-]{1,255}$/;
+const COMMIT_SHA = /^[0-9a-f]{40}$/;
+
+/**
+ * Checks a branch name and returns it as URL-encoded path segments, for
+ * /git/ref/heads/{branch}. Refuses empty segments, segments starting with
+ * "." or ending with ".lock", "..", and a trailing "." (Git's own rules), so
+ * no dot segment can reach the URL. The message never repeats the name.
+ */
+export function branchRefSegments(branch: string): string {
+  const segments = typeof branch === "string" ? branch.split("/") : [];
+
+  if (
+    typeof branch !== "string" ||
+    !BRANCH.test(branch) ||
+    branch.includes("..") ||
+    branch.endsWith(".") ||
+    segments.some(
+      (segment) => segment === "" || segment.startsWith(".") || segment.endsWith(".lock"),
+    )
+  ) {
+    throw new GitHubError(
+      "INVALID_REF",
+      'The branch name is not supported by this client (allowed: letters, digits, ".", "_", "+", "-" and "/" between non-empty segments).',
+    );
+  }
+
+  return segments.map((segment) => encodeURIComponent(segment)).join("/");
+}
+
+/** Checks a full, lowercase 40-character hexadecimal commit SHA. */
+export function commitShaSegment(sha: string): string {
+  if (typeof sha !== "string" || !COMMIT_SHA.test(sha)) {
+    throw new GitHubError(
+      "INVALID_REF",
+      "The commit SHA must be 40 lowercase hexadecimal characters.",
+    );
+  }
+
+  return sha;
+}

@@ -1,4 +1,5 @@
 import {
+  GITHUB_ARCHIVE_TOTAL_TIMEOUT_MS,
   GITHUB_HEADERS_TIMEOUT_MS,
   GITHUB_RATE_LIMIT_MAX_WAIT_MS,
   GITHUB_TOTAL_TIMEOUT_MS,
@@ -14,6 +15,17 @@ export const GITHUB_ACCEPT = "application/vnd.github+json";
 export const GITHUB_USER_AGENT = "DevMirror-API";
 /** Default response-size cap; a request may set its own. */
 export const GITHUB_MAX_RESPONSE_BYTES = 1_048_576;
+/**
+ * The archive download cap: PROJECT_CONTEXT.md Section 13, "Archive download
+ * size | 50 MB" (read as 50,000,000 bytes, the stricter reading).
+ */
+export const ARCHIVE_MAX_BYTES = 50_000_000;
+/**
+ * The only hosts an archive redirect may lead to (exact match, HTTPS, default
+ * port, no credentials in the URL). The Authorization header is never sent
+ * there.
+ */
+export const ARCHIVE_REDIRECT_HOSTS: readonly string[] = ["codeload.github.com"];
 
 export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 
@@ -25,6 +37,7 @@ export interface GitHubHttpOptions {
   fetch?: FetchLike;
   headersTimeoutMs?: number;
   totalTimeoutMs?: number;
+  archiveTotalTimeoutMs?: number;
   maxResponseBytes?: number;
   rateLimitMaxWaitMs?: number;
   now?: () => number;
@@ -39,7 +52,36 @@ export interface GitHubRequest {
   /** The full Authorization header value, for example "Bearer <token>". */
   authorization: string;
   body?: unknown;
+  /** Query parameters: names of lowercase letters and "_", short plain values. */
+  query?: Readonly<Record<string, string>>;
   maxResponseBytes?: number;
+}
+
+export interface ArchiveRequest {
+  /** The API path of the archive, for example /repos/{owner}/{repo}/tarball/{sha}. */
+  path: string;
+  authorization: string;
+  /** Defaults to ARCHIVE_MAX_BYTES. */
+  maxBytes?: number;
+}
+
+/**
+ * What the archive spike records. Never the redirect URL's path or query
+ * (they are signed), never a header value other than content-type and the
+ * rate-limit headers.
+ */
+export interface ArchiveMeasurement {
+  /** The API's answer to the archive request (a redirect, or 200 with the body). */
+  apiStatus: number;
+  apiRateLimit: RateLimitInfo;
+  /** Present when the API redirected: the target host and its answer's rate-limit headers. */
+  redirect: { host: string; rateLimit: RateLimitInfo } | undefined;
+  /** The status of the response whose body was counted. */
+  status: number;
+  contentType: string | undefined;
+  bytes: number;
+  maxBytes: number;
+  elapsedMs: number;
 }
 
 export interface GitHubResponse {
@@ -51,6 +93,47 @@ export interface GitHubResponse {
 // Characters allowed in a request path; dot segments and empty segments are
 // refused separately.
 const SAFE_PATH = /^\/[A-Za-z0-9._~%/-]*$/;
+const QUERY_NAME = /^[a-z_]{1,32}$/;
+const QUERY_VALUE = /^[A-Za-z0-9._-]{1,64}$/;
+const PRINTABLE_HOST = /^[a-z0-9.-]{1,253}$/;
+const PRINTABLE_CONTENT_TYPE = /^[A-Za-z0-9!#$&^_.+\-/;= ]{1,100}$/;
+
+type Fail = (
+  code: GitHubErrorCode,
+  message: string,
+  details?: ConstructorParameters<typeof GitHubError>[2],
+) => GitHubError;
+
+/** The request URL on the fixed origin, or a refusal; nothing else can be reached. */
+function apiUrl(path: string, query: GitHubRequest["query"], fail: Fail): URL {
+  if (
+    !SAFE_PATH.test(path) ||
+    path.includes("//") ||
+    path.split("/").some((segment) => segment === "." || segment === "..")
+  ) {
+    throw fail("INVALID_REQUEST", "The GitHub API path was refused.");
+  }
+
+  const url = new URL(path, GITHUB_API_ORIGIN);
+
+  for (const [name, value] of Object.entries(query ?? {})) {
+    if (!QUERY_NAME.test(name) || !QUERY_VALUE.test(value)) {
+      throw fail("INVALID_REQUEST", "The GitHub API query was refused.");
+    }
+
+    url.searchParams.set(name, value);
+  }
+
+  if (url.origin !== GITHUB_API_ORIGIN || url.pathname !== path) {
+    throw fail("INVALID_REQUEST", "The GitHub API path was refused.");
+  }
+
+  return url;
+}
+
+function printableHost(host: string): string {
+  return PRINTABLE_HOST.test(host) ? host : "(unprintable host)";
+}
 
 function defaultSleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -69,6 +152,7 @@ export function createGitHubHttp(options: GitHubHttpOptions = {}) {
   const fetchImpl: FetchLike = options.fetch ?? ((url, init) => fetch(url, init));
   const headersTimeoutMs = options.headersTimeoutMs ?? GITHUB_HEADERS_TIMEOUT_MS;
   const totalTimeoutMs = options.totalTimeoutMs ?? GITHUB_TOTAL_TIMEOUT_MS;
+  const archiveTotalTimeoutMs = options.archiveTotalTimeoutMs ?? GITHUB_ARCHIVE_TOTAL_TIMEOUT_MS;
   const defaultMaxBytes = options.maxResponseBytes ?? GITHUB_MAX_RESPONSE_BYTES;
   const rateLimitMaxWaitMs = options.rateLimitMaxWaitMs ?? GITHUB_RATE_LIMIT_MAX_WAIT_MS;
   const now = options.now ?? Date.now;
@@ -78,26 +162,10 @@ export function createGitHubHttp(options: GitHubHttpOptions = {}) {
   async function request(input: GitHubRequest): Promise<GitHubResponse> {
     const credential = input.authorization.replace(/^(Bearer|token)\s+/i, "");
     const secrets = [credential, input.authorization];
-    const fail = (
-      code: GitHubErrorCode,
-      message: string,
-      details?: ConstructorParameters<typeof GitHubError>[2],
-    ) => new GitHubError(code, redactSecrets(message, secrets), details);
+    const fail: Fail = (code, message, details) =>
+      new GitHubError(code, redactSecrets(message, secrets), details);
     const label = `${input.method} ${input.path}`;
-
-    if (
-      !SAFE_PATH.test(input.path) ||
-      input.path.includes("//") ||
-      input.path.split("/").some((segment) => segment === "." || segment === "..")
-    ) {
-      throw fail("INVALID_REQUEST", "The GitHub API path was refused.");
-    }
-
-    const url = new URL(input.path, GITHUB_API_ORIGIN);
-
-    if (url.origin !== GITHUB_API_ORIGIN || url.pathname !== input.path) {
-      throw fail("INVALID_REQUEST", "The GitHub API path was refused.");
-    }
+    const url = apiUrl(input.path, input.query, fail);
 
     const headers: Record<string, string> = {
       Accept: GITHUB_ACCEPT,
@@ -221,7 +289,200 @@ export function createGitHubHttp(options: GitHubHttpOptions = {}) {
     }
   }
 
-  return { request };
+  /**
+   * The archive spike: GET the archive from the API with redirect handling
+   * done here, by hand. A redirect is followed once, only to an HTTPS URL on
+   * an ARCHIVE_REDIRECT_HOSTS host (default port, no credentials), and
+   * without the Authorization header. The body is counted and discarded
+   * (never kept, written or extracted) and the download is aborted as soon as
+   * it exceeds maxBytes. No rate-limit retry: the spike reports what it got.
+   */
+  async function requestArchive(input: ArchiveRequest): Promise<ArchiveMeasurement> {
+    const credential = input.authorization.replace(/^(Bearer|token)\s+/i, "");
+    // The redirect URL is added once known: its path and query are signed.
+    const secrets = [credential, input.authorization];
+    const fail: Fail = (code, message, details) =>
+      new GitHubError(code, redactSecrets(message, secrets), details);
+    const label = `GET ${input.path}`;
+    const url = apiUrl(input.path, undefined, fail);
+    const maxBytes = input.maxBytes ?? ARCHIVE_MAX_BYTES;
+    const startedMs = now();
+    const controller = new AbortController();
+    let timedOut: "headers" | "total" | undefined;
+    let waitingFor = "GitHub";
+    const timeoutError = () =>
+      timedOut === "headers"
+        ? fail("TIMEOUT", `${waitingFor} did not answer ${label} within ${headersTimeoutMs} ms.`)
+        : fail(
+            "TIMEOUT",
+            `The archive download did not complete within ${archiveTotalTimeoutMs} ms.`,
+          );
+    const totalTimer = setTimeout(() => {
+      timedOut ??= "total";
+      controller.abort();
+    }, archiveTotalTimeoutMs);
+
+    // Sends one GET with redirect: "manual". A network error's own message is
+    // never used: it could quote the (signed) URL.
+    const send = async (target: string, headers: Record<string, string>): Promise<Response> => {
+      const headersTimer = setTimeout(() => {
+        timedOut ??= "headers";
+        controller.abort();
+      }, headersTimeoutMs);
+
+      try {
+        return await fetchImpl(target, {
+          method: "GET",
+          headers,
+          redirect: "manual",
+          signal: controller.signal,
+        });
+      } catch {
+        if (timedOut) {
+          throw timeoutError();
+        }
+
+        throw fail(
+          "NETWORK_ERROR",
+          `The request to ${waitingFor} for ${label} failed (network error).`,
+        );
+      } finally {
+        clearTimeout(headersTimer);
+      }
+    };
+
+    try {
+      const first = await send(url.href, {
+        Accept: GITHUB_ACCEPT,
+        "X-GitHub-Api-Version": GITHUB_API_VERSION,
+        "User-Agent": GITHUB_USER_AGENT,
+        Authorization: input.authorization,
+      });
+      const apiStatus = first.status;
+      const apiRateLimit = parseRateLimit(first.headers);
+      let final = first;
+      let redirect: ArchiveMeasurement["redirect"];
+
+      if (apiStatus >= 300 && apiStatus < 400) {
+        await first.body?.cancel().catch(() => undefined);
+        const location = first.headers.get("location");
+
+        if (location === null || location.trim() === "") {
+          throw fail(
+            "REDIRECT_REFUSED",
+            `GitHub answered ${label} with HTTP ${apiStatus} but no Location header.`,
+            { status: apiStatus, rateLimit: apiRateLimit },
+          );
+        }
+
+        secrets.push(location);
+        let target: URL;
+
+        try {
+          target = new URL(location);
+        } catch {
+          throw fail(
+            "REDIRECT_REFUSED",
+            `GitHub answered ${label} with HTTP ${apiStatus} and a Location that is not an absolute URL; the redirect was not followed.`,
+            { status: apiStatus, rateLimit: apiRateLimit },
+          );
+        }
+
+        secrets.push(target.href, target.pathname + target.search, target.search);
+        for (const value of target.searchParams.values()) {
+          secrets.push(value);
+        }
+
+        const host = printableHost(target.hostname);
+
+        if (target.protocol !== "https:") {
+          throw fail(
+            "REDIRECT_REFUSED",
+            `GitHub redirected ${label} to a non-HTTPS URL (host ${host}); the redirect was not followed.`,
+            { status: apiStatus, rateLimit: apiRateLimit },
+          );
+        }
+
+        if (!ARCHIVE_REDIRECT_HOSTS.includes(target.hostname)) {
+          throw fail(
+            "REDIRECT_REFUSED",
+            `GitHub redirected ${label} to host ${host}, which is not on the archive host allowlist; the redirect was not followed.`,
+            { status: apiStatus, rateLimit: apiRateLimit },
+          );
+        }
+
+        if (target.port !== "" || target.username !== "" || target.password !== "") {
+          throw fail(
+            "REDIRECT_REFUSED",
+            `GitHub redirected ${label} to host ${host} with a port or credentials in the URL; the redirect was not followed.`,
+            { status: apiStatus, rateLimit: apiRateLimit },
+          );
+        }
+
+        waitingFor = `the archive host ${host}`;
+        // No Authorization header: the archive host gets only what the
+        // signed URL itself carries.
+        final = await send(target.href, { "User-Agent": GITHUB_USER_AGENT });
+        redirect = { host, rateLimit: parseRateLimit(final.headers) };
+
+        if (final.status >= 300 && final.status < 400) {
+          await final.body?.cancel().catch(() => undefined);
+          throw fail(
+            "REDIRECT_REFUSED",
+            `The archive host ${host} answered with another redirect (HTTP ${final.status}); only one redirect is followed.`,
+            { status: final.status, rateLimit: apiRateLimit },
+          );
+        }
+      } else {
+        const waitMs = rateLimitWaitMs(apiStatus, apiRateLimit, now());
+
+        if (waitMs !== undefined) {
+          await first.body?.cancel().catch(() => undefined);
+          throw fail(
+            "RATE_LIMITED",
+            `GitHub rate limit reached (resource ${apiRateLimit.resource ?? "unknown"}) on ${label}; retry after ${Math.ceil(waitMs / 1000)} s.`,
+            { status: apiStatus, rateLimit: apiRateLimit, retryAfterMs: waitMs },
+          );
+        }
+      }
+
+      if (!final.ok) {
+        await final.body?.cancel().catch(() => undefined);
+        throw fail(
+          "HTTP_ERROR",
+          redirect
+            ? `The archive host ${redirect.host} answered ${label} with HTTP ${final.status}.`
+            : `GitHub API request ${label} failed with HTTP ${final.status}.`,
+          { status: final.status, rateLimit: apiRateLimit },
+        );
+      }
+
+      const contentType = final.headers.get("content-type")?.trim();
+      const bytes = await countCapped(final, maxBytes, fail, () =>
+        timedOut ? timeoutError() : undefined,
+      );
+
+      return {
+        apiStatus,
+        apiRateLimit,
+        redirect,
+        status: final.status,
+        contentType:
+          contentType === undefined
+            ? undefined
+            : PRINTABLE_CONTENT_TYPE.test(contentType)
+              ? contentType
+              : "(unprintable)",
+        bytes,
+        maxBytes,
+        elapsedMs: now() - startedMs,
+      };
+    } finally {
+      clearTimeout(totalTimer);
+    }
+  }
+
+  return { request, requestArchive };
 }
 
 export type GitHubHttp = ReturnType<typeof createGitHubHttp>;
@@ -234,7 +495,7 @@ async function readCapped(
   response: Response,
   maxBytes: number,
   label: string,
-  fail: (code: GitHubErrorCode, message: string) => GitHubError,
+  fail: Fail,
   timeoutError: () => GitHubError | undefined,
 ): Promise<string> {
   const tooLarge = () =>
@@ -280,4 +541,54 @@ async function readCapped(
   }
 
   return Buffer.concat(chunks).toString("utf8");
+}
+
+/**
+ * Counts the body's bytes and discards them; aborts as soon as the count
+ * exceeds maxBytes (a larger Content-Length is refused before reading).
+ */
+async function countCapped(
+  response: Response,
+  maxBytes: number,
+  fail: Fail,
+  timeoutError: () => GitHubError | undefined,
+): Promise<number> {
+  const tooLarge = () =>
+    fail("RESPONSE_TOO_LARGE", `The archive exceeded ${maxBytes} bytes; the download was aborted.`);
+  const declared = response.headers.get("content-length");
+
+  if (declared !== null && /^[0-9]+$/.test(declared) && Number(declared) > maxBytes) {
+    await response.body?.cancel().catch(() => undefined);
+    throw tooLarge();
+  }
+
+  if (!response.body) {
+    return 0;
+  }
+
+  const reader = response.body.getReader();
+  let total = 0;
+
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+
+      if (done) {
+        return total;
+      }
+
+      total += value.byteLength;
+
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        throw tooLarge();
+      }
+    }
+  } catch (error) {
+    if (error instanceof GitHubError) {
+      throw error;
+    }
+
+    throw timeoutError() ?? fail("NETWORK_ERROR", "Reading the archive failed.");
+  }
 }

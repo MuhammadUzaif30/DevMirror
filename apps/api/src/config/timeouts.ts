@@ -43,3 +43,8 @@ export const WORKER_CLOSE_GRACE_MS = 5_000;
 export const GITHUB_HEADERS_TIMEOUT_MS = 10_000;
 export const GITHUB_TOTAL_TIMEOUT_MS = 30_000;
 export const GITHUB_RATE_LIMIT_MAX_WAIT_MS = 30_000;
+// The archive spike (github:resolve --archive): the whole download, both
+// hops and the body (at most ARCHIVE_MAX_BYTES), must finish within this.
+// A spike value, not a benchmarked one; Phase 2 sets the real budget inside
+// the 5-minute job limit.
+export const GITHUB_ARCHIVE_TOTAL_TIMEOUT_MS = 120_000;
