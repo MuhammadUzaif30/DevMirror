@@ -90,6 +90,10 @@ export interface GitHubResponse {
   status: number;
   data: unknown;
   rateLimit: RateLimitInfo;
+  /** The Content-Type header (for diagnostics), or undefined when absent. */
+  contentType: string | undefined;
+  /** The number of body bytes read (before UTF-8 decoding). */
+  byteLength: number;
 }
 
 // Characters allowed in a request path; dot segments and empty segments are
@@ -293,7 +297,9 @@ export function createGitHubHttp(options: GitHubHttpOptions = {}) {
           );
         }
 
-        const text = await readCapped(response, maxBytes, label, fail, () =>
+        // The body is parsed exactly as received: redaction applies only to
+        // text that is printed, logged or put in an error, never to the body.
+        const { text, byteLength } = await readCapped(response, maxBytes, label, fail, () =>
           timedOut ? timeoutError() : undefined,
         );
 
@@ -319,7 +325,13 @@ export function createGitHubHttp(options: GitHubHttpOptions = {}) {
           }
         }
 
-        return { status, data, rateLimit };
+        return {
+          status,
+          data,
+          rateLimit,
+          contentType: response.headers.get("content-type") ?? undefined,
+          byteLength,
+        };
       } finally {
         clearTimeout(totalTimer);
         clearTimeout(headersTimer);
@@ -535,7 +547,7 @@ async function readCapped(
   label: string,
   fail: Fail,
   timeoutError: () => GitHubError | undefined,
-): Promise<string> {
+): Promise<{ text: string; byteLength: number }> {
   const tooLarge = () =>
     fail("RESPONSE_TOO_LARGE", `GitHub's answer to ${label} exceeded ${maxBytes} bytes.`);
   const declared = response.headers.get("content-length");
@@ -546,7 +558,7 @@ async function readCapped(
   }
 
   if (!response.body) {
-    return "";
+    return { text: "", byteLength: 0 };
   }
 
   const reader = response.body.getReader();
@@ -578,7 +590,7 @@ async function readCapped(
     throw timeoutError() ?? fail("NETWORK_ERROR", `Reading GitHub's answer to ${label} failed.`);
   }
 
-  return Buffer.concat(chunks).toString("utf8");
+  return { text: Buffer.concat(chunks).toString("utf8"), byteLength: total };
 }
 
 /**

@@ -71,6 +71,51 @@ function describeGrantedPermissions(permissions: unknown): string {
     : listed;
 }
 
+const MAX_LISTED_KEYS = 12;
+
+/**
+ * Safe metadata about a 2xx mint answer, for the token-shape failure: the
+ * HTTP status, the content type, the body's byte length, the top-level JSON
+ * key NAMES (each reduced to [A-Za-z0-9_], at most 12), and the type and
+ * length of the "token" value. Never any character of the value itself.
+ * Worded so the redactor leaves it intact ("token" is never followed by a
+ * space and a word).
+ */
+function describeAnswerShape(
+  response: { status: number; contentType: string | undefined; byteLength: number },
+  data: unknown,
+  token: unknown,
+): string {
+  const contentType =
+    response.contentType === undefined
+      ? "none"
+      : response.contentType.replace(/[^A-Za-z0-9/+.;=_ -]/g, "").slice(0, 100) || "unprintable";
+  let keys: string;
+
+  if (typeof data !== "object" || data === null) {
+    keys = data === null ? "none (empty body or null)" : `none (a JSON ${typeof data})`;
+  } else if (Array.isArray(data)) {
+    keys = "none (a JSON array)";
+  } else {
+    const names = Object.keys(data).map(
+      (name) => name.replace(/[^A-Za-z0-9_]/g, "").slice(0, 64) || "_",
+    );
+    keys =
+      names.length === 0
+        ? "none"
+        : `[${names.slice(0, MAX_LISTED_KEYS).join(", ")}]` +
+          (names.length > MAX_LISTED_KEYS ? ` and ${names.length - MAX_LISTED_KEYS} more` : "");
+  }
+
+  const valueType = token === null ? "null" : Array.isArray(token) ? "array" : typeof token;
+  const length = typeof token === "string" ? `, length ${token.length}` : "";
+
+  return (
+    `Answer: HTTP ${response.status}, content-type ${contentType}, ${response.byteLength} bytes, ` +
+    `top-level keys ${keys}; the "token" value: type ${valueType}${length}.`
+  );
+}
+
 /**
  * A mint failure. Every message starts the same way, names the failed check,
  * and is worded so that the redactor leaves it intact: the word "token" is
@@ -160,7 +205,8 @@ export function createInstallationTokenProvider({
     if (typeof token !== "string" || !/^[\x21-\x7e]{20,255}$/.test(token)) {
       throw mintFailure(
         "token-shape",
-        'The answer has no usable "token" value (missing, or not 20-255 printable ASCII characters).',
+        'The answer has no usable "token" value (missing, or not 20-255 printable ASCII characters). ' +
+          describeAnswerShape(response, data, token),
         details,
       );
     }
