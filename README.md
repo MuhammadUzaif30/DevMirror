@@ -588,6 +588,36 @@ When `DEVMIRROR_GITHUB_APP_PRIVATE_KEY_FILE` is exported, `scripts/dev-compose.m
 
 4. Paste back only the lines the command printed (both commands, both repositories), including any `github:resolve failed` line. If minting the installation access token fails, that line names the failed check (`status`, `token-shape`, `expiry` or `granted-permissions`). For a non-2xx answer it also gives the HTTP status and GitHub's own top-level `message`, redacted and cut to 200 characters; a 401 adds a hint about the App ID, the key and the system clock. From a successful (2xx) answer it prints only permission names and levels, and, for a `token-shape` failure, safe metadata (status, content type, byte count, top-level key names, and the type and length of the token value, never any of its characters). The results of the first live run are in ADR 0001. Do not paste the key, environment variables, `docker inspect` output or anything from GitHub's settings pages. Then unset the three settings to run without GitHub again.
 
+## Sign-in sessions and the owner-only gate (Phase 1c)
+
+Phase 1c PR1 adds server-side sessions and the access allowlist; Google and GitHub sign-in come in the next PR (ADR `docs/adr/0002-sign-in-sessions-and-owner-only-gate.md`). The routes are `GET /api/v1/auth/me`, `POST /api/v1/auth/logout` and `POST /api/v1/auth/sessions/revoke-all`. Sessions live in PostgreSQL (`sessions` table, SHA-256 of the session ID only) and the browser holds one cookie, `__Host-dm_session` (`HttpOnly; Secure; Path=/; SameSite=Strict`, no Domain). A session ends after 2 hours without a request or 24 hours after sign-in. Open the app at **http://localhost:5173** (the `WEB_ORIGIN`), not `127.0.0.1`: cookies belong to one host, and state-changing requests must come from exactly that origin.
+
+**Owner-only gate.** Until the PostgreSQL least-privilege role is in place, only you, the owner, may be on the allowlist or hold a session. You identify yourself with one or both settings, exported in your Ubuntu (WSL) shell before starting the stack. They are not secrets, but they are yours: never commit them, and never put them in an issue or PR.
+
+- `DEVMIRROR_OWNER_EMAIL`: the Google account email you will sign in with, in lowercase. It matches only a Google identity whose email Google reports as verified.
+- `DEVMIRROR_OWNER_GITHUB_ID`: your GitHub **numeric** user ID (not your login). Find it with `gh api user --jq .id` (an authenticated request as you). It matches only a GitHub identity.
+
+If neither is set, or one is invalid, the API still starts (`/health` and `/ready` are unaffected) but logs `authentication not configured` and every `/api/v1/auth` route answers 503 `AUTH_NOT_CONFIGURED`: no session can be created or accepted. There is no switch to turn the gate off.
+
+Ubuntu (WSL):
+
+```sh
+export DEVMIRROR_OWNER_EMAIL="<your Google email, lowercase>"
+export DEVMIRROR_OWNER_GITHUB_ID="<your GitHub numeric user ID>"
+node scripts/dev-compose.mjs up --build --detach --wait
+node scripts/dev-compose.mjs run --rm api npm run migrate
+```
+
+Then add yourself to the allowlist, inside the api container (it reads the same two settings and refuses any other value):
+
+```sh
+node scripts/dev-compose.mjs exec -T api npm run -s allowlist -- add email "$DEVMIRROR_OWNER_EMAIL"
+node scripts/dev-compose.mjs exec -T api npm run -s allowlist -- add github-id "$DEVMIRROR_OWNER_GITHUB_ID"
+node scripts/dev-compose.mjs exec -T api npm run -s allowlist -- list
+```
+
+`list` marks each row `effective` or `ignored (not the configured owner)`: the API ignores every row that does not match the owner settings, even one inserted directly in SQL. `remove <email | github-id> <value>` deletes a row and is always allowed; removing your entry ends your sessions on their next request. Exit codes: 0 done, 1 refused or failed, 2 usage.
+
 ## API health endpoints
 
 - `/api/v1/health` is liveness: it confirms that the API process can answer requests.
