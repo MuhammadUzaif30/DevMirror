@@ -4,7 +4,8 @@
   scaffolding, PostgreSQL, migrations, Redis, BullMQ and the worker, CI
   and every Docker acceptance criterion) is complete (2026-12-13).
   Phase 1b (public GitHub App integration and authenticated public-repo
-  access) is complete (2026-12-14; ADR 0001). Phase 1c is next. (Update
+  access) is complete (2026-12-14; ADR 0001). Phase 1c (authentication)
+  is in progress (ADR 0002). (Update
   this line and Section 21 as slices are
   completed.)
 - **Document precedence:** This file is the source of truth for product
@@ -88,7 +89,7 @@ Do not build six independent analyzers.
     estimated costs and obtain owner approval before provisioning.
 -   Phase 1a (foundation) is complete; Phase 1b (public GitHub App
     integration and authenticated public-repo access) is complete
-    (2026-12-14, ADR 0001); Phase 1c is next. Do not
+    (2026-12-14, ADR 0001); Phase 1c is in progress (ADR 0002). Do not
     silently change product decisions or begin large implementation
     without approval.
 
@@ -233,8 +234,13 @@ corresponding modules are implemented:
 - GitHub webhook secret (required: used to verify webhook signatures)
 - Google OAuth client ID and client secret
 - Access allowlist settings (for example an enable flag plus allowed
-  verified emails and GitHub numeric user IDs), or an equivalent table
-- Application session/cookie signing secrets
+  verified emails and GitHub numeric user IDs), or an equivalent table.
+  Implemented as the `access_allowlist` table plus the owner-only gate
+  settings `DEVMIRROR_OWNER_EMAIL` and `DEVMIRROR_OWNER_GITHUB_ID`
+  (supplied by the owner at runtime, never committed; ADR 0002); there is
+  no enable flag.
+- No session/cookie signing secret: session IDs are opaque random values
+  stored as SHA-256 hashes (ADR 0002), so nothing is signed.
 - Encryption key for any stored credential. Expected to be unnecessary:
   user-level GitHub and Google tokens are not stored (Section 6B).
   Storing any such token requires owner approval.
@@ -585,7 +591,7 @@ stored cannot leak from the database.
 | Google access/refresh tokens | Not needed for the approved sign-in flow | No | Not applicable | Do not request or store them |
 | GitHub App installation token | Fetch repository contents | No | 1 hour | Keep in memory only; mint again when needed |
 | GitHub App private key | Sign the short-lived JWT that mints installation tokens | Secret store or environment secret only | Long-lived; rotatable | Treat as a high-value application secret |
-| Client secrets, webhook secret, session secrets | OAuth exchange, webhook verification, session signing | Secret store or environment secret only | Long-lived; rotatable | Never commit, log, or expose to browser code |
+| Client secrets, webhook secret | OAuth exchange, webhook verification | Secret store or environment secret only | Long-lived; rotatable | Never commit, log, or expose to browser code |
 | Session cookie | Keep the user signed in | Server-side session record; HTTP-only cookie | Application-configured session lifetime | Use secure cookie settings, idle/absolute expiry, and CSRF protection |
 
 The GitHub validity column describes the provider-issued credential's
@@ -606,7 +612,8 @@ current GitHub documentation during implementation.
     settings. Never log tokens. The approximately 8-hour provider
     validity is not DevMirror retention: the token should remain in
     memory only for the identity operation.
-2.  **Google sign-in:** request only `openid email profile`, verify the ID
+2.  **Google sign-in:** request only `openid email` (owner decision,
+    2026-12-14, ADR 0002: `profile` dropped as minimum privilege), verify the ID
     token, and use no offline access. Store only identity fields.
 3.  **Installing or linking the GitHub App:** GitHub warns that the
     `installation_id` on the setup URL can be spoofed. Use a transient
@@ -828,9 +835,12 @@ Authentication:
 - `GET /auth/google`
 - `GET /auth/google/callback`
 - `POST /auth/logout`
-- `GET /auth/me`
-- `GET /auth/identities`
-- `DELETE /auth/identities/:id` (unlink; never the last identity)
+- `POST /auth/sessions/revoke-all` (ends every session of the user;
+  added in Phase 1c, ADR 0002)
+- `GET /auth/me` (also returns the session's CSRF value)
+- `GET /auth/identities` (deferred to a slice after Phase 1c)
+- `DELETE /auth/identities/:id` (unlink; never the last identity;
+  deferred to a slice after Phase 1c)
 
 Propose the exact flow for linking a second provider while logged in,
 and the GitHub App install flow, during planning. Email/password
@@ -937,7 +947,7 @@ syntax highlighting and line references.
     use them transiently, then revoke or discard them. Installation
     tokens stay in memory. Jobs carry IDs, never tokens. No token is
     ever sent to the frontend or logged. Long-lived secrets (GitHub App
-    private key, client secrets, webhook secret, session secrets) live
+    private key, client secrets, webhook secret) live
     in environment variables or a managed secret store. See Section 6B.
 -   Never use unauthenticated GitHub API requests for public
     repositories (Section 6B).
@@ -1208,7 +1218,14 @@ authorization as a prerequisite for this milestone.
 
 **1c. Authentication:** Google + GitHub sign-in with backend
 allowlisting and server-side sessions. Sign-in is distinct from
-repository authorization. Compare auth libraries first (D9).
+repository authorization. Compare auth libraries first (D9). Owner
+decisions (2026-12-14, ADR 0002): hand-rolled with Node `crypto` and
+`fetch` (no new dependency); sessions in PostgreSQL; GitHub sign-in
+through the existing GitHub App's user authorization; Google scopes
+`openid email` only; no session signing secret; `/auth/identities`
+link/unlink deferred to a later slice; `POST /auth/sessions/revoke-all`
+added; an enforced owner-only gate until the PostgreSQL least-privilege
+role exists.
 
 2.  **Repository scanner:** retrieve a public repository archive at the
     resolved commit SHA, validate it safely, discover files, and apply
@@ -2547,9 +2564,10 @@ Update after each completed slice.
         the repository (checked 2026-12-14). The production images copy
         only built output and never contained them.
     -   Evidence rule from now on: the PR run green on its head SHA, then
-        main's run green after the merge. "49 steps / 53 entries" refers to
-        the `quality-and-images` job on code runs; stop-rule values come
-        from that job.
+        main's run green after the merge. "50 steps / 54 entries" (49 / 53
+        before Phase 1c PR1 added smoke step 23) refers to the
+        `quality-and-images` job on code runs; stop-rule values come from
+        that job.
     -   Tracked item (a), deferred: split `quality-and-images` into
         parallel jobs (plan of 2026-12-14). Main run 49293603137 took
         11 min 13 s: steps 1-17 about 56 s, the stack smoke 18-43 about
@@ -2557,7 +2575,7 @@ Update after each completed slice.
         image steps 47-49 about 87 s. Split estimate: about 7 min wall
         (smoke job on the critical path), more runner minutes; images by
         cached rebuild for the simulations and by artifact for the secret
-        scan (same bytes as smoked); per-job step counts replace 49 / 53.
+        scan (same bytes as smoked); per-job step counts replace 50 / 54.
     -   Tracked item (b): before enabling branch protection, add an
         always-running gate job named `quality-and-images` (fails unless
         every needed job succeeded or was skipped as docs-only) and rename
@@ -2626,7 +2644,43 @@ Update after each completed slice.
         run on 2026-12-14 showed the token-shape failure by name, and the
         mint succeeded after #28.
 -   [ ] 1c. Authentication: Google + GitHub sign-in, server-side
-        sessions, and backend allowlist
+        sessions, and backend allowlist (ADR 0002; PR1 sessions, PR2
+        providers, PR3 web UI)
+    -   [ ] 1c PR1: sessions, cookies, CSRF, allowlist and the owner-only
+            gate (branch `auth-sessions`; no provider code)
+        -   Migration `1797267394150_create_auth_tables`: `users`,
+            `auth_identities` (unique provider + provider_user_id),
+            `access_allowlist`, `sessions` (SHA-256 of the session ID, the
+            per-session CSRF value in plaintext, times), and
+            `oauth_transactions` (used from PR2). No provider-token column;
+            the gated test pins the exact column list.
+        -   Routes `GET /auth/me`, `POST /auth/logout`,
+            `POST /auth/sessions/revoke-all`; the `allowlist` command
+            (README "Sign-in sessions and the owner-only gate").
+        -   CI: smoke step 23 (`scripts/ci/smoke/23-auth.sh`); the
+            `quality-and-images` job is now 50 steps / 54 entries (was
+            49 / 53). CI's owner values are dummies.
+    -   Tracked item (a), HARD GATE: the PostgreSQL least-privilege role
+        (the KNOWN GAP above: the API and worker use the bootstrap
+        superuser) must exist before Phase 2. Until it does, the
+        owner-only gate (ADR 0002) is enforced in code: only the owner may
+        hold an allowlist entry or a session; there is no off flag.
+    -   Tracked item (b): expired sessions that are never presented again
+        are never deleted. PR2 adds a periodic sweep of `sessions` and
+        `oauth_transactions`.
+    -   Tracked item (c): 1c live proofs, owner-run. All **pending, not
+        tested**; they belong to overall Phase 1c acceptance and are not
+        PR1 blockers (PR1 has no provider code):
+        -   real Google and GitHub sign-in;
+        -   a not-allowlisted account is refused;
+        -   the GitHub token revoke log shows 204;
+        -   cookie flags checked in the browser's DevTools;
+        -   logout in tab A gives 401 in tab B;
+        -   the first load after sign-in stays signed in (SameSite=Strict
+            note in ADR 0002);
+        -   `github:resolve` still mints with exactly contents:read and
+            metadata:read after the App permission change;
+        -   optional, non-gating: refresh-token hygiene check.
 -   [ ] 2. Public repository scanner, archive safety, and filtering
 -   [ ] 3. JavaScript/TypeScript AST parsing and symbol extraction
 -   [ ] 4. Relationship extraction
