@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # CI smoke step 23: sign-in sessions, cookies, CSRF and the owner-only gate
-# (Phase 1c PR1, ADR 0002). No identity-provider calls. CI's owner values are
+# (Phase 1c PR1, ADR 0002), and the sign-in provider routes with dummy client
+# IDs and generated dummy secrets (PR2). No identity-provider calls: a
+# separate API process proves the start routes and refused callbacks, and
+# that it logged no provider call. CI's owner values are
 # dummies (owner@example.test, 12345678, set in the workflow); nothing here
 # prints a session cookie value: sessions are created by the gated test,
 # inside its own process, never on this script's command line.
@@ -115,9 +118,9 @@ test "$("${compose[@]}" exec -T postgres psql -U devmirror -d devmirror -v ON_ER
 # The gated test must run, not skip: its live part drives the running API.
 # NO_COLOR, plus removing any remaining ANSI colour codes, so the summary
 # line can be matched as plain text.
-test_output="$("${compose[@]}" exec -T -e NO_COLOR=1 -e DEVMIRROR_RUN_POSTGRES_INTEGRATION=1 -e DEVMIRROR_AUTH_LIVE_URL=http://127.0.0.1:4000 api npm test -- apps/api/tests/auth.integration.test.ts 2>&1)" || {
+test_output="$("${compose[@]}" exec -T -e NO_COLOR=1 -e DEVMIRROR_RUN_POSTGRES_INTEGRATION=1 -e DEVMIRROR_AUTH_LIVE_URL=http://127.0.0.1:4000 api npm test -- apps/api/tests/auth.integration.test.ts apps/api/tests/auth-providers.integration.test.ts 2>&1)" || {
   echo "$test_output" | tail -n 40 >&2
-  echo "::error::Auth smoke: the PostgreSQL auth integration test failed." >&2
+  echo "::error::Auth smoke: the PostgreSQL auth integration tests failed." >&2
   exit 1
 }
 test_output="$(sed -E 's/\x1b\[[0-9;]*m//g' <<< "$test_output")"
@@ -155,6 +158,124 @@ if [ "$fail_closed_result" != "$expected_fail_closed" ]; then
   exit 1
 fi
 echo "Auth smoke: fail closed: with blank owner settings /auth/me and /auth/logout answer 503 AUTH_NOT_CONFIGURED; /ready stays 200."
+
+# --- Sign-in providers (PR2): dummy client IDs, generated dummy secrets ---
+# The Compose wrapper: with the provider settings exported, it adds the two
+# overlays (secret mounted into api only) and refuses a secret file that is
+# not mode 600. `config` only renders; nothing starts, nothing is printed.
+oauth_dir="$(mktemp -d "${RUNNER_TEMP:-/tmp}/devmirror-oauth-dummy.XXXXXX")"
+trap 'rm -rf -- "$oauth_dir"' EXIT
+(umask 077; openssl rand -hex 32 > "$oauth_dir/google_oauth_client_secret"; openssl rand -hex 32 > "$oauth_dir/github_app_client_secret")
+dummy_google_id="000000000000-cidummyclientid.apps.googleusercontent.com"
+dummy_github_id="Iv23ciDummyClientId0000"
+provider_env=(
+  "GOOGLE_OAUTH_CLIENT_ID=${dummy_google_id}"
+  "DEVMIRROR_GOOGLE_OAUTH_CLIENT_SECRET_FILE=${oauth_dir}/google_oauth_client_secret"
+  "GITHUB_APP_CLIENT_ID=${dummy_github_id}"
+  "DEVMIRROR_GITHUB_APP_CLIENT_SECRET_FILE=${oauth_dir}/github_app_client_secret"
+)
+rendered="$(env "${provider_env[@]}" "${compose[@]}" config 2> /dev/null)" || {
+  echo "::error::Auth smoke: the Compose wrapper refused the dummy sign-in provider settings." >&2
+  exit 1
+}
+for expected in "GOOGLE_OAUTH_CLIENT_SECRET_FILE: /run/secrets/google_oauth_client_secret" \
+  "GITHUB_APP_CLIENT_SECRET_FILE: /run/secrets/github_app_client_secret"; do
+  if ! grep -qF "$expected" <<< "$rendered"; then
+    echo "::error::Auth smoke: the rendered Compose config lacks the sign-in secret wiring." >&2
+    exit 1
+  fi
+done
+if [ "$(grep -cE 'source: (google_oauth_client_secret|github_app_client_secret)$' <<< "$rendered")" != "2" ]; then
+  echo "::error::Auth smoke: each sign-in secret must be mounted into exactly one service (api)." >&2
+  exit 1
+fi
+unset rendered
+chmod 644 "$oauth_dir/google_oauth_client_secret"
+if env "${provider_env[@]}" "${compose[@]}" config > /dev/null 2>&1; then
+  echo "::error::Auth smoke: the Compose wrapper accepted a sign-in secret file with mode 644." >&2
+  exit 1
+fi
+rm -rf -- "$oauth_dir"
+trap - EXIT
+echo "Auth smoke: the Compose wrapper adds both sign-in overlays (api only) and refuses a secret file that is not mode 600."
+
+# A third API process in the api container with both providers configured
+# (dummy client IDs; dummy secrets generated there, mode 600, never printed).
+# Start routes must redirect to the exact provider URL with the right
+# parameters and cookie; bogus callbacks must be refused; /auth/me stays 401;
+# and the API must log no provider call at all (every call logs one line).
+provider_result="$("${compose[@]}" exec -T -e API_PORT=4101 \
+  -e GOOGLE_OAUTH_CLIENT_ID="$dummy_google_id" -e GITHUB_APP_CLIENT_ID="$dummy_github_id" api sh -c '
+  umask 077
+  dir="$(mktemp -d /tmp/dm-oauth.XXXXXX)"
+  node -e "process.stdout.write(require(\"crypto\").randomBytes(32).toString(\"hex\"))" > "$dir/google"
+  node -e "process.stdout.write(require(\"crypto\").randomBytes(32).toString(\"hex\"))" > "$dir/github"
+  GOOGLE_OAUTH_CLIENT_SECRET_FILE="$dir/google" GITHUB_APP_CLIENT_SECRET_FILE="$dir/github" \
+    node_modules/.bin/tsx apps/api/src/server.ts > "$dir/api.log" 2>&1 &
+  server=$!
+  node --input-type=module -e "
+    const base = \"http://127.0.0.1:4101/api/v1\";
+    const origin = \"http://localhost:5173\";
+    const results = [];
+    const fail = (label) => { console.log(\"FAIL \" + label); process.exit(0); };
+    let up = false;
+    for (let i = 0; i < 60 && !up; i += 1) {
+      try { up = (await fetch(base + \"/health\")).ok; } catch { await new Promise((r) => setTimeout(r, 500)); }
+    }
+    if (!up) fail(\"not-started\");
+    const cookieForm = /^__Host-dm_oauth=([A-Za-z0-9_-]{43}); Max-Age=600; Path=\/; HttpOnly; Secure; SameSite=Lax$/;
+    const clear = \"__Host-dm_oauth=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax\";
+    const expected = {
+      google: [\"https://accounts.google.com/o/oauth2/v2/auth\", { client_id: process.env.GOOGLE_OAUTH_CLIENT_ID, response_type: \"code\", scope: \"openid email\" }, [\"client_id\", \"redirect_uri\", \"response_type\", \"scope\", \"state\", \"nonce\", \"code_challenge\", \"code_challenge_method\"]],
+      github: [\"https://github.com/login/oauth/authorize\", { client_id: process.env.GITHUB_APP_CLIENT_ID, allow_signup: \"false\" }, [\"client_id\", \"redirect_uri\", \"state\", \"code_challenge\", \"code_challenge_method\", \"allow_signup\"]],
+    };
+    for (const provider of [\"google\", \"github\"]) {
+      const [url, fixed, keys] = expected[provider];
+      const start = await fetch(base + \"/auth/\" + provider, { redirect: \"manual\" });
+      if (start.status !== 302) fail(provider + \"-start-status\");
+      const location = new URL(start.headers.get(\"location\"));
+      if (location.origin + location.pathname !== url) fail(provider + \"-start-url\");
+      if ([...location.searchParams.keys()].join() !== keys.join()) fail(provider + \"-start-parameters\");
+      for (const [key, value] of Object.entries(fixed)) if (location.searchParams.get(key) !== value) fail(provider + \"-start-\" + key);
+      if (location.searchParams.get(\"redirect_uri\") !== origin + \"/api/v1/auth/\" + provider + \"/callback\") fail(provider + \"-redirect-uri\");
+      if (location.searchParams.get(\"code_challenge_method\") !== \"S256\") fail(provider + \"-pkce-method\");
+      for (const key of [\"state\", \"code_challenge\"].concat(provider === \"google\" ? [\"nonce\"] : [])) {
+        if (!/^[A-Za-z0-9_-]{43}$/.test(location.searchParams.get(key) ?? \"\")) fail(provider + \"-start-\" + key);
+      }
+      const cookies = start.headers.getSetCookie();
+      if (cookies.length !== 1 || !cookieForm.test(cookies[0])) fail(provider + \"-start-cookie\");
+      if (start.headers.get(\"cache-control\") !== \"no-store\") fail(provider + \"-start-cache\");
+      const oauthCookie = cookies[0].split(\";\")[0];
+      const callback = base + \"/auth/\" + provider + \"/callback\";
+      const bogus = [
+        [callback + \"?state=bogus&code=bogus\", {}],
+        [callback + \"?state=\" + \"A\".repeat(43) + \"&code=bogus\", { Cookie: oauthCookie }],
+        [callback + \"?state=\" + location.searchParams.get(\"state\") + \"&code=bogus\", { Cookie: oauthCookie }],
+      ];
+      for (const [index, [target, headers]] of bogus.entries()) {
+        const response = await fetch(target, { redirect: \"manual\", headers });
+        const ok = response.status === 302 && response.headers.get(\"location\") === origin + \"/sign-in?error=sign_in_failed\" && response.headers.getSetCookie().join() === clear;
+        if (!ok) fail(provider + \"-bogus-callback-\" + index);
+      }
+      results.push(provider + \"-ok\");
+    }
+    const me = await fetch(base + \"/auth/me\");
+    if (me.status !== 401) fail(\"me-status\");
+    console.log(results.join(\" \") + \" me-401\");
+  "
+  kill "$server"
+  wait "$server" 2> /dev/null || true
+  grep -c "sign-in configured\." "$dir/api.log"
+  grep -c "auth provider call" "$dir/api.log"
+  grep -c -F -f "$dir/google" -f "$dir/github" "$dir/api.log"
+  rm -rf "$dir"
+')"
+expected_provider_result=$'google-ok github-ok me-401\n2\n0\n0'
+if [ "$provider_result" != "$expected_provider_result" ]; then
+  echo "::error::Auth smoke: sign-in providers: expected both start routes correct, bogus callbacks refused, me 401, two configured lines, no provider call and no secret in the log; got: $(tr '\n' ' ' <<< "$provider_result" | cut -c1-160)" >&2
+  exit 1
+fi
+echo "Auth smoke: sign-in providers: both start routes redirect to the exact provider URL (S256 PKCE, state, Google nonce, __Host-dm_oauth cookie), bogus callbacks go to /sign-in?error=sign_in_failed, /auth/me stays 401, and no provider call was made."
 
 # --- The real API logged the gate's state and never the owner values ---
 api_log="$("${compose[@]}" logs --no-color api)"

@@ -1,8 +1,10 @@
 # ADR 0002: Sign-in, server-side sessions and the owner-only gate (Phase 1c)
 
 - Status: **Accepted** (owner, 2026-12-14). PR1 (`auth-sessions`) implements
-  sessions, cookies, CSRF, the allowlist and the owner-only gate. Provider
-  sign-in (Google, GitHub) follows in PR2 and the web UI in PR3.
+  sessions, cookies, CSRF, the allowlist and the owner-only gate. PR2
+  (`auth-providers`) implements Google and GitHub sign-in (decisions 12-17)
+  and the periodic sweep. The web UI follows in PR3. Live proofs with the
+  real providers are pending, not tested.
 - Date: 2026-12-14
 - Required by: `PROJECT_CONTEXT.md` Section 17 (1c), Section 20 (D9, D13),
   Section 6B
@@ -90,6 +92,84 @@ The API and worker still connect to PostgreSQL as the bootstrap superuser
     provider-verified and exactly one user matches; manual link/unlink
     (`/auth/identities`) is deferred to a later slice.
 
+12. **Sign-in routes (PR2):** `GET /api/v1/auth/{google,github}` (start) and
+    `GET /api/v1/auth/{google,github}/callback`. They run after cookie
+    parsing and before the session and CSRF checks (they are GET
+    navigations without a session; state, PKCE and the transaction cookie
+    protect them). Redirect URIs are `WEB_ORIGIN` + the callback path, never
+    built from `Host` or forwarding headers. Success redirects to
+    `WEB_ORIGIN/`; every failure to `WEB_ORIGIN/sign-in?error=<code>` with
+    the fixed codes `not_allowed`, `sign_in_failed` or
+    `provider_unavailable` only; no caller-chosen redirect exists. An
+    unconfigured provider answers 503 `PROVIDER_NOT_CONFIGURED`.
+13. **Sign-in transactions:** the start route stores an `oauth_transactions`
+    row (SHA-256 of a random transaction ID as key, SHA-256 of a random
+    `state`, a PKCE S256 verifier, a Google nonce, provider, intent, 10
+    minute expiry) and sets `__Host-dm_oauth` (the transaction ID;
+    `Max-Age=600; Path=/; HttpOnly; Secure; SameSite=Lax`, no `Domain`;
+    Lax because the callback is a cross-site top-level navigation). Start
+    first deletes expired rows and refuses (redirect with
+    `provider_unavailable`, no cookie) while 100 unexpired rows exist. The
+    callback consumes the row with `DELETE ... RETURNING` (single use, also
+    on failure), requires the same provider, an unexpired row and a `state`
+    parameter whose SHA-256 equals the stored one, and always clears the
+    cookie.
+14. **Google:** authorization code flow, scope `openid email`, PKCE S256,
+    nonce, no offline access. The code is exchanged at
+    `oauth2.googleapis.com/token`; only the ID token is read (the access
+    token is dropped unused). The ID token is verified here: RS256 only
+    (`none`, HS256 and every other algorithm refused before any key lookup);
+    key by `kid` from `www.googleapis.com/oauth2/v3/certs`, imported with
+    `createPublicKey({format: 'jwk'})` (RSA, at least 2048 bits), cached in
+    memory for its `Cache-Control` max-age clamped to 1 minute - 6 hours,
+    and refetched once on an unknown `kid` (at most every 30 s); `aud`
+    exactly the client ID; `iss` `accounts.google.com` or
+    `https://accounts.google.com`; `azp`, if present, the client ID; `exp`
+    and `iat` with at most 60 s skew; `nonce` equal; `email_verified`
+    `true` or `"true"`; email lowercased.
+15. **GitHub:** the App's user authorization (web application flow) with
+    `state` and **PKCE S256** (supported for GitHub Apps on github.com since
+    2025-07-14; GitHub refuses `plain`; GHES 3.20 does not support PKCE). No
+    `scope` is sent. The code is exchanged with the client secret (form
+    body, never in a URL); a 200 answer with an `error` field is a failure.
+    The user token is used in memory for `GET /user` (numeric `id` read
+    from the JSON source text, never through a JavaScript number) and
+    `GET /user/emails` (primary and verified only; without that permission
+    the sign-in still works by ID, without email). It is then **always
+    revoked** with `DELETE /applications/{client_id}/token` (Basic auth with
+    the client ID and secret), also when a later step fails; only the
+    status is logged (expected 204). The refresh token is never read.
+16. **Owner gate at sign-in:** decided before any row is written. Google
+    qualifies only with a verified email equal to `DEVMIRROR_OWNER_EMAIL`,
+    GitHub only with a numeric ID equal to `DEVMIRROR_OWNER_GITHUB_ID`
+    (decimal text), and in both cases the matching allowlist row must exist.
+    A refused sign-in creates no user, identity or session and redirects
+    with `not_allowed`. A qualified one upserts the user and identity in one
+    transaction (auto-link per decision 11), then creates the session
+    (rotation per decision 6; `createSession` re-checks the gate).
+17. **Provider HTTP client:** separate from the GitHub App client: exact
+    host allowlist (`github.com`, `api.github.com`, `oauth2.googleapis.com`,
+    `www.googleapis.com`), HTTPS on the default port only, no redirects
+    followed, 10 s timeout, 64 KiB response cap, one log line per call with
+    a fixed label and the status only. There is no test-mode bypass; tests
+    inject a fake `fetch`. Errors carry fixed reason codes, never provider
+    text. The redactor also removes `GOCSPX-` and `ya29.` shapes and the
+    values of `code`, `access_token`, `refresh_token`, `id_token` and
+    `client_secret` in JSON or form text; the image scan gained
+    `google-client-secret` and `google-access-token` checks.
+18. **Configuration:** each provider is all-or-nothing. Client IDs are plain
+    settings (`GOOGLE_OAUTH_CLIENT_ID`, `GITHUB_APP_CLIENT_ID`); secrets are
+    external files (host: `DEVMIRROR_GOOGLE_OAUTH_CLIENT_SECRET_FILE`,
+    `DEVMIRROR_GITHUB_APP_CLIENT_SECRET_FILE`; mounted into the api service
+    only by `compose.auth-google.yaml` / `compose.auth-github.yaml`, which
+    `scripts/dev-compose.mjs` adds only when both settings of a provider are
+    exported, after checking the file is outside the repository, a regular
+    file without hard links, and mode 600). The API reads them through
+    `GOOGLE_OAUTH_CLIENT_SECRET_FILE` / `GITHUB_APP_CLIENT_SECRET_FILE`.
+19. **Sweep:** expired sessions (absolute or idle) and expired sign-in
+    transactions are deleted at API startup and then hourly (the timer never
+    keeps the process alive; it logs counts only).
+
 ## Cookie and redirect note
 
 After a provider callback (a cross-site top-level navigation) the API sets
@@ -104,7 +184,9 @@ the session cookie with the three CSRF checks unchanged.
 
 - Removing the owner from the allowlist, or soft-deleting the user, ends
   their sessions on the next request.
-- Expired sessions that are never presented again stay in the table until a
-  periodic sweep exists (tracked; PR2 adds it for `sessions` and
-  `oauth_transactions`).
-- Live proofs with the real providers are pending (Section 21, 1c).
+- Expired sessions that are never presented again are removed by the hourly
+  sweep (PR2), together with expired sign-in transactions.
+- A user token for GitHub sign-in exists only in memory during one callback
+  and is revoked before the callback answers.
+- Live proofs with the real providers are pending, not tested (Section 21,
+  1c; procedure in the README).

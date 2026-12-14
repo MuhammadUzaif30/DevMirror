@@ -590,7 +590,7 @@ When `DEVMIRROR_GITHUB_APP_PRIVATE_KEY_FILE` is exported, `scripts/dev-compose.m
 
 ## Sign-in sessions and the owner-only gate (Phase 1c)
 
-Phase 1c PR1 adds server-side sessions and the access allowlist; Google and GitHub sign-in come in the next PR (ADR `docs/adr/0002-sign-in-sessions-and-owner-only-gate.md`). The routes are `GET /api/v1/auth/me`, `POST /api/v1/auth/logout` and `POST /api/v1/auth/sessions/revoke-all`. Sessions live in PostgreSQL (`sessions` table, SHA-256 of the session ID only) and the browser holds one cookie, `__Host-dm_session` (`HttpOnly; Secure; Path=/; SameSite=Strict`, no Domain). A session ends after 2 hours without a request or 24 hours after sign-in. Open the app at **http://localhost:5173** (the `WEB_ORIGIN`), not `127.0.0.1`: cookies belong to one host, and state-changing requests must come from exactly that origin.
+Phase 1c PR1 adds server-side sessions and the access allowlist; PR2 adds Google and GitHub sign-in (below; ADR `docs/adr/0002-sign-in-sessions-and-owner-only-gate.md`). The routes are `GET /api/v1/auth/me`, `POST /api/v1/auth/logout` and `POST /api/v1/auth/sessions/revoke-all`. Sessions live in PostgreSQL (`sessions` table, SHA-256 of the session ID only) and the browser holds one cookie, `__Host-dm_session` (`HttpOnly; Secure; Path=/; SameSite=Strict`, no Domain). A session ends after 2 hours without a request or 24 hours after sign-in. Open the app at **http://localhost:5173** (the `WEB_ORIGIN`), not `127.0.0.1`: cookies belong to one host, and state-changing requests must come from exactly that origin.
 
 **Owner-only gate.** Until the PostgreSQL least-privilege role is in place, only you, the owner, may be on the allowlist or hold a session. You identify yourself with one or both settings, exported in your Ubuntu (WSL) shell before starting the stack. They are not secrets, but they are yours: never commit them, and never put them in an issue or PR.
 
@@ -617,6 +617,55 @@ node scripts/dev-compose.mjs exec -T api npm run -s allowlist -- list
 ```
 
 `list` marks each row `effective` or `ignored (not the configured owner)`: the API ignores every row that does not match the owner settings, even one inserted directly in SQL. `remove <email | github-id> <value>` deletes a row and is always allowed; removing your entry ends your sessions on their next request. Exit codes: 0 done, 1 refused or failed, 2 usage.
+
+### Google and GitHub sign-in (Phase 1c PR2)
+
+Sign-in routes: `GET /api/v1/auth/google` and `GET /api/v1/auth/github` start a sign-in; the providers come back to `/api/v1/auth/google/callback` and `/api/v1/auth/github/callback`. Success lands on `/`; a refusal lands on `/sign-in?error=not_allowed`, `sign_in_failed` or `provider_unavailable` (the web page for it comes in PR3). Each provider is optional and all-or-nothing: without its settings the stack starts as usual and its routes answer 503 `PROVIDER_NOT_CONFIGURED`. Signing in with GitHub never grants repository access; that comes only from the App installation.
+
+**Provider-side setup (you do this in the providers' consoles):**
+
+- Google: an OAuth client of type "Web application" with the authorized redirect URI `http://localhost:5173/api/v1/auth/google/callback`. DevMirror asks only for `openid email`.
+- GitHub: in your existing development GitHub App, set the callback URL to `http://localhost:5173/api/v1/auth/github/callback` and generate a client secret. Sign-in works by your numeric user ID; the optional account permission "Email addresses: read-only" lets DevMirror also record your verified email (not needed for the owner gate). If you change the App's permissions, re-check `github:resolve` (live-proof step 6 below).
+
+**Secret files.** You create them yourself; the secret is read from the keyboard, so it never appears in shell history, a command line or the screen. Ubuntu (WSL):
+
+```sh
+mkdir -p "$HOME/.config/devmirror"
+umask 177
+read -rs -p "Paste secret: " S; printf '%s' "$S" > "$HOME/.config/devmirror/google_oauth_client_secret"; unset S; echo
+read -rs -p "Paste secret: " S; printf '%s' "$S" > "$HOME/.config/devmirror/github_app_client_secret"; unset S; echo
+chmod 600 "$HOME/.config/devmirror/google_oauth_client_secret" "$HOME/.config/devmirror/github_app_client_secret"
+umask 022
+```
+
+**Settings**, exported in the same Ubuntu (WSL) shell before using the Compose wrapper (the client IDs are identifiers, not secrets, but keep them out of commits, issues and PRs):
+
+```sh
+export GOOGLE_OAUTH_CLIENT_ID="<Google OAuth client ID>"
+export DEVMIRROR_GOOGLE_OAUTH_CLIENT_SECRET_FILE="$HOME/.config/devmirror/google_oauth_client_secret"
+export GITHUB_APP_CLIENT_ID="<GitHub App client ID>"
+export DEVMIRROR_GITHUB_APP_CLIENT_SECRET_FILE="$HOME/.config/devmirror/github_app_client_secret"
+export DEVMIRROR_OWNER_EMAIL="<your Google email, lowercase>"
+export DEVMIRROR_OWNER_GITHUB_ID="<your GitHub numeric user ID>"
+export WEB_ORIGIN=http://localhost:5173
+node scripts/dev-compose.mjs up --build --detach --wait
+node scripts/dev-compose.mjs run --rm api npm run migrate
+node scripts/dev-compose.mjs exec -T api npm run -s allowlist -- add email "$DEVMIRROR_OWNER_EMAIL"
+node scripts/dev-compose.mjs exec -T api npm run -s allowlist -- add github-id "$DEVMIRROR_OWNER_GITHUB_ID"
+```
+
+(`WEB_ORIGIN` is already `http://localhost:5173` in `compose.yaml`; the export matters when you run the API directly in WSL.) When a provider's two settings are exported, `scripts/dev-compose.mjs` checks its secret file (absolute path outside the repository, also through symlinks; a regular file without hard links; **mode 600**; at most 1 KiB; never opened) and adds `compose.auth-google.yaml` or `compose.auth-github.yaml`, which mount the secret into the **api** service only. One setting without the other, a client ID of the wrong form, or another mode stops the wrapper with a message naming the problem. The API logs `Google sign-in configured.` / `GitHub sign-in configured.` (never the IDs or secrets).
+
+**Live proof (backend only; owner-run; results so far: pending, not tested).** Use Chrome or Firefox at `localhost`, not `127.0.0.1`:
+
+1. Open `http://localhost:5173/api/v1/auth/google`, sign in with the owner Google account, then open `http://localhost:5173/api/v1/auth/me`: expect JSON with `user` and `csrfToken`. Repeat with `http://localhost:5173/api/v1/auth/github` (after signing out, step 4).
+2. Sign in with an account that is not the owner (or before adding the allowlist row): expect the redirect to `/sign-in?error=not_allowed`, and `allowlist -- list` plus `/auth/me` (401) show nothing was created for it.
+3. DevTools, Application/Storage, Cookies: `__Host-dm_session` is `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/`, no Domain; `__Host-dm_oauth` is gone after the callback.
+4. After a GitHub sign-in, `node scripts/dev-compose.mjs logs api | grep github-revoke` shows `auth provider call github-revoke answered 204.`
+5. Open `/api/v1/auth/me` in two tabs, then sign out in tab A from the DevTools console (`fetch("/api/v1/auth/me").then(r => r.json()).then(({csrfToken}) => fetch("/api/v1/auth/logout", {method: "POST", headers: {"Content-Type": "application/json", "X-CSRF-Token": csrfToken}, body: "{}"}))`); reloading tab B gives 401.
+6. `github:resolve` (section "GitHub App spike: live run") still mints a token with exactly `contents: read` and `metadata: read`.
+
+Paste back only statuses, the log lines named above and yes/no answers: never a cookie value, a code, a token, a secret or a client ID.
 
 ## API health endpoints
 

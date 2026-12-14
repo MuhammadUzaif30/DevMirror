@@ -63,4 +63,25 @@ export const COMPOSE_OVERRIDE_FILE: string;
 export function buildComposeFileArguments(
   workspacePath: string,
   gitHubAppConfigured: boolean,
+  signInComposeFiles?: readonly string[],
 ): string[];
+
+export const SIGN_IN_PROVIDERS: Readonly<
+  Record<
+    "google" | "github",
+    {
+      label: string;
+      clientIdVariable: string;
+      clientIdForm: RegExp;
+      variable: string;
+      fileName: string;
+      composeFile: string;
+    }
+  >
+>;
+
+export function resolveSignInSecretFile(
+  environment: Readonly<Record<string, string | undefined>>,
+  workspacePath: string,
+  providerName: "google" | "github",
+): string | undefined;

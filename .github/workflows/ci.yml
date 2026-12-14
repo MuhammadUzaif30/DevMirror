@@ -292,8 +292,10 @@ jobs:
         run: bash scripts/ci/smoke/22-production-worker-stop-4.sh
 
       # Sign-in sessions, cookies, CSRF and the owner-only gate (ADR 0002), on
-      # the Compose stack, which is still up. No identity-provider calls.
-      - name: "Smoke: auth (sessions, cookies, CSRF, owner gate)"
+      # the Compose stack, which is still up; and the provider start/callback
+      # routes in a separate API process with dummy client IDs and generated
+      # dummy secrets. No identity-provider calls.
+      - name: "Smoke: auth (sessions, cookies, CSRF, owner gate, sign-in routes)"
         timeout-minutes: 5
         run: bash scripts/ci/smoke/23-auth.sh
 
