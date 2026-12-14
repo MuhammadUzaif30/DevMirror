@@ -29,3 +29,9 @@ redis_worker_password
 secrets
 tmp
 *.log
+# Root documentation and docs/: no image needs them (Compose bind-mounts the
+# repository for development), and CI may skip the image jobs for a PR that
+# changes only these paths (scripts/ci/classify-ci-scope.mjs). Both match at
+# the context root only: Markdown files in subfolders stay in the context.
+*.md
+docs

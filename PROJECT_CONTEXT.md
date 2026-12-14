@@ -1069,8 +1069,10 @@ and acceptance criteria.
 
 CI pipeline: install dependencies, lint, typecheck, run unit and
 integration tests, run security/dependency checks, and build container
-images. CI starts in the first slice as a GitHub Actions workflow on
-every push and pull request.
+images. CI starts in the first slice as a GitHub Actions workflow. Since
+the CI scope change (Section 21, "CI: docs-only scope and one run per
+PR") it runs on every pull request and on pushes to main only, and a
+docs-only pull request runs `format:check` instead of the full job.
 
 CD is added after the first milestone. It deploys to the single AWS
 environment described below, runs deployment smoke tests and health
@@ -2486,6 +2488,57 @@ Update after each completed slice.
         -   Tests: injected fetch, throwaway keys, canary token and canary
             signed URL; no network, no GitHub credentials, no new workflow
             step (49 steps, 53 entries).
+-   [ ] CI: docs-only scope and one run per PR (branch
+        `ci-scope-and-concurrency`; items 1 and 2 of the CI speed-up plan)
+    -   Triggers: `pull_request` (any base) and `push` on `main` only, so a
+        branch push with an open PR starts one run, not two. Concurrency:
+        one group per PR number with `cancel-in-progress` for
+        `pull_request` only; on main one group per commit, never cancelled
+        or queued.
+    -   Job `scope` (5 min, no npm install) runs
+        `scripts/ci/classify-ci-scope.mjs`: on `pull_request` it lists the
+        changed files (`git diff --name-only --no-renames -z base...head`,
+        full history, so a rename lists both paths), logs them
+        (JSON-quoted) and the decision, and sets `docs_only=true` only if
+        the list is non-empty and every path is under `docs/` or is a
+        root-level `*.md`. Anything else, an empty list, a git error or a
+        non-PR event gives `docs_only=false`: main always runs the full CI.
+    -   `quality-and-images` (unchanged steps: still 49 steps, 53 entries)
+        now has `needs: scope` and runs unless `docs_only` is `true`.
+        `docs-check` (5 min) runs only when it is `true`: checkout, Node,
+        approved npm, the install-script guard, `npm ci`,
+        `npm run format:check` (kept in sync with the heavy job's steps).
+    -   Readers of the docs paths checked first: no script, test or npm
+        script reads `README.md`, `PROJECT_CONTEXT.md`, `AGENTS.md` or
+        `docs/`; Prettier reads root `*.md` and `docs/` (`.prettierignore`
+        skips `AGENTS.md`, `PROJECT_CONTEXT.md`, `CODEX_START_HERE.md`);
+        the dev Dockerfiles' `COPY . .` copied them into the dev images,
+        which the image secret scan reads. Owner decision: `.dockerignore`
+        now excludes root `*.md` and `docs` (root-anchored), so the dev
+        images no longer contain root docs, docs-only PRs are checked by
+        `format:check` only, and the image secret scan no longer covers
+        docs. GitHub secret scanning and push protection are enabled on
+        the repository (checked 2026-12-14). The production images copy
+        only built output and never contained them.
+    -   Evidence rule from now on: the PR run green on its head SHA, then
+        main's run green after the merge. "49 steps / 53 entries" refers to
+        the `quality-and-images` job on code runs; stop-rule values come
+        from that job.
+    -   Tracked item (a), deferred: split `quality-and-images` into
+        parallel jobs (plan of 2026-12-14). Main run 49293603137 took
+        11 min 13 s: steps 1-17 about 56 s, the stack smoke 18-43 about
+        318 s, the simulations 44-46 about 208 s (46 alone 141 s), the
+        image steps 47-49 about 87 s. Split estimate: about 7 min wall
+        (smoke job on the critical path), more runner minutes; images by
+        cached rebuild for the simulations and by artifact for the secret
+        scan (same bytes as smoked); per-job step counts replace 49 / 53.
+    -   Tracked item (b): before enabling branch protection, add an
+        always-running gate job named `quality-and-images` (fails unless
+        every needed job succeeded or was skipped as docs-only) and rename
+        the heavy job, so a required check never stays "Expected".
+    -   Tracked item (c): a `pull_request` run tests the merge ref, so the
+        SHA in its logs is a merge SHA; evidence reports both that SHA and
+        the PR head SHA.
 -   [ ] 1c. Authentication: Google + GitHub sign-in, server-side
         sessions, and backend allowlist
 -   [ ] 2. Public repository scanner, archive safety, and filtering
