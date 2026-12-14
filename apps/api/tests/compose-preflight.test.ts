@@ -19,6 +19,7 @@ import {
   assertRetiredSecretVariablesUnset,
   assertSafeComposeArguments,
   assertSecretPatternsIgnored,
+  buildComposeFileArguments,
   describeMissingSecretVariable,
   validatePostgresPasswordFile,
   validateRedisApiPasswordFile,
@@ -626,6 +627,59 @@ describe("assertNoComposeFileOverrides", () => {
 
   it("allows a workspace without a .env file", () => {
     expect(() => assertNoComposeFileOverrides({}, workspacePath)).not.toThrow();
+  });
+});
+
+describe("buildComposeFileArguments", () => {
+  let workspacePath: string;
+
+  beforeEach(() => {
+    workspacePath = mkdtempSync(join(tmpdir(), "devmirror-compose-files-"));
+    writeFileSync(join(workspacePath, "compose.yaml"), "services: {}\n");
+    writeFileSync(join(workspacePath, "compose.github.yaml"), "services: {}\n");
+  });
+
+  afterEach(() => {
+    rmSync(workspacePath, { recursive: true, force: true });
+  });
+
+  it("names no file when GitHub is not configured, with or without an override", () => {
+    expect(buildComposeFileArguments(workspacePath, false)).toEqual([]);
+
+    writeFileSync(join(workspacePath, "compose.override.yaml"), "services: {}\n");
+    writeFileSync(join(workspacePath, "compose.override.yml"), "services: {}\n");
+
+    expect(buildComposeFileArguments(workspacePath, false)).toEqual([]);
+  });
+
+  it("names compose.yaml, compose.override.yaml and compose.github.yaml, in that order", () => {
+    writeFileSync(join(workspacePath, "compose.override.yaml"), "services: {}\n");
+
+    expect(buildComposeFileArguments(workspacePath, true)).toEqual([
+      "--file",
+      join(workspacePath, "compose.yaml"),
+      "--file",
+      join(workspacePath, "compose.override.yaml"),
+      "--file",
+      join(workspacePath, "compose.github.yaml"),
+    ]);
+  });
+
+  it("leaves the override out when it does not exist", () => {
+    expect(buildComposeFileArguments(workspacePath, true)).toEqual([
+      "--file",
+      join(workspacePath, "compose.yaml"),
+      "--file",
+      join(workspacePath, "compose.github.yaml"),
+    ]);
+  });
+
+  it("refuses compose.override.yml when GitHub is configured", () => {
+    writeFileSync(join(workspacePath, "compose.override.yml"), "services: {}\n");
+
+    expect(() => buildComposeFileArguments(workspacePath, true)).toThrow(
+      "compose.override.yml is not supported with the GitHub App settings exported: rename it to compose.override.yaml, so the wrapper can load it before compose.github.yaml.",
+    );
   });
 });
 
