@@ -26,6 +26,7 @@
     "migrate:check": "npm run migrate:check --workspace=@devmirror/api",
     "migrate:create": "npm run migrate:create --workspace=@devmirror/api --",
     "github:resolve": "npm run github:resolve --workspace=@devmirror/api --",
+    "allowlist": "npm run allowlist --workspace=@devmirror/api --",
     "build": "npm run build --workspace=@devmirror/web && npm run build --workspace=@devmirror/api",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "eslint .",

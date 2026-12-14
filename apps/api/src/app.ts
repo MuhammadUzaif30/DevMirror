@@ -1,5 +1,6 @@
 import type { HealthResponse, ReadinessResponse } from "@devmirror/shared";
 import express from "express";
+import { type AuthDependencies, createAuthRouter } from "./auth/routes.js";
 import { HTTP_READINESS_TIMEOUT_MS } from "./config/timeouts.js";
 
 type DependencyStatus = ReadinessResponse["dependencies"]["postgres"];
@@ -8,6 +9,11 @@ export interface AppDependencies {
   probePostgres: () => Promise<void>;
   probeRedis: () => Promise<void>;
   readinessTimeoutMs?: number;
+  /**
+   * Sign-in sessions and the owner-only gate. Without it (or with an invalid
+   * configuration) every /api/v1/auth route answers 503: fail closed.
+   */
+  auth?: AuthDependencies;
 }
 
 /**
@@ -29,6 +35,7 @@ export function createApp({
   probePostgres,
   probeRedis,
   readinessTimeoutMs = HTTP_READINESS_TIMEOUT_MS,
+  auth,
 }: AppDependencies) {
   const app = express();
 
@@ -79,6 +86,8 @@ export function createApp({
       }
     }
   });
+
+  app.use("/api/v1/auth", createAuthRouter(auth));
 
   return app;
 }
