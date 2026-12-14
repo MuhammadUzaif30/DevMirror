@@ -74,3 +74,5 @@ to the owner; neither is adopted without approval.
 ## Consequences
 
 PENDING.
+
+<!-- CI scope proof (throwaway, never merged) -->
