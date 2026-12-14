@@ -2394,8 +2394,16 @@ Update after each completed slice.
             later.
 -   [ ] 1b. Public GitHub App integration and authenticated public-repo
         access spike
-    -   PR 1 of 2 (branch `github-app-client`): the GitHub App client
-        (slices 1b.1 and 1b.2), not used by any route or job yet.
+    -   PR 1 of 2 (branch `github-app-client`, PR #20): the GitHub App
+        client (slices 1b.1 and 1b.2), not used by any route or job yet.
+        Merged 2026-12-14 (rebase; main `a44a443`) after push run
+        49138117649 and PR run 49138123699 at `56a857c`; main's run
+        49286037483 at `a44a443` passed (stop 5 N 2 ms, stop 4 exit 1 at
+        9007 ms). Owner-accepted wording exceptions to the merge checks:
+        the test-only canary header template in
+        `apps/api/tests/github-config.test.ts`, and a comment in
+        `client.ts` naming `https://api.github.com` (the only definition is
+        `GITHUB_API_ORIGIN` in `http.ts`).
         -   Decisions (owner, 2026-12-13): one development GitHub App on
             the owner's account, webhooks off, read-only Contents and
             Metadata; no Octokit (Node `crypto` and `fetch`, zero new
@@ -2439,10 +2447,45 @@ Update after each completed slice.
             that no container has the key and that the API logged "not
             configured" (no new workflow step; still 49 steps and 53
             entries).
-        -   Not done yet: the CLI and the integration spike against the
-            real App (PR 2); the archive download and its redirect
-            handling (Phase 2 spike); the ADR for the GitHub client; the
+        -   Not done in PR 1: the CLI, the spike and its ADR (PR 2); the
             worker's access to the key (Phase 2).
+    -   PR 2 of 2 (branch `github-spike`): the spike CLI and the ADR
+        skeleton; Phase 1b stays open until the owner's live run fills in
+        the ADR.
+        -   Wrapper fix: with the GitHub App configured, the wrapper names
+            `compose.yaml`, `compose.override.yaml` (if present) and
+            `compose.github.yaml`, in that order (naming any `--file` stops
+            Compose from loading the override by itself, which PR 1
+            silently dropped); `compose.override.yml` is refused in that
+            mode. Without GitHub it names no file, as before.
+        -   CLI (decision: a CLI first, not an HTTP endpoint):
+            `npm run github:resolve -- <owner>/<repo> [--archive]`, run in
+            the api container. Prints the repository id, visibility,
+            default branch, its commit SHA
+            (`GET /repos/{o}/{r}/git/ref/heads/{branch}`), one
+            `GET /repos/{o}/{r}/git/trees/{sha}?recursive=1` (entry count,
+            truncated; 8 MiB response cap, as GitHub truncates recursive
+            trees at 100,000 entries or 7 MB) and each request's rate-limit
+            headers. Typed one-line failures and non-zero exit codes
+            (2 usage, 1 otherwise), including `NOT_CONFIGURED`.
+        -   Archive spike (`--archive`): `GET /repos/{o}/{r}/tarball/{sha}`
+            with `redirect: "manual"`; at most one redirect, followed only
+            to an HTTPS URL on an exact-match host allowlist
+            (`codeload.github.com`), default port, no credentials, never
+            with the Authorization header. Prints the redirect host only
+            (never the signed path or query), statuses, content-type, byte
+            count, elapsed time and rate-limit headers. Body counted and
+            discarded, capped at 50,000,000 bytes (Section 13, "Archive
+            download size 50 MB", stricter decimal reading) and aborted on
+            overflow; never written or extracted (extraction is Phase 2).
+            Spike timeout: 120 s for the whole download.
+        -   ADR skeleton: `docs/adr/0001-github-app-public-repository-access-spike.md`
+            (the repo's first ADR; `docs/` per Section 4B), five items
+            PENDING the owner's live run (README, "GitHub App spike: live
+            run").
+        -   Tests: injected fetch, throwaway keys, canary token and canary
+            signed URL; no network, no GitHub credentials, no new workflow
+            step (49 steps, 53 entries).
 -   [ ] 1c. Authentication: Google + GitHub sign-in, server-side
         sessions, and backend allowlist
 -   [ ] 2. Public repository scanner, archive safety, and filtering

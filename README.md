@@ -542,7 +542,7 @@ node scripts/dev-compose.mjs exec -T -e DEVMIRROR_RUN_WORKER_INTEGRATION=1 -e XD
 
 ## GitHub App (optional)
 
-DevMirror reads GitHub only through a GitHub App (read-only Contents and Metadata, webhooks off), never with a personal token and never without authentication. GitHub is optional: with nothing configured the stack starts as usual and the API logs `DevMirror API: GitHub App not configured; GitHub features are disabled.` Phase 1b has the client code only; nothing in the API uses it yet.
+DevMirror reads GitHub only through a GitHub App (read-only Contents and Metadata, webhooks off), never with a personal token and never without authentication. GitHub is optional: with nothing configured the stack starts as usual and the API logs `DevMirror API: GitHub App not configured; GitHub features are disabled.` Phase 1b has the client code and one hand-run spike command (`github:resolve`, below); no API route or job uses GitHub yet.
 
 To connect your own development App, you need three things from GitHub: the **App ID** (the App's settings page), the **installation ID** (the number at the end of the installation's settings URL, `.../installations/<ID>`), and a **private key** file (`.pem`, generated on the App's settings page). Store the key outside the repository, readable only by you (mode 600 works because the api container runs as uid 1000, the default WSL user; check with `id -u`), and never paste it anywhere:
 
@@ -561,7 +561,32 @@ export GITHUB_APP_INSTALLATION_ID="<installation ID>"
 node scripts/dev-compose.mjs up --build --detach --wait
 ```
 
-When `DEVMIRROR_GITHUB_APP_PRIVATE_KEY_FILE` is exported, `scripts/dev-compose.mjs` checks it like the password files (absolute path, a regular file outside the repository, also through symlinks, no hard links, at most 16 KiB; the key itself is never opened) and then adds `compose.github.yaml`, which mounts the key into the **api** service only, at `/run/secrets/github_app_private_key`. Exporting only some of the three settings, or a non-numeric ID, stops the wrapper with a message naming what is wrong; so does the API, which also refuses a key that is not an unencrypted RSA private key of at least 2048 bits. Unset all three to run without GitHub again. Running the API directly in WSL instead, export `GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID` and `GITHUB_APP_PRIVATE_KEY_FILE` (the key's absolute path).
+When `DEVMIRROR_GITHUB_APP_PRIVATE_KEY_FILE` is exported, `scripts/dev-compose.mjs` checks it like the password files (absolute path, a regular file outside the repository, also through symlinks, no hard links, at most 16 KiB; the key itself is never opened) and then names the Compose files itself: `compose.yaml`, `compose.override.yaml` (only if you have one) and `compose.github.yaml`, in that order, so the stack is your usual stack plus the key (`compose.override.yml` is refused in this mode: rename it to `.yaml`). `compose.github.yaml` mounts the key into the **api** service only, at `/run/secrets/github_app_private_key`. Exporting only some of the three settings, or a non-numeric ID, stops the wrapper with a message naming what is wrong; so does the API, which also refuses a key that is not an unencrypted RSA private key of at least 2048 bits. Unset all three to run without GitHub again. Running the API directly in WSL instead, export `GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID` and `GITHUB_APP_PRIVATE_KEY_FILE` (the key's absolute path).
+
+### GitHub App spike: live run
+
+`github:resolve` checks, against the real GitHub, what Phase 2 relies on (ADR `docs/adr/0001-github-app-public-repository-access-spike.md`). It runs by hand inside the api container and prints identifiers, counts, statuses, hosts and rate-limit headers only: never a token, the key, an Authorization header or a signed URL.
+
+1. Pick a **public repository that is not selected** in your App's installation (the case the spike must prove), and, as a control, one that is selected.
+2. In an Ubuntu (WSL) shell, export the three settings from the section above and start the stack:
+
+   ```sh
+   export DEVMIRROR_GITHUB_APP_PRIVATE_KEY_FILE="$HOME/.config/devmirror/github_app_private_key.pem"
+   export GITHUB_APP_ID="<App ID>"
+   export GITHUB_APP_INSTALLATION_ID="<installation ID>"
+   node scripts/dev-compose.mjs up --build --detach --wait
+   ```
+
+3. Resolve the repository, then repeat with the archive spike:
+
+   ```sh
+   node scripts/dev-compose.mjs exec -T api npm run -s github:resolve -- <owner>/<repo>
+   node scripts/dev-compose.mjs exec -T api npm run -s github:resolve -- <owner>/<repo> --archive
+   ```
+
+   The first prints the repository id, visibility, default branch, its commit SHA, one recursive tree request (entry count, whether GitHub truncated it) and the rate-limit headers of each request. `--archive` then requests the tarball at that SHA, follows at most one redirect, only over HTTPS to an allowlisted host (`codeload.github.com`) and without the Authorization header, and prints the redirect host (never its path or query), the statuses, content-type, byte count, elapsed time and rate-limit headers. The archive is counted and discarded (capped at 50,000,000 bytes), never saved or extracted. Every failure exits non-zero with one line `github:resolve failed [CODE]: ...`; without the three settings it says `GitHub not configured`.
+
+4. Paste back only the lines the command printed (both commands, both repositories), including any `github:resolve failed` line. Do not paste the key, environment variables, `docker inspect` output or anything from GitHub's settings pages. Then unset the three settings to run without GitHub again.
 
 ## API health endpoints
 
