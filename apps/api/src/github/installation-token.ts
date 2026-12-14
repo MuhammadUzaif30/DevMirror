@@ -30,6 +30,66 @@ function grantsExactlyRequestedPermissions(permissions: unknown): boolean {
   );
 }
 
+/** The checks a mint can fail, named in every mint failure message. */
+export type MintCheck = "status" | "token-shape" | "expiry" | "granted-permissions";
+
+/** Fixed hint for HTTP 401 from the mint request. */
+export const MINT_401_HINT =
+  "Hint: check the App ID, that the private key belongs to this App, and that the system clock is correct.";
+
+const MAX_LISTED_PERMISSIONS = 20;
+
+/**
+ * The granted permissions as "name:level" pairs (names and levels only,
+ * each checked against a plain pattern), sorted, at most 20.
+ */
+function describeGrantedPermissions(permissions: unknown): string {
+  if (typeof permissions !== "object" || permissions === null || Array.isArray(permissions)) {
+    return "no permissions object";
+  }
+
+  const entries = Object.entries(permissions as Record<string, unknown>);
+
+  if (entries.length === 0) {
+    return "no permissions";
+  }
+
+  const pairs = entries
+    .map(([name, level]) => {
+      const printableName = /^[a-z_]{1,64}$/.test(name) ? name : "(unprintable name)";
+      const printableLevel =
+        typeof level === "string" && /^(read|write|admin)$/.test(level)
+          ? level
+          : "(unprintable level)";
+      return `${printableName}:${printableLevel}`;
+    })
+    .sort();
+  const listed = pairs.slice(0, MAX_LISTED_PERMISSIONS).join(", ");
+
+  return pairs.length > MAX_LISTED_PERMISSIONS
+    ? `${listed} and ${pairs.length - MAX_LISTED_PERMISSIONS} more`
+    : listed;
+}
+
+/**
+ * A mint failure. Every message starts the same way, names the failed check,
+ * and is worded so that the redactor leaves it intact: the word "token" is
+ * never followed by a space and another word.
+ */
+function mintFailure(
+  check: MintCheck,
+  detail: string,
+  details: ConstructorParameters<typeof GitHubError>[2],
+): GitHubError {
+  return new GitHubError(
+    check === "status" && details?.status !== undefined && details.status >= 300
+      ? "HTTP_ERROR"
+      : "INVALID_RESPONSE",
+    `Could not mint the installation access token. Failed check: ${check}. ${detail}`,
+    details,
+  );
+}
+
 /**
  * Mints GitHub App installation tokens limited to contents:read and
  * metadata:read, and keeps the current one in this process's memory only
@@ -49,35 +109,83 @@ export function createInstallationTokenProvider({
 
   async function mint(): Promise<string> {
     const jwt = createAppJwt(appId, privateKey, now());
-    const response = await http.request({
-      method: "POST",
-      path: `/app/installations/${installationId}/access_tokens`,
-      authorization: `Bearer ${jwt}`,
-      body: { permissions: INSTALLATION_TOKEN_PERMISSIONS },
-    });
+    let response: Awaited<ReturnType<GitHubHttp["request"]>>;
+
+    try {
+      response = await http.request({
+        method: "POST",
+        path: `/app/installations/${installationId}/access_tokens`,
+        authorization: `Bearer ${jwt}`,
+        body: { permissions: INSTALLATION_TOKEN_PERMISSIONS },
+      });
+    } catch (error) {
+      // A non-2xx answer: its status and GitHub's own message (already
+      // cleaned and redacted by the transport). Other failures (timeout,
+      // network, rate limit, redirect) keep their own messages.
+      if (error instanceof GitHubError && error.code === "HTTP_ERROR" && error.status) {
+        const message =
+          error.githubMessage === undefined
+            ? "without a message"
+            : `with the message "${error.githubMessage}"`;
+        throw mintFailure(
+          "status",
+          `GitHub answered HTTP ${error.status} ${message}.` +
+            (error.status === 401 ? ` ${MINT_401_HINT}` : ""),
+          {
+            status: error.status,
+            ...(error.rateLimit ? { rateLimit: error.rateLimit } : {}),
+            ...(error.githubMessage === undefined ? {} : { githubMessage: error.githubMessage }),
+          },
+        );
+      }
+
+      throw error;
+    }
+
+    // From here on the body is a 2xx answer that may hold the token: no part
+    // of it is ever put into a message, except permission names and levels.
     const data = response.data as Record<string, unknown> | null;
     const token = data?.token;
     const expiresAtMs = typeof data?.expires_at === "string" ? Date.parse(data.expires_at) : NaN;
+    const details = { status: response.status, rateLimit: response.rateLimit };
 
-    if (
-      response.status !== 201 ||
-      typeof token !== "string" ||
-      !/^[\x21-\x7e]{20,255}$/.test(token) ||
-      !Number.isFinite(expiresAtMs) ||
-      expiresAtMs <= now()
-    ) {
-      throw new GitHubError(
-        "INVALID_RESPONSE",
-        "GitHub's installation token response was not usable (status, token or expiry).",
-        { status: response.status, rateLimit: response.rateLimit },
+    if (response.status !== 201) {
+      throw mintFailure(
+        "status",
+        `GitHub answered HTTP ${response.status}, expected 201.`,
+        details,
+      );
+    }
+
+    if (typeof token !== "string" || !/^[\x21-\x7e]{20,255}$/.test(token)) {
+      throw mintFailure(
+        "token-shape",
+        'The answer has no usable "token" value (missing, or not 20-255 printable ASCII characters).',
+        details,
+      );
+    }
+
+    if (!Number.isFinite(expiresAtMs)) {
+      throw mintFailure(
+        "expiry",
+        "The answer's expires_at is missing or not a valid date.",
+        details,
+      );
+    }
+
+    if (expiresAtMs <= now()) {
+      throw mintFailure(
+        "expiry",
+        "The answer's expires_at is not in the future; check the system clock.",
+        details,
       );
     }
 
     if (!grantsExactlyRequestedPermissions(data?.permissions)) {
-      throw new GitHubError(
-        "INVALID_RESPONSE",
-        "GitHub granted permissions other than exactly contents:read and metadata:read; the token is not used.",
-        { status: response.status, rateLimit: response.rateLimit },
+      throw mintFailure(
+        "granted-permissions",
+        `GitHub granted ${describeGrantedPermissions(data?.permissions)} instead of exactly contents:read and metadata:read; the minted value was discarded.`,
+        details,
       );
     }
 

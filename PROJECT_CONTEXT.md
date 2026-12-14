@@ -2539,6 +2539,22 @@ Update after each completed slice.
     -   Tracked item (c): a `pull_request` run tests the merge ref, so the
         SHA in its logs is a merge SHA; evidence reports both that SHA and
         the PR head SHA.
+-   [ ] Phase 1b: clearer installation-token mint errors (branch
+        `token-mint-errors`)
+    -   Every mint failure reads "Could not mint the installation access
+        token. Failed check: <status | token-shape | expiry |
+        granted-permissions>. <detail>", worded so that the redactor
+        (unchanged) leaves it intact. A non-2xx answer gives the HTTP
+        status and GitHub's top-level `message` from the error body only
+        (control characters removed, redacted, at most 200 characters;
+        kept on `GitHubError.githubMessage`); HTTP 401 adds a fixed hint
+        (App ID, key belongs to this App, system clock). A permission
+        mismatch lists permission names and levels only. Nothing else from
+        a 2xx body, and never the JWT, key, key path or Authorization
+        header. Codes: non-2xx `HTTP_ERROR`; 2xx failures
+        `INVALID_RESPONSE`. GitHub's real 401 text "A JSON web token could
+        not be decoded" prints as "A JSON web token [REDACTED] not be
+        decoded", because the redactor's rules are deliberately unchanged.
 -   [ ] 1c. Authentication: Google + GitHub sign-in, server-side
         sessions, and backend allowlist
 -   [ ] 2. Public repository scanner, archive safety, and filtering
