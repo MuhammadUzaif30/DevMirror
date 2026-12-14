@@ -101,7 +101,7 @@ fi
 # finishes before the release. The numbers are defined once, in
 # tests/ci/worker-graceful-stop.test.sh (dev_stop_numbers_2), which checks
 # this call.
-stop_worker_gracefully 2 2900 5000 3000 "$postgres_container" "$release_command" t
+stop_worker_gracefully 2 0 5000 3000 "$postgres_container" "$release_command" t
 
 enqueue_status=0
 wait "$enqueue_pid" || enqueue_status=$?
