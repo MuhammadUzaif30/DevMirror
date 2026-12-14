@@ -92,14 +92,16 @@ if [ "$waiting" != "1" ]; then
 fi
 
 # The lock is released 3000 ms after the SIGTERM line, so the worker must
-# wait for the job (N >= 3000 ms) and finish inside its 5 s close window
+# wait for the job (N >= 2900 ms: the hold minus a stated 100 ms
+# timer/rounding allowance, as the hold is timed on /proc/uptime with 10 ms
+# resolution) and finish inside its 5 s close window
 # (N < 5000 ms), with the exit less than 5000 ms after the SIGTERM line,
 # before tsx's force-kill. The hold is 3000 ms (2000 ms before the heartbeat
 # probe began to wait up to 2250 ms for the file's removal), so the probe
 # finishes before the release. The numbers are defined once, in
 # tests/ci/worker-graceful-stop.test.sh (dev_stop_numbers_2), which checks
 # this call.
-stop_worker_gracefully 2 3000 5000 3000 "$postgres_container" "$release_command" t
+stop_worker_gracefully 2 2900 5000 3000 "$postgres_container" "$release_command" t
 
 enqueue_status=0
 wait "$enqueue_pid" || enqueue_status=$?

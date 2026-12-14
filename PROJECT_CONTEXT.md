@@ -2539,6 +2539,36 @@ Update after each completed slice.
     -   Tracked item (c): a `pull_request` run tests the merge ref, so the
         SHA in its logs is a merge SHA; evidence reports both that SHA and
         the PR head SHA.
+    -   Merged 2026-12-14 (PR #22, main `9bd88dd`) after PR run
+        49300230604, attempt 2 (attempt 1 failed on the dev stop 2 lower
+        bound, below).
+-   [ ] CI: dev stop 2 lower bound allowance (branch
+        `dev-stop2-lower-bound`; owner-approved stated allowance, not a
+        silent widening)
+    -   Cause: PR #22's run 49300230604 attempt 1 failed the dev stop 2
+        positive control "heartbeat file removed 1500 ms after SIGTERM"
+        with "shutdown complete in 2999 ms, expected at least 3000 ms".
+        The worker (and the simulation) measures N with
+        `process.hrtime.bigint()` from its own SIGTERM, truncated to whole
+        ms; the hold helper (`scripts/ci/smoke/worker-graceful-stop.sh`)
+        times the 3000 ms hold from the moment it sees the SIGTERM line on
+        `/proc/uptime`, which has 10 ms resolution, so the release can
+        fire up to about 10 ms before a true 3000 ms. The lower bound had
+        zero margin.
+    -   Change: the dev stop 2 N range is 2900 <= N < 5000 (was 3000); the
+        hold stays 3000 ms, the upper bound and every other limit stay.
+        Defined once in `dev_stop_numbers_2`
+        (`tests/ci/worker-graceful-stop.test.sh`) and used by step 18's
+        call, which that file checks. Boundary cases added (simulation
+        mode `held-logged:<N>`): N 2899 fails, 2900 and 2999 pass. The
+        negative case relying on the bound ("does not wait for the active
+        job") logs about 30 ms. Dev suite 40 cases (was 37); the dev
+        block's SHA-256 changed from
+        `a36f7763b19e1cf16c39d3cf35e5ea6eafb8313ec022b24a2fcd98b4b871c8ee`
+        to
+        `d7538df3f922993a8c575e4df74408b4e43deaa130f8e2ef4318220bb209222a`.
+        Real stop 2 N in CI: 3037 ms (main runs 49286037483 and
+        49293603137), 3044 and 3038 ms (run 49300230604 attempts 1 and 2).
 -   [ ] Phase 1b: clearer installation-token mint errors (branch
         `token-mint-errors`)
     -   Every mint failure reads "Could not mint the installation access
