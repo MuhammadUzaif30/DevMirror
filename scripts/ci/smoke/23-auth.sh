@@ -113,11 +113,14 @@ test "$("${compose[@]}" exec -T postgres psql -U devmirror -d devmirror -v ON_ER
 
 # --- Real PostgreSQL and the running API (sessions created by the service) ---
 # The gated test must run, not skip: its live part drives the running API.
-test_output="$("${compose[@]}" exec -T -e DEVMIRROR_RUN_POSTGRES_INTEGRATION=1 -e DEVMIRROR_AUTH_LIVE_URL=http://127.0.0.1:4000 api npm test -- apps/api/tests/auth.integration.test.ts 2>&1)" || {
+# NO_COLOR, plus removing any remaining ANSI colour codes, so the summary
+# line can be matched as plain text.
+test_output="$("${compose[@]}" exec -T -e NO_COLOR=1 -e DEVMIRROR_RUN_POSTGRES_INTEGRATION=1 -e DEVMIRROR_AUTH_LIVE_URL=http://127.0.0.1:4000 api npm test -- apps/api/tests/auth.integration.test.ts 2>&1)" || {
   echo "$test_output" | tail -n 40 >&2
   echo "::error::Auth smoke: the PostgreSQL auth integration test failed." >&2
   exit 1
 }
+test_output="$(sed -E 's/\x1b\[[0-9;]*m//g' <<< "$test_output")"
 if grep -qi "skipped" <<< "$test_output" || ! grep -qE "Tests +[0-9]+ passed" <<< "$test_output"; then
   echo "$test_output" | tail -n 20 >&2
   echo "::error::Auth smoke: the auth integration test skipped tests or reported no passes." >&2
@@ -143,7 +146,7 @@ fail_closed_result="$("${compose[@]}" exec -T -e DEVMIRROR_OWNER_EMAIL= -e DEVMI
   "
   kill "$server"
   wait "$server" 2> /dev/null || true
-  grep -c \"authentication not configured\" /tmp/fail-closed.log
+  grep -c "authentication not configured" /tmp/fail-closed.log
   rm -f /tmp/fail-closed.log
 ')"
 expected_fail_closed=$'503 {"error":{"code":"AUTH_NOT_CONFIGURED"}} 503 200\n1'
