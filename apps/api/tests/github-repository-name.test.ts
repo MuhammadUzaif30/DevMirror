@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { GitHubError } from "../src/github/errors.js";
-import { repositoryPath } from "../src/github/repository-name.js";
+import {
+  branchRefSegments,
+  commitShaSegment,
+  repositoryPath,
+} from "../src/github/repository-name.js";
 
 const OWNER_MESSAGE =
   "The repository owner must be 1-39 letters, digits or single hyphens, not starting or ending with a hyphen.";
@@ -73,5 +77,71 @@ describe("repositoryPath", () => {
 
   it("tested a non-trivial number of refusals", () => {
     expect(badOwners.length + badRepositories.length).toBe(26);
+  });
+});
+
+const BRANCH_MESSAGE =
+  'The branch name is not supported by this client (allowed: letters, digits, ".", "_", "+", "-" and "/" between non-empty segments).';
+
+function branchOutcome(branch: string): string {
+  try {
+    return branchRefSegments(branch);
+  } catch (error) {
+    expect((error as GitHubError).code).toBe("INVALID_REF");
+    return (error as Error).message;
+  }
+}
+
+describe("branchRefSegments", () => {
+  it.each([
+    ["main", "main"],
+    ["release/1.2", "release/1.2"],
+    ["feat+x", "feat%2Bx"],
+    ["a_b-c", "a_b-c"],
+    ["x".repeat(255), "x".repeat(255)],
+  ])("accepts %s as %s", (branch, path) => {
+    expect(branchOutcome(branch)).toBe(path);
+  });
+
+  it.each([
+    "",
+    "a//b",
+    "/a",
+    "a/",
+    ".hidden",
+    "a/.b",
+    "a..b",
+    "a.lock",
+    "a/b.lock/c",
+    "a.",
+    "..",
+    "a b",
+    "a#b",
+    "a@{1}",
+    "a%2fb",
+    "x".repeat(256),
+    "caf\u00e9",
+  ])("refuses %j without repeating it", (branch) => {
+    expect(branchOutcome(branch)).toBe(BRANCH_MESSAGE);
+  });
+});
+
+describe("commitShaSegment", () => {
+  it("accepts a full lowercase SHA", () => {
+    expect(commitShaSegment("0123456789abcdef0123456789abcdef01234567")).toBe(
+      "0123456789abcdef0123456789abcdef01234567",
+    );
+  });
+
+  it.each([
+    "",
+    "abc",
+    "0123456789ABCDEF0123456789abcdef01234567",
+    "0".repeat(41),
+    "../" + "0".repeat(37),
+  ])("refuses %j", (sha) => {
+    expect(() => commitShaSegment(sha)).toThrow(
+      "The commit SHA must be 40 lowercase hexadecimal characters.",
+    );
   });
 });

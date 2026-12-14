@@ -2,6 +2,7 @@ import type { RateLimitInfo } from "./rate-limit.js";
 
 export type GitHubErrorCode =
   | "INVALID_REPOSITORY_NAME"
+  | "INVALID_REF"
   | "INVALID_REQUEST"
   | "REDIRECT_REFUSED"
   | "RESPONSE_TOO_LARGE"

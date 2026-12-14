@@ -20,6 +20,7 @@ const repositoryAnswer = {
   id: 1296269,
   full_name: "octo/hello",
   private: false,
+  visibility: "public",
   default_branch: "main",
 };
 
@@ -62,6 +63,7 @@ describe("createGitHubAppClient.getRepository", () => {
       id: 1296269,
       fullName: "octo/hello",
       private: false,
+      visibility: "public",
       defaultBranch: "main",
     });
     expect(result.rateLimit.remaining).toBe(4999);
@@ -93,6 +95,19 @@ describe("createGitHubAppClient.getRepository", () => {
     expect((error as Error).message).toBe(
       "GitHub's answer to GET /repos/octo/hello did not describe a repository.",
     );
+  });
+
+  it.each([
+    ["missing", undefined],
+    ["unknown", "secret"],
+    ["not a string", 1],
+  ])("refuses an answer whose visibility is %s", async (_case, visibility) => {
+    const { fetch } = withToken(CANARIES[0] as string, () =>
+      jsonResponse(200, { ...repositoryAnswer, visibility }),
+    );
+    const error = await rejectionOf(client(fetch).getRepository("octo", "hello"));
+
+    expect((error as GitHubError).code).toBe("INVALID_RESPONSE");
   });
 
   // Every failure after the token is minted, each one carrying the token in

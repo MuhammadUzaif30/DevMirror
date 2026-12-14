@@ -445,3 +445,30 @@ describe("GitHub HTTP transport against a 127.0.0.1 server", () => {
     expect(Date.now() - started).toBeLessThan(2000);
   });
 });
+
+describe("GitHub HTTP transport: query parameters", () => {
+  it("sends a valid query on the fixed origin", async () => {
+    const { fetch, calls } = recordingFetch(() => jsonResponse(200, {}));
+    await createGitHubHttp({ fetch }).request({
+      ...get("/repos/o/r/git/trees/abc"),
+      query: { recursive: "1" },
+    });
+
+    expect(calls[0]?.url).toBe(`${GITHUB_API_ORIGIN}/repos/o/r/git/trees/abc?recursive=1`);
+  });
+
+  it.each([
+    [{ Recursive: "1" }],
+    [{ recursive: "" }],
+    [{ recursive: "1&x=2" }],
+    [{ recursive: "a b" }],
+    [{ "x-y": "1" }],
+  ])("refuses the query %j before sending", async (query) => {
+    const { fetch, calls } = recordingFetch(() => jsonResponse(200, {}));
+    const error = await githubError(createGitHubHttp({ fetch }).request({ ...get(), query }));
+
+    expect(error.code).toBe("INVALID_REQUEST");
+    expect(error.message).toBe("The GitHub API query was refused.");
+    expect(calls).toHaveLength(0);
+  });
+});
