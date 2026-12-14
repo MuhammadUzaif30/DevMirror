@@ -93,6 +93,12 @@ process.on("SIGTERM", () => {
   if (m !== "heartbeat-kept") stopBeatingAfterDelay();
   if (m === "normal") setTimeout(() => { log(complete(started)); process.exit(0); }, 30);
   else if (m.startsWith("logged:")) { log("DevMirror worker shutdown complete in " + m.slice(7) + " ms"); process.exit(0); }
+  else if (m.startsWith("held-logged:")) {
+    // Waits for the release like "held", then logs the given N (boundary cases of stop 2).
+    const poll = setInterval(() => {
+      if (fs.existsSync("/tmp/released")) { clearInterval(poll); log("DevMirror worker shutdown complete in " + m.slice(12) + " ms"); process.exit(0); }
+    }, 20);
+  }
   else if (m === "no-complete") process.exit(0);
   else if (m === "slow") setTimeout(() => { log(complete(started)); process.exit(0); }, 5200);
   else if (m === "hang") { log(complete(started)); setTimeout(() => process.exit(0), 5500); }
@@ -375,9 +381,14 @@ run_stop() {
 # once: the simulation below runs them, and steps 17 and 18 must call
 # stop_worker_gracefully exactly once with them. Stop 2 holds its job
 # 3000 ms, so the heartbeat probe (up to worker_heartbeat_removal_bound_ms,
-# 2250 ms, then the health command) finishes before the release.
+# 2250 ms, then the health command) finishes before the release. Its N
+# minimum is 2900 ms: the hold minus a stated 100 ms timer/rounding
+# allowance (owner-approved). The helper times the hold on /proc/uptime,
+# which has 10 ms resolution, so the release can fire up to about 10 ms
+# before 3000 ms; a 2999 ms N was seen once (run 49300230604, attempt 1).
+# A worker that does not wait for its job still logs far below 2900 ms.
 dev_stop_numbers_1="1 0 2000"
-dev_stop_numbers_2="2 3000 5000 3000"
+dev_stop_numbers_2="2 2900 5000 3000"
 dev_stop_steps=(
   "17-worker-graceful-stop-1.sh|stop_worker_gracefully ${dev_stop_numbers_1}"
   "18-worker-graceful-stop-2.sh|stop_worker_gracefully ${dev_stop_numbers_2} \"\$postgres_container\" \"\$release_command\" t"
@@ -470,11 +481,15 @@ idle "hangs until tsx force-kills it (exit 0, no complete line)" tsx ignore fail
 held "heartbeat file kept during shutdown" heartbeat-kept fail \
   "$heartbeat_present_message"
 held "does not wait for the active job (complete at once)" normal fail \
-  "expected at least 3000 ms and below 5000 ms."
+  "expected at least 2900 ms and below 5000 ms."
+held "released job, logged N 2900 ms (the lower bound)" held-logged:2900 pass
+held "released job, logged N 2999 ms (inside the 100 ms allowance)" held-logged:2999 pass
+held "released job, logged N 2899 ms (below the lower bound)" held-logged:2899 fail \
+  "the worker logged shutdown complete in 2899 ms, expected at least 2900 ms and below 5000 ms."
 
 # Earlier stops' lines must not count: four stops of one container, as in CI.
 # In stop 2 the hold helper must not react to stop 1's SIGTERM line (a
-# release at once would make N fall below 3000 ms).
+# release at once would make N fall below 2900 ms).
 start_worker node
 run_stop "sequence, stop 1: normal" pass "" "${stop1[@]}"
 restart_worker 2
