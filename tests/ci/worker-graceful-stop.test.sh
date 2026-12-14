@@ -388,7 +388,7 @@ run_stop() {
 # before 3000 ms; a 2999 ms N was seen once (run 49300230604, attempt 1).
 # A worker that does not wait for its job still logs far below 2900 ms.
 dev_stop_numbers_1="1 0 2000"
-dev_stop_numbers_2="2 2900 5000 3000"
+dev_stop_numbers_2="2 3000 5000 3000"
 dev_stop_steps=(
   "17-worker-graceful-stop-1.sh|stop_worker_gracefully ${dev_stop_numbers_1}"
   "18-worker-graceful-stop-2.sh|stop_worker_gracefully ${dev_stop_numbers_2} \"\$postgres_container\" \"\$release_command\" t"
