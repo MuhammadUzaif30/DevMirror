@@ -606,6 +606,8 @@ npm test
 npm run build
 ```
 
+CI (`.github/workflows/ci.yml`) runs on every pull request and on pushes to `main`; a newer push to a pull request cancels its older run. A first job, `scope` (`scripts/ci/classify-ci-scope.mjs`), lists the pull request's changed files: if every one is under `docs/` or is a root-level `*.md` (paths that no image contains, see `.dockerignore`), only `docs-check` runs (`npm ci` and `npm run format:check`); anything else, and every push to `main`, runs the full `quality-and-images` job described here. Evidence for a change is its pull request run, then `main`'s run after the merge.
+
 CI additionally creates throwaway PostgreSQL and Redis password files and starts an isolated Compose project. It tests:
 
 - PostgreSQL connectivity, migrations (apply, status check, and the migration integration tests), readiness failure and recovery, and volume persistence;

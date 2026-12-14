@@ -1,14 +1,95 @@
 name: CI
 
+# One run per change: pull requests (any base) run on pull_request; pushes run
+# only on main (after a merge). A branch push with an open PR therefore starts
+# one run, not two.
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:
   contents: read
 
+# A newer push to the same PR cancels that PR's run in progress. Runs on main
+# get a group per commit and are never cancelled or queued behind each other.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('{0}-{1}', github.ref, github.sha) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  # Decides whether the change is docs-only (every changed file under docs/ or
+  # a root-level *.md, which no image contains; see .dockerignore). Fail safe:
+  # anything else, an empty list, a git error or a non-PR event means
+  # docs_only=false and the full quality-and-images job runs.
+  scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      docs_only: ${{ steps.classify.outputs.docs_only }}
+    steps:
+      - name: Check out source (full history)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: Classify the change (docs-only or full CI)
+        id: classify
+        env:
+          SCOPE_EVENT_NAME: ${{ github.event_name }}
+          SCOPE_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          SCOPE_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/ci/classify-ci-scope.mjs
+
+  # Docs-only changes: the toolchain and install-script guard, npm ci and the
+  # formatting check (Prettier covers README.md and docs/). Keep these steps in
+  # sync with the same steps of quality-and-images.
+  docs-check:
+    needs: scope
+    if: needs.scope.outputs.docs_only == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # keep in sync with quality-and-images
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      # keep in sync with quality-and-images
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      # keep in sync with quality-and-images
+      - name: Select approved npm version
+        run: npm install --global npm@11.21.3
+
+      # keep in sync with quality-and-images
+      - name: Verify approved toolchain
+        run: |
+          test "$(node --version)" = "v24.23.0"
+          test "$(npm --version)" = "11.21.3"
+
+      # keep in sync with quality-and-images
+      - name: Check dependency install-script policy
+        run: node scripts/ci/check-install-script-policy.mjs
+
+      # keep in sync with quality-and-images
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Check formatting
+        run: npm run format:check
+
   quality-and-images:
+    needs: scope
+    if: needs.scope.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Check out source
