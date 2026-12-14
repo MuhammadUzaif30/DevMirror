@@ -168,6 +168,10 @@ jobs:
             echo "DEVMIRROR_REDIS_OPS_PASSWORD_FILE=$redis_ops_secret_file"
             echo "DEVMIRROR_REDIS_WORKER_PASSWORD_FILE=$redis_worker_secret_file"
             echo "DEVMIRROR_SECRET_DIR=$secret_dir"
+            # Owner-only gate (ADR 0002): obviously fake owner values for CI
+            # only. They are not secrets; real values are never committed.
+            echo "DEVMIRROR_OWNER_EMAIL=owner@example.test"
+            echo "DEVMIRROR_OWNER_GITHUB_ID=12345678"
           } >> "$GITHUB_ENV"
 
       - name: Validate Compose configuration
@@ -286,6 +290,12 @@ jobs:
       - name: "Smoke: production worker stop 4 (job never released, 9 s deadline, exit 1)"
         timeout-minutes: 5
         run: bash scripts/ci/smoke/22-production-worker-stop-4.sh
+
+      # Sign-in sessions, cookies, CSRF and the owner-only gate (ADR 0002), on
+      # the Compose stack, which is still up. No identity-provider calls.
+      - name: "Smoke: auth (sessions, cookies, CSRF, owner gate)"
+        timeout-minutes: 5
+        run: bash scripts/ci/smoke/23-auth.sh
 
       - name: Smoke diagnostics (a smoke step failed)
         if: failure() && steps.smoke_start.outcome != 'skipped'

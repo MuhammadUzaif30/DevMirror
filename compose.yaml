@@ -155,6 +155,14 @@ services:
       REDIS_URL: redis://redis:6379/0
       REDIS_USERNAME: api
       REDIS_PASSWORD_FILE: /run/secrets/redis_api_password
+      # Sign-in sessions (ADR 0002). The session cookie is only valid for this
+      # exact origin: open the app at http://localhost:5173, not 127.0.0.1.
+      WEB_ORIGIN: http://localhost:5173
+      # Owner-only gate: the owner exports one or both in their shell (never
+      # committed). Unset or invalid: every /api/v1/auth route answers 503
+      # and no session can be created or accepted; the stack still starts.
+      DEVMIRROR_OWNER_EMAIL: "${DEVMIRROR_OWNER_EMAIL:-}"
+      DEVMIRROR_OWNER_GITHUB_ID: "${DEVMIRROR_OWNER_GITHUB_ID:-}"
     ports:
       - "127.0.0.1:4000:4000"
     secrets:

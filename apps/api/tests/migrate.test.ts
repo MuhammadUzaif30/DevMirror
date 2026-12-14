@@ -111,6 +111,7 @@ describe("migration file selection", () => {
   it("finds the repository's migrations (the first is the worker probe table)", () => {
     expect(listMigrationNames(resolveMigrationsDir())).toEqual([
       "1796671288817_create_worker_probe_results",
+      "1797267394150_create_auth_tables",
     ]);
   });
 });

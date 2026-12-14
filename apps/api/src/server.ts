@@ -1,4 +1,7 @@
 import { createApp } from "./app.js";
+import { describeAuthConfig, loadAuthConfig } from "./auth/config.js";
+import { createSessionService } from "./auth/session-service.js";
+import { createPostgresSessionStore } from "./auth/session-store.js";
 import { describeGitHubAppConfig, loadGitHubAppConfig } from "./config/github.js";
 import { createDatabasePool } from "./db/pool.js";
 import { createPostgresProbe } from "./db/readiness.js";
@@ -18,6 +21,12 @@ if (!Number.isInteger(port) || port < 1 || port > 65_535) {
 const gitHubApp = loadGitHubAppConfig();
 console.info(describeGitHubAppConfig(gitHubApp));
 
+// Sign-in sessions behind the owner-only gate (ADR 0002). Missing or invalid
+// settings do not stop the API: every auth route then answers 503 (fail
+// closed) and /health and /ready are unaffected. The line names settings only.
+const authConfig = loadAuthConfig();
+console.info(describeAuthConfig(authConfig));
+
 const pool = createDatabasePool();
 // Connects in the background: the API starts even while Redis is down and
 // reports itself not ready until the connection succeeds.
@@ -25,6 +34,15 @@ const redis = createRedisClient();
 const app = createApp({
   probePostgres: createPostgresProbe(pool),
   probeRedis: createRedisProbe(redis),
+  auth: {
+    config: authConfig,
+    sessions: authConfig.ok
+      ? createSessionService({
+          store: createPostgresSessionStore(pool),
+          owner: authConfig.owner,
+        })
+      : undefined,
+  },
 });
 
 function closeResources(): Promise<void> {

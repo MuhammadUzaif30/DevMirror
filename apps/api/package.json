@@ -12,7 +12,8 @@
     "migrate:status": "tsx src/db/migrate-cli.ts status",
     "migrate:check": "tsx src/db/migrate-cli.ts status --check",
     "migrate:create": "node-pg-migrate create --migrations-dir src/db/migrations --migration-file-language sql",
-    "github:resolve": "tsx src/github/resolve-cli.ts"
+    "github:resolve": "tsx src/github/resolve-cli.ts",
+    "allowlist": "tsx src/auth/allowlist-cli.ts"
   },
   "dependencies": {
     "@devmirror/shared": "0.1.0",
