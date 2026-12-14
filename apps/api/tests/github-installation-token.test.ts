@@ -51,7 +51,17 @@ function setup(handler: (call: RecordedCall, index: number) => Response | Promis
   };
 }
 
-const token = (n: number) => `ghs_testOnlyInstallationToken${n}xxxxxxxx`;
+// A realistic fake in the legacy shape (ghs_ plus 36 letters and digits, 40
+// characters), built at run time so no token-shaped literal sits in the
+// source. n (0-9) tells tokens apart.
+const token = (n: number) => "ghs" + "_" + ("Qz7" + String(n)).repeat(9);
+
+/** Every 4-character piece of a value: none may appear in a message. */
+function piecesOf(value: string): string[] {
+  const pieces: string[] = [];
+  for (let i = 0; i + 4 <= value.length; i += 1) pieces.push(value.slice(i, i + 4));
+  return pieces;
+}
 
 describe("createInstallationTokenProvider", () => {
   it("mints with an app JWT, asking only for contents:read and metadata:read", async () => {
@@ -133,6 +143,59 @@ describe("createInstallationTokenProvider", () => {
 
     expect(await provider.getToken()).toBe(token(2));
     expect(calls).toHaveLength(2);
+  });
+
+  it("accepts a realistic token through the real transport, caches it, and never prints it", async () => {
+    const realistic = token(8);
+    const body = {
+      token: realistic,
+      expires_at: new Date(EXPIRES_AT_MS).toISOString(),
+      permissions: { contents: "read", metadata: "read" },
+      repository_selection: "selected",
+    };
+    const logs: string[] = [];
+    let now = T0;
+    const { fetch, calls } = recordingFetch((call, index) => {
+      if (call.url.endsWith("/access_tokens")) {
+        return new Response(JSON.stringify(body), {
+          status: 201,
+          headers: { "content-type": "application/json; charset=utf-8" },
+        });
+      }
+      // A later request with the token: GitHub asks for a short wait once,
+      // then answers 404 with the token echoed in its message.
+      return index === 1
+        ? jsonResponse(429, { message: `slow down ${realistic}` }, { "retry-after": "1" })
+        : jsonResponse(404, { message: `no access for ${realistic} here` });
+    });
+    const http = createGitHubHttp({
+      fetch,
+      now: () => now,
+      sleep: async () => undefined,
+      log: { warn: (line: string) => logs.push(line) },
+    });
+    const provider = createInstallationTokenProvider({
+      http,
+      appId: 4242,
+      installationId: 98765,
+      privateKey,
+      now: () => now,
+    });
+
+    expect(await provider.getToken()).toBe(realistic);
+    now += 30 * 60 * 1000;
+    expect(await provider.getToken()).toBe(realistic);
+    expect(calls).toHaveLength(1);
+
+    const error = (await rejectionOf(
+      http.request({ method: "GET", path: "/repos/o/r", authorization: `token ${realistic}` }),
+    )) as GitHubError;
+    expect(error.code).toBe("HTTP_ERROR");
+    expect(logs).toHaveLength(1);
+
+    const printed = [error.message, error.githubMessage ?? "", ...logs].join("\n");
+    expect(printed).toContain("[REDACTED]");
+    for (const piece of piecesOf(realistic)) expect(printed).not.toContain(piece);
   });
 
   // Every mint failure starts with this, names the failed check, and must
@@ -228,21 +291,6 @@ describe("createInstallationTokenProvider", () => {
       `${PREFIX}status. GitHub answered HTTP 200, expected 201.`,
     ],
     [
-      "a missing token",
-      () => tokenAnswer(token(1), { token: undefined, message: LEAKY }),
-      `${PREFIX}token-shape. The answer has no usable "token" value (missing, or not 20-255 printable ASCII characters).`,
-    ],
-    [
-      "a bad token shape (a space)",
-      () => tokenAnswer(`ghs_test only ${LEAKY}`),
-      `${PREFIX}token-shape. The answer has no usable "token" value (missing, or not 20-255 printable ASCII characters).`,
-    ],
-    [
-      "a short token",
-      () => tokenAnswer("ghs_short"),
-      `${PREFIX}token-shape. The answer has no usable "token" value (missing, or not 20-255 printable ASCII characters).`,
-    ],
-    [
       "a missing expires_at",
       () => tokenAnswer(FAKE_TOKEN, { expires_at: undefined, message: LEAKY }),
       `${PREFIX}expiry. The answer's expires_at is missing or not a valid date.`,
@@ -263,6 +311,77 @@ describe("createInstallationTokenProvider", () => {
     expect(message).toBe(expected);
     expect(error.code).toBe("INVALID_RESPONSE");
     expect(message).not.toContain(LEAKY);
+  });
+
+  describe("token-shape failures: safe metadata only, never a character of the value", () => {
+    const SHAPE = `${PREFIX}token-shape. The answer has no usable "token" value (missing, or not 20-255 printable ASCII characters). `;
+    const KEYS = "[token, expires_at, permissions, repository_selection, message]";
+    const bytesOf = (body: unknown) => Buffer.byteLength(JSON.stringify(body));
+    const answerBody = (value: unknown) => ({
+      token: value,
+      expires_at: new Date(EXPIRES_AT_MS).toISOString(),
+      permissions: { contents: "read", metadata: "read" },
+      repository_selection: "selected",
+      message: LEAKY,
+    });
+
+    it.each([
+      ["a missing value", undefined, "type undefined"],
+      ["a null value", null, "type null"],
+      ["a number", 12345, "type number"],
+      ["a short value", "ghs" + "_" + "Qz7".repeat(3), "type string, length 13"],
+      [
+        "a value with a space",
+        token(3).slice(0, 20) + " " + token(3).slice(20),
+        "type string, length 41",
+      ],
+      [
+        "a value longer than 255 (like the new stateless format, about 520)",
+        token(4) + "." + "Ab9_".repeat(120),
+        "type string, length 521",
+      ],
+    ])(
+      "%s: status, content type, bytes, key names, value type and length",
+      async (_name, value, valueText) => {
+        const body = answerBody(value);
+        const keys = value === undefined ? KEYS.replace("token, ", "") : KEYS;
+        const { message, error } = await mintFailureOf(() => jsonResponse(201, body));
+
+        expect(error.code).toBe("INVALID_RESPONSE");
+        expect(message).toBe(
+          SHAPE +
+            `Answer: HTTP 201, content-type application/json, ${bytesOf(body)} bytes, top-level keys ${keys}; the "token" value: ${valueText}.`,
+        );
+        expect(message).not.toContain(LEAKY);
+        if (typeof value === "string") {
+          for (const piece of piecesOf(value)) expect(message).not.toContain(piece);
+        }
+      },
+    );
+
+    it("sanitizes key names to [A-Za-z0-9_] and lists at most 12", async () => {
+      const body: Record<string, unknown> = { "to-ken\u0000<x>": 1 };
+      for (let i = 0; i < 14; i += 1) body[`k${i}`] = i;
+      const { message } = await mintFailureOf(() =>
+        jsonResponse(201, body, { "content-type": "text/plain\u0007; charset=utf-8" }),
+      );
+
+      expect(message).toBe(
+        SHAPE +
+          `Answer: HTTP 201, content-type text/plain; charset=utf-8, ${bytesOf(body)} bytes, top-level keys [tokenx, k0, k1, k2, k3, k4, k5, k6, k7, k8, k9, k10] and 3 more; the "token" value: type undefined.`,
+      );
+    });
+
+    it("describes a body that is not a JSON object", async () => {
+      const { message } = await mintFailureOf(
+        () => new Response(JSON.stringify([token(5)]), { status: 201 }),
+      );
+      expect(message).toBe(
+        SHAPE +
+          `Answer: HTTP 201, content-type text/plain;charset=UTF-8, ${bytesOf([token(5)])} bytes, top-level keys none (a JSON array); the "token" value: type undefined.`,
+      );
+      for (const piece of piecesOf(token(5))) expect(message).not.toContain(piece);
+    });
   });
 
   it.each([
