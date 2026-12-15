@@ -1,78 +1,98 @@
-import { useEffect, useState } from "react";
-import type { HealthResponse } from "@devmirror/shared";
+import { useCallback, useEffect, useState } from "react";
+import { type MeResult, UNAUTHENTICATED_EVENT, fetchMe, signOut } from "./api";
+import { Home } from "./Home";
+import { HOME_PATH, SIGN_IN_PATH, currentPathname, navigate, usePathname } from "./navigation";
+import { AppHeader, LoadingPage, NotConfiguredPage, SignInPage, UnavailablePage } from "./pages";
 
-type ApiStatus =
-  { kind: "loading" } | { kind: "connected"; health: HealthResponse } | { kind: "unavailable" };
+type AuthState = { kind: "loading" } | MeResult;
 
+/**
+ * On load the app asks GET /api/v1/auth/me (the document itself never needs
+ * the session cookie): 200 shows the app, 401 goes to /sign-in, 503 shows
+ * the "not configured" page.
+ */
 export function App() {
-  const [apiStatus, setApiStatus] = useState<ApiStatus>({ kind: "loading" });
+  const pathname = usePathname();
+  const [auth, setAuth] = useState<AuthState>({ kind: "loading" });
+  const [attempt, setAttempt] = useState(0);
+  const [signOutFailed, setSignOutFailed] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
 
-    void fetch("/api/v1/health", { signal: controller.signal })
-      .then(async (response) => {
-        if (!response.ok) {
-          throw new Error("Health request failed.");
-        }
-
-        const health = (await response.json()) as HealthResponse;
-        setApiStatus({ kind: "connected", health });
-      })
-      .catch(() => {
+    fetchMe(controller.signal).then(
+      (result) => {
         if (!controller.signal.aborted) {
-          setApiStatus({ kind: "unavailable" });
+          setAuth(result);
         }
-      });
+      },
+      () => {
+        // Aborted (unmount or StrictMode's second run): nothing to do.
+      },
+    );
 
     return () => controller.abort();
+  }, [attempt]);
+
+  // Any 401 from any API call means the session is gone.
+  useEffect(() => {
+    const onUnauthenticated = () => setAuth({ kind: "signed-out" });
+
+    window.addEventListener(UNAUTHENTICATED_EVENT, onUnauthenticated);
+
+    return () => window.removeEventListener(UNAUTHENTICATED_EVENT, onUnauthenticated);
   }, []);
 
-  const statusMessage =
-    apiStatus.kind === "loading"
-      ? "Checking the API..."
-      : apiStatus.kind === "connected"
-        ? "Connected to the API"
-        : "API unavailable. Check that the API service is running.";
+  // Keep the address in step with the sign-in state.
+  useEffect(() => {
+    if (auth.kind === "signed-out" && pathname !== SIGN_IN_PATH) {
+      navigate(SIGN_IN_PATH, { replace: true });
+    } else if (auth.kind === "signed-in" && pathname !== HOME_PATH) {
+      navigate(HOME_PATH, { replace: true });
+    }
+  }, [auth.kind, pathname]);
 
-  return (
-    <main className="min-h-screen bg-slate-950 px-6 py-16 text-slate-100 sm:px-10">
-      <section className="mx-auto flex max-w-4xl flex-col gap-12">
-        <header className="flex items-center gap-3">
-          <div
-            aria-hidden="true"
-            className="grid size-10 place-items-center rounded-xl bg-cyan-400 font-bold text-slate-950"
-          >
-            D
-          </div>
-          <span className="text-lg font-semibold tracking-wide">DEVMIRROR</span>
-        </header>
+  const handleSignOut = useCallback(async () => {
+    setSignOutFailed(false);
 
-        <div className="rounded-3xl border border-slate-800 bg-slate-900/70 p-8 shadow-2xl sm:p-12">
-          <p className="mb-4 text-sm font-semibold uppercase tracking-[0.2em] text-cyan-300">
-            Code intelligence
-          </p>
-          <h1 className="max-w-2xl text-4xl font-semibold leading-tight sm:text-5xl">
-            Understand how a codebase fits together.
-          </h1>
-          <p className="mt-5 max-w-2xl text-lg leading-8 text-slate-300">
-            DevMirror will connect repository structure, source files, and the relationships between
-            them in one clear workspace.
-          </p>
+    if (await signOut()) {
+      setAuth({ kind: "signed-out" });
 
-          <div className="mt-10 rounded-2xl border border-slate-700 bg-slate-950/80 p-5">
-            <p className="text-sm font-medium text-slate-400">Development connection</p>
-            <p aria-live="polite" className="mt-2 font-medium" role="status">
-              {statusMessage}
-            </p>
-            {apiStatus.kind === "connected" && (
-              <p className="mt-1 text-sm text-slate-400">
-                Health check: {apiStatus.health.status} ({apiStatus.health.service})
-              </p>
-            )}
-          </div>
-        </div>
-      </section>
-    </main>
-  );
+      if (currentPathname() !== SIGN_IN_PATH) {
+        navigate(SIGN_IN_PATH);
+      }
+    } else {
+      setSignOutFailed(true);
+    }
+  }, []);
+
+  switch (auth.kind) {
+    case "loading":
+      return <LoadingPage />;
+    case "not-configured":
+      return <NotConfiguredPage />;
+    case "error":
+      return (
+        <UnavailablePage
+          onRetry={() => {
+            setAuth({ kind: "loading" });
+            setAttempt((value) => value + 1);
+          }}
+        />
+      );
+    case "signed-out":
+      return <SignInPage search={pathname === SIGN_IN_PATH ? window.location.search : ""} />;
+    case "signed-in":
+      return (
+        <Home
+          header={
+            <AppHeader
+              displayName={auth.user.displayName}
+              onSignOut={() => void handleSignOut()}
+              signOutFailed={signOutFailed}
+            />
+          }
+        />
+      );
+  }
 }

@@ -1,41 +1,253 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
+import { CSRF_HEADER, setCsrfToken } from "./api";
+import { GENERIC_SIGN_IN_ERROR } from "./sign-in-errors";
+
+const TOKEN = "test-csrf-value-not-a-secret";
+
+type Route = (init: RequestInit & { headers: Headers }) => Response | Promise<Response>;
+
+function jsonResponse(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+const signedIn =
+  (displayName = "Test User") =>
+  () =>
+    jsonResponse(200, { user: { id: "u1", displayName }, csrfToken: TOKEN });
+const unauthenticated = () => jsonResponse(401, { error: { code: "UNAUTHENTICATED" } });
+const health = () => jsonResponse(200, { status: "ok", service: "api" });
+
+/** A fetch stub answering by "METHOD path". Unknown routes fail the test. */
+function stubApi(routes: Record<string, Route>) {
+  const mock = vi.fn(async (path: string, init: RequestInit & { headers: Headers }) => {
+    const route = routes[`${init.method ?? "GET"} ${path}`];
+
+    if (route === undefined) {
+      throw new Error(`Unexpected request ${init.method} ${path}`);
+    }
+
+    return route(init);
+  });
+
+  vi.stubGlobal("fetch", mock);
+  return mock;
+}
+
+function goTo(path: string) {
+  window.history.replaceState(null, "", path);
+}
+
+function address() {
+  return window.location.pathname + window.location.search;
+}
+
+beforeEach(() => {
+  setCsrfToken(undefined);
+  goTo("/");
+});
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  setCsrfToken(undefined);
 });
 
-describe("App API connection", () => {
-  it("reports a successful response from the API", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue({
-        ok: true,
-        json: async () => ({ status: "ok", service: "api" }),
-      }),
-    );
+describe("App sign-in state", () => {
+  it("on 200 shows the app with the display name and a Sign out button", async () => {
+    const mock = stubApi({ "GET /api/v1/auth/me": signedIn(), "GET /api/v1/health": health });
 
     render(<App />);
 
+    expect(await screen.findByTestId("display-name")).toHaveProperty("textContent", "Test User");
+    expect(screen.getByRole("button", { name: "Sign out" })).toBeTruthy();
     expect(await screen.findByText("Connected to the API")).toBeTruthy();
-    expect(screen.getByText("Health check: ok (api)")).toBeTruthy();
-    expect(fetch).toHaveBeenCalledWith(
-      "/api/v1/health",
-      expect.objectContaining({ signal: expect.any(AbortSignal) }),
-    );
+    const meInit = mock.mock.calls.find(([path]) => path === "/api/v1/auth/me")![1];
+    expect(meInit.credentials).toBe("same-origin");
+    expect(meInit.headers.has(CSRF_HEADER)).toBe(false);
+    expect(address()).toBe("/");
   });
 
-  it("reports when the API cannot be reached", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("network unavailable")));
+  it("renders a display name as text, never as markup", async () => {
+    stubApi({
+      "GET /api/v1/auth/me": signedIn("<img src=x onerror=alert(1)>"),
+      "GET /api/v1/health": health,
+    });
+
+    const { container } = render(<App />);
+
+    expect((await screen.findByTestId("display-name")).textContent).toBe(
+      "<img src=x onerror=alert(1)>",
+    );
+    expect(container.querySelector("img")).toBeNull();
+  });
+
+  it("on 401 goes to /sign-in and shows the two provider links", async () => {
+    stubApi({ "GET /api/v1/auth/me": unauthenticated });
 
     render(<App />);
 
-    expect(
-      await screen.findByText("API unavailable. Check that the API service is running."),
-    ).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Sign in to DevMirror" })).toBeTruthy();
+    expect(address()).toBe("/sign-in");
+    expect(screen.getByRole("link", { name: "Sign in with Google" }).getAttribute("href")).toBe(
+      "/api/v1/auth/google",
+    );
+    expect(screen.getByRole("link", { name: "Sign in with GitHub" }).getAttribute("href")).toBe(
+      "/api/v1/auth/github",
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("on 503 shows the fixed not-configured page", async () => {
+    stubApi({
+      "GET /api/v1/auth/me": () => jsonResponse(503, { error: { code: "AUTH_NOT_CONFIGURED" } }),
+    });
+
+    render(<App />);
+
+    expect(await screen.findByRole("heading", { name: "Sign-in is not configured" })).toBeTruthy();
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
+  it("on another failure shows an unavailable page with a working retry", async () => {
+    let calls = 0;
+    stubApi({
+      "GET /api/v1/auth/me": () => {
+        calls += 1;
+        return calls === 1
+          ? jsonResponse(500, { error: { code: "INTERNAL_ERROR" } })
+          : unauthenticated();
+      },
+    });
+
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+
+    expect(await screen.findByRole("heading", { name: "Sign in to DevMirror" })).toBeTruthy();
+  });
+
+  it("when already signed in, /sign-in goes to /", async () => {
+    goTo("/sign-in");
+    stubApi({ "GET /api/v1/auth/me": signedIn(), "GET /api/v1/health": health });
+
+    render(<App />);
+
+    expect(await screen.findByTestId("display-name")).toBeTruthy();
+    expect(address()).toBe("/");
+  });
+});
+
+describe("the sign-in page error message", () => {
+  it.each([
+    ["not_allowed", "This account is not allowed to use DevMirror."],
+    ["sign_in_failed", "Sign-in failed. Please try again."],
+    [
+      "provider_unavailable",
+      "The sign-in provider is unavailable right now. Please try again later.",
+    ],
+    ["something_else", GENERIC_SIGN_IN_ERROR],
+  ])("?error=%s shows a fixed message", async (code, message) => {
+    goTo(`/sign-in?error=${code}`);
+    stubApi({ "GET /api/v1/auth/me": unauthenticated });
+
+    render(<App />);
+
+    expect((await screen.findByRole("alert")).textContent).toBe(message);
+    expect(address()).toBe(`/sign-in?error=${code}`);
+  });
+
+  it("never renders query text (XSS)", async () => {
+    const payload = "<img src=x onerror=alert(1)>";
+    goTo(`/sign-in?error=${encodeURIComponent(payload)}`);
+    stubApi({ "GET /api/v1/auth/me": unauthenticated });
+
+    const { container } = render(<App />);
+
+    expect((await screen.findByRole("alert")).textContent).toBe(GENERIC_SIGN_IN_ERROR);
+    expect(container.querySelector("img")).toBeNull();
+    expect(container.innerHTML).not.toContain("onerror");
+    expect(container.textContent).not.toContain(payload);
+    expect(container.textContent).not.toContain("alert(1)");
+  });
+
+  it("never renders a raw (unencoded) query either", async () => {
+    goTo("/sign-in?error=<script>alert(1)</script>");
+    stubApi({ "GET /api/v1/auth/me": unauthenticated });
+
+    const { container } = render(<App />);
+
+    expect((await screen.findByRole("alert")).textContent).toBe(GENERIC_SIGN_IN_ERROR);
+    expect(container.querySelector("script")).toBeNull();
+    expect(container.textContent).not.toContain("alert(1)");
+  });
+});
+
+describe("sign out", () => {
+  it("posts the logout with JSON {}, the CSRF header, then shows /sign-in", async () => {
+    const mock = stubApi({
+      "GET /api/v1/auth/me": signedIn(),
+      "GET /api/v1/health": health,
+      "POST /api/v1/auth/logout": () => new Response(null, { status: 204 }),
+    });
+
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+
+    expect(await screen.findByRole("heading", { name: "Sign in to DevMirror" })).toBeTruthy();
+    expect(address()).toBe("/sign-in");
+    const init = mock.mock.calls.find(([path]) => path === "/api/v1/auth/logout")![1];
+    expect(init.method).toBe("POST");
+    expect(init.body).toBe("{}");
+    expect(init.credentials).toBe("same-origin");
+    expect(init.headers.get("Content-Type")).toBe("application/json");
+    expect(init.headers.get(CSRF_HEADER)).toBe(TOKEN);
+  });
+
+  it("a 401 from logout (session already gone) also ends at /sign-in", async () => {
+    stubApi({
+      "GET /api/v1/auth/me": signedIn(),
+      "GET /api/v1/health": health,
+      "POST /api/v1/auth/logout": unauthenticated,
+    });
+
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+
+    expect(await screen.findByRole("heading", { name: "Sign in to DevMirror" })).toBeTruthy();
+    expect(address()).toBe("/sign-in");
+  });
+
+  it("a refused logout keeps the user on the page and says so", async () => {
+    stubApi({
+      "GET /api/v1/auth/me": signedIn(),
+      "GET /api/v1/health": health,
+      "POST /api/v1/auth/logout": () => jsonResponse(403, { error: { code: "CSRF_REJECTED" } }),
+    });
+
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Sign-out failed. Please try again.",
+    );
+    expect(address()).toBe("/");
+  });
+});
+
+describe("a 401 from any later API call", () => {
+  it("sends a signed-in user to /sign-in", async () => {
+    stubApi({ "GET /api/v1/auth/me": signedIn(), "GET /api/v1/health": unauthenticated });
+
+    render(<App />);
+
+    expect(await screen.findByRole("heading", { name: "Sign in to DevMirror" })).toBeTruthy();
+    await waitFor(() => expect(address()).toBe("/sign-in"));
   });
 });

@@ -3,7 +3,8 @@
 - Status: **Accepted** (owner, 2026-12-14). PR1 (`auth-sessions`) implements
   sessions, cookies, CSRF, the allowlist and the owner-only gate. PR2
   (`auth-providers`) implements Google and GitHub sign-in (decisions 12-17)
-  and the periodic sweep. The web UI follows in PR3. Live proofs with the
+  and the periodic sweep. PR3 (`auth-web`) adds the minimal sign-in web
+  UI (no new dependency). Live proofs with the
   real providers are pending, not tested.
 - Date: 2026-12-14
 - Required by: `PROJECT_CONTEXT.md` Section 17 (1c), Section 20 (D9, D13),
