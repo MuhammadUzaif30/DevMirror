@@ -26,6 +26,16 @@ function setup() {
   return { fakes, github, signIn: () => github.signIn(FAKE_CODE, VERIFIER, REDIRECT_URI) };
 }
 
+/**
+ * A fake opaque token of exactly `length` characters, built at run time (no
+ * literal of a real token shape in the source or the image).
+ */
+function opaqueToken(length: number): string {
+  const unit = "FakeOpaque.Token-0123456789~";
+
+  return unit.repeat(Math.ceil(length / unit.length)).slice(0, length);
+}
+
 function revokeCalls(fakes: ReturnType<typeof createFakeProviders>) {
   return fakes.calls.filter((call) => call.url === REVOKE_URL);
 }
@@ -106,6 +116,77 @@ describe("GitHub sign-in: exchange, user, emails and revoke", () => {
 
     await expect(signIn()).rejects.toMatchObject({ kind: "rejected", reason: "token_exchange" });
     expect(fakes.calls).toHaveLength(1);
+    expect(revokeCalls(fakes)).toHaveLength(0);
+  });
+
+  it("accepts an opaque 600-character token and revokes it", async () => {
+    const { signIn, fakes } = setup();
+    const token = opaqueToken(600);
+    fakes.state.githubToken = { status: 200, body: JSON.stringify({ access_token: token }) };
+
+    await expect(signIn()).resolves.toMatchObject({ providerUserId: "12345678" });
+    expect(fakes.calls[1]?.headers.authorization).toBe(`Bearer ${token}`);
+    expect(revokeCalls(fakes).map((call) => JSON.parse(call.body ?? "{}"))).toEqual([
+      { access_token: token },
+    ]);
+  });
+
+  it.each([
+    ["4097 characters", () => opaqueToken(4097)],
+    ["a space", () => `${opaqueToken(20)} ${opaqueToken(20)}`],
+    ["19 characters", () => opaqueToken(19)],
+    ["8192 characters", () => opaqueToken(8192)],
+  ])("refuses a token of %s but revokes it first, calling nothing else", async (_name, make) => {
+    const { signIn, fakes } = setup();
+    const token = make();
+    fakes.state.githubToken = { status: 200, body: JSON.stringify({ access_token: token }) };
+
+    await expect(signIn()).rejects.toMatchObject({ kind: "rejected", reason: "token_exchange" });
+    expect(fakes.calls.map((call) => `${call.method} ${call.url}`)).toEqual([
+      "POST https://github.com/login/oauth/access_token",
+      `DELETE ${REVOKE_URL}`,
+    ]);
+    expect(JSON.parse(revokeCalls(fakes)[0]?.body ?? "{}")).toEqual({ access_token: token });
+  });
+
+  it.each([
+    ["an empty token", ""],
+    ["a token over 8192 characters", "x".repeat(8193)],
+    ["a non-string token", 12345],
+  ])("refuses %s without a revoke call", async (_name, value) => {
+    const { signIn, fakes } = setup();
+    fakes.state.githubToken = { status: 200, body: JSON.stringify({ access_token: value }) };
+
+    await expect(signIn()).rejects.toMatchObject({ kind: "rejected", reason: "token_exchange" });
+    expect(fakes.calls).toHaveLength(1);
+  });
+
+  it("logs only the status when revoking a refused token", async () => {
+    const { signIn, fakes } = setup();
+    const token = opaqueToken(4097);
+    fakes.state.githubToken = { status: 200, body: JSON.stringify({ access_token: token }) };
+
+    await expect(signIn()).rejects.toMatchObject({ reason: "token_exchange" });
+    expect(fakes.logLines).toContain(
+      "DevMirror API: auth provider call github-revoke answered 204.",
+    );
+
+    for (const line of fakes.logLines) {
+      expect(line).toMatch(/^DevMirror API: auth provider call github-[a-z]+ answered \d{3}\.$/);
+      expect(line).not.toContain(token.slice(0, 20));
+    }
+  });
+
+  it("still refuses the token when its revoke fails", async () => {
+    const { signIn, fakes } = setup();
+    fakes.state.githubToken = {
+      status: 200,
+      body: JSON.stringify({ access_token: opaqueToken(4097) }),
+    };
+    fakes.state.revokeStatus = 500;
+
+    await expect(signIn()).rejects.toMatchObject({ kind: "rejected", reason: "token_exchange" });
+    expect(revokeCalls(fakes)).toHaveLength(1);
   });
 
   it("maps a 5xx exchange to unavailable", async () => {
