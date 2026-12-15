@@ -6,7 +6,8 @@
   Phase 1b (public GitHub App integration and authenticated public-repo
   access) is complete (2026-12-14; ADR 0001). Phase 1c (authentication)
   is in progress (ADR 0002): sessions (PR1) and provider sign-in (PR2)
-  are implemented; the web UI (PR3) and the live proofs are pending. (Update
+  are merged; the web UI (PR3) is open for review and the live proofs are
+  pending. (Update
   this line and Section 21 as slices are
   completed.)
 - **Document precedence:** This file is the source of truth for product
@@ -2670,7 +2671,7 @@ Update after each completed slice.
             `quality-and-images` job is now 50 steps / 54 entries (was
             49 / 53). CI's owner values are dummies.
     -   [x] 1c PR2: Google and GitHub sign-in (branch `auth-providers`;
-            ADR 0002 decisions 12-19)
+            ADR 0002 decisions 12-19). Merged as PR #32 (main `6eedb47`).
         -   Routes `GET /auth/{google,github}` and
             `GET /auth/{google,github}/callback`; redirect URIs from
             `WEB_ORIGIN`; fixed error codes only; `__Host-dm_oauth`
@@ -2690,6 +2691,23 @@ Update after each completed slice.
             entries): start routes, refused callbacks and no provider call,
             with dummy client IDs and generated dummy secrets; image scan
             checks `google-client-secret` and `google-access-token`.
+    -   [ ] 1c PR3: minimal sign-in web UI (branch `auth-web`; open, not
+            merged; no new dependency)
+        -   On load the SPA calls `GET /auth/me`: 200 shows the app with
+            the display name and Sign out, 401 goes to `/sign-in`, 503
+            shows a fixed "Sign-in is not configured" page. Paths `/` and
+            `/sign-in` are handled with the History API (no router
+            package).
+        -   `/sign-in`: two plain links (full-page navigation) to
+            `/auth/google` and `/auth/github`; `?error=` is mapped only
+            from the three fixed codes to fixed messages, anything else
+            gets a generic message, and query text is never rendered.
+        -   One fetch wrapper (`apps/web/src/api.ts`): `credentials:
+            same-origin`, `X-CSRF-Token` only on non-GET, the CSRF value
+            in memory only, any 401 goes to `/sign-in`. Sign out is
+            `POST /auth/logout` with JSON `{}` and the CSRF header.
+        -   No CI change (still 50 steps / 54 entries); the new web unit
+            tests run in the existing test step.
     -   Tracked item (a), HARD GATE: the PostgreSQL least-privilege role
         (the KNOWN GAP above: the API and worker use the bootstrap
         superuser) must exist before Phase 2. Until it does, the
@@ -2700,7 +2718,8 @@ Update after each completed slice.
         now deletes them and expired `oauth_transactions`.
     -   Tracked item (c): 1c live proofs, owner-run (procedure in the
         README). All **pending, not tested**; they belong to overall Phase
-        1c acceptance and are not PR1 or PR2 blockers:
+        1c acceptance and are not PR1, PR2 or PR3 blockers; Phase 1c stays
+        unticked until they pass:
         -   real Google and GitHub sign-in;
         -   a not-allowlisted account is refused;
         -   the GitHub token revoke log shows 204;

@@ -107,7 +107,7 @@ From the repository root in Ubuntu:
 node scripts/dev-compose.mjs up --build
 ```
 
-This starts `postgres`, `redis`, `api`, `worker` (see [Background worker](#background-worker)) and `frontend`. Open [http://localhost:5173](http://localhost:5173). The page continues to call the liveness endpoint through Vite. The API readiness endpoint is available at `http://localhost:4000/api/v1/ready` and through Vite at `http://localhost:5173/api/v1/ready`.
+This starts `postgres`, `redis`, `api`, `worker` (see [Background worker](#background-worker)) and `frontend`. Open [http://localhost:5173](http://localhost:5173). The page first asks `GET /api/v1/auth/me` through Vite: without a session it shows the sign-in page, and without the owner settings it shows "Sign-in is not configured" (see [Sign-in sessions and the owner-only gate](#sign-in-sessions-and-the-owner-only-gate-phase-1c)). Once signed in, the page calls the liveness endpoint through Vite. The API readiness endpoint is available at `http://localhost:4000/api/v1/ready` and through Vite at `http://localhost:5173/api/v1/ready`.
 
 The API container connects to PostgreSQL using the Compose service name `postgres`. PostgreSQL is also published only on `127.0.0.1:5432` so the API can be run directly in WSL for development. Redis is published only on `127.0.0.1:6379` for the same reason, and always requires its password (see [Redis](#redis)).
 
@@ -620,7 +620,7 @@ node scripts/dev-compose.mjs exec -T api npm run -s allowlist -- list
 
 ### Google and GitHub sign-in (Phase 1c PR2)
 
-Sign-in routes: `GET /api/v1/auth/google` and `GET /api/v1/auth/github` start a sign-in; the providers come back to `/api/v1/auth/google/callback` and `/api/v1/auth/github/callback`. Success lands on `/`; a refusal lands on `/sign-in?error=not_allowed`, `sign_in_failed` or `provider_unavailable` (the web page for it comes in PR3). Each provider is optional and all-or-nothing: without its settings the stack starts as usual and its routes answer 503 `PROVIDER_NOT_CONFIGURED`. Signing in with GitHub never grants repository access; that comes only from the App installation.
+Sign-in routes: `GET /api/v1/auth/google` and `GET /api/v1/auth/github` start a sign-in; the providers come back to `/api/v1/auth/google/callback` and `/api/v1/auth/github/callback`. Success lands on `/`; a refusal lands on `/sign-in?error=not_allowed`, `sign_in_failed` or `provider_unavailable`, which the sign-in page shows as fixed messages. Each provider is optional and all-or-nothing: without its settings the stack starts as usual and its routes answer 503 `PROVIDER_NOT_CONFIGURED`. Signing in with GitHub never grants repository access; that comes only from the App installation.
 
 **Provider-side setup (you do this in the providers' consoles):**
 
@@ -666,6 +666,17 @@ node scripts/dev-compose.mjs exec -T api npm run -s allowlist -- add github-id "
 6. `github:resolve` (section "GitHub App spike: live run") still mints a token with exactly `contents: read` and `metadata: read`.
 
 Paste back only statuses, the log lines named above and yes/no answers: never a cookie value, a code, a token, a secret or a client ID.
+
+### Sign-in web page (Phase 1c PR3)
+
+The web app at `http://localhost:5173` asks `GET /api/v1/auth/me` after the page loads. With a session it shows the app, with your display name and a **Sign out** button; without one it goes to `/sign-in`, which has two plain links, "Sign in with Google" and "Sign in with GitHub" (full-page navigations to the start routes above). If the owner settings are missing (503), it shows "Sign-in is not configured". The `?error=` value on `/sign-in` only selects one of three fixed messages (any other value gets a generic one); the page never shows text from the address. The page never reads the session cookie (it is `HttpOnly`); the CSRF value from `/auth/me` is kept in memory only and is sent as `X-CSRF-Token` on non-GET requests, such as the sign-out `POST /api/v1/auth/logout`.
+
+**Live proof with the page (owner-run; pending, not tested)**, in Chrome or Firefox at `localhost`:
+
+1. Open `http://localhost:5173/`: you land on `/sign-in`. Click "Sign in with Google": after the provider you land on `/` and see your display name, without reloading (this is the live-proof item "the first load after sign-in stays signed in"). Repeat with GitHub after signing out.
+2. Click **Sign out**: you land on `/sign-in`; reloading `/` keeps you there.
+3. With a not-allowed account: you land on `/sign-in` with "This account is not allowed to use DevMirror."
+4. Open `http://localhost:5173/sign-in?error=%3Cimg%20src%3Dx%20onerror%3Dalert(1)%3E`: the page shows the generic message and no alert.
 
 ## API health endpoints
 
