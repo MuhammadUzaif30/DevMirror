@@ -5,9 +5,8 @@
   and every Docker acceptance criterion) is complete (2026-12-13).
   Phase 1b (public GitHub App integration and authenticated public-repo
   access) is complete (2026-12-14; ADR 0001). Phase 1c (authentication)
-  is in progress (ADR 0002): sessions (PR1) and provider sign-in (PR2)
-  are merged; the web UI (PR3) is open for review and the live proofs are
-  pending. (Update
+  is complete (2026-12-15; ADR 0002; live proofs owner-run, passed). Phase 2
+  is next, gated on the PostgreSQL least-privilege role slice. (Update
   this line and Section 21 as slices are
   completed.)
 - **Document precedence:** This file is the source of truth for product
@@ -91,7 +90,9 @@ Do not build six independent analyzers.
     estimated costs and obtain owner approval before provisioning.
 -   Phase 1a (foundation) is complete; Phase 1b (public GitHub App
     integration and authenticated public-repo access) is complete
-    (2026-12-14, ADR 0001); Phase 1c is in progress (ADR 0002). Do not
+    (2026-12-14, ADR 0001); Phase 1c (authentication) is complete
+    (2026-12-15, ADR 0002). Phase 2 is next, gated on the PostgreSQL
+    least-privilege role slice. Do not
     silently change product decisions or begin large implementation
     without approval.
 
@@ -2652,9 +2653,11 @@ Update after each completed slice.
     -   Merged as PRs #27 (`0c6b3a3`) and #28 (`582b270`); the owner's live
         run on 2026-12-14 showed the token-shape failure by name, and the
         mint succeeded after #28.
--   [ ] 1c. Authentication: Google + GitHub sign-in, server-side
+-   [x] 1c. Authentication: Google + GitHub sign-in, server-side
         sessions, and backend allowlist (ADR 0002; PR1 sessions, PR2
-        providers, PR3 web UI)
+        providers, PR3 web UI). Complete 2026-12-15: PRs #31-#34 merged
+        and every non-optional live proof owner-run, passed (tracked item
+        (c)).
     -   [x] 1c PR1: sessions, cookies, CSRF, allowlist and the owner-only
             gate (branch `auth-sessions`; no provider code). Merged as PR
             #31 (main `66d6381`); main's push run was green.
@@ -2691,8 +2694,8 @@ Update after each completed slice.
             entries): start routes, refused callbacks and no provider call,
             with dummy client IDs and generated dummy secrets; image scan
             checks `google-client-secret` and `google-access-token`.
-    -   [ ] 1c PR3: minimal sign-in web UI (branch `auth-web`; open, not
-            merged; no new dependency)
+    -   [x] 1c PR3: minimal sign-in web UI (branch `auth-web`; no new
+            dependency). Merged as PR #33 (main `5ac4dbc`).
         -   On load the SPA calls `GET /auth/me`: 200 shows the app with
             the display name and Sign out, 401 goes to `/sign-in`, 503
             shows a fixed "Sign-in is not configured" page. Paths `/` and
@@ -2710,26 +2713,34 @@ Update after each completed slice.
             tests run in the existing test step.
     -   Tracked item (a), HARD GATE: the PostgreSQL least-privilege role
         (the KNOWN GAP above: the API and worker use the bootstrap
-        superuser) must exist before Phase 2. Until it does, the
-        owner-only gate (ADR 0002) is enforced in code: only the owner may
-        hold an allowlist entry or a session; there is no off flag.
+        superuser) must exist before Phase 2 and before any allowlist entry
+        for anyone other than the owner. Until it does, the owner-only gate
+        (ADR 0002) is enforced in code: only the owner may hold an
+        allowlist entry or a session; there is no off flag. The gate stays
+        after that slice too, until a separate ADR 0002 amendment removes
+        it.
     -   Tracked item (b), closed by PR2: expired sessions that are never
         presented again were never deleted; the startup and hourly sweep
         now deletes them and expired `oauth_transactions`.
-    -   Tracked item (c): 1c live proofs, owner-run (procedure in the
-        README). All **pending, not tested**; they belong to overall Phase
-        1c acceptance and are not PR1, PR2 or PR3 blockers; Phase 1c stays
-        unticked until they pass:
-        -   real Google and GitHub sign-in;
-        -   a not-allowlisted account is refused;
-        -   the GitHub token revoke log shows 204;
-        -   cookie flags checked in the browser's DevTools;
-        -   logout in tab A gives 401 in tab B;
-        -   the first load after sign-in stays signed in (SameSite=Strict
+    -   Tracked item (c): 1c live proofs (procedure in the README),
+        against the real providers. Owner-run, passed, 2026-12-15:
+        -   [x] real Google and GitHub sign-in;
+        -   [x] a not-allowlisted account is refused: the owner's own
+            allowlist row was removed for the test (sign-in answered
+            `not_allowed`), then re-added;
+        -   [x] the GitHub token revoke log shows `github-revoke answered
+            204`;
+        -   [x] cookie flags checked in the browser's DevTools (`HttpOnly`,
+            `Secure`, `SameSite=Strict`, `Path=/`, no Domain), and
+            `__Host-dm_oauth` gone after the callback;
+        -   [x] sign out works; logout in tab A ends the session in tab B
+            (tab B returns to the sign-in page, which the web app does only
+            on a 401);
+        -   [x] the first load after sign-in stays signed in (SameSite=Strict
             note in ADR 0002);
-        -   `github:resolve` still mints with exactly contents:read and
+        -   [x] `github:resolve` still mints with exactly contents:read and
             metadata:read after the App permission change;
-        -   optional, non-gating: refresh-token hygiene check.
+        -   [ ] optional, non-gating, not done: refresh-token hygiene check.
     -   Tracked item (d): in tests, prefer fake tokens built at run time
         (for example a repeated unit sliced to the length needed) over
         shortened literals, so lengths and shapes are tested as GitHub
@@ -2741,6 +2752,9 @@ Update after each completed slice.
         "control: without cancellation the pending query keeps the process
         alive", failed once on the host under full-suite load and passes
         alone (timing flake). Investigate before it fails in CI.
+    -   Tracked item (f), optional, not done: a refusal test with a second
+        real (non-owner) account. The refusal path is covered by the
+        can-fail test suite and by the owner's allowlist-row test in tracked item (c).
 -   [ ] 2. Public repository scanner, archive safety, and filtering
 -   [ ] 3. JavaScript/TypeScript AST parsing and symbol extraction
 -   [ ] 4. Relationship extraction

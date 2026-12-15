@@ -656,7 +656,7 @@ node scripts/dev-compose.mjs exec -T api npm run -s allowlist -- add github-id "
 
 (`WEB_ORIGIN` is already `http://localhost:5173` in `compose.yaml`; the export matters when you run the API directly in WSL.) When a provider's two settings are exported, `scripts/dev-compose.mjs` checks its secret file (absolute path outside the repository, also through symlinks; a regular file without hard links; **mode 600**; at most 1 KiB; never opened) and adds `compose.auth-google.yaml` or `compose.auth-github.yaml`, which mount the secret into the **api** service only. One setting without the other, a client ID of the wrong form, or another mode stops the wrapper with a message naming the problem. The API logs `Google sign-in configured.` / `GitHub sign-in configured.` (never the IDs or secrets).
 
-**Live proof (backend only; owner-run; results so far: pending, not tested).** Use Chrome or Firefox at `localhost`, not `127.0.0.1`:
+**Live proof (backend only; owner-run; results: passed (owner-run), 2026-12-15).** Use Chrome or Firefox at `localhost`, not `127.0.0.1`:
 
 1. Open `http://localhost:5173/api/v1/auth/google`, sign in with the owner Google account, then open `http://localhost:5173/api/v1/auth/me`: expect JSON with `user` and `csrfToken`. Repeat with `http://localhost:5173/api/v1/auth/github` (after signing out, step 4).
 2. Sign in with an account that is not the owner (or before adding the allowlist row): expect the redirect to `/sign-in?error=not_allowed`, and `allowlist -- list` plus `/auth/me` (401) show nothing was created for it.
