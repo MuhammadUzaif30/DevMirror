@@ -2730,6 +2730,17 @@ Update after each completed slice.
         -   `github:resolve` still mints with exactly contents:read and
             metadata:read after the App permission change;
         -   optional, non-gating: refresh-token hygiene check.
+    -   Tracked item (d): in tests, prefer fake tokens built at run time
+        (for example a repeated unit sliced to the length needed) over
+        shortened literals, so lengths and shapes are tested as GitHub
+        issues them without real-token shapes in the source or image. The
+        GitHub sign-in tests do this since PR `auth-github-token-hardening`
+        (tokens are opaque: printable ASCII, 20 to 4096 characters; a
+        refused token of up to 8192 characters is revoked first).
+    -   Tracked item (e): `apps/api/tests/postgres-socket.test.ts`, case
+        "control: without cancellation the pending query keeps the process
+        alive", failed once on the host under full-suite load and passes
+        alone (timing flake). Investigate before it fails in CI.
 -   [ ] 2. Public repository scanner, archive safety, and filtering
 -   [ ] 3. JavaScript/TypeScript AST parsing and symbol extraction
 -   [ ] 4. Relationship extraction

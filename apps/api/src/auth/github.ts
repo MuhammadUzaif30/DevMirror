@@ -9,7 +9,9 @@ import type { ProviderCredentials } from "./provider-config.js";
  * used in memory for GET /user and GET /user/emails only, then ALWAYS revoked
  * with DELETE /applications/{client_id}/token (also when a later step
  * fails); the refresh token in the same answer is dropped unused. Only the
- * revoke status is logged (by the HTTP client's call line).
+ * revoke status is logged (by the HTTP client's call line). The token is
+ * opaque (GitHub's guidance): only printable ASCII and a length of 20 to 4096
+ * are required. A token of any other shape is revoked before it is refused.
  */
 
 export const GITHUB_AUTHORIZE_URL = "https://github.com/login/oauth/authorize";
@@ -21,6 +23,8 @@ const API_HEADERS = {
 };
 const GITHUB_ID = /^[1-9][0-9]{0,19}$/;
 const TOKEN_FORM = /^[\x21-\x7e]{20,4096}$/;
+/** The longest refused access_token that is still sent to the revoke call. */
+const REVOKE_MAX_LENGTH = 8192;
 
 export interface GitHubAuthorizeParameters {
   redirectUri: string;
@@ -166,7 +170,12 @@ export function createGitHubProvider({ credentials, http }: GitHubProviderOption
       const token = parseJsonObject(exchange.text).access_token;
 
       if (typeof token !== "string" || !TOKEN_FORM.test(token)) {
-        // GitHub answers 200 with an "error" field (e.g. bad_verification_code).
+        // An issued token of an unexpected shape is revoked first, so it never
+        // stays alive. An "error" answer (e.g. bad_verification_code) has none.
+        if (typeof token === "string" && token !== "" && token.length <= REVOKE_MAX_LENGTH) {
+          await revoke(token);
+        }
+
         throw new ProviderError("rejected", "token_exchange");
       }
 
