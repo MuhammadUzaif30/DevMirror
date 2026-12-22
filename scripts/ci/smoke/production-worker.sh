@@ -44,6 +44,13 @@ production_worker_runtime=(
   -e REDIS_URL=redis://redis:6379/0
   -e REDIS_USERNAME=worker
   -e REDIS_PASSWORD_FILE=/run/secrets/redis_worker_password
+  -e DEVMIRROR_SCAN_MAX_ARCHIVE_BYTES=
+  -e DEVMIRROR_SCAN_MAX_EXTRACTED_BYTES=
+  -e DEVMIRROR_SCAN_MAX_ENTRIES=
+  -e DEVMIRROR_SCAN_MAX_FILES=
+  -e DEVMIRROR_SCAN_MAX_FILE_BYTES=
+  -e DEVMIRROR_SCAN_MAX_PATH_BYTES=
+  -e DEVMIRROR_SCAN_MAX_PATH_DEPTH=
   # MSGPACKR_NATIVE_ACCELERATION_DISABLED=true is not passed: the production
   # image sets it (apps/api/Dockerfile, prod stage), and R1, R5, R6 and R11a
   # prove it reaches the worker. A local run's DEVMIRROR_CI_PRODUCTION_IMAGE
