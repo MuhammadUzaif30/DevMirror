@@ -36,6 +36,7 @@ export async function scanWithScanner({
 }: ScannerClientOptions): Promise<ScanResult> {
   signal?.throwIfAborted();
 
+  const iterator = source[Symbol.asyncIterator]();
   const socket = connect(socketPath);
   const collector = new ResultCollector(limits);
   let uploaded = false;
@@ -72,7 +73,6 @@ export async function scanWithScanner({
     socket.on("end", () => reject(new ScanError("SCANNER_FAILED", "no final answer")));
   });
 
-  const iterator = source[Symbol.asyncIterator]();
   // Settles only by failing: a finished upload just waits for the answer.
   const upload = new Promise<never>((_resolve, reject) => {
     void (async () => {

@@ -140,7 +140,7 @@ node scripts/dev-compose.mjs build
 
 ### Source mounts, dependencies and volumes
 
-The development containers see only source folders of your checkout, **read-only**: `api`, `worker` and `scanner` get `apps/` and `packages/`; `frontend` gets `apps/web/src/` and `packages/`. No container can change the checkout, and none sees `.git` or `.env`. Everything else (`node_modules`, `package.json`, `tsconfig.base.json`, `vitest.config.ts`, `apps/web/index.html`, `apps/web/vite.config.ts`) comes from the image.
+The development containers see only source folders of your checkout, **read-only**: `api`, `worker` and `scanner` get `apps/` and `packages/`; `frontend` gets `apps/web/src/` and `packages/`. No container can change the checkout, and none sees `.git` or the `.env` in the repository root. Keep `.env` files out of `apps/` and `packages/`: everything in those folders is visible to the containers that mount them. Everything else (`node_modules`, `package.json`, `tsconfig.base.json`, `vitest.config.ts`, `apps/web/index.html`, `apps/web/vite.config.ts`) comes from the image.
 
 - An edit to mounted source reloads `api`, `worker` and `frontend` by itself. The `scanner` does not watch: after an edit to `apps/api/src/scanner/`, run `node scripts/dev-compose.mjs restart scanner`.
 - After a dependency change, or an edit to a file that comes from the image, rebuild: `node scripts/dev-compose.mjs up --build`.

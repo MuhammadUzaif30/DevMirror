@@ -114,6 +114,24 @@ describe("unsafe paths refuse the whole archive", () => {
     await refuses(archive(entry), "ARCHIVE_UNSAFE_PATH");
   });
 
+  it("no top folder at all, or an absurdly long one", async () => {
+    await refuses(Buffer.concat([commit(), END]), "ARCHIVE_UNSAFE_PATH");
+    await refuses(END, "ARCHIVE_UNSAFE_PATH");
+
+    for (const [length, accepted] of [
+      [255, true],
+      [256, false],
+    ] as const) {
+      const tar = Buffer.concat([
+        commit(),
+        extended("x", record("path", "r".repeat(length) + "/")),
+        header({ name: "short/", type: "5" }),
+        END,
+      ]);
+      await (accepted ? scan(tar) : refuses(tar, "ARCHIVE_UNSAFE_PATH"));
+    }
+  });
+
   it("applies the same rules to a path from an extended header", async () => {
     for (const path of [`${ROOT}/../evil`, "/etc/passwd", `${ROOT}/x/.GIT/y`, "other/a"]) {
       const entry = Buffer.concat([
