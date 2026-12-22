@@ -91,6 +91,7 @@ jobs:
     needs: scope
     if: needs.scope.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -308,6 +309,14 @@ jobs:
       - name: "Smoke: auth (sessions, cookies, CSRF, owner gate, sign-in routes)"
         timeout-minutes: 5
         run: bash scripts/ci/smoke/23-auth.sh
+
+      # The container that parses untrusted archives (ADR 0004): no network,
+      # secrets or writable source; malicious archives through the real socket;
+      # a kill in mid-scan. Also: api and frontend cannot write to the checkout,
+      # and edits on the host still reload.
+      - name: "Smoke: scanner isolation and read-only source mounts"
+        timeout-minutes: 5
+        run: bash scripts/ci/smoke/24-scanner.sh
 
       - name: Smoke diagnostics (a smoke step failed)
         if: failure() && steps.smoke_start.outcome != 'skipped'

@@ -17,7 +17,7 @@ test "$ready_response" = '{"status":"ok","service":"api","dependencies":{"postgr
 
 # Docker acceptance criterion 2: exactly the expected services are running
 # (sorted and compared whole, so an extra or a missing service fails).
-expected_services="api frontend postgres redis worker"
+expected_services="api frontend postgres redis scanner worker"
 running_services="$("${compose[@]}" ps --services --status running | sort | tr '\n' ' ' | sed 's/ $//')"
 if [ "$running_services" != "$expected_services" ]; then
   echo "::error::Docker acceptance criterion 2: expected exactly the running services '${expected_services}'; found '${running_services:-<none>}'." >&2

@@ -16,7 +16,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 worker_secret_state() {
   "${compose[@]}" exec -T "$1" sh -c 'if test -e /run/secrets/redis_worker_password; then echo present; else echo absent; fi'
 }
-for service_and_state in redis:present worker:present frontend:absent postgres:absent api:absent; do
+for service_and_state in redis:present worker:present scanner:absent frontend:absent postgres:absent api:absent; do
   service="${service_and_state%%:*}"
   expected_state="${service_and_state#*:}"
   actual_state="$(worker_secret_state "$service")"
@@ -25,7 +25,7 @@ for service_and_state in redis:present worker:present frontend:absent postgres:a
     exit 1
   fi
 done
-echo "redis_worker_password: present in redis and worker; absent from frontend, postgres and api."
+echo "redis_worker_password: present in redis and worker; absent from scanner, frontend, postgres and api."
 # The worker service itself (not only the test runs, which get it from
 # vitest.config.ts) keeps msgpackr's native addon off.
 "${compose[@]}" exec -T worker node --input-type=module -e 'const m = await import("msgpackr"); if (process.env.MSGPACKR_NATIVE_ACCELERATION_DISABLED !== "true" || m.isNativeAccelerationEnabled) { console.error("msgpackr native acceleration is not disabled on the worker service."); process.exit(1); }'
@@ -49,6 +49,7 @@ expect_secrets postgres "postgres_password" "${compose[@]}" exec -T postgres
 expect_secrets redis "redis_api_password redis_ops_password redis_worker_password" "${compose[@]}" exec -T redis
 expect_secrets api "postgres_api_password redis_api_password" "${compose[@]}" exec -T api
 expect_secrets worker "postgres_worker_password redis_worker_password" "${compose[@]}" exec -T worker
+expect_secrets scanner "" "${compose[@]}" exec -T scanner
 expect_secrets frontend "" "${compose[@]}" exec -T frontend
 expect_secrets migrate "postgres_migrator_password" "${compose[@]}" run --rm --no-deps -T migrate
 expect_secrets db-roles "postgres_api_password postgres_migrator_password postgres_password postgres_worker_password" \
@@ -65,7 +66,7 @@ expect_postgres_role "the worker" "$("${compose[@]}" ps --quiet worker)" devmirr
 # The GitHub App is optional and CI configures none: the key secret is
 # mounted nowhere (compose.github.yaml is not loaded), and the API started
 # normally and logged that GitHub is not configured.
-for service in postgres redis api worker frontend; do
+for service in postgres redis api worker scanner frontend; do
   github_key_state="$("${compose[@]}" exec -T "$service" sh -c 'if test -e /run/secrets/github_app_private_key; then echo present; else echo absent; fi')"
   if [ "$github_key_state" != absent ]; then
     echo "::error::github_app_private_key: expected absent in the ${service} container; got: ${github_key_state:-no answer}." >&2
@@ -78,14 +79,14 @@ if ! grep -qF "DevMirror API: GitHub App not configured; GitHub features are dis
   echo "::error::The API did not log \"GitHub App not configured\" at startup (CI configures no GitHub App)." >&2
   exit 1
 fi
-echo "GitHub App: not configured; github_app_private_key absent from all five containers; the API logged it at startup."
+echo "GitHub App: not configured; github_app_private_key absent from all six containers; the API logged it at startup."
 
 # Neither password appears in docker inspect output or in any
 # container's process command lines or environment variables.
 assert_no_secrets "docker inspect" "$(docker inspect $("${compose[@]}" ps --all --quiet))"
 # Processes that exit during the scan, or whose environment is not
 # readable by the container user, are skipped.
-for service in postgres redis api worker frontend; do
+for service in postgres redis api worker scanner frontend; do
   process_text="$("${compose[@]}" exec -T "$service" sh -c 'for p in /proc/[0-9]*; do tr "\0" " " < "$p/cmdline" || true; echo; tr "\0" "\n" < "$p/environ" || true; done 2>/dev/null')"
   test -n "$process_text"
   assert_no_secrets "${service} processes" "$process_text"

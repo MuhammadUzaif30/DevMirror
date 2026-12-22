@@ -157,6 +157,7 @@ Create a root-level `compose.yaml` with these services only:
 | `frontend` | Build from `apps/web/Dockerfile` | React (Vite) development server | `5173` |
 | `api` | Build from `apps/api/Dockerfile` | Express HTTP API | `4000` |
 | `worker` | Reuse the same backend image as `api`, different command | BullMQ repository-analysis jobs | No public port |
+| `scanner` | Reuse the same backend image as `api`, different command | Parses untrusted repository archives for the worker; no network, no secrets (owner-approved 2026-12-22, ADR 0004) | No network |
 | `postgres` | Official PostgreSQL image, pinned to a supported major version | Persistent relational database | Bind to `127.0.0.1:5432` only, if host access is useful |
 | `redis` | Official Redis image, pinned to a supported major version | BullMQ queue and short-lived coordination data | Bind to `127.0.0.1:6379` only, if host access is useful |
 
@@ -207,8 +208,8 @@ application entry points.
 
 ### Development workflow and image conventions
 
-- Each Dockerfile has a `dev` target (source mounted, auto-restart on
-  change, using Compose `watch` or bind mounts) and a `prod` target
+- Each Dockerfile has a `dev` target (source mounted read-only, auto-restart
+  on change, using Compose `watch` or bind mounts) and a `prod` target
   (compiled output, production dependencies only, non-root).
 - Windows: keep the repository inside WSL2 and add a `.gitattributes`
   forcing LF line endings, so shell scripts do not break in containers.
@@ -352,7 +353,7 @@ here ticks Phase 1a):
   The production image builds (`.github/workflows/ci.yml`) are not in the
   README and are not part of this criterion.
 - 2: `01-start.sh:15-23`: the running services, sorted and compared whole,
-  must be exactly `api frontend postgres redis worker`.
+  must be exactly `api frontend postgres redis scanner worker`.
 - 3: `08-postgres-outage.sh:11-14` and `09-redis-outage.sh:15-16`:
   `/ready` answers 503 while PostgreSQL or Redis is down (and `/health`
   stays 200).
@@ -364,7 +365,7 @@ here ticks Phase 1a):
 - 6: `08-postgres-outage.sh:7,18-19`: a marker row survives
   `--force-recreate` of postgres (and the migration history, `:22`).
 - 8, 12: recorded in 1a.2d.
-- 9: `01-start.sh:25-79`: in each of the five containers the main process
+- 9: `01-start.sh:25-79`: in each of the six containers the main process
   (the only child of Docker's init) has real, effective and saved uid all
   non-zero, and no other process the init started runs as root, read from
   the running processes (`docker top`), not from the image's `USER`.
