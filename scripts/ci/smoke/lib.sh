@@ -5,8 +5,6 @@
 set -euo pipefail
 
 compose=(node scripts/dev-compose.mjs --project-name devmirror-ci)
-# The same without the three PostgreSQL role password files (steps 01 and 02).
-compose_without_role_files=(env -u DEVMIRROR_POSTGRES_MIGRATOR_PASSWORD_FILE -u DEVMIRROR_POSTGRES_API_PASSWORD_FILE -u DEVMIRROR_POSTGRES_WORKER_PASSWORD_FILE "${compose[@]}")
 ready_ok='{"status":"ok","service":"api","dependencies":{"postgres":"ok","redis":"ok"}}'
 
 # Fails if a password file's contents appear in the given text. The
@@ -99,4 +97,24 @@ expect_gated_tests() {
     return 1
   fi
   echo "${label}: ${passed} tests passed, none skipped."
+}
+# postgres_sessions <container>: how that container is logged in to PostgreSQL
+# right now, one "<role> <is superuser>" line per distinct role.
+postgres_sessions() {
+  local ip
+  ip="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$1")"
+  test -n "$ip"
+  "${compose[@]}" exec -T postgres psql -U devmirror -d devmirror -v ON_ERROR_STOP=1 -tA \
+    -c "SELECT DISTINCT a.usename || ' ' || r.rolsuper FROM pg_stat_activity a JOIN pg_roles r ON r.rolname = a.usename WHERE a.client_addr = '${ip}' ORDER BY 1;"
+}
+# expect_postgres_role <label> <container> <role>: the container has at least
+# one connection, and every one is that role's, which is not a superuser.
+expect_postgres_role() {
+  local label="$1" container="$2" role="$3" sessions
+  sessions="$(postgres_sessions "$container")"
+  if [ "$sessions" != "${role} false" ]; then
+    echo "::error::PostgreSQL role: expected ${label} to be connected only as ${role} (not a superuser); pg_stat_activity shows: $(tr '\n' ',' <<< "${sessions:-no connection}")" >&2
+    return 1
+  fi
+  echo "PostgreSQL role: ${label} is connected only as ${role}, rolsuper=false."
 }

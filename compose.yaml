@@ -134,9 +134,9 @@ services:
   # One-shot PostgreSQL role setup (apps/api/src/db/roles.ts): runs on every
   # `up` as the bootstrap superuser, creates or repairs the least-privilege
   # roles devmirror_migrator, devmirror_api and devmirror_worker, and exits.
-  # Everything that uses the database waits until it has succeeded. Without
-  # the three role password files the roles exist but cannot log in;
-  # compose.db-roles.yaml (added by the wrapper) mounts the files here only.
+  # Everything that uses the database waits until it has succeeded. It is the
+  # only service besides postgres with the superuser's password; each role's
+  # password is mounted here and into the one service that logs in with it.
   db-roles:
     restart: "no"
     build:
@@ -155,9 +155,15 @@ services:
     environment:
       DATABASE_URL: postgresql://devmirror@postgres:5432/devmirror
       DATABASE_PASSWORD_FILE: /run/secrets/postgres_password
+      POSTGRES_MIGRATOR_PASSWORD_FILE: /run/secrets/postgres_migrator_password
+      POSTGRES_API_PASSWORD_FILE: /run/secrets/postgres_api_password
+      POSTGRES_WORKER_PASSWORD_FILE: /run/secrets/postgres_worker_password
       NODE_ENV: development
     secrets:
       - postgres_password
+      - postgres_migrator_password
+      - postgres_api_password
+      - postgres_worker_password
     volumes:
       - ./apps:/workspace/apps:ro
       - ./packages:/workspace/packages:ro
@@ -193,8 +199,8 @@ services:
       db-roles:
         condition: service_completed_successfully
     environment:
-      DATABASE_URL: postgresql://devmirror@postgres:5432/devmirror
-      DATABASE_PASSWORD_FILE: /run/secrets/postgres_password
+      DATABASE_URL: postgresql://devmirror_migrator@postgres:5432/devmirror
+      DATABASE_PASSWORD_FILE: /run/secrets/postgres_migrator_password
       NODE_ENV: development
       # The allowlist command enforces the same owner-only gate as the API.
       DEVMIRROR_OWNER_EMAIL: "${DEVMIRROR_OWNER_EMAIL:-}"
@@ -203,7 +209,7 @@ services:
       npm_config_cache: /tmp/npm
       npm_config_update_notifier: "false"
     secrets:
-      - postgres_password
+      - postgres_migrator_password
     volumes:
       - ./apps:/workspace/apps:ro
       - ./packages:/workspace/packages:ro
@@ -236,8 +242,8 @@ services:
         condition: service_completed_successfully
     environment:
       API_PORT: "4000"
-      DATABASE_URL: postgresql://devmirror@postgres:5432/devmirror
-      DATABASE_PASSWORD_FILE: /run/secrets/postgres_password
+      DATABASE_URL: postgresql://devmirror_api@postgres:5432/devmirror
+      DATABASE_PASSWORD_FILE: /run/secrets/postgres_api_password
       NODE_ENV: development
       # No credentials in the URL: the API authenticates as the least-privilege
       # ACL user `api`, with the password read from REDIS_PASSWORD_FILE.
@@ -255,7 +261,7 @@ services:
     ports:
       - "127.0.0.1:4000:4000"
     secrets:
-      - postgres_password
+      - postgres_api_password
       - redis_api_password
     volumes:
       - .:/workspace
@@ -298,8 +304,8 @@ services:
       db-roles:
         condition: service_completed_successfully
     environment:
-      DATABASE_URL: postgresql://devmirror@postgres:5432/devmirror
-      DATABASE_PASSWORD_FILE: /run/secrets/postgres_password
+      DATABASE_URL: postgresql://devmirror_worker@postgres:5432/devmirror
+      DATABASE_PASSWORD_FILE: /run/secrets/postgres_worker_password
       NODE_ENV: development
       REDIS_URL: redis://redis:6379/0
       REDIS_USERNAME: worker
@@ -309,7 +315,7 @@ services:
       MSGPACKR_NATIVE_ACCELERATION_DISABLED: "true"
     # No ports: the worker is reachable from nowhere, not even the host.
     secrets:
-      - postgres_password
+      - postgres_worker_password
       - redis_worker_password
     # Only the source folders are mounted (read-only, for tsx watch); the rest
     # of /workspace, including node_modules and the root configuration, comes
@@ -388,6 +394,15 @@ volumes:
 secrets:
   postgres_password:
     file: "${DEVMIRROR_POSTGRES_PASSWORD_FILE:?Set DEVMIRROR_POSTGRES_PASSWORD_FILE to an absolute path outside the repository}"
+  # One password file per PostgreSQL least-privilege role: each is mounted into
+  # db-roles and into the service that logs in as that role (migrate, api,
+  # worker). postgres_password (the superuser) goes to postgres and db-roles.
+  postgres_migrator_password:
+    file: "${DEVMIRROR_POSTGRES_MIGRATOR_PASSWORD_FILE:?Set DEVMIRROR_POSTGRES_MIGRATOR_PASSWORD_FILE to an absolute path outside the repository}"
+  postgres_api_password:
+    file: "${DEVMIRROR_POSTGRES_API_PASSWORD_FILE:?Set DEVMIRROR_POSTGRES_API_PASSWORD_FILE to an absolute path outside the repository}"
+  postgres_worker_password:
+    file: "${DEVMIRROR_POSTGRES_WORKER_PASSWORD_FILE:?Set DEVMIRROR_POSTGRES_WORKER_PASSWORD_FILE to an absolute path outside the repository}"
   # One password file per Redis ACL user. The ops secret is mounted only into
   # the redis container.
   redis_api_password:

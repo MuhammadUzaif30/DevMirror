@@ -4,8 +4,7 @@
 # number order); moved verbatim from the former single smoke step.
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-# Without the role password files, which are optional: the stack must start.
-"${compose_without_role_files[@]}" up --build --detach --wait --wait-timeout 180
+"${compose[@]}" up --build --detach --wait --wait-timeout 180
 
 # The one-shot role setup ran to its end; everything else waited for it.
 test "$(docker inspect --format '{{.State.Status}} {{.State.ExitCode}}' "$("${compose[@]}" ps --all --quiet db-roles)")" = "exited 0"

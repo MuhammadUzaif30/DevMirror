@@ -37,9 +37,7 @@ async function main(): Promise<number> {
         console.info(`Database roles: ${line}.`);
       },
     });
-    console.info(
-      `Database roles: ready (${changes} change(s); role logins ${passwords ? "enabled" : "disabled: no password files configured"}).`,
-    );
+    console.info(`Database roles: ready (${changes} change(s)).`);
     return 0;
   } catch (error) {
     console.error(`Database role setup failed: ${describeRoleSetupFailure(error)}`);

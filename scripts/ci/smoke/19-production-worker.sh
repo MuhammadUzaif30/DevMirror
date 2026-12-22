@@ -169,6 +169,11 @@ else
   fi
 fi
 
+# R12: the probe's connection stays open for 30 s; PostgreSQL sees the
+# production worker as its least-privilege role only.
+check "R12 PostgreSQL role" \
+  expect_postgres_role "the production worker" "$production_worker_container" devmirror_worker
+
 # R11 (C2c): the msgpackr start guard on the production image, in one-off
 # containers with no network (production_worker_guard_failures): R11a the
 # image sets MSGPACKR_NATIVE_ACCELERATION_DISABLED=true, R11b the worker

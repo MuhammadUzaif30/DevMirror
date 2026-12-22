@@ -41,10 +41,13 @@ trap cleanup EXIT
 
 # Throwaway password files, only so that Compose can resolve the secrets.
 mkdir -m 700 "$work_dir/secrets"
-for name in postgres_password redis_api_password redis_ops_password redis_worker_password; do
+for name in postgres_password postgres_migrator_password postgres_api_password postgres_worker_password redis_api_password redis_ops_password redis_worker_password; do
   ( umask 077; openssl rand -hex 32 > "$work_dir/secrets/$name" )
 done
 export DEVMIRROR_POSTGRES_PASSWORD_FILE="$work_dir/secrets/postgres_password"
+export DEVMIRROR_POSTGRES_MIGRATOR_PASSWORD_FILE="$work_dir/secrets/postgres_migrator_password"
+export DEVMIRROR_POSTGRES_API_PASSWORD_FILE="$work_dir/secrets/postgres_api_password"
+export DEVMIRROR_POSTGRES_WORKER_PASSWORD_FILE="$work_dir/secrets/postgres_worker_password"
 export DEVMIRROR_REDIS_API_PASSWORD_FILE="$work_dir/secrets/redis_api_password"
 export DEVMIRROR_REDIS_OPS_PASSWORD_FILE="$work_dir/secrets/redis_ops_password"
 export DEVMIRROR_REDIS_WORKER_PASSWORD_FILE="$work_dir/secrets/redis_worker_password"

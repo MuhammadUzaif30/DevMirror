@@ -1,8 +1,9 @@
 // Shared by the gated privilege tests: the exact rights that exist in the
 // database, and how to connect as each role.
-import type { ClientBase, ClientConfig } from "pg";
-import { loadDatabaseConfig } from "../src/config/database.js";
+import { Pool, type ClientBase, type ClientConfig } from "pg";
+import { loadDatabaseConfig, type DatabaseConfig } from "../src/config/database.js";
 import { toClientConfig } from "../src/db/migrate.js";
+import { createPostgresSocketFactory } from "../src/db/socket.js";
 import { DATABASE_ROLES, ROLE_PASSWORD_VARIABLES, type DatabaseRoleKey } from "../src/db/roles.js";
 
 type Matrix = Record<string, Record<"devmirror_api" | "devmirror_worker", string[]>>;
@@ -166,15 +167,30 @@ export function adminClientConfig(): ClientConfig {
   return toClientConfig(loadDatabaseConfig());
 }
 
+/**
+ * A superuser pool for what no runtime role may do: test rows in tables the
+ * role cannot write, and cleanup. Never used for the code under test.
+ */
+export function createAdminPool(): Pool {
+  return new Pool({ ...loadDatabaseConfig(), max: 2 });
+}
+
 /** The same server and database, logged in as one of the roles. */
-export function roleClientConfig(key: DatabaseRoleKey): ClientConfig {
+export function roleDatabaseConfig(key: DatabaseRoleKey): DatabaseConfig {
   const url = new URL(process.env.DATABASE_URL ?? "");
   url.username = DATABASE_ROLES[key];
 
-  return toClientConfig(
-    loadDatabaseConfig({
-      DATABASE_URL: url.toString(),
-      DATABASE_PASSWORD_FILE: process.env[ROLE_PASSWORD_VARIABLES[key]],
-    }),
-  );
+  return loadDatabaseConfig({
+    DATABASE_URL: url.toString(),
+    DATABASE_PASSWORD_FILE: process.env[ROLE_PASSWORD_VARIABLES[key]],
+  });
+}
+
+export function roleClientConfig(key: DatabaseRoleKey): ClientConfig {
+  return toClientConfig(roleDatabaseConfig(key));
+}
+
+/** A pool built like the API's own (src/db/pool.ts), as the given role. */
+export function createRolePool(key: DatabaseRoleKey): Pool {
+  return new Pool({ ...roleDatabaseConfig(key), stream: createPostgresSocketFactory() });
 }

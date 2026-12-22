@@ -1,9 +1,9 @@
 // Real PostgreSQL checks of the auth tables and session SQL (Phase 1c, ADR
 // 0002). Gated like the other PostgreSQL integration tests; CI runs it inside
-// the api container in smoke step 23, after the migrations. Every row it
+// the db-roles container in smoke step 23, after the migrations. Every row it
 // writes uses obviously fake identifiers and is removed afterwards.
 //
-// With DEVMIRROR_AUTH_LIVE_URL set (step 23: http://127.0.0.1:4000), it also
+// With DEVMIRROR_AUTH_LIVE_URL set (step 23: http://api:4000), it also
 // drives the running API with a session created through the service, so the
 // cookie value never leaves this process (never printed, never in argv).
 import { randomUUID } from "node:crypto";
@@ -16,13 +16,13 @@ import {
   createSessionService,
 } from "../src/auth/session-service.js";
 import { createPostgresSessionStore } from "../src/auth/session-store.js";
-import { createDatabasePool } from "../src/db/pool.js";
 import {
   FAKE_OWNER,
   FAKE_OWNER_EMAIL,
   FAKE_OWNER_GITHUB_ID,
   FAKE_WEB_ORIGIN,
 } from "./auth-test-helpers.js";
+import { createAdminPool, createRolePool } from "./db-privileges-helpers.js";
 
 const shouldRun = process.env.DEVMIRROR_RUN_POSTGRES_INTEGRATION === "1";
 const liveUrl = process.env.DEVMIRROR_AUTH_LIVE_URL?.trim() ?? "";
@@ -55,19 +55,23 @@ const EXPECTED_COLUMNS: Record<string, string[]> = {
 };
 
 describe.skipIf(!shouldRun)("auth tables and sessions on PostgreSQL", () => {
+  // The code under test runs as devmirror_api, exactly as the API does. The
+  // superuser pool only writes allowlist rows and removes test rows.
   let pool: Pool;
+  let admin: Pool;
   const createdUsers: string[] = [];
   const createdAllowlist: Array<[string, string]> = [];
 
   beforeAll(() => {
-    pool = createDatabasePool();
+    pool = createRolePool("api");
+    admin = createAdminPool();
   });
 
   afterEach(async () => {
     // Users cascade to identities and sessions.
-    await pool.query("DELETE FROM users WHERE id = ANY($1::uuid[])", [createdUsers.splice(0)]);
+    await admin.query("DELETE FROM users WHERE id = ANY($1::uuid[])", [createdUsers.splice(0)]);
     for (const [type, identifier] of createdAllowlist.splice(0)) {
-      await pool.query(
+      await admin.query(
         "DELETE FROM access_allowlist WHERE identifier_type = $1 AND identifier = $2 AND added_by = 'auth-integration-test'",
         [type, identifier],
       );
@@ -75,7 +79,7 @@ describe.skipIf(!shouldRun)("auth tables and sessions on PostgreSQL", () => {
   });
 
   afterAll(async () => {
-    await pool.end();
+    await Promise.all([pool.end(), admin.end()]);
   });
 
   async function addUser(options: {
@@ -105,7 +109,7 @@ describe.skipIf(!shouldRun)("auth tables and sessions on PostgreSQL", () => {
     );
 
     if (options.allowlist !== undefined) {
-      const inserted = await pool.query(
+      const inserted = await admin.query(
         `INSERT INTO access_allowlist (identifier_type, identifier, added_by)
          VALUES ($1, $2, 'auth-integration-test') ON CONFLICT DO NOTHING`,
         [options.allowlist.type, options.allowlist.identifier],
@@ -164,7 +168,7 @@ describe.skipIf(!shouldRun)("auth tables and sessions on PostgreSQL", () => {
       ),
     ).rejects.toThrow();
     await expect(
-      pool.query(
+      admin.query(
         "INSERT INTO access_allowlist (identifier_type, identifier, added_by) VALUES ('email', 'Upper@Example.test', 'auth-integration-test')",
       ),
     ).rejects.toThrow();
@@ -344,13 +348,13 @@ describe.skipIf(!shouldRun)("auth tables and sessions on PostgreSQL", () => {
     const sessions = service();
     const first = (await sessions.createSession(userId))?.cookieValue ?? "";
 
-    await pool.query(
+    await admin.query(
       "DELETE FROM access_allowlist WHERE identifier_type = 'email' AND identifier = $1",
       [FAKE_OWNER_EMAIL],
     );
     expect(await sessions.resolveSession(first)).toBeUndefined();
 
-    await pool.query(
+    await admin.query(
       "INSERT INTO access_allowlist (identifier_type, identifier, added_by) VALUES ('email', $1, 'auth-integration-test') ON CONFLICT DO NOTHING",
       [FAKE_OWNER_EMAIL],
     );
