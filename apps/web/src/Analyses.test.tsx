@@ -4,7 +4,7 @@ import type { AnalysisRun } from "@devmirror/shared";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ANALYSIS_ERROR_CODES } from "../../api/src/analysis/errors";
-import { Analyses, POLL_INTERVAL_MS } from "./Analyses";
+import { Analyses, POLL_INTERVAL_MS, REQUEST_TIMEOUT_MS } from "./Analyses";
 import { displayPath, failureMessage, requestErrorMessage } from "./analysis-text";
 import { CSRF_HEADER, setCsrfToken } from "./api";
 
@@ -75,9 +75,26 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   setCsrfToken(undefined);
 });
+
+/** Fake timers for AbortSignal.timeout too, which vitest does not replace. */
+function useFakeTimeouts(): void {
+  vi.useFakeTimers();
+  vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(new DOMException("timeout", "TimeoutError")), ms);
+    return controller.signal;
+  });
+}
+
+/** Never answers; ends only when the page gives the request up, as fetch does. */
+const stalled = (init: RequestInit) =>
+  new Promise<Response>((_resolve, reject) => {
+    init.signal?.addEventListener("abort", () => reject(init.signal?.reason as Error));
+  });
 
 const lists = () => calls.filter((call) => call.path === "/api/v1/analysis").length;
 
@@ -190,6 +207,68 @@ describe("Analyses", () => {
     expect(most).toBe(1);
   });
 
+  it("gives up a stalled action, so its buttons work again", async () => {
+    useFakeTimeouts();
+    runs = [run({ status: "RUNNING" })];
+    render(<Analyses />);
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    answers[`POST /api/v1/analysis/${RUN}/cancel`] = () => stalled(calls.at(-1)!.init);
+    const cancel = () => screen.getByRole<HTMLButtonElement>("button", { name: "Cancel" });
+    fireEvent.click(cancel());
+    await act(() => vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS - 100));
+    expect(cancel().disabled).toBe(true);
+    expect(screen.queryByRole("alert")).toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    expect(screen.getByRole("alert").textContent).toContain("The request failed");
+    expect(cancel().disabled).toBe(false);
+  });
+
+  it("gives up a stalled list request and recovers with the next one", async () => {
+    useFakeTimeouts();
+    answers["GET /api/v1/analysis"] = () => stalled(calls.at(-1)!.init);
+    render(<Analyses />);
+    await act(() => vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS + 100));
+    expect(screen.getByRole("alert").textContent).toContain("Trying again");
+    delete answers["GET /api/v1/analysis"];
+    await act(() => vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText("No analyses yet.")).toBeTruthy();
+  });
+
+  it("gives up a stalled files request with a message", async () => {
+    useFakeTimeouts();
+    runs = [completed()];
+    render(<Analyses />);
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    answers[`GET /api/v1/analysis/${RUN}/files?page=1`] = () => stalled(calls.at(-1)!.init);
+    fireEvent.click(screen.getByRole("button", { name: "Show files" }));
+    await act(() => vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS - 100));
+    expect(screen.getByText("Loading files...")).toBeTruthy();
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    expect(screen.queryByText("Loading files...")).toBeNull();
+    expect(screen.getByRole("alert").textContent).toBe("The files could not be loaded.");
+  });
+
+  it("ignores a poll answered after the newer refresh of an action", async () => {
+    vi.useFakeTimers();
+    runs = [run({ status: "RUNNING" })];
+    render(<Analyses />);
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    const pending: ((response: Response) => void)[] = [];
+    answers["GET /api/v1/analysis"] = () => new Promise((resolve) => pending.push(resolve));
+    answers[`POST /api/v1/analysis/${RUN}/cancel`] = () => json(202, { id: RUN });
+    await act(() => vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(pending).toHaveLength(2);
+    const answer = (index: number, status: AnalysisRun["status"]) =>
+      act(async () => pending[index]!(json(200, { runs: [run({ status })] })));
+    await answer(1, "CANCELLED");
+    expect(screen.getByText("Cancelled")).toBeTruthy();
+    await answer(0, "RUNNING");
+    expect(screen.getByText("Cancelled")).toBeTruthy();
+  });
+
   it("cancels an active run", async () => {
     runs = [run({ status: "RUNNING" })];
     render(<Analyses />);
@@ -233,7 +312,9 @@ describe("Analyses", () => {
     const { container } = render(<Analyses />);
     fireEvent.click(await screen.findByRole("button", { name: "Show files" }));
 
-    expect(await screen.findByText("<img src=x>/\\u{202e}gpj.ts")).toBeTruthy();
+    const path = await screen.findByText("<img src=x>/\\u{202e}gpj.ts");
+    // Repeated spaces in a path stay visible.
+    expect(path.className).toBe("whitespace-pre-wrap");
     expect(container.querySelector("img")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     expect(screen.queryByText(/gpj\.ts/)).toBeNull();
@@ -260,6 +341,10 @@ describe("texts", () => {
     expect(requestErrorMessage("DAILY_LIMIT_REACHED", retryAt)).toContain("Try again after");
     expect(requestErrorMessage("<script>")).toBe("The request failed. Please try again.");
     expect(requestErrorMessage("constructor")).toBe("The request failed. Please try again.");
+  });
+
+  it("writes out blanks that look like a plain space, but not the plain space", () => {
+    expect(displayPath("a\u00A0b\u2800c\u3000d  e")).toBe("a\\u{a0}b\\u{2800}c\\u{3000}d  e");
   });
 
   it("writes out control, zero-width and bidirectional characters only", () => {
