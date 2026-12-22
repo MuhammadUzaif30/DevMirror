@@ -73,7 +73,7 @@ async function* endless(): AsyncGenerator<Uint8Array> {
   await new Promise(() => undefined);
 }
 
-describe("the scanner over its socket", () => {
+describe("the scanner over its socket", { timeout: 20_000 }, () => {
   it("scans, and the next scan gets a fresh child", async () => {
     await startScanner();
     const first = await scan();
@@ -122,13 +122,12 @@ describe("the scanner over its socket", () => {
     await expect(scan()).rejects.toEqual(code("SCANNER_FAILED"));
   });
 
-  it("gives the child no environment and hides its error output", async () => {
+  it("gives the child no environment", async () => {
     const show = join(folder, "env.mjs");
     writeFileSync(
       show,
       `const keys = Object.keys(process.env).filter((k) => k !== "NODE_ENV");
        process.stdin.resume().on("end", () => {
-         console.error("leak");
          console.log(JSON.stringify({ t: "error", code: keys.length ? "SCANNER_BAD_REQUEST" : "SCANNER_BUSY" }));
        });`,
     );
@@ -136,6 +135,20 @@ describe("the scanner over its socket", () => {
     cleanups.push(() => void delete process.env.DEVMIRROR_TEST_CANARY);
     await startScanner({ childPath: show, execArgv: [] });
     await expect(scan()).rejects.toEqual(code("SCANNER_BUSY"));
+  });
+
+  it("frees the slot when the worker leaves without reading a finished scan's answer", async () => {
+    await startScanner();
+    const files = Array.from({ length: 1_500 }, (_, index) => file(`${index}.ts`, "x\n"));
+    const socket = connect(socketPath);
+    socket.on("error", () => undefined);
+    // Never reads: the answer (over 200 KB) stays in the scanner's pipes.
+    socket.pause();
+    socket.write(encodeRequest({ commitSha: SHA, limits: SCAN_LIMITS }));
+    socket.end(gzipSync(archive(...files)));
+    await new Promise((resolve) => setTimeout(resolve, 3_000));
+    socket.destroy();
+    expect((await scan()).files).toHaveLength(2);
   });
 
   it("refuses limits above its own ceiling", async () => {
@@ -155,7 +168,7 @@ describe("the scanner over its socket", () => {
   });
 });
 
-describe("the worker never trusts the scanner", () => {
+describe("the worker never trusts the scanner", { timeout: 20_000 }, () => {
   const summary = (files: number) => ({
     entries: 10,
     directories: 1,

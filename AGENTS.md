@@ -107,9 +107,11 @@ security rule and ask the owner before proceeding.
     workspaces: `apps/web`, `apps/api`, `packages/shared`). Default API
     port is 4000.
 -   Use Docker and Docker Compose for reproducible local development.
--   Initial local Compose services: frontend, api, worker, postgres,
-    and redis. The api and worker use the same backend image with
-    different commands. AI orchestration is a backend module:
+-   Initial local Compose services: frontend, api, worker, scanner,
+    postgres, and redis. The api, worker and scanner use the same backend
+    image with different commands. The scanner parses untrusted archives
+    and must keep having no network, no secrets and no database or Redis
+    access. AI orchestration is a backend module:
     interactive chat calls it from the API (streamed over SSE) and
     long-running AI jobs run in the worker. Do not create a separate
     ai-worker container yet.
@@ -176,7 +178,8 @@ How a phase or slice is built, from plan to report.
 -   **PR text:** change it with `gh api -X PATCH`, not `gh pr edit`.
 -   **CI gates before a merge:** CI is green on the exact head SHA, with one
     run for that head (plus at most one rerun for a clearly unrelated flake,
-    which is reported). Step counts, stop timings and minimum test counts
+    which is reported). The full CI job has 51 steps (55
+    entries with those GitHub adds). Step counts, stop timings and minimum test counts
     match the plan, and gated tests ran instead of being skipped. A docs-only
     PR needs `docs-check` green. After each merge, `main`'s run must be green
     before the next PR starts.

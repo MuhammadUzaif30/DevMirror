@@ -54,26 +54,38 @@ export function createScannerServer({
     const kill = () => void child.kill("SIGKILL");
     const deadline = setTimeout(kill, deadlineMs);
     let release = () => {};
-    active = { kill, ended: new Promise<void>((resolve) => (release = resolve)) };
+    const mine = { kill, ended: new Promise<void>((resolve) => (release = resolve)) };
+    active = mine;
 
-    // Broken pipes are expected when either side stops early.
-    child.stdin.on("error", () => undefined);
-    child.stdout.on("error", () => undefined);
+    // May run twice (a failed start can report "error" and then "close"), so
+    // it frees the slot only while the slot is still this child's.
     const finish = () => {
       clearTimeout(deadline);
-      active = undefined;
+
+      if (active === mine) {
+        active = undefined;
+      }
+
       release();
       socket.end();
     };
     child.once("close", finish);
     child.on("error", () => {
-      // The process never started, so there will be no "close" event.
+      // The process never started: do not wait for a "close" event.
       if (child.pid === undefined) {
         finish();
       }
     });
-    // The worker went away: nobody needs the result.
-    socket.on("close", kill);
+    // Broken pipes are expected when either side stops early.
+    child.stdin.on("error", () => undefined);
+    child.stdout.on("error", () => undefined);
+    // The worker went away: nobody needs the result. "close" comes only once
+    // stdout has ended, so output nobody will read must be thrown away, or an
+    // already finished child would hold the slot for ever.
+    socket.on("close", () => {
+      kill();
+      child.stdout.destroy();
+    });
     child.stdin.write(firstBytes);
     socket.pipe(child.stdin);
     child.stdout.pipe(socket, { end: false });
@@ -95,7 +107,12 @@ export function createScannerServer({
       socket.pause();
       socket.setTimeout(0);
 
-      void takeSlot(socket, firstBytes);
+      takeSlot(socket, firstBytes).catch(() => {
+        // Starting a process can fail at once, for example without memory.
+        // Exiting is safe: Docker restarts the scanner with a free slot.
+        console.error("DevMirror scanner could not start a scan; exiting.");
+        process.exit(1);
+      });
     });
   });
 

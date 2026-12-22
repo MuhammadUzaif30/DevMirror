@@ -55,6 +55,9 @@ function decodeUtf8(bytes: Buffer): string | undefined {
 
 export type PathLimits = Pick<ScanLimits, "maxPathBytes" | "maxPathDepth" | "maxEntries">;
 
+/** The longest top folder: "<owner>-<repo>-<sha>" needs at most 181 bytes. */
+const MAX_ROOT_BYTES = 255;
+
 /** A long path is remembered by its digest, so memory stays bounded. */
 function memoryKey(path: string): string {
   return path.length <= 64
@@ -106,6 +109,12 @@ export class PathChecker {
 
     // Exactly one top folder, which is removed.
     const root = components.shift() as string;
+
+    // It is part of every path, so an absurd one would only cost memory.
+    if (root.length > MAX_ROOT_BYTES) {
+      throw unsafe("top folder name too long");
+    }
+
     this.#root ??= root;
 
     if (root !== this.#root) {
@@ -161,6 +170,13 @@ export class PathChecker {
     }
 
     return { kind: "keep", path: text };
+  }
+
+  /** An archive without any top folder is not one Git produced. */
+  end(): void {
+    if (this.#root === undefined) {
+      throw unsafe("no top folder");
+    }
   }
 
   #remember(key: string, isDirectory: boolean): void {

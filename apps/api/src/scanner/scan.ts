@@ -188,6 +188,7 @@ export async function scanArchive(
     }
 
     reader.end();
+    paths.end();
 
     // Bytes after the gzip data, which the decompressor silently ignores.
     if (gunzip.bytesWritten !== compressedBytes) {
