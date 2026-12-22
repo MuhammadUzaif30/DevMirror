@@ -1,8 +1,9 @@
 # ADR 0004: Public repository scanner
 
-- Status: **Accepted** (owner, 2026-12-22: plan, 12 confirmations and 10
-  amendments). Implemented in PR1 `scan-isolation` (#39), PR2 `scan-job`
-  (#40) and PR3 `scan-api-ui` (#41).
+- Status: **Accepted; live proofs passed 2026-12-22** (owner, 2026-12-22:
+  plan, 12 confirmations and 10 amendments). Implemented in PR1
+  `scan-isolation` (#39), PR2 `scan-job` (#40), PR3 `scan-api-ui` (#41) and
+  review fixes (#43). The scanner-reuse risk under "Consequences" stays open.
 - Date: 2026-12-22
 - Builds on: ADR 0001 (GitHub App access), ADR 0002 (owner-only gate),
   ADR 0003 (PostgreSQL roles)
@@ -84,3 +85,7 @@ the GitHub App key and the database password.
 - The SQL as the real roles in step 02 (races, limits, users, privileges down
   to columns); real BullMQ and an analysis from row to result in step 03.
 - Every guard was mutated in a scratch copy and its test went red.
+- Live: owner-run against real GitHub on 2026-12-22, reported passed: a full
+  analysis of `expressjs/express`, reuse of the same commit, `torvalds/linux`
+  rejected at the 50 MB cap, a missing repository, a cancellation, a worker
+  restart during an analysis and a repository delete.
