@@ -83,6 +83,8 @@ describe.skipIf(!shouldRun)("PostgreSQL least-privilege roles", { timeout: 30_00
       "GRANT SELECT (email) ON users TO devmirror_worker",
       "GRANT USAGE ON SEQUENCE pgmigrations_id_seq TO devmirror_api",
       "CREATE TABLE unlisted (id integer)",
+      "CREATE SCHEMA unlisted",
+      "CREATE TYPE unlisted AS ENUM ('a')",
       "GRANT TEMPORARY ON DATABASE devmirror TO PUBLIC",
       "GRANT devmirror_migrator TO devmirror_api",
       "ALTER ROLE devmirror_api CREATEDB",

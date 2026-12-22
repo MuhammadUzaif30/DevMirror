@@ -48,6 +48,8 @@ export function expectedPrivileges(database: string) {
       )
       .sort(),
     columnGrants: [],
+    schemas: ["public"],
+    types: [],
     functions: [],
     schema: [
       "PUBLIC USAGE",
@@ -113,6 +115,16 @@ export async function readPrivileges(client: ClientBase) {
       `SELECT attrelid::regclass || '.' || attname AS line FROM pg_attribute
        WHERE attacl IS NOT NULL AND attrelid IN
          (SELECT oid FROM pg_class WHERE relnamespace = 'public'::regnamespace)`,
+    ),
+    // Rights are read from schema public only, so there may be no other one.
+    schemas: await list(
+      "SELECT nspname::text AS line FROM pg_namespace WHERE nspname !~ '^pg_' AND nspname <> 'information_schema'",
+    ),
+    // Standalone types (enums, domains, ranges, composites), not row types.
+    types: await list(
+      `SELECT t.typname::text AS line FROM pg_type t LEFT JOIN pg_class c ON c.oid = t.typrelid
+       WHERE t.typnamespace = 'public'::regnamespace AND t.typelem = 0
+         AND (t.typrelid = 0 OR c.relkind = 'c')`,
     ),
     functions: await list(
       "SELECT proname::text AS line FROM pg_proc WHERE pronamespace = 'public'::regnamespace",

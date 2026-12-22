@@ -3,7 +3,7 @@
 // repeat runs, password rotation, and the server log. The server is started
 // with every kind of statement logging on, and its log is read back here.
 // The tests build on each other and run in order.
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -114,7 +114,13 @@ describe.skipIf(!shouldRun)("database role setup on a scratch server", { timeout
       await admin.query(
         "SELECT xmin::text, * FROM pg_authid WHERE rolname LIKE 'devmirror\\_%' ORDER BY rolname",
       )
-    ).rows;
+    ).rows.map((row: { rolpassword: string | null }) => ({
+      ...row,
+      // Hashed, so that a failing comparison never prints a verifier.
+      rolpassword: createHash("sha256")
+        .update(row.rolpassword ?? "")
+        .digest("hex"),
+    }));
   }
 
   async function verifiers(): Promise<string[]> {
@@ -265,11 +271,16 @@ describe.skipIf(!shouldRun)("database role setup on a scratch server", { timeout
     }
   });
 
-  it("restores the restricted attributes and refuses to run as a role that is not superuser", async () => {
-    await admin.query("ALTER ROLE devmirror_api CREATEDB INHERIT");
-    expect(await setUpRoles(second)).toEqual([
+  it("restores the restricted attributes, removes memberships, and refuses to run as a role that is not superuser", async () => {
+    await admin.query("ALTER ROLE devmirror_api CREATEDB INHERIT VALID UNTIL '2020-01-01'");
+    await admin.query("GRANT devmirror_migrator TO devmirror_api WITH ADMIN OPTION");
+    await admin.query("GRANT pg_read_all_data TO devmirror_worker");
+    expect((await setUpRoles(second)).sort()).toEqual([
+      "removed devmirror_api from devmirror_migrator",
+      "removed devmirror_worker from pg_read_all_data",
       "restored the restricted attributes of devmirror_api",
     ]);
+    expect(await login("api", second.api)).toBe("devmirror_api");
     expect(await readPrivileges(admin)).toEqual(expectedPrivileges("devmirror"));
 
     const client = new Client(as("migrator", second.migrator));
@@ -308,9 +319,10 @@ describe.skipIf(!shouldRun)("database role setup on a scratch server", { timeout
     const log = await readServerLog();
 
     // The log does cover this: ordinary statements, and the failure above.
-    expect(log).toContain("ADD COLUMN later_note");
-    expect(log).toContain("cannot execute ALTER ROLE in a read-only transaction");
-    expect(log).not.toMatch(VERIFIER);
+    // Compared as booleans: a failure must not print the log.
+    expect(log.includes("ADD COLUMN later_note")).toBe(true);
+    expect(log.includes("cannot execute ALTER ROLE in a read-only transaction")).toBe(true);
+    expect(VERIFIER.test(log)).toBe(false);
     for (const secret of [
       ...(await verifiers()),
       ...[first, second, refused].flatMap((passwords) => Object.values(passwords)),

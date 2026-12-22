@@ -410,6 +410,14 @@ describe("resolveDatabaseRolePasswordFiles", () => {
     ).toBeUndefined();
   });
 
+  it.each(variables)("refuses %s set only in .env, which the wrapper does not read", (variable) => {
+    writeFileSync(join(workspacePath, ".env"), `${variable}=/somewhere\n`);
+
+    expect(() => resolveDatabaseRolePasswordFiles({}, workspacePath)).toThrow(
+      `${variable} is set in .env, but this wrapper checks only exported shell variables.`,
+    );
+  });
+
   it("returns the canonical path of all three", () => {
     expect(resolveDatabaseRolePasswordFiles(environment, workspacePath)).toEqual(
       Object.fromEntries(
