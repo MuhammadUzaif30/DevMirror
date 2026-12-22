@@ -85,7 +85,7 @@ export async function runAllowlistCommand(
 
   if (!isOwnerIdentifier(owner.owner, type, value)) {
     err(
-      "Refused: until the PostgreSQL least-privilege role is in place, only the configured owner's own identifier may be added (ADR 0002). Nothing was added.",
+      "Refused: under the owner-only gate, only the configured owner's own identifier may be added (ADR 0002). Nothing was added.",
     );
     return 1;
   }

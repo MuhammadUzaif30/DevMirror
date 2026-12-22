@@ -1,0 +1,244 @@
+// The API's analysis SQL on the real, migrated Compose database, as
+// devmirror_api, with the worker's side as devmirror_worker. Runs in the
+// db-roles container (CI smoke step 02), like analysis-store.integration.test.ts.
+import { randomBytes, randomUUID } from "node:crypto";
+import type { Pool } from "pg";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { type AnalysisService, createAnalysisService } from "../src/analysis/service.js";
+import { type AnalysisStore, type ClaimedRun, createAnalysisStore } from "../src/analysis/store.js";
+import type { ScannedFile, ScanSummary } from "../src/scanner/scan.js";
+import { createAdminPool, createRolePool } from "./db-privileges-helpers.js";
+
+const shouldRun = process.env.DEVMIRROR_RUN_DB_PRIVILEGES === "1";
+const summary = { files: 1, entries: 2 } as ScanSummary;
+const file = (path: string): ScannedFile => ({
+  path,
+  language: null,
+  sha256: "b".repeat(64),
+  size: 1,
+  lines: 1,
+  generated: false,
+});
+
+describe.skipIf(!shouldRun)("analysis service", { timeout: 30_000 }, () => {
+  let admin: Pool;
+  let api: Pool;
+  let worker: Pool;
+  let service: AnalysisService;
+  let store: AnalysisStore;
+  let userId: string;
+  const users: string[] = [];
+
+  beforeAll(() => {
+    admin = createAdminPool();
+    api = createRolePool("api");
+    worker = createRolePool("worker");
+    service = createAnalysisService(api);
+    store = createAnalysisStore(worker);
+  });
+
+  afterAll(async () => {
+    await admin.query("DELETE FROM users WHERE id = ANY($1::uuid[])", [users]);
+    await Promise.allSettled([admin.end(), api.end(), worker.end()]);
+  });
+
+  async function newUser(): Promise<string> {
+    const id = randomUUID();
+    users.push(id);
+    await api.query("INSERT INTO users (id, display_name) VALUES ($1, 'Fake')", [id]);
+    return id;
+  }
+
+  beforeEach(async () => {
+    userId = await newUser();
+  });
+
+  const gitHubId = randomBytes(4).readUInt32BE() + 1;
+  const confirm = (run: ClaimedRun) =>
+    store.confirmRepository(
+      run,
+      { gitHubId, fullName: "Fake/Repository", defaultBranch: "main", commitSha: "a".repeat(40) },
+      "scan-1",
+    );
+
+  async function submitted(name = "fake/repository", user = userId): Promise<string> {
+    const result = await service.submit(user, name);
+    expect(result.kind).toBe("created");
+    return (result as { id: string }).id;
+  }
+
+  async function finished(files = [file("a")], user = userId): Promise<string> {
+    const id = await submitted("fake/repository", user);
+    const run = (await store.claim(id))!;
+    await confirm(run);
+    if (!(await store.reuse(run))) expect(await store.publish(run, files, summary)).toBe(true);
+    return id;
+  }
+
+  const usage = async () =>
+    (
+      await admin.query(
+        "SELECT 1 FROM usage_records WHERE user_id = $1 AND operation_type = 'analysis'",
+        [userId],
+      )
+    ).rowCount;
+
+  it("concurrent submits of one repository give one run and one usage record", async () => {
+    const results = await Promise.all(
+      Array.from({ length: 8 }, () => service.submit(userId, "fake/repository")),
+    );
+    expect(results.map((result) => result.kind).sort()).toEqual([
+      "created",
+      ...Array<string>(7).fill("existing"),
+    ]);
+    expect(new Set(results.map((result) => (result as { id: string }).id)).size).toBe(1);
+    expect(await usage()).toBe(1);
+    expect(await service.submit(userId, "FAKE/Repository")).toMatchObject({ kind: "existing" });
+    expect(await service.submit(userId, "fake/other")).toEqual({ kind: "busy" });
+  });
+
+  it("concurrent submits cannot pass the limit of 10 in 24 hours", async () => {
+    await admin.query(
+      `INSERT INTO usage_records (user_id, operation_type, units_consumed, created_at)
+       SELECT $1, 'analysis', 1, now() - n * interval '1 hour' FROM generate_series(1, 9) n`,
+      [userId],
+    );
+    const first = await Promise.all(
+      Array.from({ length: 5 }, (_, index) => service.submit(userId, `fake/r${index}`)),
+    );
+    expect(first.filter((result) => result.kind === "created")).toHaveLength(1);
+    expect(await usage()).toBe(10);
+
+    const id = (first.find((result) => result.kind === "created") as { id: string }).id;
+    await store.fail((await store.claim(id))!, "INTERRUPTED");
+    const refused = await service.submit(userId, "fake/next");
+    expect(refused.kind).toBe("quota");
+    // The oldest record is 9 hours old, so it leaves the window in 15 hours.
+    const hours = ((refused as { retryAt: Date }).retryAt.getTime() - Date.now()) / 3_600_000;
+    expect(hours).toBeGreaterThan(14.9);
+    expect(hours).toBeLessThan(15.1);
+
+    await admin.query(
+      "UPDATE usage_records SET created_at = created_at - interval '16 hours' WHERE user_id = $1",
+      [userId],
+    );
+    expect((await service.submit(userId, "fake/next")).kind).toBe("created");
+  });
+
+  it("deleting the repository deletes its results but never the usage", async () => {
+    for (let count = 0; count < 10; count += 1) {
+      const id = await finished();
+      const { repositoryId } = (await service.get(userId, id))!;
+      expect(await service.deleteRepository(userId, repositoryId!)).toBe("deleted");
+      expect(await service.get(userId, id)).toBeUndefined();
+    }
+
+    expect(await service.list(userId)).toEqual([]);
+    expect(await usage()).toBe(10);
+    expect((await service.submit(userId, "fake/repository")).kind).toBe("quota");
+  });
+
+  it("a repository with an active run cannot be deleted, tied to it or not", async () => {
+    const { repositoryId } = (await service.get(userId, await finished()))!;
+    const id = await submitted("FAKE/repository");
+    expect(await service.deleteRepository(userId, repositoryId!)).toBe("active");
+
+    // Submitted under a former name, then tied to the same repository.
+    const run = (await store.claim(id))!;
+    await store.fail(run, "INTERRUPTED");
+    const renamed = (await store.claim(await submitted("former/name")))!;
+    await confirm(renamed);
+    expect(await service.deleteRepository(userId, repositoryId!)).toBe("active");
+    await store.fail(renamed, "INTERRUPTED");
+    expect(await service.deleteRepository(userId, repositoryId!)).toBe("deleted");
+  });
+
+  it("a delete waits for a run being tied to the repository, and then refuses", async () => {
+    const { repositoryId } = (await service.get(userId, await finished()))!;
+    const id = await submitted("former/name");
+    const claimed = (await store.claim(id))!;
+    // The worker's transaction, held open between its lock and its commit.
+    const client = await worker.connect();
+
+    try {
+      await client.query("BEGIN");
+      await client.query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('devmirror:analyses:' || $1::text, 0))",
+        [userId],
+      );
+      await client.query("UPDATE analysis_runs SET repository_id = $2 WHERE id = $1", [
+        claimed.runId,
+        repositoryId,
+      ]);
+      const deleting = service.deleteRepository(userId, repositoryId!);
+      expect(
+        await Promise.race([
+          deleting,
+          new Promise((resolve) => setTimeout(resolve, 200, "waiting")),
+        ]),
+      ).toBe("waiting");
+      await client.query("COMMIT");
+      expect(await deleting).toBe("active");
+    } finally {
+      client.release();
+    }
+  });
+
+  it("nothing of another user can be seen, cancelled or deleted", async () => {
+    const id = await finished();
+    const { repositoryId } = (await service.get(userId, id))!;
+    const stranger = await newUser();
+
+    expect(await service.get(stranger, id)).toBeUndefined();
+    expect(await service.files(stranger, id, 1)).toEqual([]);
+    expect(await service.list(stranger)).toEqual([]);
+    expect(await service.cancel(stranger, id)).toBe("missing");
+    expect(await service.deleteRepository(stranger, repositoryId!)).toBe("missing");
+    const active = await submitted();
+    expect(await service.cancel(stranger, active)).toBe("missing");
+
+    // The same repository analyzed by the stranger is their own copy.
+    const own = await finished([file("own")], stranger);
+    expect((await service.files(stranger, own, 1)).map(({ path }) => path)).toEqual(["own"]);
+    expect((await service.files(userId, id, 1)).map(({ path }) => path)).toEqual(["a"]);
+    expect((await service.get(stranger, own))!.reused).toBe(false);
+  });
+
+  it("a reused run shows the earlier run's files, in stable pages", async () => {
+    const paths = Array.from({ length: 150 }, (_, index) => `f${String(index).padStart(3, "0")}`);
+    const first = await finished(paths.map(file));
+    const again = await finished();
+    expect(await service.get(userId, again)).toMatchObject({
+      reused: true,
+      name: "Fake/Repository",
+      status: "COMPLETED",
+      summary,
+    });
+
+    for (const id of [first, again]) {
+      const pages = [
+        await service.files(userId, id, 1),
+        await service.files(userId, id, 2),
+        await service.files(userId, id, 3),
+      ];
+      expect(pages.map((page) => page.length)).toEqual([100, 50, 0]);
+      expect(pages.flat().map(({ path }) => path)).toEqual(paths);
+    }
+  });
+
+  it("cancel asks once, keeps the first time, and refuses a finished run", async () => {
+    const id = await submitted();
+    expect(await service.cancel(userId, id)).toBe("requested");
+    const time = async () =>
+      (await admin.query("SELECT cancel_requested_at AS t FROM analysis_runs WHERE id = $1", [id]))
+        .rows[0].t;
+    const before = await time();
+    expect(await service.cancel(userId, id)).toBe("requested");
+    expect(await time()).toEqual(before);
+    // The run being cancelled is not offered as the answer to a new submit.
+    expect(await service.submit(userId, "fake/repository")).toEqual({ kind: "busy" });
+    await store.cancelWaiting();
+    expect(await service.cancel(userId, id)).toBe("finished");
+    expect(await service.cancel(userId, randomUUID())).toBe("missing");
+  });
+});

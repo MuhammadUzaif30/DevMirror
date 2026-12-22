@@ -1,3 +1,4 @@
+import { createAnalysisService } from "./analysis/service.js";
 import { createApp } from "./app.js";
 import { describeAuthConfig, loadAuthConfig } from "./auth/config.js";
 import { createGitHubProvider } from "./auth/github.js";
@@ -44,6 +45,7 @@ const redis = createRedisClient();
 const app = createApp({
   probePostgres: createPostgresProbe(pool),
   probeRedis: createRedisProbe(redis),
+  analysis: { service: createAnalysisService(pool) },
   auth: {
     config: authConfig,
     sessions: authConfig.ok

@@ -634,6 +634,19 @@ node scripts/dev-compose.mjs up --build --detach --wait
 
 When `DEVMIRROR_GITHUB_APP_PRIVATE_KEY_FILE` is exported, `scripts/dev-compose.mjs` checks it like the password files (absolute path, a regular file outside the repository, also through symlinks, no hard links, at most 16 KiB; the key itself is never opened) and then names the Compose files itself: `compose.yaml`, `compose.override.yaml` (only if you have one) and `compose.github.yaml`, in that order, so the stack is your usual stack plus the key (`compose.override.yml` is refused in this mode: rename it to `.yaml`). `compose.github.yaml` mounts the key into the **api** service only, at `/run/secrets/github_app_private_key`. Exporting only some of the three settings, or a non-numeric ID, stops the wrapper with a message naming what is wrong; so does the API, which also refuses a key that is not an unencrypted RSA private key of at least 2048 bits. Unset all three to run without GitHub again. Running the API directly in WSL instead, export `GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID` and `GITHUB_APP_PRIVATE_KEY_FILE` (the key's absolute path).
 
+## Analyzing a public repository
+
+Sign in, type `owner/name` on the home page and press **Analyze**. The page follows the run and then lists the files DevMirror found at the default branch's current commit: path, language, size and line count. File contents are never stored.
+
+- One analysis at a time per user, and at most 10 in 24 hours. Deleting a repository does not give an analysis back.
+- The same commit is not downloaded twice: the earlier result is shown.
+- **Cancel** stops a running analysis within a few seconds. **Delete repository** removes it with all its analyses.
+- Limits: 50 MB compressed, 200 MB uncompressed, 100,000 entries, 5,000 files, 1 MB per file, 5 minutes. A repository over a limit is refused as a whole; a file over 1 MB is skipped and counted.
+- Files marked `export-ignore` in the repository's `.gitattributes` are missing from GitHub's archives, so they are missing from the result too.
+- Without a GitHub App (above) the stack runs, and every analysis fails with "GitHub access is not configured on this server."
+
+After pulling this version, run the migrations once in an Ubuntu (WSL) shell: `node scripts/dev-compose.mjs run --rm migrate`.
+
 ### GitHub App spike: live run
 
 `github:resolve` checks, against the real GitHub, what Phase 2 relies on (ADR `docs/adr/0001-github-app-public-repository-access-spike.md`). It runs by hand inside the worker container, the only one with the key, and prints identifiers, counts, statuses, hosts and rate-limit headers only: never a token, the key, an Authorization header or a signed URL.

@@ -69,6 +69,19 @@ expect_response "me with a malformed Cookie header" 400 "$invalid_cookie" none \
 expect_response "me with a Cookie header over 4096 bytes" 400 "$invalid_cookie" none \
   --header "Cookie: pad=$(head -c 4100 /dev/zero | tr '\0' a)" "$auth_url/me"
 
+# --- The analysis routes are behind the same guards ---
+api_url="${auth_url%/auth}"
+run_id="00000000-0000-4000-8000-000000000001"
+for path in analysis "analysis/${run_id}" "analysis/${run_id}/files"; do
+  expect_response "GET /${path} without a session" 401 "$unauthenticated" none "$api_url/$path"
+done
+for request in "POST repositories" "DELETE repositories/${run_id}" "POST analysis/${run_id}/cancel"; do
+  change=(--request "${request%% *}" --header "Content-Type: application/json" --data '{}' "$api_url/${request#* }")
+  expect_response "${request} without Origin" 403 '{"error":{"code":"CSRF_REJECTED"}}' none "${change[@]}"
+  expect_response "${request} without a session" 401 "$unauthenticated" none \
+    --header "Origin: ${web_origin}" "${change[@]}"
+done
+
 # --- CSRF: checked before the session, so no session is needed ---
 logout=(--request POST --header "Content-Type: application/json" --data '{}' "$auth_url/logout")
 expect_response "logout without Origin" 403 "$csrf_rejected" none "${logout[@]}"

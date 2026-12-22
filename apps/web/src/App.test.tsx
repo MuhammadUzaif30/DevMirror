@@ -22,12 +22,14 @@ const signedIn =
   () =>
     jsonResponse(200, { user: { id: "u1", displayName }, csrfToken: TOKEN });
 const unauthenticated = () => jsonResponse(401, { error: { code: "UNAUTHENTICATED" } });
+const noAnalyses = () => jsonResponse(200, { runs: [] });
 const health = () => jsonResponse(200, { status: "ok", service: "api" });
 
 /** A fetch stub answering by "METHOD path". Unknown routes fail the test. */
 function stubApi(routes: Record<string, Route>) {
   const mock = vi.fn(async (path: string, init: RequestInit & { headers: Headers }) => {
-    const route = routes[`${init.method ?? "GET"} ${path}`];
+    const key = `${init.method ?? "GET"} ${path}`;
+    const route = routes[key] ?? (key === "GET /api/v1/analysis" ? noAnalyses : undefined);
 
     if (route === undefined) {
       throw new Error(`Unexpected request ${init.method} ${path}`);
