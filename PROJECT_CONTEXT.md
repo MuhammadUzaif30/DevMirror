@@ -7,9 +7,9 @@
   access) is complete (2026-12-14; ADR 0001). Phase 1c (authentication)
   is complete (2026-12-15; ADR 0002; live proofs owner-run, passed). The
   PostgreSQL least-privilege role slice is complete (2026-12-22; ADR 0003).
-  Phase 2 (public repository scanner) is built (2026-12-22; ADR 0004); its
-  live proofs are owner-run and pending. (Update this line and Section 21 as slices are
-  completed.)
+  Phase 2 (public repository scanner) is complete (2026-12-22; ADR 0004;
+  live proofs owner-run, reported passed). (Update this line and Section 21
+  as slices are completed.)
 - **Document precedence:** This file is the source of truth for product
   scope and architecture. `AGENTS.md` holds the working rules. If the two
   conflict, follow the stricter security rule and ask the owner before
@@ -93,8 +93,8 @@ Do not build six independent analyzers.
     integration and authenticated public-repo access) is complete
     (2026-12-14, ADR 0001); Phase 1c (authentication) is complete
     (2026-12-15, ADR 0002); the PostgreSQL least-privilege roles are in
-    place (2026-12-22, ADR 0003); Phase 2 is built (2026-12-22, ADR 0004),
-    its live proofs pending. Do not
+    place (2026-12-22, ADR 0003); Phase 2 is complete (2026-12-22, ADR
+    0004). Do not
     silently change product decisions or begin large implementation
     without approval.
 
@@ -2461,8 +2461,9 @@ Update after each completed slice.
         whose archive exceeds 50 MB. Phase 2 must treat `TIMEOUT` and a
         truncated tree as expected outcomes with a defined behaviour.
         CLOSED 2026-12-22 (ADR 0004) for the behaviour: no tree request; an
-        archive over 50 MB fails with `ARCHIVE_TOO_LARGE`. The live proof of
-        the cap is in the Phase 2 list below.
+        archive over 50 MB fails with `ARCHIVE_TOO_LARGE`. Live proof of
+        the cap: CLOSED 2026-12-22, `torvalds/linux` was rejected at the
+        50 MB cap (owner-run, Phase 2 list below).
     -   Tracked item (b): the rate-limit counters did not line up across
         calls (separate windows, a repeated reading, used 0 on one
         tarball request); read the headers from each response and never
@@ -2786,8 +2787,9 @@ Update after each completed slice.
         still says "until the PostgreSQL least-privilege role is in place".
         The gate's code was out of scope; correct the wording when the gate
         is next changed. CLOSED 2026-12-22 (Phase 2, PR 3).
--   [ ] 2. Public repository scanner, archive safety, and filtering
-        (ADR 0004). Built 2026-12-22; ticked once the live proofs pass.
+-   [x] 2. Public repository scanner, archive safety, and filtering
+        (ADR 0004). Complete 2026-12-22: PRs #39-#43 merged and the live
+        proofs owner-run, reported passed.
     -   [x] PR 1 `scan-isolation` (#39, main `51a19d6`): the `scanner`
         container, the archive reader and its limits, read-only source
         mounts, smoke step 24 and a CI job timeout of 40 minutes. The CI
@@ -2796,18 +2798,23 @@ Update after each completed slice.
         grants, the analysis job, the GitHub App key only in the worker.
     -   [x] PR 3 `scan-api-ui` (#41, main `b018e27`): the routes, the page
         and the allowlist wording.
-    -   [ ] Live proofs, owner-run:
-        -   [ ] `expressjs/express` completes and lists its files;
-        -   [ ] the same again: "commit already analyzed";
-        -   [ ] `torvalds/linux` fails with the 50 MB message (closes the
+    -   [x] Review fixes (#43): an independent review of #41's final fixes
+        found no authorization, scoping, SQL or lock problem. Fixed: a
+        stalled files request never ended, and look-alike blanks in paths
+        were not written out; tests added for three guards that had none.
+    -   [x] Live proofs: owner-run against real GitHub on 2026-12-22,
+        reported passed:
+        -   [x] `expressjs/express` completed and listed its files;
+        -   [x] the same commit was reused on a second submit;
+        -   [x] `torvalds/linux` was rejected at the 50 MB cap (closes the
             live proof of the archive cap);
-        -   [ ] a repository that does not exist: "not found, or it is not
-            public";
-        -   [ ] cancel a running analysis;
-        -   [ ] restart the worker during an analysis: it still completes;
-        -   [ ] delete a repository: its analyses are gone.
-    -   HARD GATE for lifting the owner-only gate: a compromised scan child
-        could affect later scans until the container restarts (ADR 0004).
+        -   [x] a missing repository showed the not-found message;
+        -   [x] a running analysis was cancelled;
+        -   [x] a worker restart during an analysis recovered;
+        -   [x] deleting a repository removed its analyses.
+    -   Still open, HARD GATE for lifting the owner-only gate: a compromised
+        scan child could affect later scans until the container restarts
+        (ADR 0004).
     -   Parked: removal of the worker probe (Phase 11), pruning the worker's
         Redis ACL, shellcheck, splitting the CI job, the
         `postgres-socket.test.ts` flake (seen again locally under load), the
