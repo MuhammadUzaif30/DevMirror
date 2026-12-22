@@ -103,6 +103,11 @@ expect_exit "refuses a non-owner email" 1 allowlist migrate npm run --silent all
 expect_exit "refuses a non-owner GitHub ID" 1 allowlist migrate npm run --silent allowlist -- add github-id 87654321
 expect_exit "refuses everything when the owner settings are blank" 1 \
   allowlist -e DEVMIRROR_OWNER_EMAIL= -e DEVMIRROR_OWNER_GITHUB_ID= migrate npm run --silent allowlist -- add email owner@example.test
+# Exit 1 alone could also be a Compose failure: the refusals must have come
+# from the command itself, and nothing may have been added.
+blank_owner_output="$(allowlist -e DEVMIRROR_OWNER_EMAIL= -e DEVMIRROR_OWNER_GITHUB_ID= migrate npm run --silent allowlist -- add email owner@example.test 2>&1 || true)"
+grep -qF "Refused: the owner-only gate is not configured." <<< "$blank_owner_output"
+test "$("${compose[@]}" exec -T postgres psql -U devmirror -d devmirror -v ON_ERROR_STOP=1 -tA -c "SELECT count(*) FROM access_allowlist;")" = "0"
 expect_exit "adds the owner email" 0 allowlist migrate npm run --silent allowlist -- add email owner@example.test
 expect_exit "adds the owner GitHub ID" 0 allowlist migrate npm run --silent allowlist -- add github-id 12345678
 allowlist_rows="$("${compose[@]}" exec -T postgres psql -U devmirror -d devmirror -v ON_ERROR_STOP=1 -tA -c "SELECT identifier_type || ' ' || identifier FROM access_allowlist ORDER BY 1;")"

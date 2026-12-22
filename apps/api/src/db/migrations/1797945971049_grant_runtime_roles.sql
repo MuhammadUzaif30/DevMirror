@@ -1,6 +1,6 @@
 -- PostgreSQL least-privilege roles: the runtime roles' rights on the tables
--- that exist so far. The roles are created by the db-roles service, which
--- runs before every migration. If one is missing, the first GRANT naming it
+-- that exist so far. The roles are created by the db-roles service, which the
+-- migrate service waits for. If one is missing, the first GRANT naming it
 -- fails, nothing is applied and nothing is recorded; there is deliberately no
 -- "if the role exists" check here, which could skip the grants silently.
 --

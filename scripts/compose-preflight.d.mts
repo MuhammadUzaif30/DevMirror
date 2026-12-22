@@ -53,7 +53,7 @@ export function assertNoComposeFileOverrides(
 
 export function describeMissingSecretVariable(
   workspacePath: string,
-  variable?: SecretFileVariable,
+  variable?: string,
 ): string | undefined;
 
 export const GITHUB_APP_COMPOSE_VARIABLES: readonly string[];

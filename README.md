@@ -430,6 +430,7 @@ Start PostgreSQL and Redis with Compose and keep them running:
 
 ```sh
 node scripts/dev-compose.mjs up -d --wait postgres redis
+node scripts/dev-compose.mjs run --rm db-roles   # creates the PostgreSQL roles; migrations need them
 ```
 
 Then run the API and frontend in two Ubuntu terminals:
@@ -457,7 +458,7 @@ Every `up` first runs the one-shot `db-roles` service (`apps/api/src/db/roles.ts
 
 | Role                 | Used by                    | Rights                                                                                                                                                                        |
 | -------------------- | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `devmirror_migrator` | migrations, admin commands | owns every table and sequence in schema `public`; may create there                                                                                                            |
+| `devmirror_migrator` | migrations, admin commands | owns every table and sequence in schema `public` (as of the latest `db-roles` run); may create there                                                                          |
 | `devmirror_api`      | the API                    | `users`, `auth_identities`: select, insert, update; `sessions`: select, insert, update, delete; `oauth_transactions`: select, insert, delete; `access_allowlist`: select only |
 | `devmirror_worker`   | the background worker      | `worker_probe_results`: select, insert                                                                                                                                        |
 
@@ -493,7 +494,7 @@ node scripts/dev-compose.mjs run --rm migrate npm run migrate:check   # exit 1 i
 node scripts/dev-compose.mjs run --rm migrate npm run migrate:down    # roll back exactly one migration
 ```
 
-Directly in WSL, export `DATABASE_URL` and `DATABASE_PASSWORD_FILE` as shown above and run `npm run migrate`, `npm run migrate:status`, `npm run migrate:check`, or `npm run migrate:down` from the repository root.
+Directly in WSL, export `DATABASE_URL` and `DATABASE_PASSWORD_FILE` as shown above and run `npm run migrate`, `npm run migrate:status`, `npm run migrate:check`, or `npm run migrate:down` from the repository root. The PostgreSQL roles must exist first (`node scripts/dev-compose.mjs run --rm db-roles`), otherwise the grants migration fails and nothing is applied.
 
 | Command          | Effect                                                                                                         | Exit code                                                                                                               |
 | ---------------- | -------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |

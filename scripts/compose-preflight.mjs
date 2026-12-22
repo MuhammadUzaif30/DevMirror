@@ -206,6 +206,14 @@ export function resolveDatabaseRolePasswordFiles(environment, workspacePath) {
   const secrets = Object.values(DATABASE_ROLE_SECRETS);
   const missing = secrets.filter(({ variable }) => !environment[variable]?.trim());
 
+  for (const { variable } of missing) {
+    const dotEnvHint = describeMissingSecretVariable(workspacePath, variable);
+
+    if (dotEnvHint) {
+      throw new Error(dotEnvHint);
+    }
+  }
+
   if (missing.length === secrets.length) {
     return undefined;
   }
@@ -659,7 +667,9 @@ export function describeMissingSecretVariable(
   workspacePath,
   variable = SECRET_FILES.postgres.variable,
 ) {
-  const secret = Object.values(SECRET_FILES).find((entry) => entry.variable === variable);
+  const secret = [...Object.values(SECRET_FILES), ...Object.values(DATABASE_ROLE_SECRETS)].find(
+    (entry) => entry.variable === variable,
+  );
 
   if (!secret) {
     return undefined;

@@ -147,7 +147,8 @@ async function ensureRoles(
   const existing = await client.query<RoleRow>(
     `SELECT rolname, rolcanlogin, rolpassword,
             NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication
-                 OR rolbypassrls OR rolinherit) AS restricted
+                 OR rolbypassrls OR rolinherit
+                 OR COALESCE(rolvaliduntil <> 'infinity', false)) AS restricted
      FROM pg_authid WHERE rolname = ANY($1::text[])`,
     [Object.values(DATABASE_ROLES)],
   );
@@ -161,7 +162,7 @@ async function ensureRoles(
       await client.query(`CREATE ROLE ${role} NOLOGIN ${RESTRICTED_ATTRIBUTES}`);
       log(`created role ${name}`);
     } else if (!row.restricted) {
-      await client.query(`ALTER ROLE ${role} ${RESTRICTED_ATTRIBUTES}`);
+      await client.query(`ALTER ROLE ${role} ${RESTRICTED_ATTRIBUTES} VALID UNTIL 'infinity'`);
       log(`restored the restricted attributes of ${name}`);
     }
 
@@ -181,6 +182,29 @@ async function ensureRoles(
       await client.query(`ALTER ROLE ${role} LOGIN`);
       log(`${name} can log in again`);
     }
+  }
+}
+
+/**
+ * No role is a member of another, or has members: NOINHERIT alone would still
+ * allow SET ROLE to the other role's rights.
+ */
+async function removeMemberships(client: ClientBase, log: (line: string) => void): Promise<void> {
+  const memberships = await client.query<{ granted: string; member: string; grantor: string }>(
+    `SELECT g.rolname AS granted, m.rolname AS member, o.rolname AS grantor
+     FROM pg_auth_members a
+     JOIN pg_roles g ON g.oid = a.roleid
+     JOIN pg_roles m ON m.oid = a.member
+     JOIN pg_roles o ON o.oid = a.grantor
+     WHERE g.rolname = ANY($1::text[]) OR m.rolname = ANY($1::text[])`,
+    [Object.values(DATABASE_ROLES)],
+  );
+
+  for (const { granted, member, grantor } of memberships.rows) {
+    await client.query(
+      `REVOKE ${escapeIdentifier(granted)} FROM ${escapeIdentifier(member)} GRANTED BY ${escapeIdentifier(grantor)} CASCADE`,
+    );
+    log(`removed ${member} from ${granted}`);
   }
 }
 
@@ -277,8 +301,11 @@ export async function bootstrapDatabaseRoles(
     // Never wait long behind the running application's table locks, and never
     // run twice at the same time (`up` and `run migrate` both start it).
     await client.query("SET LOCAL lock_timeout = '15s'");
+    // Nothing in schema public can stand in for a built-in name.
+    await client.query("SET LOCAL search_path = pg_catalog");
     await client.query("SELECT pg_advisory_xact_lock($1)", [ROLE_SETUP_LOCK_ID]);
     await ensureRoles(client, passwords, record);
+    await removeMemberships(client, record);
     await prepareDatabase(client, record);
     await client.query("COMMIT");
   } catch (error) {
@@ -306,7 +333,7 @@ export function describeRoleSetupFailure(error: unknown): string {
 
   const code = (error as { code?: unknown } | null)?.code;
 
-  return `PostgreSQL could not be reached (${typeof code === "string" && /^[A-Z0-9_]{1,40}$/.test(code) ? code : "connection failed"}).`;
+  return `PostgreSQL could not be reached, or the connection was lost (${typeof code === "string" && /^[A-Z0-9_]{1,40}$/.test(code) ? code : "connection failed"}).`;
 }
 
 const CONNECT_ATTEMPTS = 15;
