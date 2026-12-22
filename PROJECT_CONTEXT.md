@@ -7,7 +7,8 @@
   access) is complete (2026-12-14; ADR 0001). Phase 1c (authentication)
   is complete (2026-12-15; ADR 0002; live proofs owner-run, passed). The
   PostgreSQL least-privilege role slice is complete (2026-12-22; ADR 0003).
-  Phase 2 is next. (Update this line and Section 21 as slices are
+  Phase 2 (public repository scanner) is built (2026-12-22; ADR 0004); its
+  live proofs are owner-run and pending. (Update this line and Section 21 as slices are
   completed.)
 - **Document precedence:** This file is the source of truth for product
   scope and architecture. `AGENTS.md` holds the working rules. If the two
@@ -92,7 +93,8 @@ Do not build six independent analyzers.
     integration and authenticated public-repo access) is complete
     (2026-12-14, ADR 0001); Phase 1c (authentication) is complete
     (2026-12-15, ADR 0002); the PostgreSQL least-privilege roles are in
-    place (2026-12-22, ADR 0003). Phase 2 is next. Do not
+    place (2026-12-22, ADR 0003); Phase 2 is built (2026-12-22, ADR 0004),
+    its live proofs pending. Do not
     silently change product decisions or begin large implementation
     without approval.
 
@@ -771,6 +773,11 @@ includes repository, commit SHA, and analysis-engine version.
 
 ## 8. Database model
 
+Phase 2 created `repositories`, `analysis_runs`, `analysis_files` and
+`usage_records` (migration `1797954000000_create_analysis_tables`; ADR
+0004), one repository row per user. Deferred: `analysis_jobs` (its state is
+in `analysis_runs`), and `description` and `html_url` of `repositories`.
+
 Core tables and responsibilities:
 
 -   `users`: id, email, display_name, avatar_url, created_at,
@@ -865,19 +872,22 @@ GitHub webhooks:
 
 Repositories:
 
-- `GET /repositories`
-- `POST /repositories`
+- `GET /repositories` (deferred; the runs list shows the names)
+- `POST /repositories` (Phase 2: submits `{ "name": "owner/name" }` and
+  starts an analysis; 202 with the run's ID)
 - `GET /repositories/:id`
-- `DELETE /repositories/:id`
+- `DELETE /repositories/:id` (Phase 2; 409 while an analysis is active)
 - `GET /repositories/:id/access`
 - `POST /repositories/:id/access` (if sharing is implemented)
 
 Analysis:
 
-- `POST /repositories/:id/analyze`
-- `GET /analysis/:id`
-- `GET /analysis/:id/progress` (SSE)
-- `GET /analysis/:id/files`
+- `GET /analysis` (Phase 2: the user's latest 50 runs)
+- `POST /repositories/:id/analyze` (deferred; submit the name again)
+- `GET /analysis/:id` (Phase 2)
+- `POST /analysis/:id/cancel` (Phase 2)
+- `GET /analysis/:id/progress` (SSE, deferred; the page polls every 2 s)
+- `GET /analysis/:id/files` (Phase 2; pages of 100)
 - `GET /analysis/:id/symbols`
 - `GET /analysis/:id/architecture`
 - `GET /analysis/:id/dependencies`
@@ -2396,8 +2406,10 @@ Update after each completed slice.
             its attempts (`classes/worker.js:587-591`, `:620-623`). Decide
             an explicit `maxStalledCount` or cooperative cancellation (an
             `AbortSignal` passed to the processor) BEFORE the first real
-            analysis handler.
-        -   Tracked item: the abandonment line says "it will be retried
+            analysis handler. CLOSED 2026-12-22 (ADR 0004):
+            `maxStalledCount` is 2, the database allows three starts, and
+            a running analysis stops through an `AbortSignal`.
+        -   CLOSED 2026-12-22 (Phase 2, PR 2). Tracked item: the abandonment line says "it will be retried
             after the worker restarts", although in stop 3 the job
             completed during the resource close. Reword it together with
             the previous item, because steps 17-22 and both simulations
@@ -2414,7 +2426,8 @@ Update after each completed slice.
             does), so the probe under-reports attempts after a stall.
         -   Tracked item: `.github/workflows/ci.yml` has no job-level
             `timeout-minutes` (GitHub's default is 360 minutes); to be added
-            in a separate tiny change.
+            in a separate tiny change. CLOSED 2026-12-22 (Phase 2, PR 1:
+            40 minutes).
         -   Tracked item: stop 5 once took N 1898 ms (run 48641112114,
             push c569573) vs 2-3 ms elsewhere; watch rule: if N >= 2500 ms
             or a failed line appears, bring the log, do not widen the
@@ -2447,6 +2460,9 @@ Update after each completed slice.
         live cap test needs a repository whose tree call succeeds but
         whose archive exceeds 50 MB. Phase 2 must treat `TIMEOUT` and a
         truncated tree as expected outcomes with a defined behaviour.
+        CLOSED 2026-12-22 (ADR 0004) for the behaviour: no tree request; an
+        archive over 50 MB fails with `ARCHIVE_TOO_LARGE`. The live proof of
+        the cap is in the Phase 2 list below.
     -   Tracked item (b): the rate-limit counters did not line up across
         calls (separate windows, a repeated reading, used 0 on one
         tarball request); read the headers from each response and never
@@ -2649,7 +2665,7 @@ Update after each completed slice.
         removes the whole token, dots and hyphens included (broadened,
         no pattern removed).
     -   Tracked item (i): a 401 on an API call should drop the cached
-        installation token.
+        installation token. CLOSED 2026-12-22 (Phase 2, PR 2).
     -   Tracked item (ii): revisit the redaction that eats the word after
         "token" in GitHub's own messages (cosmetic).
     -   Merged as PRs #27 (`0c6b3a3`) and #28 (`582b270`); the owner's live
@@ -2769,8 +2785,33 @@ Update after each completed slice.
     -   Left: the refusal text of the allowlist command (`allowlist-cli.ts`)
         still says "until the PostgreSQL least-privilege role is in place".
         The gate's code was out of scope; correct the wording when the gate
-        is next changed.
+        is next changed. CLOSED 2026-12-22 (Phase 2, PR 3).
 -   [ ] 2. Public repository scanner, archive safety, and filtering
+        (ADR 0004). Built 2026-12-22; ticked once the live proofs pass.
+    -   [x] PR 1 `scan-isolation` (#39, main `51a19d6`): the `scanner`
+        container, the archive reader and its limits, read-only source
+        mounts, smoke step 24 and a CI job timeout of 40 minutes. The CI
+        job has 51 steps / 55 entries.
+    -   [x] PR 2 `scan-job` (#40, main `a95f7de`): tables and column-level
+        grants, the analysis job, the GitHub App key only in the worker.
+    -   [x] PR 3 `scan-api-ui` (#41, main `b018e27`): the routes, the page
+        and the allowlist wording.
+    -   [ ] Live proofs, owner-run:
+        -   [ ] `expressjs/express` completes and lists its files;
+        -   [ ] the same again: "commit already analyzed";
+        -   [ ] `torvalds/linux` fails with the 50 MB message (closes the
+            live proof of the archive cap);
+        -   [ ] a repository that does not exist: "not found, or it is not
+            public";
+        -   [ ] cancel a running analysis;
+        -   [ ] restart the worker during an analysis: it still completes;
+        -   [ ] delete a repository: its analyses are gone.
+    -   HARD GATE for lifting the owner-only gate: a compromised scan child
+        could affect later scans until the container restarts (ADR 0004).
+    -   Parked: removal of the worker probe (Phase 11), pruning the worker's
+        Redis ACL, shellcheck, splitting the CI job, the
+        `postgres-socket.test.ts` flake (seen again locally under load), the
+        redaction wording, shared rate-limit counters (Phase 11).
 -   [ ] 3. JavaScript/TypeScript AST parsing and symbol extraction
 -   [ ] 4. Relationship extraction
 -   [ ] 5. Knowledge graph storage and queries
