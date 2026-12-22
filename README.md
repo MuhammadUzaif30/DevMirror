@@ -645,7 +645,7 @@ Sign in, type `owner/name` on the home page and press **Analyze**. The page foll
 - Files marked `export-ignore` in the repository's `.gitattributes` are missing from GitHub's archives, so they are missing from the result too.
 - Without a GitHub App (above) the stack runs, and every analysis fails with "GitHub access is not configured on this server."
 
-After pulling this version, run the migrations once in an Ubuntu (WSL) shell: `node scripts/dev-compose.mjs run --rm migrate`.
+After pulling this version, rebuild and run the migrations once, in an Ubuntu (WSL) shell: `node scripts/dev-compose.mjs build`, then `node scripts/dev-compose.mjs run --rm migrate`, then `up --detach --wait`.
 
 ### GitHub App spike: live run
 
