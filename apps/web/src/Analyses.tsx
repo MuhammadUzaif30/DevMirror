@@ -15,7 +15,7 @@ import {
 import { apiFetch } from "./api";
 
 export const POLL_INTERVAL_MS = 2_000;
-const REQUEST_TIMEOUT_MS = 15_000;
+export const REQUEST_TIMEOUT_MS = 15_000;
 
 const isActive = (run: AnalysisRun) =>
   run.status === "PENDING" || run.status === "QUEUED" || run.status === "RUNNING";
@@ -63,8 +63,10 @@ function Files({ run }: { run: AnalysisRun }) {
 
   useEffect(() => {
     const controller = new AbortController();
+    // Ends with the page or, if the answer never comes, with an error message.
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]);
 
-    void apiFetch(`/api/v1/analysis/${run.id}/files?page=${page}`, { signal: controller.signal })
+    void apiFetch(`/api/v1/analysis/${run.id}/files?page=${page}`, { signal })
       .then(async (response) => {
         const files = response.ok
           ? ((await response.json()) as AnalysisFilesResponse).files
@@ -108,7 +110,7 @@ function Files({ run }: { run: AnalysisRun }) {
             {files.map((file) => (
               <tr className="border-t border-slate-800" key={file.path}>
                 <td className="py-1 pr-4 font-mono break-all">
-                  <bdi>{displayPath(file.path)}</bdi>
+                  <bdi className="whitespace-pre-wrap">{displayPath(file.path)}</bdi>
                   {file.generated && <span className="ml-2 text-slate-400">(generated)</span>}
                 </td>
                 <td className="py-1 pr-4">{file.language ?? "-"}</td>

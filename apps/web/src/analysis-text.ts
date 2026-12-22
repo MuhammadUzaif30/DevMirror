@@ -116,10 +116,11 @@ export function warnings(summary: NonNullable<AnalysisRun["summary"]>): string[]
 }
 
 // Controls, invisible characters (zero-width, fillers, variation selectors),
-// bidirectional overrides and line separators: they could make one path look
-// like another. The backslash is included so that a written-out character
-// cannot be imitated.
-const DECEPTIVE = /[\\\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}\p{Default_Ignorable_Code_Point}]/gu;
+// bidirectional overrides, line separators and every blank except the plain
+// space: they could make one path look like another. The backslash is included
+// so that a written-out character cannot be imitated.
+const DECEPTIVE =
+  /(?! )[\\\u2800\p{Zs}\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}\p{Default_Ignorable_Code_Point}]/gu;
 
 /** A repository path for display, with deceptive characters written out. */
 export function displayPath(path: string): string {
