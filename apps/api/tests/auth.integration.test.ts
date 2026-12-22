@@ -166,18 +166,18 @@ describe.skipIf(!shouldRun)("auth tables and sessions on PostgreSQL", () => {
         "INSERT INTO auth_identities (user_id, provider, provider_user_id) VALUES ($1, 'github', '0123')",
         [userId],
       ),
-    ).rejects.toThrow();
+    ).rejects.toMatchObject({ code: "23514" });
     await expect(
       admin.query(
         "INSERT INTO access_allowlist (identifier_type, identifier, added_by) VALUES ('email', 'Upper@Example.test', 'auth-integration-test')",
       ),
-    ).rejects.toThrow();
+    ).rejects.toMatchObject({ code: "23514" });
     await expect(
       pool.query(
         "INSERT INTO sessions (id_hash, user_id, csrf_token, created_at, last_seen_at, expires_at) VALUES ('\\x00', $1, $2, now(), now(), now() + interval '1 hour')",
         [userId, "c".repeat(43)],
       ),
-    ).rejects.toThrow();
+    ).rejects.toMatchObject({ code: "23514" });
   });
 
   it("creates a session for the qualifying owner and stores only hashes", async () => {

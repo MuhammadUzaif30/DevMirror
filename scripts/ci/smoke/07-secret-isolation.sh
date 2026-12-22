@@ -29,7 +29,7 @@ echo "redis_worker_password: present in redis and worker; absent from frontend, 
 # The worker service itself (not only the test runs, which get it from
 # vitest.config.ts) keeps msgpackr's native addon off.
 "${compose[@]}" exec -T worker node --input-type=module -e 'const m = await import("msgpackr"); if (process.env.MSGPACKR_NATIVE_ACCELERATION_DISABLED !== "true" || m.isNativeAccelerationEnabled) { console.error("msgpackr native acceleration is not disabled on the worker service."); process.exit(1); }'
-# The worker gets only its Redis password and the PostgreSQL password.
+# The worker gets only its own Redis and PostgreSQL passwords.
 "${compose[@]}" exec -T worker sh -c 'test -e /run/secrets/postgres_worker_password && test -e /run/secrets/redis_worker_password && for s in redis_password redis_api_password redis_ops_password; do test ! -e "/run/secrets/$s" || exit 1; done'
 
 # The exact content of /run/secrets everywhere: each PostgreSQL role password
@@ -38,7 +38,7 @@ echo "redis_worker_password: present in redis and worker; absent from frontend, 
 expect_secrets() {
   local service="$1" expected="$2" actual
   shift 2
-  actual="$("$@" sh -c 'if [ -d /run/secrets ]; then ls -A /run/secrets; fi; echo end' | sort | tr '\n' ' ')"
+  actual="$("$@" sh -c 'if [ -d /run/secrets ]; then ls -A /run/secrets || exit 1; fi; echo end' | sort | tr '\n' ' ')"
   if [ "$actual" != "$(printf '%s\n' $expected end | sort | tr '\n' ' ')" ]; then
     echo "::error::Secret isolation: ${service}: expected exactly '${expected:-none}' in /run/secrets; got '${actual:-no answer}' (\"end\" marks a complete answer)." >&2
     return 1
