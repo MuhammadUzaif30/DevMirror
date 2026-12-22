@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { DatabaseRoleKey } from "../src/db/roles.js";
 import {
   adminClientConfig,
+  EXPECTED_COLUMN_PRIVILEGES,
   EXPECTED_PRIVILEGES,
   expectedPrivileges,
   readPrivileges,
@@ -81,6 +82,9 @@ describe.skipIf(!shouldRun)("PostgreSQL least-privilege roles", { timeout: 30_00
       "GRANT SELECT ON sessions TO devmirror_worker",
       "GRANT SELECT ON users TO PUBLIC",
       "GRANT SELECT (email) ON users TO devmirror_worker",
+      "GRANT UPDATE (status) ON analysis_runs TO devmirror_api",
+      "GRANT INSERT (commit_sha) ON analysis_runs TO devmirror_api",
+      "REVOKE UPDATE (cancel_requested_at) ON analysis_runs FROM devmirror_api",
       "GRANT USAGE ON SEQUENCE pgmigrations_id_seq TO devmirror_api",
       "CREATE TABLE unlisted (id integer)",
       "CREATE SCHEMA unlisted",
@@ -153,16 +157,61 @@ describe.skipIf(!shouldRun)("PostgreSQL least-privilege roles", { timeout: 30_00
         "oauth_transactions DELETE",
         `DELETE FROM oauth_transactions WHERE id_hash = ${hash} RETURNING state_hash`,
       );
+      await run(
+        "analysis_runs.user_id devmirror_api INSERT",
+        `INSERT INTO analysis_runs (user_id, requested_name) VALUES (${id}, 'fake/repository')`,
+      );
+      used.push("analysis_runs.requested_name devmirror_api INSERT");
+      await run(
+        "analysis_runs.cancel_requested_at devmirror_api UPDATE",
+        `UPDATE analysis_runs SET cancel_requested_at = now() WHERE user_id = ${id}`,
+      );
+      await run("analysis_runs SELECT", `SELECT * FROM analysis_runs WHERE user_id = ${id}`);
+      await run(
+        "usage_records INSERT",
+        `INSERT INTO usage_records (user_id, operation_type, units_consumed) VALUES (${id}, 'analysis', 1)`,
+      );
+      await run("usage_records SELECT", `SELECT * FROM usage_records WHERE user_id = ${id}`);
+      await run("analysis_files SELECT", `SELECT * FROM analysis_files WHERE path = 'none'`, 0);
+      await run("repositories SELECT", `SELECT * FROM repositories WHERE id = ${id}`, 0);
+      await run("repositories DELETE", `DELETE FROM repositories WHERE id = ${id}`, 0);
       await api.query("SELECT * FROM access_allowlist");
       used.push("access_allowlist SELECT");
     } finally {
       await api.query("ROLLBACK");
     }
 
-    expect(used.sort()).toEqual(granted("devmirror_api"));
+    expect(used.sort()).toEqual(
+      [...granted("devmirror_api"), ...EXPECTED_COLUMN_PRIVILEGES].sort(),
+    );
   });
 
-  it("worker: every granted right works on a real row", async () => {
+  it("api: every column of analysis_runs it was not given is refused (42501)", async () => {
+    const columns = await clients.admin.query<{ name: string }>(
+      `SELECT attname::text AS name FROM pg_attribute
+       WHERE attrelid = 'analysis_runs'::regclass AND attnum > 0 AND NOT attisdropped`,
+    );
+    const names = columns.rows.map((row) => row.name);
+    const allowed: string[] = [];
+
+    for (const name of names) {
+      for (const [privilege, sql] of [
+        ["INSERT", `INSERT INTO analysis_runs (${name}) VALUES (DEFAULT)`],
+        ["UPDATE", `UPDATE analysis_runs SET ${name} = DEFAULT WHERE false`],
+      ] as const) {
+        if ((await outcome(clients.api, sql)) !== DENIED) {
+          allowed.push(`analysis_runs.${name} devmirror_api ${privilege}`);
+        }
+      }
+    }
+
+    expect(names.length).toBeGreaterThan(20);
+    expect(allowed.sort()).toEqual(EXPECTED_COLUMN_PRIVILEGES);
+  });
+
+  // The worker's rights on the analysis tables are used on real rows by
+  // analysis-store.integration.test.ts, through the worker's own code.
+  it("worker: every granted right works", async () => {
     const { worker } = clients;
 
     await worker.query("BEGIN");
@@ -174,11 +223,34 @@ describe.skipIf(!shouldRun)("PostgreSQL least-privilege roles", { timeout: 30_00
         "SELECT * FROM worker_probe_results WHERE probe_id = 'matrix-test'",
       );
       expect([inserted.rowCount, selected.rowCount]).toEqual([1, 1]);
+
+      for (const cell of granted("devmirror_worker")) {
+        const [table = "", privilege = ""] = cell.split(" ");
+        await worker.query("SAVEPOINT cell");
+        const result = await worker
+          .query(STATEMENTS[privilege]!(table, FIRST_COLUMN[table] ?? "id"))
+          .then(
+            () => "allowed",
+            (error: { code?: string }) => error.code,
+          );
+        await worker.query("ROLLBACK TO SAVEPOINT cell");
+        // Default values may violate NOT NULL, which is checked after the right.
+        expect(["allowed", "23502"], cell).toContain(result);
+      }
     } finally {
       await worker.query("ROLLBACK");
     }
 
     expect(granted("devmirror_worker")).toEqual([
+      "analysis_files INSERT",
+      "analysis_files SELECT",
+      "analysis_runs DELETE",
+      "analysis_runs SELECT",
+      "analysis_runs UPDATE",
+      "repositories INSERT",
+      "repositories SELECT",
+      "repositories UPDATE",
+      "usage_records INSERT",
       "worker_probe_results INSERT",
       "worker_probe_results SELECT",
     ]);
@@ -202,7 +274,16 @@ describe.skipIf(!shouldRun)("PostgreSQL least-privilege roles", { timeout: 30_00
           if (EXPECTED_PRIVILEGES[table]?.[role].includes(privilege)) {
             continue;
           }
-          const result = await outcome(clients[key], statement(table, FIRST_COLUMN[table] ?? "id"));
+          // With a right on some columns, "DEFAULT VALUES" needs no other
+          // one: name a column that was not given.
+          const partial = EXPECTED_COLUMN_PRIVILEGES.some(
+            (line) => line.startsWith(`${table}.`) && line.endsWith(` ${role} ${privilege}`),
+          );
+          const sql =
+            partial && privilege === "INSERT"
+              ? `INSERT INTO ${table} (id) VALUES (DEFAULT)`
+              : statement(table, FIRST_COLUMN[table] ?? "id");
+          const result = await outcome(clients[key], sql);
           refused += 1;
           if (result !== DENIED) {
             wrong.push(`${privilege} on ${table}: ${result}`);

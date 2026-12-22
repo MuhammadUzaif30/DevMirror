@@ -172,3 +172,169 @@ describe("createGitHubAppClient.getRepository", () => {
     expect(texts.join("\n")).toContain("[REDACTED]");
   });
 });
+
+describe("a token GitHub no longer accepts", () => {
+  const SHA = "a".repeat(40);
+
+  /** Mints "token-1", "fake-installation-token-2", ...; `accepts` decides which one works. */
+  function rejecting(accepts: (token: string) => boolean, answer: () => Response) {
+    let mints = 0;
+    return recordingFetch((call) => {
+      if (call.url.endsWith("/access_tokens")) {
+        mints += 1;
+        return mintAnswer(`fake-installation-token-${mints}`);
+      }
+      const token = String((call.headers as Record<string, string>).Authorization).split(" ")[1];
+      return accepts(token as string)
+        ? answer()
+        : jsonResponse(401, { message: "Bad credentials" });
+    });
+  }
+
+  it("is dropped, and the request repeated once with a new one", async () => {
+    const { fetch, calls } = rejecting(
+      (token) => token === "fake-installation-token-2",
+      () => jsonResponse(200, repositoryAnswer),
+    );
+    const github = client(fetch);
+    expect((await github.getRepository("octo", "hello")).repository.id).toBe(1296269);
+    // The new token stays in use.
+    await github.getRepository("octo", "hello");
+    expect(calls.filter((call) => call.url.endsWith("/access_tokens"))).toHaveLength(2);
+    expect(calls).toHaveLength(5);
+  });
+
+  it("fails after the second refusal; there is no further attempt", async () => {
+    const { fetch, calls } = rejecting(
+      () => false,
+      () => jsonResponse(200, repositoryAnswer),
+    );
+    const error = await rejectionOf(client(fetch).getRepository("octo", "hello"));
+    expect(error).toMatchObject({ code: "HTTP_ERROR", status: 401 });
+    expect(calls).toHaveLength(4);
+  });
+
+  it("streams an archive after the refusal, exactly once", async () => {
+    const { fetch } = rejecting(
+      (token) => token === "fake-installation-token-2",
+      () => new Response("archive"),
+    );
+    let consumed = 0;
+    const text = await client(fetch).streamArchive(
+      "octo",
+      "hello",
+      SHA,
+      { maxBytes: 100, signal: new AbortController().signal },
+      async (body) => {
+        consumed += 1;
+        const parts: Uint8Array[] = [];
+        for await (const chunk of body) parts.push(chunk);
+        return Buffer.concat(parts).toString();
+      },
+    );
+    expect([text, consumed]).toEqual(["archive", 1]);
+  });
+
+  it("marks a failed login, so that it is never taken for a missing repository", async () => {
+    const { fetch } = recordingFetch(() => jsonResponse(404, { message: "Not Found" }));
+    const error = await rejectionOf(client(fetch).getRepository("octo", "hello"));
+    expect(error).toMatchObject({ status: 404, duringMint: true });
+  });
+});
+
+describe("streamArchive", () => {
+  const SHA = "a".repeat(40);
+  const open = (
+    body: ReadableStream<Uint8Array>,
+    options: { maxBytes?: number; signal?: AbortSignal },
+  ) => {
+    const { fetch } = withToken("fake-installation-token", () => new Response(body));
+    return (consume: (chunks: AsyncIterable<Uint8Array>) => Promise<unknown>) =>
+      client(fetch).streamArchive(
+        "octo",
+        "hello",
+        SHA,
+        { maxBytes: 1_000, signal: new AbortController().signal, ...options },
+        consume,
+      );
+  };
+  /** 100 bytes per read, far more than any cap here; counts the reads. */
+  function endless() {
+    const state = { reads: 0, cancelled: false };
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          state.reads += 1;
+          controller.enqueue(new Uint8Array(100));
+          if (state.reads === 1_000) controller.close();
+        },
+        cancel() {
+          state.cancelled = true;
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    return { state, body };
+  }
+  const drain = async (chunks: AsyncIterable<Uint8Array>) => {
+    for await (const chunk of chunks) void chunk;
+  };
+
+  it("stops an endless download at the cap", async () => {
+    const { body, state } = endless();
+    const error = await rejectionOf(open(body, { maxBytes: 1_000 })(drain));
+    expect(error).toMatchObject({ code: "RESPONSE_TOO_LARGE" });
+    expect(state).toEqual({ reads: 11, cancelled: true });
+  });
+
+  it("reads only as fast as the consumer", async () => {
+    const { body, state } = endless();
+    await open(
+      body,
+      {},
+    )(async (chunks) => {
+      const iterator = chunks[Symbol.asyncIterator]();
+      await iterator.next();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(state.reads).toBe(1);
+      await iterator.return?.();
+    });
+    expect(state.cancelled).toBe(true);
+  });
+
+  it("ends a stalled download at once, with the reason of the abort", async () => {
+    // Like the real fetch: the body fails when the request's signal aborts.
+    const fetch: FetchLike = async (url, init) =>
+      url.endsWith("/access_tokens")
+        ? mintAnswer("fake-installation-token")
+        : new Response(
+            new ReadableStream({
+              start(controller) {
+                init.signal?.addEventListener("abort", () =>
+                  controller.error(new Error("fetch aborted")),
+                );
+              },
+            }),
+          );
+    const controller = new AbortController();
+    const reason = new Error("cancelled by the test");
+    const running = client(fetch).streamArchive(
+      "octo",
+      "hello",
+      SHA,
+      { maxBytes: 1_000, signal: controller.signal },
+      drain,
+    );
+    setTimeout(() => controller.abort(reason), 20);
+    expect(await rejectionOf(running)).toBe(reason);
+  });
+
+  it("does not start with a signal that is already aborted", async () => {
+    const { body, state } = endless();
+    const reason = new Error("already over");
+    expect(await rejectionOf(open(body, { signal: AbortSignal.abort(reason) })(drain))).toBe(
+      reason,
+    );
+    expect(state.reads).toBe(0);
+  });
+});

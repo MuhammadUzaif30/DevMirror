@@ -72,7 +72,7 @@ worker_healthy_again_limit_ms=60000
 worker_monotonic_resolution_ms=10
 worker_sigterm_line="DevMirror worker received SIGTERM; shutting down."
 worker_complete_pattern='DevMirror worker shutdown complete in (0|[1-9][0-9]{0,8}) ms'
-worker_abandon_line="DevMirror worker: the active job did not finish within 5000 ms; it will be retried after the worker restarts."
+worker_abandon_line="DevMirror worker: the active job did not finish within 5000 ms; the stalled-job check returns it to the queue or fails it."
 # tsx prefixes this text with the local time of day, so it is matched as
 # text inside a line, never as a whole line.
 worker_force_kill_text="Process didn't exit in 5s. Force killing"

@@ -1,6 +1,12 @@
 import type { GitHubAppConfig } from "../config/github.js";
 import { GitHubError } from "./errors.js";
-import { type ArchiveMeasurement, type GitHubHttpOptions, createGitHubHttp } from "./http.js";
+import {
+  type ArchiveMeasurement,
+  type GitHubHttpOptions,
+  type GitHubRequest,
+  type GitHubResponse,
+  createGitHubHttp,
+} from "./http.js";
 import { createInstallationTokenProvider } from "./installation-token.js";
 import type { RateLimitInfo } from "./rate-limit.js";
 import { branchRefSegments, commitShaSegment, repositoryPath } from "./repository-name.js";
@@ -40,19 +46,47 @@ export function createGitHubAppClient(
     ...(options.now ? { now: options.now } : {}),
   });
 
+  /**
+   * Runs one call with an installation token. If GitHub refuses the token
+   * (401), it is dropped and the call is repeated once with a new one; a
+   * second 401 is the caller's error. Never without a token.
+   */
+  async function withToken<T>(call: (authorization: string) => Promise<T>): Promise<T> {
+    const token = await tokens.getToken();
+
+    try {
+      return await call(`Bearer ${token}`);
+    } catch (error) {
+      if (!(error instanceof GitHubError) || error.status !== 401) {
+        throw error;
+      }
+
+      tokens.invalidate(token);
+    }
+
+    return call(`Bearer ${await tokens.getToken()}`);
+  }
+
+  const get = (
+    path: string,
+    options: Pick<GitHubRequest, "query" | "maxResponseBytes" | "signal"> = {},
+  ): Promise<GitHubResponse> =>
+    withToken((authorization) => http.request({ method: "GET", path, authorization, ...options }));
+
   return {
+    /** Mints or reuses the installation token, so a wrong App configuration shows up first. */
+    async authenticate(): Promise<void> {
+      await tokens.getToken();
+    },
+
     /** GET /repos/{owner}/{repo}: the repository's identity and default branch. */
     async getRepository(
       owner: string,
       repository: string,
+      signal?: AbortSignal,
     ): Promise<{ repository: RepositoryMetadata; rateLimit: RateLimitInfo }> {
       const path = repositoryPath(owner, repository);
-      const token = await tokens.getToken();
-      const response = await http.request({
-        method: "GET",
-        path,
-        authorization: `Bearer ${token}`,
-      });
+      const response = await get(path, signal ? { signal } : {});
       const data = response.data as Record<string, unknown> | null;
 
       if (
@@ -90,14 +124,10 @@ export function createGitHubAppClient(
       owner: string,
       repository: string,
       branch: string,
+      signal?: AbortSignal,
     ): Promise<{ sha: string; path: string; rateLimit: RateLimitInfo }> {
       const path = `${repositoryPath(owner, repository)}/git/ref/heads/${branchRefSegments(branch)}`;
-      const token = await tokens.getToken();
-      const response = await http.request({
-        method: "GET",
-        path,
-        authorization: `Bearer ${token}`,
-      });
+      const response = await get(path, signal ? { signal } : {});
       const data = response.data as Record<string, unknown> | null;
       const object = data?.object as Record<string, unknown> | null | undefined;
 
@@ -127,12 +157,8 @@ export function createGitHubAppClient(
       sha: string,
     ): Promise<{ entryCount: number; truncated: boolean; path: string; rateLimit: RateLimitInfo }> {
       const path = `${repositoryPath(owner, repository)}/git/trees/${commitShaSegment(sha)}`;
-      const token = await tokens.getToken();
-      const response = await http.request({
-        method: "GET",
-        path,
+      const response = await get(path, {
         query: { recursive: "1" },
-        authorization: `Bearer ${token}`,
         maxResponseBytes: TREE_MAX_RESPONSE_BYTES,
       });
       const data = response.data as Record<string, unknown> | null;
@@ -164,14 +190,34 @@ export function createGitHubAppClient(
       maxBytes?: number,
     ): Promise<ArchiveMeasurement & { path: string }> {
       const path = `${repositoryPath(owner, repository)}/tarball/${commitShaSegment(sha)}`;
-      const token = await tokens.getToken();
-      const measurement = await http.requestArchive({
-        path,
-        authorization: `Bearer ${token}`,
-        ...(maxBytes === undefined ? {} : { maxBytes }),
-      });
+      const measurement = await withToken((authorization) =>
+        http.requestArchive({
+          path,
+          authorization,
+          ...(maxBytes === undefined ? {} : { maxBytes }),
+        }),
+      );
 
       return { ...measurement, path };
+    },
+
+    /**
+     * Streams GET /repos/{owner}/{repo}/tarball/{sha} into `consume` (see
+     * GitHubHttp.withArchive). Nothing is collected or written here.
+     */
+    async streamArchive<T>(
+      owner: string,
+      repository: string,
+      sha: string,
+      options: { maxBytes: number; signal: AbortSignal },
+      consume: (body: AsyncIterable<Uint8Array>) => Promise<T>,
+    ): Promise<T> {
+      const path = `${repositoryPath(owner, repository)}/tarball/${commitShaSegment(sha)}`;
+
+      // A 401 can only come before the body, so `consume` runs at most once.
+      return withToken((authorization) =>
+        http.withArchive({ path, authorization, ...options }, (_answer, body) => consume(body)),
+      );
     },
   };
 }

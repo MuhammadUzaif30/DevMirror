@@ -5,10 +5,15 @@ import { Redis } from "ioredis";
 import type { Pool } from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { loadRedisConfig, type RedisConfig } from "../src/config/redis.js";
+import type { AnalysisStore } from "../src/analysis/store.js";
+import { ANALYSIS_JOB_NAME, createAnalysisRunner } from "../src/analysis/run.js";
+import { createDispatcher } from "../src/analysis/dispatcher.js";
 import { createDatabasePool } from "../src/db/pool.js";
 import { probeJobId } from "../src/jobs/probe.js";
 import { cleanupProcessor, createAnalysisProcessor } from "../src/jobs/processors.js";
-import { QUEUE_NAMES } from "../src/jobs/queues.js";
+import { GitHubError } from "../src/github/errors.js";
+import { DEFAULT_JOB_OPTIONS, QUEUE_NAMES } from "../src/jobs/queues.js";
+import { SCAN_LIMITS } from "../src/scanner/limits.js";
 import {
   toProducerConnectionOptions,
   toWorkerConnectionOptions,
@@ -288,7 +293,7 @@ describe.skipIf(!shouldRun)(
       await cleanup.add("cleanup", {}, { attempts: 3 });
 
       for (const [failed, queue, message] of [
-        [analysisFailed, analysis, "Analysis jobs are not implemented yet."],
+        [analysisFailed, analysis, "Unknown job on the analysis queue."],
         [cleanupFailed, cleanup, "Cleanup jobs are not implemented yet (stub)."],
       ] as const) {
         const [job, error] = await failed;
@@ -451,6 +456,139 @@ describe.skipIf(!shouldRun)(
 
       expect(events).toEqual(["completed", "closed"]);
       expect(await probeRow(id)).toEqual({ attempts_made: 1 });
+    });
+
+    describe("repository analyses", () => {
+      const RUN_ID = "00000000-0000-4000-8000-0000000000aa";
+
+      /** The real runner with a store and a GitHub client in memory. */
+      function newRunner(behave: (start: number, signal: AbortSignal) => Promise<void>) {
+        const calls: string[] = [];
+        let starts = 0;
+        const run = () => ({
+          runId: RUN_ID,
+          claim: starts,
+          starts,
+          userId: "u",
+          requestedName: "a/b",
+        });
+        const store = {
+          claim: async () => ((starts += 1), calls.push("claim"), run()),
+          check: async () => "ok",
+          setStage: async () => true,
+          confirmRepository: async () => "r",
+          reuse: async () => (calls.push("completed"), true),
+          fail: async (_run: unknown, code: string) => (calls.push(code), true),
+          waitForRateLimit: async () => (calls.push("rate limited"), true),
+          retryLater: async () => (calls.push("retry"), true),
+          requeueForShutdown: async () => (calls.push("requeued"), true),
+        } as unknown as AnalysisStore;
+        const runner = createAnalysisRunner({
+          store,
+          gitHub: {
+            authenticate: async () => undefined,
+            getRepository: async (_owner: string, _name: string, signal?: AbortSignal) => {
+              await behave(starts, signal as AbortSignal);
+              return {
+                repository: {
+                  id: 1,
+                  fullName: "a/b",
+                  private: false,
+                  visibility: "public",
+                  defaultBranch: "main",
+                },
+              };
+            },
+            getBranchHead: async () => ({ sha: "a".repeat(40) }),
+          } as never,
+          scan: () => Promise.reject(new Error("not expected")),
+          limits: SCAN_LIMITS,
+          log: { info: () => undefined, error: () => undefined },
+        });
+        return { runner, calls };
+      }
+
+      const add = (queue: Queue) =>
+        queue.add(ANALYSIS_JOB_NAME, { runId: RUN_ID }, { ...DEFAULT_JOB_OPTIONS, jobId: RUN_ID });
+
+      it("(h) shutdown returns a running analysis to the queue at once; the next worker finishes it", async () => {
+        const queue = newQueue();
+        const started = gate();
+        const { runner, calls } = newRunner(async (start, signal) => {
+          if (start === 1) {
+            started.open();
+            await new Promise((_resolve, reject) =>
+              signal.addEventListener("abort", () => reject(signal.reason as Error)),
+            );
+          }
+        });
+        const stopping = newWorker(createAnalysisProcessor(pool, runner));
+        await add(queue);
+        await started.opened;
+
+        const before = performance.now();
+        const closing = stopping.close();
+        runner.stop();
+        await closing;
+        // Inside the worker's 5 s close window, with room to spare.
+        expect(performance.now() - before).toBeLessThan(2_000);
+        expect(calls).toEqual(["claim", "requeued"]);
+        expect(await queue.getJobState(RUN_ID)).toBe("waiting");
+
+        const next = newRunner(async () => undefined);
+        const worker = newWorker(createAnalysisProcessor(pool, next.runner));
+        const [job] = await waitForEvent<[Job]>(worker, "completed");
+        expect(job.id).toBe(RUN_ID);
+        expect(next.calls).toEqual(["claim", "completed"]);
+      });
+
+      it("(i) a rate-limit wait is a delayed job, not a failed attempt", async () => {
+        const queue = newQueue();
+        const { runner, calls } = newRunner((start) =>
+          start === 1
+            ? Promise.reject(new GitHubError("RATE_LIMITED", "x", { retryAfterMs: 60_000 }))
+            : Promise.resolve(),
+        );
+        const worker = newWorker(createAnalysisProcessor(pool, runner));
+        const failed: string[] = [];
+        worker.on("failed", (_job, error) => failed.push(error.name));
+        await add(queue);
+        await waitUntil(
+          "the delayed state",
+          async () => (await queue.getJobState(RUN_ID)) === "delayed",
+        );
+        const job = (await queue.getJob(RUN_ID)) as Job;
+        expect(job.delay).toBeGreaterThan(50_000);
+        expect(calls).toEqual(["claim", "rate limited"]);
+
+        const completed = waitForEvent<[Job]>(worker, "completed");
+        await job.promote();
+        await completed;
+        expect(calls).toEqual(["claim", "rate limited", "claim", "completed"]);
+        expect(failed).toEqual([]);
+      });
+
+      it("(j) the dispatcher adds a run once, however often it finds it", async () => {
+        const queue = newQueue();
+        const interrupted: string[] = [];
+        const dispatcher = createDispatcher({
+          store: {
+            pending: async () => [RUN_ID],
+            markQueued: async () => true,
+            cancelWaiting: async () => [],
+            quiet: async () => [RUN_ID, "00000000-0000-4000-8000-0000000000bb"],
+            interrupt: async (runId) => (interrupted.push(runId), true),
+            deleteOldRuns: async () => 0,
+          },
+          queue,
+          log: { info: () => undefined, error: () => undefined },
+        });
+        await dispatcher.runOnce();
+        await dispatcher.runOnce();
+        expect(await queue.getJobCounts("wait")).toEqual({ wait: 1 });
+        // The job that is in the queue is left alone; the one that is gone is not.
+        expect(interrupted).toEqual(["00000000-0000-4000-8000-0000000000bb"]);
+      });
     });
 
     it("(g) completed-job retention trims old jobs (removeOnComplete count 1)", async () => {

@@ -10,6 +10,16 @@ export const POSTGRES_DNS_TIMEOUT_MS = 3_000;
 export const POSTGRES_READINESS_QUERY_TIMEOUT_MS = 2_000;
 export const HTTP_READINESS_TIMEOUT_MS = 2_500;
 
+// The worker's PostgreSQL statements. A statement that hangs (a lock, a dead
+// connection) would otherwise keep its job "active" for ever, and with one job
+// at a time every analysis would wait behind it. The server ends the statement
+// first; the client's own limit covers a connection that no longer answers.
+export const WORKER_QUERY_LIMITS = {
+  lock_timeout: 10_000,
+  statement_timeout: 15_000,
+  query_timeout: 20_000,
+};
+
 // Shutdown budget. The total must stay below the Compose stop_grace_period
 // for the api service (10s), after which Docker sends SIGKILL.
 export const SHUTDOWN_GRACE_PERIOD_MS = 5_000;

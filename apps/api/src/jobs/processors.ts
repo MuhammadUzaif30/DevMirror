@@ -1,23 +1,36 @@
 import { UnrecoverableError } from "bullmq";
+import { ANALYSIS_JOB_NAME, type AnalysisJob } from "../analysis/run.js";
 import { PROBE_JOB_NAME, runProbeJob, type ProbeDatabase, type ProbeJob } from "./probe.js";
 
 export interface NamedJob extends ProbeJob {
   name: string;
 }
 
+export interface AnalysisProcessorRunner {
+  process(job: AnalysisJob, token?: string): Promise<void>;
+}
+
 /**
- * Processor for the analysis queue. Only the temporary probe job exists so
- * far; any other job name fails at once without retries, because no attempt
- * could succeed.
+ * Processor for the analysis queue: repository analyses and the temporary
+ * probe job. Any other job name fails at once without retries, because no
+ * attempt could succeed.
  */
-export function createAnalysisProcessor(database: ProbeDatabase) {
-  return async (job: NamedJob): Promise<void> => {
+export function createAnalysisProcessor(
+  database: ProbeDatabase,
+  analyses?: AnalysisProcessorRunner,
+) {
+  return async (job: NamedJob & AnalysisJob, token?: string): Promise<void> => {
+    if (job.name === ANALYSIS_JOB_NAME && analyses) {
+      await analyses.process(job, token);
+      return;
+    }
+
     if (job.name === PROBE_JOB_NAME) {
       await runProbeJob(job, database);
       return;
     }
 
-    throw new UnrecoverableError("Analysis jobs are not implemented yet.");
+    throw new UnrecoverableError("Unknown job on the analysis queue.");
   };
 }
 

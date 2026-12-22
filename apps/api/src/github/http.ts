@@ -57,6 +57,8 @@ export interface GitHubRequest {
   /** Query parameters: names of lowercase letters and "_", short plain values. */
   query?: Readonly<Record<string, string>>;
   maxResponseBytes?: number;
+  /** Aborts the request; the promise then rejects with the signal's reason. */
+  signal?: AbortSignal;
 }
 
 export interface ArchiveRequest {
@@ -65,6 +67,17 @@ export interface ArchiveRequest {
   authorization: string;
   /** Defaults to ARCHIVE_MAX_BYTES. */
   maxBytes?: number;
+  /** Aborts the download; the promise then rejects with the signal's reason. */
+  signal?: AbortSignal;
+}
+
+/** What is known about an archive answer before its body is read. */
+interface ArchiveAnswer {
+  apiStatus: number;
+  apiRateLimit: RateLimitInfo;
+  redirect: ArchiveMeasurement["redirect"];
+  status: number;
+  contentType: string | undefined;
 }
 
 /**
@@ -199,7 +212,23 @@ export function createGitHubHttp(options: GitHubHttpOptions = {}) {
   const sleep = options.sleep ?? defaultSleep;
   const log = options.log ?? console;
 
-  async function request(input: GitHubRequest): Promise<GitHubResponse> {
+  /** Runs a request; after an abort, whatever failed is the abort's reason. */
+  async function abortable<T>(signal: AbortSignal | undefined, run: () => Promise<T>): Promise<T> {
+    signal?.throwIfAborted();
+
+    try {
+      return await run();
+    } catch (error) {
+      signal?.throwIfAborted();
+      throw error;
+    }
+  }
+
+  function request(input: GitHubRequest): Promise<GitHubResponse> {
+    return abortable(input.signal, () => sendRequest(input));
+  }
+
+  async function sendRequest(input: GitHubRequest): Promise<GitHubResponse> {
     const credential = input.authorization.replace(/^(Bearer|token)\s+/i, "");
     const secrets = [credential, input.authorization];
     const fail: Fail = (code, message, details) =>
@@ -224,6 +253,8 @@ export function createGitHubHttp(options: GitHubHttpOptions = {}) {
 
     for (let attempt = 1; ; attempt += 1) {
       const controller = new AbortController();
+      const onAbort = () => controller.abort();
+      input.signal?.addEventListener("abort", onAbort, { once: true });
       let timedOut: "headers" | "total" | undefined;
       const totalTimer = setTimeout(() => {
         timedOut ??= "total";
@@ -335,19 +366,53 @@ export function createGitHubHttp(options: GitHubHttpOptions = {}) {
       } finally {
         clearTimeout(totalTimer);
         clearTimeout(headersTimer);
+        input.signal?.removeEventListener("abort", onAbort);
       }
     }
   }
 
   /**
-   * The archive spike: GET the archive from the API with redirect handling
-   * done here, by hand. A redirect is followed once, only to an HTTPS URL on
-   * an ARCHIVE_REDIRECT_HOSTS host (default port, no credentials), and
-   * without the Authorization header. The body is counted and discarded
-   * (never kept, written or extracted) and the download is aborted as soon as
-   * it exceeds maxBytes. No rate-limit retry: the spike reports what it got.
+   * Measures an archive (github:resolve --archive): the body is counted and
+   * discarded, never kept, written or extracted.
    */
   async function requestArchive(input: ArchiveRequest): Promise<ArchiveMeasurement> {
+    const startedMs = now();
+
+    return withArchive(input, async (answer, body) => {
+      let bytes = 0;
+
+      for await (const chunk of body) {
+        bytes += chunk.byteLength;
+      }
+
+      return {
+        ...answer,
+        bytes,
+        maxBytes: input.maxBytes ?? ARCHIVE_MAX_BYTES,
+        elapsedMs: now() - startedMs,
+      };
+    });
+  }
+
+  /**
+   * Streams an archive into `consume`, which reads it at its own pace; the
+   * body is never collected here. Redirects are handled by hand: one is
+   * followed, only to an HTTPS URL on an ARCHIVE_REDIRECT_HOSTS host (default
+   * port, no credentials), and without the Authorization header. The download
+   * is aborted as soon as it exceeds maxBytes, after its total timeout, or
+   * when `consume` settles. No rate-limit retry: the caller decides.
+   */
+  function withArchive<T>(
+    input: ArchiveRequest,
+    consume: (answer: ArchiveAnswer, body: AsyncIterable<Uint8Array>) => Promise<T>,
+  ): Promise<T> {
+    return abortable(input.signal, () => sendArchiveRequest(input, consume));
+  }
+
+  async function sendArchiveRequest<T>(
+    input: ArchiveRequest,
+    consume: (answer: ArchiveAnswer, body: AsyncIterable<Uint8Array>) => Promise<T>,
+  ): Promise<T> {
     const credential = input.authorization.replace(/^(Bearer|token)\s+/i, "");
     // The redirect URL is added once known: its path and query are signed.
     const secrets = [credential, input.authorization];
@@ -356,8 +421,9 @@ export function createGitHubHttp(options: GitHubHttpOptions = {}) {
     const label = `GET ${input.path}`;
     const url = apiUrl(input.path, undefined, fail);
     const maxBytes = input.maxBytes ?? ARCHIVE_MAX_BYTES;
-    const startedMs = now();
     const controller = new AbortController();
+    const onAbort = () => controller.abort();
+    input.signal?.addEventListener("abort", onAbort, { once: true });
     let timedOut: "headers" | "total" | undefined;
     let waitingFor = "GitHub";
     const timeoutError = () =>
@@ -508,11 +574,7 @@ export function createGitHubHttp(options: GitHubHttpOptions = {}) {
       }
 
       const contentType = final.headers.get("content-type")?.trim();
-      const bytes = await countCapped(final, maxBytes, fail, () =>
-        timedOut ? timeoutError() : undefined,
-      );
-
-      return {
+      const answer: ArchiveAnswer = {
         apiStatus,
         apiRateLimit,
         redirect,
@@ -523,16 +585,28 @@ export function createGitHubHttp(options: GitHubHttpOptions = {}) {
             : PRINTABLE_CONTENT_TYPE.test(contentType)
               ? contentType
               : "(unprintable)",
-        bytes,
-        maxBytes,
-        elapsedMs: now() - startedMs,
       };
+      const body = streamCapped(final, maxBytes, fail, () =>
+        timedOut ? timeoutError() : undefined,
+      );
+
+      return await consume(
+        answer,
+        (async function* () {
+          yield* body;
+          // The timeout is for the download, not for what the consumer does next.
+          clearTimeout(totalTimer);
+        })(),
+      );
     } finally {
       clearTimeout(totalTimer);
+      input.signal?.removeEventListener("abort", onAbort);
+      // Ends a download the consumer did not read to its end.
+      controller.abort();
     }
   }
 
-  return { request, requestArchive };
+  return { request, requestArchive, withArchive };
 }
 
 export type GitHubHttp = ReturnType<typeof createGitHubHttp>;
@@ -594,15 +668,15 @@ async function readCapped(
 }
 
 /**
- * Counts the body's bytes and discards them; aborts as soon as the count
- * exceeds maxBytes (a larger Content-Length is refused before reading).
+ * The body's chunks as they arrive; fails as soon as they exceed maxBytes (a
+ * larger Content-Length is refused before reading).
  */
-async function countCapped(
+async function* streamCapped(
   response: Response,
   maxBytes: number,
   fail: Fail,
   timeoutError: () => GitHubError | undefined,
-): Promise<number> {
+): AsyncGenerator<Uint8Array> {
   const tooLarge = () =>
     fail("RESPONSE_TOO_LARGE", `The archive exceeded ${maxBytes} bytes; the download was aborted.`);
   const declared = response.headers.get("content-length");
@@ -613,7 +687,7 @@ async function countCapped(
   }
 
   if (!response.body) {
-    return 0;
+    return;
   }
 
   const reader = response.body.getReader();
@@ -621,24 +695,27 @@ async function countCapped(
 
   try {
     for (;;) {
-      const { done, value } = await reader.read();
+      let next: Awaited<ReturnType<typeof reader.read>>;
 
-      if (done) {
-        return total;
+      try {
+        next = await reader.read();
+      } catch {
+        throw timeoutError() ?? fail("NETWORK_ERROR", "Reading the archive failed.");
       }
 
-      total += value.byteLength;
+      if (next.done) {
+        return;
+      }
+
+      total += next.value.byteLength;
 
       if (total > maxBytes) {
-        await reader.cancel().catch(() => undefined);
         throw tooLarge();
       }
-    }
-  } catch (error) {
-    if (error instanceof GitHubError) {
-      throw error;
-    }
 
-    throw timeoutError() ?? fail("NETWORK_ERROR", "Reading the archive failed.");
+      yield next.value;
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
   }
 }

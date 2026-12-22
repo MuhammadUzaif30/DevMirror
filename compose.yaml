@@ -315,6 +315,14 @@ services:
       REDIS_URL: redis://redis:6379/0
       REDIS_USERNAME: worker
       REDIS_PASSWORD_FILE: /run/secrets/redis_worker_password
+      # Optional, and only to lower a limit (apps/api/src/scanner/limits.ts).
+      DEVMIRROR_SCAN_MAX_ARCHIVE_BYTES: "${DEVMIRROR_SCAN_MAX_ARCHIVE_BYTES:-}"
+      DEVMIRROR_SCAN_MAX_EXTRACTED_BYTES: "${DEVMIRROR_SCAN_MAX_EXTRACTED_BYTES:-}"
+      DEVMIRROR_SCAN_MAX_ENTRIES: "${DEVMIRROR_SCAN_MAX_ENTRIES:-}"
+      DEVMIRROR_SCAN_MAX_FILES: "${DEVMIRROR_SCAN_MAX_FILES:-}"
+      DEVMIRROR_SCAN_MAX_FILE_BYTES: "${DEVMIRROR_SCAN_MAX_FILE_BYTES:-}"
+      DEVMIRROR_SCAN_MAX_PATH_BYTES: "${DEVMIRROR_SCAN_MAX_PATH_BYTES:-}"
+      DEVMIRROR_SCAN_MAX_PATH_DEPTH: "${DEVMIRROR_SCAN_MAX_PATH_DEPTH:-}"
       # msgpackr (a BullMQ dependency) uses only its JavaScript code, never the
       # optional native addon.
       MSGPACKR_NATIVE_ACCELERATION_DISABLED: "true"

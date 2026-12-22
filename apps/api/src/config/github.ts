@@ -6,7 +6,7 @@ import { readExternalRsaPrivateKey, repositoryRoot } from "./secret-file.js";
  * - GITHUB_APP_ID and GITHUB_APP_INSTALLATION_ID: plain numeric settings
  *   (identifiers, not secrets);
  * - GITHUB_APP_PRIVATE_KEY_FILE: an external secret file (in Compose,
- *   /run/secrets/github_app_private_key, mounted into the api service only by
+ *   /run/secrets/github_app_private_key, mounted into the worker service only by
  *   compose.github.yaml).
  */
 export const GITHUB_APP_SETTINGS = [
@@ -73,9 +73,9 @@ export function loadGitHubAppConfig(
   };
 }
 
-/** The API's one startup line about GitHub; never contains the key. */
+/** The worker's one startup line about GitHub; never contains the key. */
 export function describeGitHubAppConfig(config: GitHubAppConfig): string {
   return config.configured
-    ? `DevMirror API: GitHub App configured (app ID ${config.appId}, installation ID ${config.installationId}).`
-    : "DevMirror API: GitHub App not configured; GitHub features are disabled.";
+    ? `DevMirror worker: GitHub App configured (app ID ${config.appId}, installation ID ${config.installationId}).`
+    : "DevMirror worker: GitHub App not configured; analyses will fail with GITHUB_NOT_CONFIGURED.";
 }

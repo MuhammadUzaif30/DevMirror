@@ -26,9 +26,17 @@ fi
 
 # The exact privilege matrix, every granted right and every refusal, in the
 # db-roles container (the only one with all four password files).
-expect_gated_tests "database privileges" 85 \
+expect_gated_tests "database privileges" 110 \
   "${compose[@]}" run --rm --no-deps -T -e NO_COLOR=1 -e XDG_DATA_HOME=/tmp/vitest-data -e DEVMIRROR_RUN_DB_PRIVILEGES=1 \
   db-roles node_modules/.bin/vitest run --configLoader runner apps/api/tests/db-privileges.integration.test.ts
+
+# The analysis SQL, as the roles that use it: races, limits, retention. The
+# running worker would claim the tests' runs, so it is stopped meanwhile.
+"${compose[@]}" stop worker
+expect_gated_tests "analysis store" 14 \
+  "${compose[@]}" run --rm --no-deps -T -e NO_COLOR=1 -e XDG_DATA_HOME=/tmp/vitest-data -e DEVMIRROR_RUN_DB_PRIVILEGES=1 \
+  db-roles node_modules/.bin/vitest run --configLoader runner apps/api/tests/analysis-store.integration.test.ts
+"${compose[@]}" up --detach --wait --no-deps worker
 
 # The role setup itself, on a throwaway server.
 bash "$(dirname "${BASH_SOURCE[0]}")/db-roles-scratch.sh" devmirror-ci-db-roles
