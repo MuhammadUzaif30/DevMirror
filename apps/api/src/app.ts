@@ -1,5 +1,10 @@
 import type { HealthResponse, ReadinessResponse } from "@devmirror/shared";
 import express from "express";
+import {
+  type AnalysisDependencies,
+  createAnalysisRouter,
+  createRepositoriesRouter,
+} from "./analysis/routes.js";
 import { type AuthDependencies, createAuthRouter } from "./auth/routes.js";
 import { HTTP_READINESS_TIMEOUT_MS } from "./config/timeouts.js";
 
@@ -14,6 +19,8 @@ export interface AppDependencies {
    * configuration) every /api/v1/auth route answers 503: fail closed.
    */
   auth?: AuthDependencies;
+  /** Repository analyses, behind the same guards. Without it the routes do not exist. */
+  analysis?: Omit<AnalysisDependencies, "probeRedis">;
 }
 
 /**
@@ -36,6 +43,7 @@ export function createApp({
   probeRedis,
   readinessTimeoutMs = HTTP_READINESS_TIMEOUT_MS,
   auth,
+  analysis,
 }: AppDependencies) {
   const app = express();
 
@@ -88,6 +96,11 @@ export function createApp({
   });
 
   app.use("/api/v1/auth", createAuthRouter(auth));
+
+  if (analysis) {
+    app.use("/api/v1/repositories", createRepositoriesRouter(auth, { ...analysis, probeRedis }));
+    app.use("/api/v1/analysis", createAnalysisRouter(auth, { ...analysis, probeRedis }));
+  }
 
   return app;
 }

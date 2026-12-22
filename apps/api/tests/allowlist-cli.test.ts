@@ -81,7 +81,9 @@ describe("allowlist command", () => {
 
     expect(result.code).toBe(1);
     expect(result.rows).toEqual([]);
-    expect(result.err.join("\n")).toContain("only the configured owner");
+    expect(result.err.join("\n")).toContain(
+      "Refused: under the owner-only gate, only the configured owner's own identifier may be added (ADR 0002). Nothing was added.",
+    );
   });
 
   it("refuses to add the owner's email as a GitHub ID and vice versa", async () => {

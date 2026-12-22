@@ -1,11 +1,12 @@
 import { type ReactNode, useEffect, useState } from "react";
 import type { HealthResponse } from "@devmirror/shared";
+import { Analyses } from "./Analyses";
 import { apiFetch } from "./api";
 
 type ApiStatus =
   { kind: "loading" } | { kind: "connected"; health: HealthResponse } | { kind: "unavailable" };
 
-/** The signed-in landing page (the Phase 1a placeholder plus the header). */
+/** The signed-in landing page: the analyses and the connection status. */
 export function Home({ header }: { header: ReactNode }) {
   const [apiStatus, setApiStatus] = useState<ApiStatus>({ kind: "loading" });
 
@@ -50,9 +51,13 @@ export function Home({ header }: { header: ReactNode }) {
             Understand how a codebase fits together.
           </h1>
           <p className="mt-5 max-w-2xl text-lg leading-8 text-slate-300">
-            DevMirror will connect repository structure, source files, and the relationships between
-            them in one clear workspace.
+            DevMirror lists the files of a public repository at one commit. Architecture, data flow
+            and questions about the code come later.
           </p>
+
+          <div className="mt-10">
+            <Analyses />
+          </div>
 
           <div className="mt-10 rounded-2xl border border-slate-700 bg-slate-950/80 p-5">
             <p className="text-sm font-medium text-slate-400">Development connection</p>

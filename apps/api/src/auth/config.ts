@@ -1,9 +1,8 @@
 /**
  * Authentication settings and the owner-only gate (Phase 1c, ADR 0002).
  *
- * Until the PostgreSQL least-privilege role slice is done, only the owner may
- * hold an allowlist entry or a session. The owner is identified by settings
- * the owner supplies at runtime; the real values never appear in the
+ * Under the owner-only gate only the owner may hold an allowlist entry or a
+ * session. The owner is identified by settings the owner supplies at runtime; the real values never appear in the
  * repository. There is no off flag: lifting the gate needs a code change and
  * an ADR amendment.
  *

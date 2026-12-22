@@ -1,0 +1,270 @@
+// @vitest-environment jsdom
+
+import type { AnalysisRun } from "@devmirror/shared";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ANALYSIS_ERROR_CODES } from "../../api/src/analysis/errors";
+import { Analyses, POLL_INTERVAL_MS } from "./Analyses";
+import { displayPath, failureMessage, requestErrorMessage } from "./analysis-text";
+import { CSRF_HEADER, setCsrfToken } from "./api";
+
+const TOKEN = "test-csrf-value-not-a-secret";
+const RUN = "00000000-0000-4000-8000-000000000001";
+const REPOSITORY = "00000000-0000-4000-8000-000000000002";
+
+function run(overrides: Partial<AnalysisRun> = {}): AnalysisRun {
+  return {
+    id: RUN,
+    repositoryId: null,
+    name: "octo/hello",
+    status: "PENDING",
+    stage: null,
+    commitSha: null,
+    branch: null,
+    engineVersion: null,
+    starts: 0,
+    errorCode: null,
+    retryAt: null,
+    summary: null,
+    reused: false,
+    cancelRequested: false,
+    createdAt: "2026-12-22T00:00:00.000Z",
+    completedAt: null,
+    ...overrides,
+  };
+}
+
+const completed = (files = 1) =>
+  run({
+    status: "COMPLETED",
+    repositoryId: REPOSITORY,
+    commitSha: "a".repeat(40),
+    summary: {
+      entries: 5,
+      directories: 2,
+      files,
+      caseCollisions: 0,
+      extractedBytes: 1,
+      commitVerified: true,
+      skipped: { binary: 3, symlink: 0 },
+    },
+  });
+
+let runs: AnalysisRun[];
+let calls: { method: string; path: string; init: RequestInit & { headers: Headers } }[];
+let answers: Record<string, () => Response | Promise<Response>>;
+
+const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+
+beforeEach(() => {
+  runs = [];
+  calls = [];
+  answers = {};
+  setCsrfToken(TOKEN);
+  vi.stubGlobal("fetch", async (path: string, init: RequestInit & { headers: Headers }) => {
+    const method = init.method ?? "GET";
+    calls.push({ method, path, init });
+    const answer = answers[`${method} ${path}`];
+
+    if (answer) return answer();
+    if (`${method} ${path}` === "GET /api/v1/analysis") return json(200, { runs });
+    throw new Error(`Unexpected request ${method} ${path}`);
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  setCsrfToken(undefined);
+});
+
+const lists = () => calls.filter((call) => call.path === "/api/v1/analysis").length;
+
+describe("Analyses", () => {
+  it("submits the typed repository with the CSRF value and shows the new run", async () => {
+    render(<Analyses />);
+    await screen.findByText("No analyses yet.");
+    answers["POST /api/v1/repositories"] = () => {
+      runs = [run()];
+      return json(202, { id: RUN });
+    };
+    fireEvent.change(screen.getByLabelText("Repository (owner/name)"), {
+      target: { value: " octo/hello " },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Analyze" }));
+
+    expect(await screen.findByText("octo/hello")).toBeTruthy();
+    const post = calls.find((call) => call.method === "POST")!;
+    expect(post.init.body).toBe('{"name":"octo/hello"}');
+    expect(post.init.headers.get(CSRF_HEADER)).toBe(TOKEN);
+    expect(post.init.headers.get("Content-Type")).toBe("application/json");
+  });
+
+  it("clears the submitted text, but keeps what was typed meanwhile", async () => {
+    render(<Analyses />);
+    const input = screen.getByLabelText<HTMLInputElement>("Repository (owner/name)");
+    const type = (value: string) => fireEvent.change(input, { target: { value } });
+    answers["POST /api/v1/repositories"] = () => json(202, { id: RUN });
+    type(" octo/hello ");
+    fireEvent.click(screen.getByRole("button", { name: "Analyze" }));
+    await waitFor(() => expect(input.value).toBe(""));
+
+    let answer!: (response: Response) => void;
+    answers["POST /api/v1/repositories"] = () => new Promise((resolve) => (answer = resolve));
+    type("octo/hello");
+    fireEvent.click(screen.getByRole("button", { name: "Analyze" }));
+    type("octo/second");
+    const before = lists();
+    await act(async () => answer(json(202, { id: RUN })));
+    await waitFor(() => expect(lists()).toBeGreaterThan(before));
+    expect(input.value).toBe("octo/second");
+  });
+
+  it("disables Cancel and Delete while another request is under way", async () => {
+    runs = [run({ status: "RUNNING" }), { ...completed(), id: REPOSITORY }];
+    render(<Analyses />);
+    await screen.findByRole("button", { name: "Cancel" });
+    let answer!: (response: Response) => void;
+    answers["POST /api/v1/repositories"] = () => new Promise((resolve) => (answer = resolve));
+    const disabled = () =>
+      ["Cancel", "Delete repository"].map(
+        (name) => screen.getByRole<HTMLButtonElement>("button", { name }).disabled,
+      );
+    expect(disabled()).toEqual([false, false]);
+    fireEvent.change(screen.getByLabelText("Repository (owner/name)"), {
+      target: { value: "octo/hello" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Analyze" }));
+    expect(disabled()).toEqual([true, true]);
+    await act(async () => answer(json(202, { id: RUN })));
+    await waitFor(() => expect(disabled()).toEqual([false, false]));
+  });
+
+  it("shows a fixed message for a refused submit, and keeps the text", async () => {
+    render(<Analyses />);
+    answers["POST /api/v1/repositories"] = () =>
+      json(409, { error: { code: "ANALYSIS_ACTIVE", message: "<b>from the server</b>" } });
+    const input = screen.getByLabelText<HTMLInputElement>("Repository (owner/name)");
+    fireEvent.change(input, { target: { value: "octo/hello" } });
+    fireEvent.click(screen.getByRole("button", { name: "Analyze" }));
+
+    expect((await screen.findByRole("alert")).textContent).toContain("still running");
+    expect(input.value).toBe("octo/hello");
+  });
+
+  it("polls every 2 s while a run is active, and stops when it is over", async () => {
+    vi.useFakeTimers();
+    runs = [run({ status: "RUNNING", stage: "SCANNING" })];
+    render(<Analyses />);
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(screen.getByText(/Scanning files/)).toBeTruthy();
+
+    runs = [completed()];
+    await act(() => vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS));
+    expect(screen.getByText(/^Completed/)).toBeTruthy();
+    expect(screen.getByText("3 skipped: binary")).toBeTruthy();
+    const before = lists();
+    await act(() => vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 5));
+    expect(lists()).toBe(before);
+  });
+
+  it("shows answers that take longer than the poll interval, one request at a time", async () => {
+    vi.useFakeTimers();
+    let open = 0;
+    let most = 0;
+    let current = run({ status: "RUNNING" });
+    vi.stubGlobal("fetch", async () => {
+      most = Math.max(most, (open += 1));
+      const answer = current;
+      await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS + 500));
+      open -= 1;
+      return json(200, { runs: [answer] });
+    });
+    render(<Analyses />);
+    await act(() => vi.advanceTimersByTimeAsync(3_000));
+    expect(screen.getByText(/Contacting GitHub/)).toBeTruthy();
+    current = completed();
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    expect(screen.getByText(/^Completed/)).toBeTruthy();
+    expect(most).toBe(1);
+  });
+
+  it("cancels an active run", async () => {
+    runs = [run({ status: "RUNNING" })];
+    render(<Analyses />);
+    answers[`POST /api/v1/analysis/${RUN}/cancel`] = () => {
+      runs = [run({ status: "RUNNING", cancelRequested: true })];
+      return json(202, { id: RUN });
+    };
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+    expect(await screen.findByText(/Cancelling/)).toBeTruthy();
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Cancel" }).disabled).toBe(true);
+  });
+
+  it("deletes a repository only after a confirmation", async () => {
+    runs = [completed()];
+    render(<Analyses />);
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal("confirm", confirm);
+    answers[`DELETE /api/v1/repositories/${REPOSITORY}`] = () => {
+      runs = [];
+      return new Response(null, { status: 204 });
+    };
+    const button = await screen.findByRole("button", { name: "Delete repository" });
+    fireEvent.click(button);
+    expect(calls.some((call) => call.method === "DELETE")).toBe(false);
+
+    confirm.mockReturnValue(true);
+    fireEvent.click(button);
+    expect(await screen.findByText("No analyses yet.")).toBeTruthy();
+  });
+
+  it("shows paths as text, with deceptive characters written out, page by page", async () => {
+    runs = [completed(150)];
+    const page = (number: number, path: string) => () =>
+      json(200, {
+        page: number,
+        pageSize: 100,
+        files: [{ path, language: "typescript", sizeBytes: 1, lineCount: 1, generated: false }],
+      });
+    answers[`GET /api/v1/analysis/${RUN}/files?page=1`] = page(1, "<img src=x>/\u202Egpj.ts");
+    answers[`GET /api/v1/analysis/${RUN}/files?page=2`] = page(2, "second.ts");
+    const { container } = render(<Analyses />);
+    fireEvent.click(await screen.findByRole("button", { name: "Show files" }));
+
+    expect(await screen.findByText("<img src=x>/\\u{202e}gpj.ts")).toBeTruthy();
+    expect(container.querySelector("img")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.queryByText(/gpj\.ts/)).toBeNull();
+    await waitFor(() => expect(screen.getByText("second.ts")).toBeTruthy());
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Next" }).disabled).toBe(true);
+  });
+});
+
+describe("texts", () => {
+  it("has a message for every error code of a run", () => {
+    const generic = failureMessage({ errorCode: "NO_SUCH_CODE", retryAt: null });
+    const missing = ANALYSIS_ERROR_CODES.filter(
+      (code) => failureMessage({ errorCode: code, retryAt: null }) === generic,
+    );
+    // Says nothing more than the generic message on purpose.
+    expect(missing).toEqual(["INTERNAL_ERROR"]);
+  });
+
+  it("names the time to try again for rate limits, and never shows unknown codes", () => {
+    const retryAt = "2026-12-22T10:00:00.000Z";
+    expect(failureMessage({ errorCode: "GITHUB_RATE_LIMITED", retryAt })).toContain(
+      "Try again after",
+    );
+    expect(requestErrorMessage("DAILY_LIMIT_REACHED", retryAt)).toContain("Try again after");
+    expect(requestErrorMessage("<script>")).toBe("The request failed. Please try again.");
+    expect(requestErrorMessage("constructor")).toBe("The request failed. Please try again.");
+  });
+
+  it("writes out control, zero-width and bidirectional characters only", () => {
+    expect(displayPath("a\u200Bb\u2066c\u0007\u2028")).toBe("a\\u{200b}b\\u{2066}c\\u{7}\\u{2028}");
+    expect(displayPath("a\u3164\uFE0F\\u{202e}")).toBe("a\\u{3164}\\u{fe0f}\\\\u{202e}");
+    expect(displayPath("src/été/日本語 (1).ts")).toBe("src/été/日本語 (1).ts");
+  });
+});

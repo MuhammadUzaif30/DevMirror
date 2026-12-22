@@ -1,0 +1,237 @@
+import type { AnalysisFile, AnalysisRun } from "@devmirror/shared";
+import type { Pool, PoolClient } from "pg";
+import { lockUserAnalyses } from "./store.js";
+
+/** Analyses a user may submit in any 24 hours. */
+export const DAILY_ANALYSIS_LIMIT = 10;
+export const RUN_LIST_LIMIT = 50;
+export const FILES_PER_PAGE = 100;
+
+export type SubmitResult =
+  | { kind: "created" | "existing"; id: string }
+  /** Another repository of this user is being analyzed. */
+  | { kind: "busy" }
+  | { kind: "quota"; retryAt: Date };
+
+const ACTIVE = "('PENDING', 'QUEUED', 'RUNNING')";
+
+const RUN_COLUMNS = `
+  run.id, run.repository_id, COALESCE(repository.full_name, run.requested_name) AS name,
+  run.status, run.stage, run.commit_sha, run.branch_name, run.engine_version, run.starts,
+  run.error_code, run.retry_at, run.summary, run.reused_run_id IS NOT NULL AS reused,
+  run.cancel_requested_at IS NOT NULL AS cancel_requested, run.created_at, run.completed_at`;
+
+interface RunRow {
+  id: string;
+  repository_id: string | null;
+  name: string;
+  status: AnalysisRun["status"];
+  stage: AnalysisRun["stage"];
+  commit_sha: string | null;
+  branch_name: string | null;
+  engine_version: string | null;
+  starts: number;
+  error_code: string | null;
+  retry_at: Date | null;
+  summary: AnalysisRun["summary"];
+  reused: boolean;
+  cancel_requested: boolean;
+  created_at: Date;
+  completed_at: Date | null;
+}
+
+function toRun(row: RunRow): AnalysisRun {
+  return {
+    id: row.id,
+    repositoryId: row.repository_id,
+    name: row.name,
+    status: row.status,
+    stage: row.stage,
+    commitSha: row.commit_sha,
+    branch: row.branch_name,
+    engineVersion: row.engine_version,
+    starts: row.starts,
+    errorCode: row.error_code,
+    retryAt: row.retry_at?.toISOString() ?? null,
+    summary: row.summary,
+    reused: row.reused,
+    cancelRequested: row.cancel_requested,
+    createdAt: row.created_at.toISOString(),
+    completedAt: row.completed_at?.toISOString() ?? null,
+  };
+}
+
+/**
+ * The API's side of the analyses. Every statement names the user: a run or
+ * repository of somebody else is exactly like one that does not exist.
+ */
+export function createAnalysisService(pool: Pool) {
+  /** Runs `work` in a transaction that holds the user's lock. */
+  async function underUserLock<T>(
+    userId: string,
+    work: (client: PoolClient) => Promise<T>,
+  ): Promise<T> {
+    const client = await pool.connect();
+    let broken: Error | undefined;
+
+    try {
+      await client.query("BEGIN");
+      await lockUserAnalyses(client, userId);
+      const result = await work(client);
+      await client.query("COMMIT");
+      return result;
+    } catch (error) {
+      await client.query("ROLLBACK").catch((rollbackError: Error) => (broken = rollbackError));
+      throw error;
+    } finally {
+      client.release(broken);
+    }
+  }
+
+  return {
+    /**
+     * Stores a PENDING run and its usage record together. The user's lock
+     * makes the checks and the inserts one step, so concurrent submits can
+     * neither exceed the quota nor start two runs. The quota counts usage
+     * records, which outlive runs and repositories.
+     */
+    submit(userId: string, name: string): Promise<SubmitResult> {
+      return underUserLock(userId, async (client) => {
+        const active = await client.query<{ id: string; same: boolean }>(
+          `SELECT id, lower(requested_name) = lower($2) AND cancel_requested_at IS NULL AS same
+           FROM analysis_runs WHERE user_id = $1 AND status IN ${ACTIVE}`,
+          [userId, name],
+        );
+        const running = active.rows[0];
+
+        if (running) {
+          return running.same ? { kind: "existing", id: running.id } : { kind: "busy" };
+        }
+
+        const usage = await client.query<{ used: number; retry_at: Date | null }>(
+          `SELECT COALESCE(sum(units_consumed), 0)::int AS used,
+                  min(created_at) + interval '24 hours' AS retry_at
+           FROM usage_records
+           WHERE user_id = $1 AND operation_type = 'analysis'
+             AND created_at > now() - interval '24 hours'`,
+          [userId],
+        );
+        const { used, retry_at: retryAt } = usage.rows[0]!;
+
+        if (used >= DAILY_ANALYSIS_LIMIT) {
+          return { kind: "quota", retryAt: retryAt ?? new Date() };
+        }
+
+        const created = await client.query<{ id: string }>(
+          "INSERT INTO analysis_runs (user_id, requested_name) VALUES ($1, $2) RETURNING id",
+          [userId, name],
+        );
+        const id = created.rows[0]!.id;
+        await client.query(
+          `INSERT INTO usage_records (user_id, operation_type, analysis_id, units_consumed)
+           VALUES ($1, 'analysis', $2, 1)`,
+          [userId, id],
+        );
+        return { kind: "created", id };
+      });
+    },
+
+    async list(userId: string): Promise<AnalysisRun[]> {
+      const result = await pool.query<RunRow>(
+        `SELECT ${RUN_COLUMNS}
+         FROM analysis_runs AS run
+         LEFT JOIN repositories AS repository
+           ON repository.id = run.repository_id AND repository.owner_user_id = run.user_id
+         WHERE run.user_id = $1
+         ORDER BY run.created_at DESC, run.id LIMIT ${RUN_LIST_LIMIT}`,
+        [userId],
+      );
+      return result.rows.map(toRun);
+    },
+
+    async get(userId: string, runId: string): Promise<AnalysisRun | undefined> {
+      const result = await pool.query<RunRow>(
+        `SELECT ${RUN_COLUMNS}
+         FROM analysis_runs AS run
+         LEFT JOIN repositories AS repository
+           ON repository.id = run.repository_id AND repository.owner_user_id = run.user_id
+         WHERE run.id = $2 AND run.user_id = $1`,
+        [userId, runId],
+      );
+      return result.rows[0] && toRun(result.rows[0]);
+    },
+
+    /** One page of a finished run's files (of the earlier run it reuses, if any). */
+    async files(userId: string, runId: string, page: number): Promise<AnalysisFile[]> {
+      const result = await pool.query<AnalysisFile>(
+        `SELECT file.path, file.language, file.size_bytes AS "sizeBytes",
+                file.line_count AS "lineCount", file.is_generated AS "generated"
+         FROM analysis_runs AS run
+         JOIN analysis_runs AS source
+           ON source.id = COALESCE(run.reused_run_id, run.id) AND source.user_id = run.user_id
+         JOIN analysis_files AS file ON file.analysis_id = source.id
+         WHERE run.id = $2 AND run.user_id = $1 AND run.status = 'COMPLETED'
+         ORDER BY file.path LIMIT ${FILES_PER_PAGE} OFFSET $3::int`,
+        [userId, runId, (page - 1) * FILES_PER_PAGE],
+      );
+      return result.rows;
+    },
+
+    /**
+     * Asks for a cancellation; the worker ends the run. If the worker
+     * publishes at the same moment, whoever commits first wins: this statement
+     * then finds a finished run.
+     */
+    async cancel(userId: string, runId: string): Promise<"requested" | "finished" | "missing"> {
+      const result = await pool.query(
+        `UPDATE analysis_runs SET cancel_requested_at = COALESCE(cancel_requested_at, now())
+         WHERE id = $2 AND user_id = $1 AND status IN ${ACTIVE}`,
+        [userId, runId],
+      );
+
+      if (result.rowCount === 1) {
+        return "requested";
+      }
+
+      const exists = await pool.query(
+        "SELECT 1 FROM analysis_runs WHERE id = $2 AND user_id = $1",
+        [userId, runId],
+      );
+      return exists.rowCount === 1 ? "finished" : "missing";
+    },
+
+    /**
+     * Deletes a repository with its runs and files, unless one of its runs is
+     * active (or an active run names it but is not tied to it yet).
+     */
+    deleteRepository(
+      userId: string,
+      repositoryId: string,
+    ): Promise<"deleted" | "active" | "missing"> {
+      return underUserLock(userId, async (client) => {
+        const deleted = await client.query(
+          `DELETE FROM repositories AS repository
+           WHERE repository.id = $2 AND repository.owner_user_id = $1
+             AND NOT EXISTS (
+               SELECT 1 FROM analysis_runs AS run
+               WHERE run.user_id = $1 AND run.status IN ${ACTIVE}
+                 AND (run.repository_id = repository.id
+                      OR lower(run.requested_name) = lower(repository.full_name)))`,
+          [userId, repositoryId],
+        );
+
+        if (deleted.rowCount === 1) {
+          return "deleted";
+        }
+
+        const exists = await client.query(
+          "SELECT 1 FROM repositories WHERE id = $2 AND owner_user_id = $1",
+          [userId, repositoryId],
+        );
+        return exists.rowCount === 1 ? "active" : "missing";
+      });
+    },
+  };
+}
+
+export type AnalysisService = ReturnType<typeof createAnalysisService>;
