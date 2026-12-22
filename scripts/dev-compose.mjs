@@ -2,7 +2,6 @@ import { spawnSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  DATABASE_ROLES_COMPOSE_FILE,
   SECRET_FILE_VARIABLES,
   assertDistinctSecretFiles,
   assertNoComposeFileOverrides,
@@ -12,10 +11,12 @@ import {
   buildComposeFileArguments,
   describeMissingSecretVariable,
   SIGN_IN_PROVIDERS,
-  resolveDatabaseRolePasswordFiles,
   resolveGitHubAppKeyFile,
   resolveSignInSecretFile,
+  validatePostgresApiPasswordFile,
+  validatePostgresMigratorPasswordFile,
   validatePostgresPasswordFile,
+  validatePostgresWorkerPasswordFile,
   validateRedisApiPasswordFile,
   validateRedisOpsPasswordFile,
   validateRedisWorkerPasswordFile,
@@ -51,6 +52,18 @@ if (args.length === 0) {
         projectRoot,
         process.env.DEVMIRROR_POSTGRES_PASSWORD_FILE,
       ),
+      DEVMIRROR_POSTGRES_MIGRATOR_PASSWORD_FILE: validatePostgresMigratorPasswordFile(
+        projectRoot,
+        process.env.DEVMIRROR_POSTGRES_MIGRATOR_PASSWORD_FILE,
+      ),
+      DEVMIRROR_POSTGRES_API_PASSWORD_FILE: validatePostgresApiPasswordFile(
+        projectRoot,
+        process.env.DEVMIRROR_POSTGRES_API_PASSWORD_FILE,
+      ),
+      DEVMIRROR_POSTGRES_WORKER_PASSWORD_FILE: validatePostgresWorkerPasswordFile(
+        projectRoot,
+        process.env.DEVMIRROR_POSTGRES_WORKER_PASSWORD_FILE,
+      ),
       DEVMIRROR_REDIS_API_PASSWORD_FILE: validateRedisApiPasswordFile(
         projectRoot,
         process.env.DEVMIRROR_REDIS_API_PASSWORD_FILE,
@@ -71,14 +84,7 @@ if (args.length === 0) {
     const gitHubAppKeyFile = resolveGitHubAppKeyFile(process.env, projectRoot);
     // Optional: each sign-in provider, only when its client ID and secret
     // file are exported (compose.auth-google.yaml, compose.auth-github.yaml).
-    const optionalComposeFiles = [];
-    // The PostgreSQL role password files (compose.db-roles.yaml): all or none.
-    const rolePasswordFiles = resolveDatabaseRolePasswordFiles(process.env, projectRoot);
-
-    if (rolePasswordFiles !== undefined) {
-      Object.assign(secretFiles, rolePasswordFiles);
-      optionalComposeFiles.push(DATABASE_ROLES_COMPOSE_FILE);
-    }
+    const signInComposeFiles = [];
 
     for (const name of ["google", "github"]) {
       const provider = SIGN_IN_PROVIDERS[name];
@@ -86,14 +92,14 @@ if (args.length === 0) {
 
       if (secretFile !== undefined) {
         secretFiles[provider.variable] = secretFile;
-        optionalComposeFiles.push(provider.composeFile);
+        signInComposeFiles.push(provider.composeFile);
       }
     }
 
     const composeFiles = buildComposeFileArguments(
       projectRoot,
       gitHubAppKeyFile !== undefined,
-      optionalComposeFiles,
+      signInComposeFiles,
     );
 
     if (gitHubAppKeyFile !== undefined) {

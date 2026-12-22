@@ -185,9 +185,8 @@ describe.skipIf(!shouldRun)(
     });
 
     afterAll(async () => {
-      await pool?.query("DELETE FROM worker_probe_results WHERE probe_id LIKE $1", [
-        `it-${runId}-%`,
-      ]);
+      // devmirror_worker may not delete: the caller removes the it-* rows
+      // through the superuser (smoke step 03, README).
       await pool?.end();
       redis?.disconnect();
     });

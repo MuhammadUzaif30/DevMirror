@@ -4,26 +4,25 @@
 # number order); moved verbatim from the former single smoke step.
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-# Step 01 started the stack without the three role password files: the roles
-# must exist, restricted and without a login.
-role_logins() {
-  "${compose[@]}" exec -T postgres psql -U devmirror -d devmirror -v ON_ERROR_STOP=1 -tA -c "SELECT string_agg(rolname || ' ' || rolcanlogin || ' ' || (rolpassword IS NOT NULL), ', ' ORDER BY rolname) FROM pg_authid WHERE rolname LIKE 'devmirror\\_%';"
-}
-test "$(role_logins)" = "devmirror_api false false, devmirror_migrator false false, devmirror_worker false false"
+# Every role password file is required: without one the wrapper stops before
+# Compose runs and names the variable.
+for variable in DEVMIRROR_POSTGRES_MIGRATOR_PASSWORD_FILE DEVMIRROR_POSTGRES_API_PASSWORD_FILE DEVMIRROR_POSTGRES_WORKER_PASSWORD_FILE; do
+  if refusal="$(env -u "$variable" "${compose[@]}" config --quiet 2>&1)" || ! grep -qF "Set ${variable} to an existing regular file" <<< "$refusal"; then
+    echo "::error::The Compose wrapper did not refuse a missing ${variable} with its message." >&2
+    exit 1
+  fi
+done
+echo "The Compose wrapper refuses each missing role password file by name."
 
 # Migrations are a one-off command, never run by the API on start.
 # On the fresh database the check must fail, then pass after migrating.
-if "${compose_without_role_files[@]}" run --rm migrate npm run migrate:check; then
+if "${compose[@]}" run --rm migrate npm run migrate:check; then
   echo "migrate:check unexpectedly passed on a fresh database" >&2
   exit 1
 fi
-"${compose_without_role_files[@]}" run --rm migrate
-"${compose_without_role_files[@]}" run --rm migrate npm run migrate:status
-"${compose_without_role_files[@]}" run --rm migrate npm run migrate:check
-
-# With the role password files configured, the next up enables the logins.
-"${compose[@]}" up --detach --wait --wait-timeout 180
-test "$(role_logins)" = "devmirror_api true true, devmirror_migrator true true, devmirror_worker true true"
+"${compose[@]}" run --rm migrate
+"${compose[@]}" run --rm migrate npm run migrate:status
+"${compose[@]}" run --rm migrate npm run migrate:check
 
 # The exact privilege matrix, every granted right and every refusal, in the
 # db-roles container (the only one with all four password files).

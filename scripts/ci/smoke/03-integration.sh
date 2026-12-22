@@ -4,7 +4,13 @@
 # number order); moved verbatim from the former single smoke step.
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-"${compose[@]}" exec -T -e DEVMIRROR_RUN_POSTGRES_INTEGRATION=1 api npm test -- apps/api/tests/postgres.integration.test.ts apps/api/tests/migrations.integration.test.ts
+"${compose[@]}" exec -T -e DEVMIRROR_RUN_POSTGRES_INTEGRATION=1 api npm test -- apps/api/tests/postgres.integration.test.ts
+# The migration tests create and drop their own databases, which no runtime
+# role may do: they run in the db-roles container (superuser as the admin
+# path) and migrate as devmirror_migrator.
+expect_gated_tests "migrations" 7 \
+  "${compose[@]}" run --rm --no-deps -T -e NO_COLOR=1 -e XDG_DATA_HOME=/tmp/vitest-data -e DEVMIRROR_RUN_POSTGRES_INTEGRATION=1 \
+  db-roles node_modules/.bin/vitest run --configLoader runner apps/api/tests/migrations.integration.test.ts
 "${compose[@]}" exec -T -e DEVMIRROR_RUN_REDIS_INTEGRATION=1 api npm test -- apps/api/tests/redis.integration.test.ts
 
 # Worker (Slice B2b): real BullMQ against the real ACL file, logged in
@@ -15,6 +21,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 # and keeps its data directory on the /tmp tmpfs.
 "${compose[@]}" exec -T -e DEVMIRROR_RUN_WORKER_INTEGRATION=1 -e XDG_DATA_HOME=/tmp/vitest-data worker \
   node_modules/.bin/vitest run --configLoader runner apps/api/tests/worker.integration.test.ts
+# devmirror_worker may not delete, so the superuser removes the test's rows.
+"${compose[@]}" exec -T postgres psql -U devmirror -d devmirror -v ON_ERROR_STOP=1 -c "DELETE FROM worker_probe_results WHERE probe_id LIKE 'it-%';"
 # One probe end to end: enqueued as the worker user, consumed by the
 # running worker, persisted in PostgreSQL. (The retry and duplicate
 # probe flows, hardening and graceful-stop proofs are Slice C.)

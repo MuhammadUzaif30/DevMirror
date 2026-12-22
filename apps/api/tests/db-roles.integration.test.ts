@@ -56,7 +56,7 @@ describe.skipIf(!shouldRun)("database role setup on a scratch server", { timeout
     rmSync(directory, { recursive: true, force: true });
   });
 
-  async function setUpRoles(passwords: DatabaseRolePasswords | undefined): Promise<string[]> {
+  async function setUpRoles(passwords: DatabaseRolePasswords): Promise<string[]> {
     const client = new Client(adminClientConfig());
     const lines: string[] = [];
     await client.connect();
@@ -183,19 +183,15 @@ describe.skipIf(!shouldRun)("database role setup on a scratch server", { timeout
     expect(status.applied).toHaveLength(2);
   });
 
-  it("creates the roles without a login while no password file is configured", async () => {
-    const lines = await setUpRoles(undefined);
+  it("creates the roles, sets their passwords and moves the ownership; the data stays", async () => {
+    const lines = await setUpRoles(first);
 
     expect(lines.filter((line) => line.startsWith("created role "))).toHaveLength(3);
+    expect(lines.filter((line) => line.startsWith("set the password of "))).toHaveLength(3);
     expect(lines).toContain("moved table users to devmirror_migrator");
     expect(lines).toContain("moved sequence scratch_standalone_seq to devmirror_migrator");
-    const roles = await admin.query(
-      "SELECT DISTINCT rolcanlogin, rolpassword FROM pg_authid WHERE rolname LIKE 'devmirror\\_%'",
-    );
-    expect(roles.rows).toEqual([{ rolcanlogin: false, rolpassword: null }]);
-    expect(await login("api", first.api)).not.toBe("devmirror_api");
     expect(await rows()).toEqual(before);
-    expect(await setUpRoles(undefined)).toEqual([]);
+    expect(await setUpRoles(first)).toEqual([]);
   });
 
   it("sequences move with their table; everything in public belongs to the migrator", async () => {
@@ -207,10 +203,7 @@ describe.skipIf(!shouldRun)("database role setup on a scratch server", { timeout
     await admin.query("DROP TABLE scratch_serial; DROP SEQUENCE scratch_standalone_seq");
   });
 
-  it("with the password files every role can log in; the database itself stays with the superuser", async () => {
-    expect(await setUpRoles(first)).toEqual(
-      DATABASE_ROLE_KEYS.map((key) => `set the password of ${DATABASE_ROLES[key]}`),
-    );
+  it("every role can log in with its password only; the database itself stays with the superuser", async () => {
     for (const key of DATABASE_ROLE_KEYS) {
       expect(await login(key, first[key])).toBe(DATABASE_ROLES[key]);
       expect(await login(key, second[key])).toBe("28P01");

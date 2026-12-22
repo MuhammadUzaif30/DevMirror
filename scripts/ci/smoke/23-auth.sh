@@ -122,8 +122,10 @@ test "$("${compose[@]}" exec -T postgres psql -U devmirror -d devmirror -v ON_ER
 # --- Real PostgreSQL and the running API (sessions created by the service) ---
 # The gated test must run, not skip: its live part drives the running API.
 # NO_COLOR, plus removing any remaining ANSI colour codes, so the summary
-# line can be matched as plain text.
-test_output="$("${compose[@]}" exec -T -e NO_COLOR=1 -e DEVMIRROR_RUN_POSTGRES_INTEGRATION=1 -e DEVMIRROR_AUTH_LIVE_URL=http://127.0.0.1:4000 api npm test -- apps/api/tests/auth.integration.test.ts apps/api/tests/auth-providers.integration.test.ts 2>&1)" || {
+# line can be matched as plain text. It runs in the db-roles container: the
+# code under test logs in as devmirror_api, and the superuser is only the admin
+# path for test rows that devmirror_api may not write or delete.
+test_output="$("${compose[@]}" run --rm --no-deps -T -e NO_COLOR=1 -e XDG_DATA_HOME=/tmp/vitest-data -e DEVMIRROR_RUN_POSTGRES_INTEGRATION=1 -e DEVMIRROR_AUTH_LIVE_URL=http://api:4000 db-roles node_modules/.bin/vitest run --configLoader runner apps/api/tests/auth.integration.test.ts apps/api/tests/auth-providers.integration.test.ts 2>&1)" || {
   echo "$test_output" | tail -n 40 >&2
   echo "::error::Auth smoke: the PostgreSQL auth integration tests failed." >&2
   exit 1
@@ -135,6 +137,11 @@ if grep -qi "skipped" <<< "$test_output" || ! grep -qE "Tests +[0-9]+ passed" <<
   exit 1
 fi
 grep -E "Tests +[0-9]+ passed" <<< "$test_output"
+passed_tests="$(sed -nE 's/^ *Tests +([0-9]+) passed.*/\1/p' <<< "$test_output")"
+if [ "${passed_tests:-0}" -lt 28 ]; then
+  echo "::error::Auth smoke: expected at least 28 auth integration tests; got ${passed_tests:-0}." >&2
+  exit 1
+fi
 
 # --- Fail closed: a second API process in the api container, owner blank ---
 fail_closed_result="$("${compose[@]}" exec -T -e DEVMIRROR_OWNER_EMAIL= -e DEVMIRROR_OWNER_GITHUB_ID= -e API_PORT=4100 api sh -c '

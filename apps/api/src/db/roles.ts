@@ -46,27 +46,22 @@ const PASSWORD_FORM = /^[\x21-\x7e]{1,1024}$/;
 export class RoleSetupError extends Error {}
 
 /**
- * Reads the three role passwords, or returns undefined when none of the
- * variables is set: the roles then exist but cannot log in. Setting only some
- * of them is refused, and so is a password shared by two roles or with the
- * superuser. Messages name variables only.
+ * Reads the three role passwords. A missing one is refused, and so is a
+ * password shared by two roles or with the superuser. Messages name variables
+ * only.
  */
 export function loadRolePasswords(
   environment: NodeJS.ProcessEnv,
   superuserPassword: string,
   workspaceRoot?: string,
-): DatabaseRolePasswords | undefined {
+): DatabaseRolePasswords {
   const missing = DATABASE_ROLE_KEYS.filter(
     (key) => !environment[ROLE_PASSWORD_VARIABLES[key]]?.trim(),
   ).map((key) => ROLE_PASSWORD_VARIABLES[key]);
 
-  if (missing.length === DATABASE_ROLE_KEYS.length) {
-    return undefined;
-  }
-
   if (missing.length > 0) {
     throw new RoleSetupError(
-      `The role password files must be configured together (missing: ${missing.join(", ")}).`,
+      `Every role needs its password file (missing: ${missing.join(", ")}).`,
     );
   }
 
@@ -141,7 +136,7 @@ interface RoleRow {
 
 async function ensureRoles(
   client: ClientBase,
-  passwords: DatabaseRolePasswords | undefined,
+  passwords: DatabaseRolePasswords,
   log: (line: string) => void,
 ): Promise<void> {
   const existing = await client.query<RoleRow>(
@@ -166,14 +161,9 @@ async function ensureRoles(
       log(`restored the restricted attributes of ${name}`);
     }
 
-    const password = passwords?.[key];
+    const password = passwords[key];
 
-    if (password === undefined) {
-      if (row && (row.rolcanlogin || row.rolpassword !== null)) {
-        await client.query(`ALTER ROLE ${role} NOLOGIN PASSWORD NULL`);
-        log(`${name} can no longer log in (no password file configured)`);
-      }
-    } else if (!matchesScramVerifier(password, row?.rolpassword ?? null)) {
+    if (!matchesScramVerifier(password, row?.rolpassword ?? null)) {
       await client.query(
         `ALTER ROLE ${role} LOGIN PASSWORD ${escapeLiteral(createScramVerifier(password))}`,
       );
@@ -270,7 +260,7 @@ export async function prepareDatabase(
 }
 
 export interface BootstrapOptions {
-  passwords: DatabaseRolePasswords | undefined;
+  passwords: DatabaseRolePasswords;
   log?: (line: string) => void;
 }
 

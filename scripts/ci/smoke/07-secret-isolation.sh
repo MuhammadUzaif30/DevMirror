@@ -9,7 +9,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 "${compose[@]}" exec -T frontend sh -c 'for s in postgres_password redis_password redis_api_password redis_ops_password; do test ! -e "/run/secrets/$s" || exit 1; done'
 "${compose[@]}" exec -T postgres sh -c 'test -e /run/secrets/postgres_password && for s in redis_password redis_api_password redis_ops_password; do test ! -e "/run/secrets/$s" || exit 1; done'
 "${compose[@]}" exec -T redis sh -c 'test -e /run/secrets/redis_api_password && test -e /run/secrets/redis_ops_password && test ! -e /run/secrets/postgres_password && test ! -e /run/secrets/redis_password'
-"${compose[@]}" exec -T api sh -c 'test -e /run/secrets/postgres_password && test -e /run/secrets/redis_api_password && test ! -e /run/secrets/redis_ops_password && test ! -e /run/secrets/redis_password'
+"${compose[@]}" exec -T api sh -c 'test -e /run/secrets/postgres_api_password && test -e /run/secrets/redis_api_password && test ! -e /run/secrets/redis_ops_password && test ! -e /run/secrets/redis_password'
 # The worker password is present in redis (which hashes it) and the
 # worker, and absent from every other container. Each container answers
 # "present" or "absent", so a failed exec can never pass as absent.
@@ -30,22 +30,37 @@ echo "redis_worker_password: present in redis and worker; absent from frontend, 
 # vitest.config.ts) keeps msgpackr's native addon off.
 "${compose[@]}" exec -T worker node --input-type=module -e 'const m = await import("msgpackr"); if (process.env.MSGPACKR_NATIVE_ACCELERATION_DISABLED !== "true" || m.isNativeAccelerationEnabled) { console.error("msgpackr native acceleration is not disabled on the worker service."); process.exit(1); }'
 # The worker gets only its Redis password and the PostgreSQL password.
-"${compose[@]}" exec -T worker sh -c 'test -e /run/secrets/postgres_password && test -e /run/secrets/redis_worker_password && for s in redis_password redis_api_password redis_ops_password; do test ! -e "/run/secrets/$s" || exit 1; done'
+"${compose[@]}" exec -T worker sh -c 'test -e /run/secrets/postgres_worker_password && test -e /run/secrets/redis_worker_password && for s in redis_password redis_api_password redis_ops_password; do test ! -e "/run/secrets/$s" || exit 1; done'
 
-# The three PostgreSQL role passwords are mounted only into the one-shot
-# db-roles service: into none of the running containers, and not into migrate.
-for service in postgres redis api worker frontend; do
-  role_secrets="$("${compose[@]}" exec -T "$service" sh -c 'for s in postgres_migrator_password postgres_api_password postgres_worker_password; do if test -e "/run/secrets/$s"; then echo present; else echo absent; fi; done' | tr '\n' ' ')"
-  if [ "$role_secrets" != "absent absent absent " ]; then
-    echo "::error::PostgreSQL role passwords: expected all absent in the ${service} container; got: ${role_secrets:-no answer}." >&2
-    exit 1
+# The exact content of /run/secrets everywhere: each PostgreSQL role password
+# only where it is used, and the superuser's (postgres_password) only in
+# postgres and the one-shot db-roles service.
+expect_secrets() {
+  local service="$1" expected="$2" actual
+  shift 2
+  actual="$("$@" sh -c 'if [ -d /run/secrets ]; then ls -A /run/secrets; fi; echo end' | sort | tr '\n' ' ')"
+  if [ "$actual" != "$(printf '%s\n' $expected end | sort | tr '\n' ' ')" ]; then
+    echo "::error::Secret isolation: ${service}: expected exactly '${expected:-none}' in /run/secrets; got '${actual:-no answer}' (\"end\" marks a complete answer)." >&2
+    return 1
   fi
-done
-one_shot_secrets() {
-  "${compose[@]}" run --rm --no-deps -T "$1" ls /run/secrets | sort | tr '\n' ' '
+  echo "Secret isolation: ${service}: ${expected:-none}."
 }
-test "$(one_shot_secrets db-roles)" = "postgres_api_password postgres_migrator_password postgres_password postgres_worker_password "
-test "$(one_shot_secrets migrate)" = "postgres_password "
+expect_secrets postgres "postgres_password" "${compose[@]}" exec -T postgres
+expect_secrets redis "redis_api_password redis_ops_password redis_worker_password" "${compose[@]}" exec -T redis
+expect_secrets api "postgres_api_password redis_api_password" "${compose[@]}" exec -T api
+expect_secrets worker "postgres_worker_password redis_worker_password" "${compose[@]}" exec -T worker
+expect_secrets frontend "" "${compose[@]}" exec -T frontend
+expect_secrets migrate "postgres_migrator_password" "${compose[@]}" run --rm --no-deps -T migrate
+expect_secrets db-roles "postgres_api_password postgres_migrator_password postgres_password postgres_worker_password" \
+  "${compose[@]}" run --rm --no-deps -T db-roles
+
+# Who is connected, as PostgreSQL sees it. The readiness request makes the
+# API use its pool; a probe makes the worker process record a row (the probe
+# command's own connection is closed when it returns).
+wait_for_ready
+expect_postgres_role "the API" "$("${compose[@]}" ps --quiet api)" devmirror_api
+"${compose[@]}" exec -T worker node_modules/.bin/tsx apps/api/src/jobs/probe-cli.ts --probe-id "ci-role-$(openssl rand -hex 4)"
+expect_postgres_role "the worker" "$("${compose[@]}" ps --quiet worker)" devmirror_worker
 
 # The GitHub App is optional and CI configures none: the key secret is
 # mounted nowhere (compose.github.yaml is not loaded), and the API started

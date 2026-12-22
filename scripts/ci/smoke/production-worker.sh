@@ -37,10 +37,10 @@ production_worker_hardening=(
 # Passwords are mounted read-only from the CI's password files, as Compose
 # secrets are; they never appear in arguments or the environment.
 production_worker_runtime=(
-  --mount "type=bind,source=${DEVMIRROR_POSTGRES_PASSWORD_FILE:?},target=/run/secrets/postgres_password,readonly"
+  --mount "type=bind,source=${DEVMIRROR_POSTGRES_WORKER_PASSWORD_FILE:?},target=/run/secrets/postgres_worker_password,readonly"
   --mount "type=bind,source=${DEVMIRROR_REDIS_WORKER_PASSWORD_FILE:?},target=/run/secrets/redis_worker_password,readonly"
-  -e DATABASE_URL=postgresql://devmirror@postgres:5432/devmirror
-  -e DATABASE_PASSWORD_FILE=/run/secrets/postgres_password
+  -e DATABASE_URL=postgresql://devmirror_worker@postgres:5432/devmirror
+  -e DATABASE_PASSWORD_FILE=/run/secrets/postgres_worker_password
   -e REDIS_URL=redis://redis:6379/0
   -e REDIS_USERNAME=worker
   -e REDIS_PASSWORD_FILE=/run/secrets/redis_worker_password

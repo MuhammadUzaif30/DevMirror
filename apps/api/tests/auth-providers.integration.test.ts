@@ -1,8 +1,8 @@
 // Real PostgreSQL checks of the sign-in SQL (Phase 1c PR2, ADR 0002): the
 // oauth_transactions store (cap, single use, sweep on start), the identity
 // upsert and auto-link rules, and the periodic sweep. Gated like the other
-// PostgreSQL integration tests; CI runs it inside the api container in smoke
-// step 23. Every row it writes uses obviously fake identifiers and is removed.
+// PostgreSQL integration tests; CI runs it inside the db-roles container in
+// smoke step 23. Every row it writes uses obviously fake identifiers and is removed.
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -13,7 +13,7 @@ import {
   sweepExpiredAuthRows,
 } from "../src/auth/oauth-transactions.js";
 import { SESSION_IDLE_TIMEOUT_MS } from "../src/auth/session-service.js";
-import { createDatabasePool } from "../src/db/pool.js";
+import { createAdminPool, createRolePool } from "./db-privileges-helpers.js";
 
 const shouldRun = process.env.DEVMIRROR_RUN_POSTGRES_INTEGRATION === "1";
 
@@ -22,13 +22,17 @@ function sha256(value: Buffer | string): Buffer {
 }
 
 describe.skipIf(!shouldRun)("sign-in SQL on PostgreSQL", () => {
+  // The code under test runs as devmirror_api; the superuser pool only writes
+  // allowlist rows and removes test rows.
   let pool: Pool;
+  let admin: Pool;
   const transactionIds: Buffer[] = [];
   const providerUserIds: string[] = [];
   const userIds: string[] = [];
 
   beforeAll(() => {
-    pool = createDatabasePool();
+    pool = createRolePool("api");
+    admin = createAdminPool();
   });
 
   afterEach(async () => {
@@ -39,13 +43,13 @@ describe.skipIf(!shouldRun)("sign-in SQL on PostgreSQL", () => {
       "SELECT user_id FROM auth_identities WHERE provider_user_id = ANY($1::text[])",
       [providerUserIds.splice(0)],
     );
-    await pool.query("DELETE FROM users WHERE id = ANY($1::uuid[])", [
+    await admin.query("DELETE FROM users WHERE id = ANY($1::uuid[])", [
       [...owners.rows.map((row) => row.user_id), ...userIds.splice(0)],
     ]);
   });
 
   afterAll(async () => {
-    await pool.end();
+    await Promise.all([pool.end(), admin.end()]);
   });
 
   function newTransaction(now: Date, provider: "google" | "github" = "google") {
@@ -235,13 +239,13 @@ describe.skipIf(!shouldRun)("sign-in SQL on PostgreSQL", () => {
       const value = `it-${randomUUID()}@example.test`;
 
       expect(await store.allowlistHas("email", value)).toBe(false);
-      await pool.query(
+      await admin.query(
         "INSERT INTO access_allowlist (identifier_type, identifier, added_by) VALUES ('email', $1, 'auth-integration-test')",
         [value],
       );
       expect(await store.allowlistHas("email", value)).toBe(true);
       expect(await store.allowlistHas("github_id", value)).toBe(false);
-      await pool.query("DELETE FROM access_allowlist WHERE identifier = $1", [value]);
+      await admin.query("DELETE FROM access_allowlist WHERE identifier = $1", [value]);
     });
   });
 

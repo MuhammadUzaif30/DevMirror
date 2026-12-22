@@ -27,8 +27,10 @@ describe("loadRolePasswords", () => {
     rmSync(directory, { recursive: true, force: true });
   });
 
-  it("returns undefined when no file is configured", () => {
-    expect(loadRolePasswords({}, "test-only-superuser")).toBeUndefined();
+  it("refuses a setup without any file, naming all three variables", () => {
+    expect(() => loadRolePasswords({}, "test-only-superuser")).toThrow(
+      `(missing: ${Object.values(ROLE_PASSWORD_VARIABLES).join(", ")})`,
+    );
   });
 
   it("reads the three passwords without their trailing line break", () => {

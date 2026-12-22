@@ -13,10 +13,14 @@ import {
   runMigrations,
   toClientConfig,
 } from "../src/db/migrate.js";
+import { prepareDatabase } from "../src/db/roles.js";
+import { roleClientConfig, roleDatabaseConfig } from "./db-privileges-helpers.js";
 
 // Every test runs against its own temporary database. The configured database
 // (devmirror) is used only as the maintenance connection that creates and
 // drops those temporary databases; nothing is ever migrated or dropped in it.
+// The superuser (admin path) creates, prepares and drops them, because
+// devmirror_migrator may not; every migration runs as devmirror_migrator.
 const shouldRun = process.env.DEVMIRROR_RUN_POSTGRES_INTEGRATION === "1";
 
 const TEMP_DATABASE_PATTERN = /^devmirror_migtest_[0-9a-f]{16}$/;
@@ -60,8 +64,7 @@ describe.skipIf(!shouldRun)("PostgreSQL migrations integration", { timeout: 30_0
       throw new Error("The temporary database could not be verified after creation.");
     }
 
-    const target: ClientConfig = { ...baseConfig, database: name };
-    const probe = new Client(target);
+    const probe = new Client({ ...baseConfig, database: name });
     await probe.connect();
 
     try {
@@ -70,11 +73,13 @@ describe.skipIf(!shouldRun)("PostgreSQL migrations integration", { timeout: 30_0
       if (identity.rows[0]?.name !== name) {
         throw new Error("Connected to an unexpected database; refusing to run migrations.");
       }
+
+      await prepareDatabase(probe);
     } finally {
       await probe.end();
     }
 
-    return target;
+    return { ...roleClientConfig("migrator"), database: name };
   }
 
   async function query<T extends object>(target: ClientConfig, sql: string): Promise<T[]> {
@@ -255,7 +260,7 @@ describe.skipIf(!shouldRun)("PostgreSQL migrations integration", { timeout: 30_0
 
   it("the command reports a fresh database as not up to date until migrated", async () => {
     const target = await createTemporaryDatabase();
-    const baseDatabaseConfig = loadDatabaseConfig();
+    const baseDatabaseConfig = roleDatabaseConfig("migrator");
     const silent = { out: () => undefined, err: () => undefined };
     const deps = {
       ...silent,

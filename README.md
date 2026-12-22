@@ -29,7 +29,7 @@ The output should be `v24.23.0` and `11.21.3`.
 
 ## Create the local database credential
 
-The password file must be outside the repository because Compose bind-mounts the workspace into the frontend and API development containers. Compose mounts this file only into PostgreSQL, the API, the worker and the one-shot `db-roles` and `migrate` services. The password contents are never placed in environment variables or copied into the Docker build context.
+The password file must be outside the repository because Compose bind-mounts the workspace into the frontend and API development containers. This is the password of the bootstrap superuser `devmirror`; Compose mounts it only into PostgreSQL and the one-shot `db-roles` service. The API, the worker and the migrations log in as their own roles, each with its own file (next block). The password contents are never placed in environment variables or copied into the Docker build context.
 
 ```sh
 mkdir -p "$HOME/.config/devmirror"
@@ -39,6 +39,20 @@ if [ ! -f "$HOME/.config/devmirror/postgres_password" ]; then
   chmod 644 "$HOME/.config/devmirror/postgres_password"
 fi
 export DEVMIRROR_POSTGRES_PASSWORD_FILE="$HOME/.config/devmirror/postgres_password"
+```
+
+Each [PostgreSQL role](#postgresql-roles) has its own password file, created the same way. All three are required. If you set DevMirror up before they existed, follow [Switch an existing setup to the PostgreSQL roles](#switch-an-existing-setup-to-the-postgresql-roles).
+
+```sh
+for name in postgres_migrator_password postgres_api_password postgres_worker_password; do
+  if [ ! -f "$HOME/.config/devmirror/$name" ]; then
+    ( umask 077; openssl rand -hex 32 > "$HOME/.config/devmirror/$name" )
+    chmod 644 "$HOME/.config/devmirror/$name"
+  fi
+done
+export DEVMIRROR_POSTGRES_MIGRATOR_PASSWORD_FILE="$HOME/.config/devmirror/postgres_migrator_password"
+export DEVMIRROR_POSTGRES_API_PASSWORD_FILE="$HOME/.config/devmirror/postgres_api_password"
+export DEVMIRROR_POSTGRES_WORKER_PASSWORD_FILE="$HOME/.config/devmirror/postgres_worker_password"
 ```
 
 Redis has one password file per access-control user (see [Redis access-control users](#redis-access-control-users)): `redis_api_password` for the API, `redis_ops_password` for the health check and operator commands, and `redis_worker_password` for the BullMQ worker. Create all three the same way (this never touches the PostgreSQL file). If you set DevMirror up before these files existed, follow [Migrate from the single Redis password](#migrate-from-the-single-redis-password) or, if you have already migrated, [Add the Redis worker password](#add-the-redis-worker-password) instead.
@@ -61,13 +75,13 @@ The parentheses run `umask 077` in a subshell, so the file is created private be
 
 Why `644` inside a `700` directory: Compose shares the file with the containers as a bind mount that keeps its host permissions. PostgreSQL (container user `postgres`), Redis (container user `redis`), and the API (container user `node`) have different user IDs, so each needs read access to the file itself. On the host, the `700` directory keeps other users out.
 
-Export `DEVMIRROR_POSTGRES_PASSWORD_FILE`, `DEVMIRROR_REDIS_API_PASSWORD_FILE`, `DEVMIRROR_REDIS_OPS_PASSWORD_FILE` and `DEVMIRROR_REDIS_WORKER_PASSWORD_FILE` in your shell (for example in `~/.bashrc`). Docker Compose would also read them from `.env`, but the wrapper below checks only exported variables and stops with an explanation if the value is only in `.env`.
+Export `DEVMIRROR_POSTGRES_PASSWORD_FILE`, `DEVMIRROR_POSTGRES_MIGRATOR_PASSWORD_FILE`, `DEVMIRROR_POSTGRES_API_PASSWORD_FILE`, `DEVMIRROR_POSTGRES_WORKER_PASSWORD_FILE`, `DEVMIRROR_REDIS_API_PASSWORD_FILE`, `DEVMIRROR_REDIS_OPS_PASSWORD_FILE` and `DEVMIRROR_REDIS_WORKER_PASSWORD_FILE` in your shell (for example in `~/.bashrc`). Docker Compose would also read them from `.env`, but the wrapper below checks only exported variables and stops with an explanation if the value is only in `.env`.
 
-### The password is set only when the database is first created
+### The superuser password is set only when the database is first created
 
-The PostgreSQL image reads `POSTGRES_PASSWORD_FILE` only when it initializes an **empty** data volume. After that, the password is stored inside the database in the `devmirror_postgres_data` volume, and editing or regenerating the password file does **not** change it. If the file and the database disagree, the API cannot log in: `/api/v1/ready` returns 503 and the API container is reported as `unhealthy`. Do not delete or regenerate the password file while you still want to keep the existing database.
+The PostgreSQL image reads `POSTGRES_PASSWORD_FILE` only when it initializes an **empty** data volume. After that, the password is stored inside the database in the `devmirror_postgres_data` volume, and editing or regenerating the password file does **not** change it. If the file and the database disagree, the `db-roles` service cannot log in: it exits with `the superuser password was refused (SQLSTATE 28P01)` and nothing that needs the database starts. Do not delete or regenerate the password file while you still want to keep the existing database.
 
-To change the password and keep your data, with the stack running, update the role inside PostgreSQL first, then swap in the new file and recreate the API so it reads the new password:
+To change the password and keep your data, with the stack running, update the role inside PostgreSQL first, then swap in the new file and run the role setup again, which logs in with it:
 
 ```sh
 new_file="$HOME/.config/devmirror/postgres_password.new"
@@ -78,7 +92,7 @@ chmod 644 "$new_file"
   printf "ALTER ROLE devmirror PASSWORD :'new_password';\n"
 } | node scripts/dev-compose.mjs exec -T postgres psql -U devmirror -d devmirror -v ON_ERROR_STOP=1 --quiet
 mv "$new_file" "$HOME/.config/devmirror/postgres_password"
-node scripts/dev-compose.mjs up --detach --force-recreate api
+node scripts/dev-compose.mjs up --detach --force-recreate db-roles
 ```
 
 The new password is sent to `psql` through standard input, so it is not printed or placed in command-line arguments. `psql` inside the PostgreSQL container connects through the local socket, which does not need the old password. Only move the new file into place if the `ALTER ROLE` command succeeded.
@@ -89,11 +103,11 @@ The other way to change the password is to reset the database: `node scripts/dev
 
 Every documented Compose command goes through `node scripts/dev-compose.mjs`, which runs these checks before calling `docker compose`:
 
-- Each secret path (`DEVMIRROR_POSTGRES_PASSWORD_FILE`, `DEVMIRROR_REDIS_API_PASSWORD_FILE`, `DEVMIRROR_REDIS_OPS_PASSWORD_FILE` and `DEVMIRROR_REDIS_WORKER_PASSWORD_FILE`) is absolute, exists, is a regular file, and resolves outside the workspace, including through symlinks in either direction.
+- Each secret path (`DEVMIRROR_POSTGRES_PASSWORD_FILE`, `DEVMIRROR_POSTGRES_MIGRATOR_PASSWORD_FILE`, `DEVMIRROR_POSTGRES_API_PASSWORD_FILE`, `DEVMIRROR_POSTGRES_WORKER_PASSWORD_FILE`, `DEVMIRROR_REDIS_API_PASSWORD_FILE`, `DEVMIRROR_REDIS_OPS_PASSWORD_FILE` and `DEVMIRROR_REDIS_WORKER_PASSWORD_FILE`) is absolute, exists, is a regular file, and resolves outside the workspace, including through symlinks in either direction.
 - Each secret file has no hard links (a hard link could be a second name for it inside the workspace).
-- All four secrets are different files: the same path, a symlink to another secret, or a hard link to it is refused for every pair (six pairs). Only file metadata is compared; the contents are never read.
+- All seven secrets are different files: the same path, a symlink to another secret, or a hard link to it is refused for every pair (21 pairs). Only file metadata is compared; the contents are never read.
 - The retired variable `DEVMIRROR_REDIS_PASSWORD_FILE` must not be set, neither exported (even empty) nor in `.env`. The wrapper stops with migration instructions if it is.
-- `.gitignore` and `.dockerignore` still ignore `.env`, `postgres_password`, `redis_password` (the retired name), `redis_api_password`, `redis_ops_password` and `redis_worker_password`, as defense in depth. `.dockerignore` must also contain the nested `**/` form of each, plus `**/.env.*`, because Docker matches plain patterns only at the root of the build context. `.env.example` files stay included.
+- `.gitignore` and `.dockerignore` still ignore `.env`, `postgres_password`, `postgres_migrator_password`, `postgres_api_password`, `postgres_worker_password`, `redis_password` (the retired name), `redis_api_password`, `redis_ops_password` and `redis_worker_password`, as defense in depth. `.dockerignore` must also contain the nested `**/` form of each, plus `**/.env.*`, because Docker matches plain patterns only at the root of the build context. `.env.example` files stay included.
 - The global options `-f`/`--file`, `--env-file` and `--project-directory` are refused, because they could make Compose read a secret path that was not checked. Subcommand options such as `logs -f` still work.
 - The variables `COMPOSE_FILE` and `COMPOSE_ENV_FILES` are refused for the same reason, whether they are exported in your shell or set in the project's `.env` file.
 
@@ -107,7 +121,7 @@ From the repository root in Ubuntu:
 node scripts/dev-compose.mjs up --build
 ```
 
-This starts `postgres`, `redis`, `api`, `worker` (see [Background worker](#background-worker)) and `frontend`. Open [http://localhost:5173](http://localhost:5173). The page first asks `GET /api/v1/auth/me` through Vite: without a session it shows the sign-in page, and without the owner settings it shows "Sign-in is not configured" (see [Sign-in sessions and the owner-only gate](#sign-in-sessions-and-the-owner-only-gate-phase-1c)). Once signed in, the page calls the liveness endpoint through Vite. The API readiness endpoint is available at `http://localhost:4000/api/v1/ready` and through Vite at `http://localhost:5173/api/v1/ready`.
+This starts `postgres`, `redis`, the one-shot role setup `db-roles` (it exits when done), `api`, `worker` (see [Background worker](#background-worker)) and `frontend`. Open [http://localhost:5173](http://localhost:5173). The page first asks `GET /api/v1/auth/me` through Vite: without a session it shows the sign-in page, and without the owner settings it shows "Sign-in is not configured" (see [Sign-in sessions and the owner-only gate](#sign-in-sessions-and-the-owner-only-gate-phase-1c)). Once signed in, the page calls the liveness endpoint through Vite. The API readiness endpoint is available at `http://localhost:4000/api/v1/ready` and through Vite at `http://localhost:5173/api/v1/ready`.
 
 The API container connects to PostgreSQL using the Compose service name `postgres`. PostgreSQL is also published only on `127.0.0.1:5432` so the API can be run directly in WSL for development. Redis is published only on `127.0.0.1:6379` for the same reason, and always requires its password (see [Redis](#redis)).
 
@@ -436,8 +450,8 @@ node scripts/dev-compose.mjs run --rm db-roles   # creates the PostgreSQL roles;
 Then run the API and frontend in two Ubuntu terminals:
 
 ```sh
-export DATABASE_URL="postgresql://devmirror@127.0.0.1:5432/devmirror"
-export DATABASE_PASSWORD_FILE="$HOME/.config/devmirror/postgres_password"
+export DATABASE_URL="postgresql://devmirror_api@127.0.0.1:5432/devmirror"
+export DATABASE_PASSWORD_FILE="$HOME/.config/devmirror/postgres_api_password"
 export REDIS_URL="redis://127.0.0.1:6379/0"
 export REDIS_USERNAME="api"
 export REDIS_PASSWORD_FILE="$HOME/.config/devmirror/redis_api_password"
@@ -464,22 +478,54 @@ Every `up` first runs the one-shot `db-roles` service (`apps/api/src/db/roles.ts
 
 None of them is a superuser or may create databases, roles, schemas or temporary tables; the API and worker roles cannot create tables or read the migration history. The exact table x role x privilege matrix is pinned by `apps/api/tests/db-privileges.integration.test.ts`: **a migration that creates a table must contain its own `GRANT` lines** and add its row to the matrix in `apps/api/tests/db-privileges-helpers.ts`, or CI fails.
 
-**Current state:** the roles exist, but the API, the worker and `migrate` still connect as `devmirror`; the next change switches them over. Until then the role passwords are optional. Without them the roles exist but cannot log in. To enable the logins, create one file per role and export all three variables (all or none). Ubuntu (WSL):
+The role password files follow the same rules as `postgres_password`, and all four must be different files with different passwords. Each is mounted into `db-roles` and into the one service that logs in with it (`migrate`, `api`, `worker`). `db-roles` sends PostgreSQL a SCRAM-SHA-256 verifier computed in Node, never the password, with statement logging switched off for its session. The superuser `devmirror` is only for `db-roles`, backups and `psql` inside the `postgres` container.
 
-```sh
-for name in postgres_migrator_password postgres_api_password postgres_worker_password; do
-  if [ ! -f "$HOME/.config/devmirror/$name" ]; then
-    ( umask 077; openssl rand -hex 32 > "$HOME/.config/devmirror/$name" )
-    chmod 644 "$HOME/.config/devmirror/$name"
-  fi
-done
-export DEVMIRROR_POSTGRES_MIGRATOR_PASSWORD_FILE="$HOME/.config/devmirror/postgres_migrator_password"
-export DEVMIRROR_POSTGRES_API_PASSWORD_FILE="$HOME/.config/devmirror/postgres_api_password"
-export DEVMIRROR_POSTGRES_WORKER_PASSWORD_FILE="$HOME/.config/devmirror/postgres_worker_password"
-node scripts/dev-compose.mjs up --build --detach --wait
-```
+To change a role's password, replace the contents of its file, then recreate the containers that read it: `node scripts/dev-compose.mjs up --detach --force-recreate db-roles api worker`.
 
-The files follow the same rules as `postgres_password`, and all four must be different files with different passwords. They are mounted only into `db-roles`, which sends PostgreSQL a SCRAM-SHA-256 verifier computed in Node, never the password, with statement logging switched off for its session. To change a role's password, replace its file and run `up` again.
+### Switch an existing setup to the PostgreSQL roles
+
+Once, for a checkout that ran before the roles existed. Your data stays: the role setup only changes who owns the tables, and the migration only adds rights. Ubuntu (WSL):
+
+1. Stop the stack and update the checkout. `down` without `--volumes` keeps all data.
+
+   ```sh
+   cd /home/masab/projects/DevMirror
+   node scripts/dev-compose.mjs down
+   git checkout main && git pull --ff-only
+   ```
+
+2. Create the three password files (existing files are kept):
+
+   ```sh
+   for name in postgres_migrator_password postgres_api_password postgres_worker_password; do
+     if [ ! -f "$HOME/.config/devmirror/$name" ]; then
+       ( umask 077; openssl rand -hex 32 > "$HOME/.config/devmirror/$name" )
+       chmod 644 "$HOME/.config/devmirror/$name"
+     fi
+   done
+   ```
+
+3. Export their paths, and add the same three lines to `~/.bashrc`, next to `DEVMIRROR_POSTGRES_PASSWORD_FILE`:
+
+   ```sh
+   export DEVMIRROR_POSTGRES_MIGRATOR_PASSWORD_FILE="$HOME/.config/devmirror/postgres_migrator_password"
+   export DEVMIRROR_POSTGRES_API_PASSWORD_FILE="$HOME/.config/devmirror/postgres_api_password"
+   export DEVMIRROR_POSTGRES_WORKER_PASSWORD_FILE="$HOME/.config/devmirror/postgres_worker_password"
+   ```
+
+4. Start the stack, then apply the grants migration. Until it has run, the API starts but sign-in fails, because its role has no rights on the tables yet:
+
+   ```sh
+   node scripts/dev-compose.mjs up --build --detach --wait
+   node scripts/dev-compose.mjs run --rm migrate
+   ```
+
+5. Check it. The first command must end with `Migration check passed`; the second must list `devmirror_api` with `f` (not a superuser), and no row for `devmirror` other than this `psql` itself:
+
+   ```sh
+   node scripts/dev-compose.mjs run --rm migrate npm run migrate:check
+   node scripts/dev-compose.mjs exec -T postgres psql -U devmirror -d devmirror -c "SELECT DISTINCT a.usename, r.rolsuper FROM pg_stat_activity a JOIN pg_roles r ON r.rolname = a.usename WHERE a.datname = 'devmirror'"
+   ```
 
 ## Database migrations
 
@@ -494,7 +540,7 @@ node scripts/dev-compose.mjs run --rm migrate npm run migrate:check   # exit 1 i
 node scripts/dev-compose.mjs run --rm migrate npm run migrate:down    # roll back exactly one migration
 ```
 
-Directly in WSL, export `DATABASE_URL` and `DATABASE_PASSWORD_FILE` as shown above and run `npm run migrate`, `npm run migrate:status`, `npm run migrate:check`, or `npm run migrate:down` from the repository root. The PostgreSQL roles must exist first (`node scripts/dev-compose.mjs run --rm db-roles`), otherwise the grants migration fails and nothing is applied.
+Directly in WSL, export `DATABASE_URL` as shown above but with the user `devmirror_migrator`, and `DATABASE_PASSWORD_FILE` as `$HOME/.config/devmirror/postgres_migrator_password`, and run `npm run migrate`, `npm run migrate:status`, `npm run migrate:check`, or `npm run migrate:down` from the repository root. The PostgreSQL roles must exist first (`node scripts/dev-compose.mjs run --rm db-roles`), otherwise the migrations fail and nothing is applied.
 
 | Command          | Effect                                                                                                         | Exit code                                                                                                               |
 | ---------------- | -------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
@@ -505,7 +551,7 @@ Directly in WSL, export `DATABASE_URL` and `DATABASE_PASSWORD_FILE` as shown abo
 
 **`migrate:down` can delete data.** It runs the migration's `Down Migration` section, which typically drops tables or columns together with their contents. Use it only when you intend to undo that change.
 
-The commands read the same credentials as the API (`DATABASE_URL` without a password plus the external `DATABASE_PASSWORD_FILE`); the password is never placed in a URL, argument, or log line. Applied migrations are recorded in the `public.pgmigrations` table. A second migration run started while one is in progress fails immediately instead of running twice.
+The commands log in as `devmirror_migrator` (`DATABASE_URL` without a password plus the external `DATABASE_PASSWORD_FILE`); the API's role cannot run them; the password is never placed in a URL, argument, or log line. Applied migrations are recorded in the `public.pgmigrations` table. A second migration run started while one is in progress fails immediately instead of running twice.
 
 ### Writing a migration
 
@@ -532,7 +578,7 @@ Only `.sql` files whose names start with a number are migrations; files starting
 
 ## Background worker
 
-The `worker` service runs `apps/api/src/worker.ts` from the same image as `api`, with a different command. It consumes the two BullMQ queues, `analysis` and `cleanup`, one job at a time each, with keys under `devmirror:bull:*`, logged in to Redis as the least-privilege `worker` user (see [Redis access-control users](#redis-access-control-users)). It connects to PostgreSQL as the same `devmirror` role as the API (a known gap: a dedicated least-privilege role is required before any worker job handles GitHub repository content).
+The `worker` service runs `apps/api/src/worker.ts` from the same image as `api`, with a different command. It consumes the two BullMQ queues, `analysis` and `cleanup`, one job at a time each, with keys under `devmirror:bull:*`, logged in to Redis as the least-privilege `worker` user (see [Redis access-control users](#redis-access-control-users)). It connects to PostgreSQL as `devmirror_worker`, which may only select from and insert into `worker_probe_results` (see [PostgreSQL roles](#postgresql-roles)).
 
 What it does today:
 
@@ -563,12 +609,13 @@ It prints `Probe <id> recorded after attempt <n>.` and exits 0, or exits 1 if no
 
 ### Worker integration test
 
-`apps/api/tests/worker.integration.test.ts` runs real BullMQ queues and workers against the Compose Redis as the `worker` user, so every BullMQ command and Lua script runs under the real access rules. It is skipped unless `DEVMIRROR_RUN_WORKER_INTEGRATION=1`, uses its own `devmirror:bull:test-*` keys and probe IDs, and cleans them up. Run it inside the worker container after `migrate` (vitest needs a writable data directory, which is on `/tmp` there):
+`apps/api/tests/worker.integration.test.ts` runs real BullMQ queues and workers against the Compose Redis as the `worker` user, so every BullMQ command and Lua script runs under the real access rules. It is skipped unless `DEVMIRROR_RUN_WORKER_INTEGRATION=1`, uses its own `devmirror:bull:test-*` keys, which it cleans up, and probe IDs starting with `it-`, whose rows the superuser removes afterwards (the worker role may not delete). Run it inside the worker container after `migrate` (vitest needs a writable data directory, which is on `/tmp` there):
 
 Ubuntu (WSL):
 
 ```sh
 node scripts/dev-compose.mjs exec -T -e DEVMIRROR_RUN_WORKER_INTEGRATION=1 -e XDG_DATA_HOME=/tmp/vitest-data worker node_modules/.bin/vitest run --configLoader runner apps/api/tests/worker.integration.test.ts
+node scripts/dev-compose.mjs exec -T postgres psql -U devmirror -d devmirror -c "DELETE FROM worker_probe_results WHERE probe_id LIKE 'it-%'"
 ```
 
 ## GitHub App (optional)
@@ -623,12 +670,12 @@ When `DEVMIRROR_GITHUB_APP_PRIVATE_KEY_FILE` is exported, `scripts/dev-compose.m
 
 Phase 1c PR1 adds server-side sessions and the access allowlist; PR2 adds Google and GitHub sign-in (below; ADR `docs/adr/0002-sign-in-sessions-and-owner-only-gate.md`). The routes are `GET /api/v1/auth/me`, `POST /api/v1/auth/logout` and `POST /api/v1/auth/sessions/revoke-all`. Sessions live in PostgreSQL (`sessions` table, SHA-256 of the session ID only) and the browser holds one cookie, `__Host-dm_session` (`HttpOnly; Secure; Path=/; SameSite=Strict`, no Domain). A session ends after 2 hours without a request or 24 hours after sign-in. Open the app at **http://localhost:5173** (the `WEB_ORIGIN`), not `127.0.0.1`: cookies belong to one host, and state-changing requests must come from exactly that origin.
 
-**Owner-only gate.** Until the PostgreSQL least-privilege role is in place, only you, the owner, may be on the allowlist or hold a session. You identify yourself with one or both settings, exported in your Ubuntu (WSL) shell before starting the stack. They are not secrets, but they are yours: never commit them, and never put them in an issue or PR.
+**Owner-only gate.** Only you, the owner, may be on the allowlist or hold a session. You identify yourself with one or both settings, exported in your Ubuntu (WSL) shell before starting the stack. They are not secrets, but they are yours: never commit them, and never put them in an issue or PR.
 
 - `DEVMIRROR_OWNER_EMAIL`: the Google account email you will sign in with, in lowercase. It matches only a Google identity whose email Google reports as verified.
 - `DEVMIRROR_OWNER_GITHUB_ID`: your GitHub **numeric** user ID (not your login). Find it with `gh api user --jq .id` (an authenticated request as you). It matches only a GitHub identity.
 
-If neither is set, or one is invalid, the API still starts (`/health` and `/ready` are unaffected) but logs `authentication not configured` and every `/api/v1/auth` route answers 503 `AUTH_NOT_CONFIGURED`: no session can be created or accepted. There is no switch to turn the gate off.
+If neither is set, or one is invalid, the API still starts (`/health` and `/ready` are unaffected) but logs `authentication not configured` and every `/api/v1/auth` route answers 503 `AUTH_NOT_CONFIGURED`: no session can be created or accepted. There is no switch to turn the gate off; the PostgreSQL roles do not lift it (that needs an amendment to ADR 0002).
 
 Ubuntu (WSL):
 
@@ -729,8 +776,9 @@ npm run build
 
 CI (`.github/workflows/ci.yml`) runs on every pull request and on pushes to `main`; a newer push to a pull request cancels its older run. A first job, `scope` (`scripts/ci/classify-ci-scope.mjs`), lists the pull request's changed files: if every one is under `docs/` or is a root-level `*.md` (paths that no image contains, see `.dockerignore`), only `docs-check` runs (`npm ci` and `npm run format:check`); anything else, and every push to `main`, runs the full `quality-and-images` job described here. Evidence for a change is its pull request run, then `main`'s run after the merge.
 
-CI additionally creates throwaway PostgreSQL and Redis password files and starts an isolated Compose project. It tests:
+CI additionally creates throwaway PostgreSQL (one per role) and Redis password files and starts an isolated Compose project. It tests:
 
+- the PostgreSQL roles: the exact privilege matrix, every granted right and every refusal, the role setup on a scratch server (upgrade with data, repeat runs, rotation, nothing secret in the server log), and `pg_stat_activity` showing the API and the workers as their own roles;
 - PostgreSQL connectivity, migrations (apply, status check, and the migration integration tests), readiness failure and recovery, and volume persistence;
 - the Redis integration tests (authenticated `PING`, `WRONGPASS` and `NOAUTH` rejection, hashed access rules, and the `noeviction`, AOF, and memory settings), the `127.0.0.1:6379` binding, and that each container receives only the secrets it needs;
 - that neither password appears in `docker inspect` output, process command lines or environment variables, or service logs;
