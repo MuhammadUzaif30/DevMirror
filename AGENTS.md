@@ -148,3 +148,48 @@ security rule and ask the owner before proceeding.
     environment variables.
 -   Do not add fake implementations, mock success paths, or placeholder
     features presented as complete.
+
+## Phase workflow
+
+How a phase or slice is built, from plan to report.
+
+-   **Flow:** one plan with all decisions, approved by the owner; then build
+    and merge every PR on its gates; then one report. Between approval and
+    report, stop and ask only if a gate fails twice for the same cause, a
+    stop rule or security guard would need loosening, a new dependency or an
+    unapproved design decision is needed, existing data could be lost, or the
+    owner must act. If interrupted, resume from the actual git and PR state
+    and never redo merged work.
+-   **Secrets:** never read, print or hash the GitHub App key, the OAuth
+    client-secret files, the database password files or anything else in
+    `~/.config/devmirror`. No secrets, passwords, verifiers, tokens, cookies
+    or owner values in files, logs, command arguments, environment values,
+    images or PR text.
+-   **No unauthenticated GitHub fallback, and no new runtime dependency
+    without asking.**
+-   **Leave other things alone:** no `git fetch --prune`, force-push or
+    `docker prune`. Never touch containers, volumes or stacks the task did
+    not create, including the owner's `devmirror` stack. Use Docker only in
+    scratch projects and containers, and remove them by exact name.
+-   **Work in a separate git worktree:** the main checkout may be
+    bind-mounted into the owner's running stack.
+-   **PR text:** change it with `gh api -X PATCH`, not `gh pr edit`.
+-   **CI gates before a merge:** CI is green on the exact head SHA, with one
+    run for that head (plus at most one rerun for a clearly unrelated flake,
+    which is reported). Step counts, stop timings and minimum test counts
+    match the plan, and gated tests ran instead of being skipped. A docs-only
+    PR needs `docs-check` green. After each merge, `main`'s run must be green
+    before the next PR starts.
+-   **Can-fail proofs:** show that every new guard goes red for the right
+    reason. Mutate only a scratch copy, never the branch. Afterwards confirm
+    that the guard files at the PR head hash the same as before the
+    mutations.
+-   **Independent review:** before a code PR merges, a fresh subagent that did
+    not write the code reviews the diff for security gaps, scope creep and
+    tests that could pass falsely. Fix real findings and rerun CI.
+-   **Merge:** from outside the repository (`cd ~`), run
+    `gh pr merge N --repo MuhammadUzaif30/DevMirror --rebase --delete-branch
+    --match-head-commit <full 40-character SHA>`. Then, in the main checkout:
+    `git checkout main`, `git pull --ff-only`, confirm that
+    `git diff <branch> main` is empty, remove only your own worktree,
+    `git branch -D <branch>`, and confirm that the remote branch is gone.

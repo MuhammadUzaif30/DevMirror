@@ -5,9 +5,9 @@
   and every Docker acceptance criterion) is complete (2026-12-13).
   Phase 1b (public GitHub App integration and authenticated public-repo
   access) is complete (2026-12-14; ADR 0001). Phase 1c (authentication)
-  is complete (2026-12-15; ADR 0002; live proofs owner-run, passed). Phase 2
-  is next, gated on the PostgreSQL least-privilege role slice. (Update
-  this line and Section 21 as slices are
+  is complete (2026-12-15; ADR 0002; live proofs owner-run, passed). The
+  PostgreSQL least-privilege role slice is complete (2026-12-22; ADR 0003).
+  Phase 2 is next. (Update this line and Section 21 as slices are
   completed.)
 - **Document precedence:** This file is the source of truth for product
   scope and architecture. `AGENTS.md` holds the working rules. If the two
@@ -91,8 +91,8 @@ Do not build six independent analyzers.
 -   Phase 1a (foundation) is complete; Phase 1b (public GitHub App
     integration and authenticated public-repo access) is complete
     (2026-12-14, ADR 0001); Phase 1c (authentication) is complete
-    (2026-12-15, ADR 0002). Phase 2 is next, gated on the PostgreSQL
-    least-privilege role slice. Do not
+    (2026-12-15, ADR 0002); the PostgreSQL least-privilege roles are in
+    place (2026-12-22, ADR 0003). Phase 2 is next. Do not
     silently change product decisions or begin large implementation
     without approval.
 
@@ -216,7 +216,7 @@ application entry points.
   native-build problems (Tree-sitter, native addons). Use `npm ci` with a
   committed lockfile.
 - Database migrations run as an explicit one-off command (for example
-  `docker compose run --rm api npm run migrate`), not automatically on
+  `node scripts/dev-compose.mjs run --rm migrate`), not automatically on
   every API start and not as an extra long-running service. Codex proposes
   the migration tool; the owner approves.
 
@@ -378,8 +378,8 @@ here ticks Phase 1a):
   independent reviewer on 2026-12-13.
 - 11: `02-migrations.sh:9-15`: on the fresh database `migrate:check` fails,
   then the documented one-off commands (README: `node
-  scripts/dev-compose.mjs run --rm api npm run migrate`, `migrate:status`,
-  `migrate:check`) pass.
+  scripts/dev-compose.mjs run --rm migrate`, and the same with
+  `npm run migrate:status` or `npm run migrate:check`) pass.
 
 ## 4B. Monorepo layout
 
@@ -1234,8 +1234,8 @@ decisions (2026-12-14, ADR 0002): hand-rolled with Node `crypto` and
 through the existing GitHub App's user authorization; Google scopes
 `openid email` only; no session signing secret; `/auth/identities`
 link/unlink deferred to a later slice; `POST /auth/sessions/revoke-all`
-added; an enforced owner-only gate until the PostgreSQL least-privilege
-role exists.
+added; an enforced owner-only gate, which stays until an ADR 0002 amendment
+removes it (the PostgreSQL least-privilege roles, ADR 0003, do not lift it).
 
 2.  **Repository scanner:** retrieve a public repository archive at the
     resolved commit SHA, validate it safely, discover files, and apply
@@ -1447,7 +1447,8 @@ Update after each completed slice.
         -   Decisions: the database password lives in a host file
             outside the workspace (default
             `$HOME/.config/devmirror/postgres_password`) and is mounted
-            as a Compose file secret into `postgres` and `api` only;
+            as a Compose file secret into `postgres` and `api` only (since
+            ADR 0003: into `postgres` and `db-roles` only);
             `DATABASE_URL` must not contain a password and the API reads
             `DATABASE_PASSWORD_FILE`. All documented Compose commands
             run through `node scripts/dev-compose.mjs`. Restart policy
@@ -1459,7 +1460,8 @@ Update after each completed slice.
             that is relative, missing, not a regular file, hard-linked,
             or inside the workspace (including through symlinks); it
             requires `.gitignore` and `.dockerignore` (including nested
-            `**/` forms) to ignore `.env` and `postgres_password`; and it
+            `**/` forms) to ignore `.env` and `postgres_password` (since ADR
+            0003 also the three role password files); and it
             refuses `-f`/`--file`, `--env-file`, `--project-directory`,
             `COMPOSE_FILE` and `COMPOSE_ENV_FILES`. Running plain
             `docker compose` bypasses the preflight (documented). The
@@ -1506,7 +1508,8 @@ Update after each completed slice.
             migrations table is missing, or an applied file is
             missing), and `migrate:create`. Migrations never run on API
             start. Locally they run as a one-off
-            `node scripts/dev-compose.mjs run --rm api npm run migrate`.
+            `node scripts/dev-compose.mjs run --rm migrate` (its own service since
+            ADR 0003).
             In the production image the command is
             `node apps/api/dist/db/migrate-cli.js up|down|status [--check]`.
         -   Decisions: history table `public.pgmigrations`; all pending
@@ -1802,10 +1805,9 @@ Update after each completed slice.
             migration, and the gated BullMQ integration test as
             `worker`. Left for Slice C: the worker hardening, no-port,
             graceful-stop and probe-flow CI proofs.
-        -   KNOWN GAP: the API and worker use the bootstrap superuser
-            role devmirror; a dedicated least-privilege role is
-            REQUIRED before any worker job handles GitHub repository
-            content.
+        -   KNOWN GAP, CLOSED 2026-12-22 (ADR 0003): the API and worker
+            used the bootstrap superuser role devmirror. They now log in
+            as `devmirror_api` and `devmirror_worker`.
     -   [x] 1a.3c BullMQ worker (Slice B2b, PR #5, merged into `main`
         as `f437abc`; CI passed on GitHub Actions for branch commit
         `467109a`: run 47986294115 (push) and run 47986365144 (pull
@@ -1840,7 +1842,8 @@ Update after each completed slice.
             1 CPU, 256 pids; only `apps/` and `packages/` mounted,
             read-only (node_modules and root configuration come from
             the image, so there is no worker dependency volume); secrets
-            `postgres_password` and `redis_worker_password` only;
+            `postgres_password` (since ADR 0003: `postgres_worker_password`)
+            and `redis_worker_password` only;
             heartbeat health check.
         -   Probe (TEMPORARY SCAFFOLDING): job `probe` on `analysis`,
             migration `1796671288817_create_worker_probe_results` (the
@@ -1870,10 +1873,8 @@ Update after each completed slice.
             split, 1a.3e). 1a.3c is complete without them.
         -   Tracked items: remove the probe scaffolding
             (`worker_probe_results`, `jobs/probe.ts`, the probe command)
-            once real analysis tables exist; a dedicated least-privilege
-            PostgreSQL role before any worker job handles GitHub
-            repository content (the KNOWN GAP above still applies: the
-            API and worker use the bootstrap superuser role devmirror);
+            once real analysis tables exist; the dedicated least-privilege
+            PostgreSQL role is done (ADR 0003);
             worker ACL minimization: the worker line includes commands
             the integration suite never uses (for example +pexpire);
             prune with measured evidence in a separate reviewed change;
@@ -2711,14 +2712,12 @@ Update after each completed slice.
             `POST /auth/logout` with JSON `{}` and the CSRF header.
         -   No CI change (still 50 steps / 54 entries); the new web unit
             tests run in the existing test step.
-    -   Tracked item (a), HARD GATE: the PostgreSQL least-privilege role
-        (the KNOWN GAP above: the API and worker use the bootstrap
-        superuser) must exist before Phase 2 and before any allowlist entry
-        for anyone other than the owner. Until it does, the owner-only gate
-        (ADR 0002) is enforced in code: only the owner may hold an
-        allowlist entry or a session; there is no off flag. The gate stays
-        after that slice too, until a separate ADR 0002 amendment removes
-        it.
+    -   Tracked item (a), HARD GATE, closed 2026-12-22: the PostgreSQL
+        least-privilege roles exist (entry below, ADR 0003), so this no
+        longer blocks Phase 2. The owner-only gate (ADR 0002) stays
+        enforced in code: only the owner may hold an allowlist entry or a
+        session; there is no off flag. Lifting it needs a separate ADR
+        0002 amendment.
     -   Tracked item (b), closed by PR2: expired sessions that are never
         presented again were never deleted; the startup and hourly sweep
         now deletes them and expired `oauth_transactions`.
@@ -2755,6 +2754,21 @@ Update after each completed slice.
     -   Tracked item (f), optional, not done: a refusal test with a second
         real (non-owner) account. The refusal path is covered by the
         can-fail test suite and by the owner's allowlist-row test in tracked item (c).
+-   [x] PostgreSQL least-privilege roles (2026-12-22; ADR 0003; closes the
+        KNOWN GAP and tracked item (a))
+    -   [x] PR1 `db-roles` (#36, main `54347d9`): the three roles, the
+        one-shot `db-roles` service, the grants migration
+        `1797945971049_grant_runtime_roles`, the exact privilege matrix (85
+        gated tests) and the scratch-server tests (12).
+    -   [x] PR2 `db-roles-switch` (#37, main `1d00243`): the API, the worker,
+        `migrate` and the allowlist command use their roles;
+        `postgres_password` only in `postgres` and `db-roles`; smoke steps 07
+        and 19 check the logins in `pg_stat_activity`. Still 50 steps / 54
+        entries.
+    -   Left: the refusal text of the allowlist command (`allowlist-cli.ts`)
+        still says "until the PostgreSQL least-privilege role is in place".
+        The gate's code was out of scope; correct the wording when the gate
+        is next changed.
 -   [ ] 2. Public repository scanner, archive safety, and filtering
 -   [ ] 3. JavaScript/TypeScript AST parsing and symbol extraction
 -   [ ] 4. Relationship extraction
