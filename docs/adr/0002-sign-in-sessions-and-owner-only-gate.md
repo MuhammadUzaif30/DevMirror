@@ -16,8 +16,9 @@ DevMirror needs Google and GitHub sign-in with backend allowlisting and
 server-side sessions in HTTP-only cookies (D9). Sign-in is distinct from
 repository authorization. D9 asks for a comparison of auth libraries before
 choosing one. The project keeps dependencies minimal (no Octokit so far).
-The API and worker still connect to PostgreSQL as the bootstrap superuser
-(KNOWN GAP, Section 21); auth tables raise the cost of that gap.
+At the time, the API and worker connected to PostgreSQL as the bootstrap
+superuser (KNOWN GAP, Section 21); auth tables raised the cost of that gap. ADR
+0003 closed it on 2026-12-22.
 
 ## Library comparison (D9)
 
@@ -73,8 +74,8 @@ The API and worker still connect to PostgreSQL as the bootstrap superuser
    equal to `same-origin` when present; `X-CSRF-Token` equal to the session's
    value (constant-time comparison). Bodies must be `application/json` (at
    most 1 KiB). `GET /auth/me` returns the CSRF value.
-10. **Owner-only gate** (until the PostgreSQL least-privilege role slice is
-    done): only the owner may hold an allowlist entry or a session. The owner
+10. **Owner-only gate** (in force until this ADR is amended; the PostgreSQL
+    least-privilege roles of ADR 0003 do not lift it): only the owner may hold an allowlist entry or a session. The owner
     is identified by `DEVMIRROR_OWNER_EMAIL` and/or
     `DEVMIRROR_OWNER_GITHUB_ID`, supplied by the owner at runtime (at least
     one; lowercase email form; positive integer ID). It is enforced twice:
@@ -189,5 +190,5 @@ the session cookie with the three CSRF checks unchanged.
   sweep (PR2), together with expired sign-in transactions.
 - A user token for GitHub sign-in exists only in memory during one callback
   and is revoked before the callback answers.
-- Live proofs with the real providers are pending, not tested (Section 21,
-  1c; procedure in the README).
+- Live proofs with the real providers: owner-run, passed 2026-12-15 (Section
+  21, 1c; procedure in the README).
