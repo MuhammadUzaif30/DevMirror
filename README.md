@@ -29,7 +29,7 @@ The output should be `v24.23.0` and `11.21.3`.
 
 ## Create the local database credential
 
-The password file must be outside the repository because Compose bind-mounts the workspace into the frontend and API development containers. This is the password of the bootstrap superuser `devmirror`; Compose mounts it only into PostgreSQL and the one-shot `db-roles` service. The API, the worker and the migrations log in as their own roles, each with its own file (next block). The password contents are never placed in environment variables or copied into the Docker build context.
+The password file must be outside the repository because Compose bind-mounts source folders of the checkout into the development containers and builds images from it. This is the password of the bootstrap superuser `devmirror`; Compose mounts it only into PostgreSQL and the one-shot `db-roles` service. The API, the worker and the migrations log in as their own roles, each with its own file (next block). The password contents are never placed in environment variables or copied into the Docker build context.
 
 ```sh
 mkdir -p "$HOME/.config/devmirror"
@@ -136,37 +136,30 @@ node scripts/dev-compose.mjs build
 
 **Stop the stack before switching Git branches in this checkout** (`node scripts/dev-compose.mjs down`, which keeps all data). The `api` and `worker` containers run your source tree with `tsx watch`, so a branch switch hot-reloads the running API and worker with the other branch's code: half-switched files, or code that expects different settings, can leave them failing (for example `WRONGPASS` from Redis) until they are recreated.
 
-`node scripts/dev-compose.mjs down` preserves the `postgres_data` and `redis_data` volumes. To intentionally **delete the local database, all Redis data, and the dependency volumes**, use `node scripts/dev-compose.mjs down --volumes`.
+`node scripts/dev-compose.mjs down` preserves the `postgres_data` and `redis_data` volumes. To intentionally **delete the local database and all Redis data**, use `node scripts/dev-compose.mjs down --volumes`.
 
-### Refresh dependency volumes after dependency changes
+### Source mounts, dependencies and volumes
 
-The project uses five named volumes across two categories: three dependency volumes that are safe to remove, and two data volumes that are not:
+The development containers see only source folders of your checkout, **read-only**: `api`, `worker` and `scanner` get `apps/` and `packages/`; `frontend` gets `apps/web/src/` and `packages/`. No container can change the checkout, and none sees `.git` or `.env`. Everything else (`node_modules`, `package.json`, `tsconfig.base.json`, `vitest.config.ts`, `apps/web/index.html`, `apps/web/vite.config.ts`) comes from the image.
 
-| Volume                           | Contents                                                                              | Safe to remove?                                    |
-| -------------------------------- | ------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| `devmirror_api_node_modules`     | npm packages for the API container                                                    | Yes. Refilled from the rebuilt image               |
-| `devmirror_web_node_modules`     | npm packages for the frontend container                                               | Yes. Refilled from the rebuilt image               |
-| `devmirror_web_app_node_modules` | the frontend workspace's nested packages plus Vite's caches (`apps/web/node_modules`) | Yes. Refilled from the rebuilt image               |
-| `devmirror_postgres_data`        | **the local PostgreSQL database**                                                     | **No**, unless you intend to delete all local data |
-| `devmirror_redis_data`           | **Redis data (AOF files)**                                                            | **No**, unless you intend to delete all Redis data |
+- An edit to mounted source reloads `api`, `worker` and `frontend` by itself. The `scanner` does not watch: after an edit to `apps/api/src/scanner/`, run `node scripts/dev-compose.mjs restart scanner`.
+- After a dependency change, or an edit to a file that comes from the image, rebuild: `node scripts/dev-compose.mjs up --build`.
 
-Docker fills a named volume from the image only when the volume is empty, so after `package.json` or `package-lock.json` changes (for example, when this slice added `pg`), an existing dependency volume keeps the old packages even after `up --build`. The API then fails with an error such as `Cannot find package 'pg'`.
+| Volume                     | Contents                                                                 | Safe to remove?                                    |
+| -------------------------- | ------------------------------------------------------------------------ | -------------------------------------------------- |
+| `devmirror_postgres_data`  | **the local PostgreSQL database**                                        | **No**, unless you intend to delete all local data |
+| `devmirror_redis_data`     | **Redis data (AOF files)**                                               | **No**, unless you intend to delete all Redis data |
+| `devmirror_scanner_socket` | the Unix socket between `worker` and `scanner`, in memory (tmpfs), 64 KB | Yes, while the stack is down                       |
 
-Refresh only the three dependency volumes:
+`node scripts/dev-compose.mjs down --volumes` removes **every** volume of the project and therefore deletes the local database and all Redis data.
 
-```sh
-node scripts/dev-compose.mjs down
-docker volume rm devmirror_api_node_modules devmirror_web_node_modules devmirror_web_app_node_modules
-node scripts/dev-compose.mjs up --build
-```
+Older checkouts also had `devmirror_api_node_modules`, `devmirror_web_node_modules` and `devmirror_web_app_node_modules`. Nothing uses them any more; with the stack down you can remove them with `docker volume rm devmirror_api_node_modules devmirror_web_node_modules devmirror_web_app_node_modules`.
 
-These three volumes contain only installed npm packages and Vite caches, which are recreated from the rebuilt images. Removing them **does not remove PostgreSQL or Redis data**: those live in the separate `devmirror_postgres_data` and `devmirror_redis_data` volumes, which this command leaves alone. (`docker volume rm` reports an error for a volume that does not exist yet; that is harmless.)
+The volume names assume the default Compose project name `devmirror` (the repository folder name). With `--project-name <name>` they start with `<name>_`.
 
-This is different from `node scripts/dev-compose.mjs down --volumes`, which removes **every** volume of the project, including `devmirror_postgres_data` and `devmirror_redis_data`, and therefore deletes the local database and all Redis data. Use `down --volumes` only when you intend to reset both.
+### The scanner container
 
-The `worker` service has **no** dependency volume: it uses the `node_modules` and the root configuration files (`package.json`, `tsconfig.base.json`, `vitest.config.ts`) baked into its image, and mounts only `apps/` and `packages/` from your checkout, read-only. After a dependency or root-configuration change, rebuild it: `node scripts/dev-compose.mjs up --detach --build worker`.
-
-The volume names above assume the default Compose project name `devmirror` (the repository folder name). With `--project-name <name>`, the volumes are named `<name>_api_node_modules`, `<name>_web_node_modules`, `<name>_web_app_node_modules`, `<name>_postgres_data`, and `<name>_redis_data`.
+`scanner` parses downloaded repository archives, which are untrusted. It has no network, no secrets, no database and no Redis access. The `worker` streams each archive to it through a Unix socket and gets back file facts (path, language, hash, size, line count), never contents. Nothing is written to disk, and each scan runs in a fresh child process that is killed at its deadline. The limits can be lowered, not raised, with the `DEVMIRROR_SCAN_*` settings in `.env.example`. ADR 0004 explains the design.
 
 ### Restart policy
 

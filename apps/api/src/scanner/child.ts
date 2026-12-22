@@ -1,0 +1,69 @@
+// One scan: started by server.ts as a fresh process for every connection.
+// Reads the request line and the archive from standard input, writes the
+// result lines to standard output and exits. It holds no secret, reads no
+// file and opens no connection.
+import { once } from "node:events";
+import { ScanError } from "./errors.js";
+import { MAX_REQUEST_LINE_BYTES, encodeMessage, parseRequest } from "./protocol.js";
+import { scanArchive } from "./scan.js";
+
+async function write(line: string): Promise<void> {
+  if (!process.stdout.write(line)) {
+    await once(process.stdout, "drain");
+  }
+}
+
+async function main(): Promise<void> {
+  const input = process.stdin[Symbol.asyncIterator]() as AsyncIterator<Buffer>;
+  let head = Buffer.alloc(0);
+  let newline = -1;
+
+  while (newline === -1) {
+    const next = await input.next();
+
+    if (next.done || head.length > MAX_REQUEST_LINE_BYTES) {
+      throw new ScanError("SCANNER_BAD_REQUEST");
+    }
+
+    head = Buffer.concat([head, next.value]);
+    newline = head.indexOf(10);
+  }
+
+  const request =
+    newline <= MAX_REQUEST_LINE_BYTES ? parseRequest(head.toString("utf8", 0, newline)) : undefined;
+
+  if (request === undefined) {
+    throw new ScanError("SCANNER_BAD_REQUEST");
+  }
+
+  const rest = head.subarray(newline + 1);
+
+  async function* archive(): AsyncGenerator<Buffer> {
+    if (rest.length > 0) {
+      yield rest;
+    }
+
+    for (let next = await input.next(); !next.done; next = await input.next()) {
+      yield next.value;
+    }
+  }
+
+  const summary = await scanArchive(archive(), request, (file) =>
+    write(encodeMessage({ t: "file", file })),
+  );
+  await write(encodeMessage({ t: "done", summary }));
+}
+
+let finalLine = "";
+
+try {
+  await main();
+} catch (error) {
+  finalLine = encodeMessage({
+    t: "error",
+    code: error instanceof ScanError ? error.code : "SCANNER_FAILED",
+  });
+}
+
+// Exit even if the worker is still sending: the answer is complete.
+process.stdout.write(finalLine, () => process.exit(0));

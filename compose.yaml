@@ -263,9 +263,12 @@ services:
     secrets:
       - postgres_api_password
       - redis_api_password
+    # Source folders only, read-only (for tsx watch): nothing in this container
+    # can change the checkout, whose code db-roles runs as the superuser.
+    # Everything else, including node_modules, comes from the image.
     volumes:
-      - .:/workspace
-      - api_node_modules:/workspace/node_modules
+      - ./apps:/workspace/apps:ro
+      - ./packages:/workspace/packages:ro
     mem_limit: 512m
     healthcheck:
       test:
@@ -303,6 +306,8 @@ services:
         condition: service_healthy
       db-roles:
         condition: service_completed_successfully
+      scanner:
+        condition: service_healthy
     environment:
       DATABASE_URL: postgresql://devmirror_worker@postgres:5432/devmirror
       DATABASE_PASSWORD_FILE: /run/secrets/postgres_worker_password
@@ -324,6 +329,9 @@ services:
     volumes:
       - ./apps:/workspace/apps:ro
       - ./packages:/workspace/packages:ro
+      # The scanner's Unix socket. Read-only: the worker connects to it but
+      # cannot replace it.
+      - scanner_socket:/run/devmirror-scanner:ro
     read_only: true
     tmpfs:
       - /tmp:size=512m,mode=1777,nosuid,nodev
@@ -350,6 +358,56 @@ services:
       retries: 3
       start_period: 30s
 
+  # Parses untrusted repository archives for the worker (ADR 0004): the same
+  # image, another command. It has no network at all, no secrets, no database
+  # and no Redis; the worker streams archives to it through a Unix socket, and
+  # each scan runs in a fresh child process that is killed at its deadline.
+  scanner:
+    # No retry limit: a scan that takes the scanner down must not disable it.
+    restart: "on-failure"
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+      target: dev
+    init: true
+    # Not `tsx watch`: the watcher would survive a crash of the scanner, and
+    # Docker would never restart it. Restart it by hand after an edit.
+    command:
+      - node
+      - --import
+      - tsx
+      - apps/api/src/scanner/server.ts
+    environment:
+      NODE_ENV: development
+    network_mode: none
+    volumes:
+      - ./apps:/workspace/apps:ro
+      - ./packages:/workspace/packages:ro
+      - scanner_socket:/run/devmirror-scanner
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777,nosuid,nodev
+    user: "1000:1000"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    cpus: 1
+    pids_limit: 64
+    stop_grace_period: 10s
+    # Healthy while the socket accepts connections, also during a scan.
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "require('net').connect('/run/devmirror-scanner/scanner.sock').on('connect', () => process.exit(0)).on('error', () => process.exit(1))"
+      interval: 5s
+      timeout: 3s
+      retries: 3
+      start_period: 30s
+
   frontend:
     restart: "on-failure:3"
     build:
@@ -365,13 +423,12 @@ services:
       NODE_ENV: development
     ports:
       - "127.0.0.1:5173:5173"
+    # Only the source, read-only (for hot reload): nothing in this container,
+    # Vite's plugins included, can change the checkout. index.html, the Vite
+    # configuration and node_modules come from the image (rebuild to change).
     volumes:
-      - .:/workspace
-      - web_node_modules:/workspace/node_modules
-      # Vite writes its bundled config and dependency cache into the nearest
-      # node_modules (apps/web/node_modules). Keep that inside a volume owned by
-      # the container user, so it does not depend on who owns the host checkout.
-      - web_app_node_modules:/workspace/apps/web/node_modules
+      - ./apps/web/src:/workspace/apps/web/src:ro
+      - ./packages:/workspace/packages:ro
     mem_limit: 384m
     healthcheck:
       test:
@@ -385,11 +442,14 @@ services:
       start_period: 20s
 
 volumes:
-  api_node_modules:
-  web_node_modules:
-  web_app_node_modules:
   postgres_data:
   redis_data:
+  # In memory, and only for the scanner's socket file.
+  scanner_socket:
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: "size=64k,uid=1000,gid=1000,mode=0700"
 
 secrets:
   postgres_password:

@@ -77,11 +77,10 @@ NOREPLICATION NOBYPASSRLS NOINHERIT` and a member of nothing:
   until they close.
 - The **owner-only gate (ADR 0002, decision 10) stays in force**. Lifting it
   still needs a code change and an amendment to ADR 0002.
-- Remaining risk, local development only: the `api` container mounts the
-  checkout's source, and `db-roles` runs code from the same checkout as the
-  superuser. Someone who controls the dev API container and can write to that
-  mount could reach the superuser on the next `up`. The production images
-  contain their code and mount no source.
+- Remaining risk, local development only, **closed 2026-12-22 (ADR 0004)**:
+  the `api` and `frontend` containers mounted the checkout writable, and
+  `db-roles` runs code from the same checkout as the superuser. Both now mount
+  only source folders, read-only; CI smoke step 24 proves it.
 - Production on managed PostgreSQL has no `db-roles` container by itself: the
   same command must run as a one-off step with the managed admin user. That
   user is usually not a true superuser, so this needs a check when the AWS
