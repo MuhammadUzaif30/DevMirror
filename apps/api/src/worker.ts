@@ -59,13 +59,16 @@ try {
 
 console.info(describeGitHubAppConfig(gitHubApp));
 
-const pool = createDatabasePool(WORKER_QUERY_LIMITS);
+// The probe's statements have no time limit: the shutdown checks hold one on a
+// lock on purpose. Every analysis statement is limited.
+const probePool = createDatabasePool();
+const analysisPool = createDatabasePool(WORKER_QUERY_LIMITS);
 const errorLogger = createRedisErrorLogger();
 // A separate fail-fast connection for the heartbeat PING and for adding jobs,
 // so neither ever queues behind a blocking BZPOPMIN.
 const healthClient = new Redis(toProducerConnectionOptions(redisConfig));
 
-const store = createAnalysisStore(pool);
+const store = createAnalysisStore(analysisPool);
 let gitHubRequests = 0;
 const analyses = createAnalysisRunner({
   store,
@@ -99,7 +102,7 @@ const workerOptions = {
   maxStalledCount: 2,
 };
 const workers = [
-  new Worker(QUEUE_NAMES.analysis, createAnalysisProcessor(pool, analyses), workerOptions),
+  new Worker(QUEUE_NAMES.analysis, createAnalysisProcessor(probePool, analyses), workerOptions),
   new Worker(QUEUE_NAMES.cleanup, cleanupProcessor, workerOptions),
 ];
 
@@ -133,7 +136,9 @@ for (const worker of workers) {
   });
 }
 
-pool.on("error", () => heartbeat.recordError());
+for (const pool of [probePool, analysisPool]) {
+  pool.on("error", () => heartbeat.recordError());
+}
 
 heartbeat.start();
 dispatcher.start();
@@ -156,7 +161,8 @@ const shutdown = createSignalShutdownHandler({
     },
     closeResources: () =>
       closeResourcesInParallel([
-        { name: "PostgreSQL pool", close: () => pool.end() },
+        { name: "PostgreSQL pool", close: () => probePool.end() },
+        { name: "PostgreSQL analysis pool", close: () => analysisPool.end() },
         { name: "Redis health connection", close: () => closeRedisClient(healthClient) },
       ]),
   }),
