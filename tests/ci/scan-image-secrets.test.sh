@@ -179,7 +179,7 @@ fi
 
 failures=0
 # The password files the scan is given; case 6 changes them.
-scan_env=(DEVMIRROR_POSTGRES_PASSWORD_FILE= "DEVMIRROR_REDIS_API_PASSWORD_FILE=$password_file" DEVMIRROR_REDIS_OPS_PASSWORD_FILE= DEVMIRROR_REDIS_WORKER_PASSWORD_FILE=)
+scan_env=(DEVMIRROR_POSTGRES_PASSWORD_FILE= DEVMIRROR_POSTGRES_MIGRATOR_PASSWORD_FILE= DEVMIRROR_POSTGRES_API_PASSWORD_FILE= DEVMIRROR_POSTGRES_WORKER_PASSWORD_FILE= "DEVMIRROR_REDIS_API_PASSWORD_FILE=$password_file" DEVMIRROR_REDIS_OPS_PASSWORD_FILE= DEVMIRROR_REDIS_WORKER_PASSWORD_FILE=)
 last_output=""
 # $1: case number, $2...: "check=<name> path=<path>" fragments that must be
 # in the output, or, when prefixed with "!", must not be.
@@ -223,21 +223,26 @@ expect_findings 5 \
   "!check=private-key-pem path=workspace/pem/double-escaped.json" \
   "!check=private-key-pem path=workspace/pem/short-body.txt" \
   "!check=private-key-pem path=workspace/pem/short-escaped.json"
-scan_env=(DEVMIRROR_POSTGRES_PASSWORD_FILE= DEVMIRROR_REDIS_API_PASSWORD_FILE= "DEVMIRROR_REDIS_OPS_PASSWORD_FILE=$ops_password_file" DEVMIRROR_REDIS_WORKER_PASSWORD_FILE=)
+scan_env=(DEVMIRROR_POSTGRES_PASSWORD_FILE= DEVMIRROR_POSTGRES_MIGRATOR_PASSWORD_FILE= DEVMIRROR_POSTGRES_API_PASSWORD_FILE= DEVMIRROR_POSTGRES_WORKER_PASSWORD_FILE= DEVMIRROR_REDIS_API_PASSWORD_FILE= "DEVMIRROR_REDIS_OPS_PASSWORD_FILE=$ops_password_file" DEVMIRROR_REDIS_WORKER_PASSWORD_FILE=)
 expect_findings 6 "check=password-file-contents path=workspace/ops-leftover.txt"
 password_findings="$(grep -c 'check=password-file-contents' <<< "$last_output" || true)"
 if [ "$password_findings" != "1" ]; then
   echo "::error::Scan control case 6: expected exactly one password-file-contents finding, got ${password_findings}." >&2
   failures=$((failures + 1))
 fi
-scan_env=(DEVMIRROR_POSTGRES_PASSWORD_FILE= DEVMIRROR_REDIS_API_PASSWORD_FILE= DEVMIRROR_REDIS_OPS_PASSWORD_FILE= "DEVMIRROR_REDIS_WORKER_PASSWORD_FILE=$worker_password_file")
+scan_env=(DEVMIRROR_POSTGRES_PASSWORD_FILE= DEVMIRROR_POSTGRES_MIGRATOR_PASSWORD_FILE= DEVMIRROR_POSTGRES_API_PASSWORD_FILE= DEVMIRROR_POSTGRES_WORKER_PASSWORD_FILE= DEVMIRROR_REDIS_API_PASSWORD_FILE= DEVMIRROR_REDIS_OPS_PASSWORD_FILE= "DEVMIRROR_REDIS_WORKER_PASSWORD_FILE=$worker_password_file")
 expect_findings 7 "check=password-file-contents path=workspace/worker-leftover.txt"
 password_findings="$(grep -c 'check=password-file-contents' <<< "$last_output" || true)"
 if [ "$password_findings" != "1" ]; then
   echo "::error::Scan control case 7: expected exactly one password-file-contents finding, got ${password_findings}." >&2
   failures=$((failures + 1))
 fi
-scan_env=(DEVMIRROR_POSTGRES_PASSWORD_FILE= DEVMIRROR_REDIS_API_PASSWORD_FILE= DEVMIRROR_REDIS_OPS_PASSWORD_FILE= DEVMIRROR_REDIS_WORKER_PASSWORD_FILE=)
+# The same leftover, given as each PostgreSQL role's password file.
+for role_variable in DEVMIRROR_POSTGRES_MIGRATOR_PASSWORD_FILE DEVMIRROR_POSTGRES_API_PASSWORD_FILE DEVMIRROR_POSTGRES_WORKER_PASSWORD_FILE; do
+  scan_env=(DEVMIRROR_POSTGRES_PASSWORD_FILE= DEVMIRROR_POSTGRES_MIGRATOR_PASSWORD_FILE= DEVMIRROR_POSTGRES_API_PASSWORD_FILE= DEVMIRROR_POSTGRES_WORKER_PASSWORD_FILE= DEVMIRROR_REDIS_API_PASSWORD_FILE= DEVMIRROR_REDIS_OPS_PASSWORD_FILE= DEVMIRROR_REDIS_WORKER_PASSWORD_FILE= "${role_variable}=$worker_password_file")
+  expect_findings 7 "check=password-file-contents path=workspace/worker-leftover.txt"
+done
+scan_env=(DEVMIRROR_POSTGRES_PASSWORD_FILE= DEVMIRROR_POSTGRES_MIGRATOR_PASSWORD_FILE= DEVMIRROR_POSTGRES_API_PASSWORD_FILE= DEVMIRROR_POSTGRES_WORKER_PASSWORD_FILE= DEVMIRROR_REDIS_API_PASSWORD_FILE= DEVMIRROR_REDIS_OPS_PASSWORD_FILE= DEVMIRROR_REDIS_WORKER_PASSWORD_FILE=)
 expect_findings 8 \
   "check=google-client-secret path=workspace/signin/google-secret.txt" \
   "check=google-access-token path=workspace/signin/google-token.json" \

@@ -29,7 +29,7 @@ The output should be `v24.23.0` and `11.21.3`.
 
 ## Create the local database credential
 
-The password file must be outside the repository because Compose bind-mounts the workspace into the frontend and API development containers. Compose mounts this file only into PostgreSQL and the API. The password contents are never placed in environment variables or copied into the Docker build context.
+The password file must be outside the repository because Compose bind-mounts the workspace into the frontend and API development containers. Compose mounts this file only into PostgreSQL, the API, the worker and the one-shot `db-roles` and `migrate` services. The password contents are never placed in environment variables or copied into the Docker build context.
 
 ```sh
 mkdir -p "$HOME/.config/devmirror"
@@ -451,17 +451,46 @@ The passwords are read from the external files at process startup. Neither `DATA
 
 When Vite runs directly in Ubuntu, its default `/api` proxy target is `http://127.0.0.1:4000`. When Vite runs in Compose, Compose sets the target to `http://api:4000`; the name `api` is resolved on the private Compose network.
 
+## PostgreSQL roles
+
+Every `up` first runs the one-shot `db-roles` service (`apps/api/src/db/roles.ts`): it connects as the bootstrap superuser `devmirror`, creates or repairs three least-privilege roles, prints what it changed and exits. The API, the worker and `migrate` wait until it has succeeded. Repeating it changes nothing.
+
+| Role                 | Used by                    | Rights                                                                                                                                                                        |
+| -------------------- | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `devmirror_migrator` | migrations, admin commands | owns every table and sequence in schema `public`; may create there                                                                                                            |
+| `devmirror_api`      | the API                    | `users`, `auth_identities`: select, insert, update; `sessions`: select, insert, update, delete; `oauth_transactions`: select, insert, delete; `access_allowlist`: select only |
+| `devmirror_worker`   | the background worker      | `worker_probe_results`: select, insert                                                                                                                                        |
+
+None of them is a superuser or may create databases, roles, schemas or temporary tables; the API and worker roles cannot create tables or read the migration history. The exact table x role x privilege matrix is pinned by `apps/api/tests/db-privileges.integration.test.ts`: **a migration that creates a table must contain its own `GRANT` lines** and add its row to the matrix in `apps/api/tests/db-privileges-helpers.ts`, or CI fails.
+
+**Current state:** the roles exist, but the API, the worker and `migrate` still connect as `devmirror`; the next change switches them over. Until then the role passwords are optional. Without them the roles exist but cannot log in. To enable the logins, create one file per role and export all three variables (all or none). Ubuntu (WSL):
+
+```sh
+for name in postgres_migrator_password postgres_api_password postgres_worker_password; do
+  if [ ! -f "$HOME/.config/devmirror/$name" ]; then
+    ( umask 077; openssl rand -hex 32 > "$HOME/.config/devmirror/$name" )
+    chmod 644 "$HOME/.config/devmirror/$name"
+  fi
+done
+export DEVMIRROR_POSTGRES_MIGRATOR_PASSWORD_FILE="$HOME/.config/devmirror/postgres_migrator_password"
+export DEVMIRROR_POSTGRES_API_PASSWORD_FILE="$HOME/.config/devmirror/postgres_api_password"
+export DEVMIRROR_POSTGRES_WORKER_PASSWORD_FILE="$HOME/.config/devmirror/postgres_worker_password"
+node scripts/dev-compose.mjs up --build --detach --wait
+```
+
+The files follow the same rules as `postgres_password`, and all four must be different files with different passwords. They are mounted only into `db-roles`, which sends PostgreSQL a SCRAM-SHA-256 verifier computed in Node, never the password, with statement logging switched off for its session. To change a role's password, replace its file and run `up` again.
+
 ## Database migrations
 
 Migrations are plain SQL files in `apps/api/src/db/migrations/`. They **never run automatically**: the API does not migrate on start. Run them as a one-off command after PostgreSQL is up.
 
-With Docker Compose (a temporary API container is started and removed; PostgreSQL must be running or will be started):
+With Docker Compose (the `migrate` service: a temporary container that is removed afterwards; PostgreSQL is started if needed, and the role setup runs first):
 
 ```sh
-node scripts/dev-compose.mjs run --rm api npm run migrate         # apply all pending migrations
-node scripts/dev-compose.mjs run --rm api npm run migrate:status  # list applied and pending migrations
-node scripts/dev-compose.mjs run --rm api npm run migrate:check   # exit 1 if anything is pending
-node scripts/dev-compose.mjs run --rm api npm run migrate:down    # roll back exactly one migration
+node scripts/dev-compose.mjs run --rm migrate                         # apply all pending migrations
+node scripts/dev-compose.mjs run --rm migrate npm run migrate:status  # list applied and pending migrations
+node scripts/dev-compose.mjs run --rm migrate npm run migrate:check   # exit 1 if anything is pending
+node scripts/dev-compose.mjs run --rm migrate npm run migrate:down    # roll back exactly one migration
 ```
 
 Directly in WSL, export `DATABASE_URL` and `DATABASE_PASSWORD_FILE` as shown above and run `npm run migrate`, `npm run migrate:status`, `npm run migrate:check`, or `npm run migrate:down` from the repository root.
@@ -490,6 +519,7 @@ Every migration file must contain both sections. A file without a `Down Migratio
 ```sql
 -- Up Migration
 CREATE TABLE example (id uuid PRIMARY KEY);
+GRANT SELECT, INSERT ON example TO devmirror_api;
 
 -- Down Migration
 DROP TABLE example;
@@ -605,15 +635,15 @@ Ubuntu (WSL):
 export DEVMIRROR_OWNER_EMAIL="<your Google email, lowercase>"
 export DEVMIRROR_OWNER_GITHUB_ID="<your GitHub numeric user ID>"
 node scripts/dev-compose.mjs up --build --detach --wait
-node scripts/dev-compose.mjs run --rm api npm run migrate
+node scripts/dev-compose.mjs run --rm migrate
 ```
 
-Then add yourself to the allowlist, inside the api container (it reads the same two settings and refuses any other value):
+Then add yourself to the allowlist, with the `migrate` service (it reads the same two settings and refuses any other value):
 
 ```sh
-node scripts/dev-compose.mjs exec -T api npm run -s allowlist -- add email "$DEVMIRROR_OWNER_EMAIL"
-node scripts/dev-compose.mjs exec -T api npm run -s allowlist -- add github-id "$DEVMIRROR_OWNER_GITHUB_ID"
-node scripts/dev-compose.mjs exec -T api npm run -s allowlist -- list
+node scripts/dev-compose.mjs run --rm migrate npm run -s allowlist -- add email "$DEVMIRROR_OWNER_EMAIL"
+node scripts/dev-compose.mjs run --rm migrate npm run -s allowlist -- add github-id "$DEVMIRROR_OWNER_GITHUB_ID"
+node scripts/dev-compose.mjs run --rm migrate npm run -s allowlist -- list
 ```
 
 `list` marks each row `effective` or `ignored (not the configured owner)`: the API ignores every row that does not match the owner settings, even one inserted directly in SQL. `remove <email | github-id> <value>` deletes a row and is always allowed; removing your entry ends your sessions on their next request. Exit codes: 0 done, 1 refused or failed, 2 usage.
@@ -649,9 +679,9 @@ export DEVMIRROR_OWNER_EMAIL="<your Google email, lowercase>"
 export DEVMIRROR_OWNER_GITHUB_ID="<your GitHub numeric user ID>"
 export WEB_ORIGIN=http://localhost:5173
 node scripts/dev-compose.mjs up --build --detach --wait
-node scripts/dev-compose.mjs run --rm api npm run migrate
-node scripts/dev-compose.mjs exec -T api npm run -s allowlist -- add email "$DEVMIRROR_OWNER_EMAIL"
-node scripts/dev-compose.mjs exec -T api npm run -s allowlist -- add github-id "$DEVMIRROR_OWNER_GITHUB_ID"
+node scripts/dev-compose.mjs run --rm migrate
+node scripts/dev-compose.mjs run --rm migrate npm run -s allowlist -- add email "$DEVMIRROR_OWNER_EMAIL"
+node scripts/dev-compose.mjs run --rm migrate npm run -s allowlist -- add github-id "$DEVMIRROR_OWNER_GITHUB_ID"
 ```
 
 (`WEB_ORIGIN` is already `http://localhost:5173` in `compose.yaml`; the export matters when you run the API directly in WSL.) When a provider's two settings are exported, `scripts/dev-compose.mjs` checks its secret file (absolute path outside the repository, also through symlinks; a regular file without hard links; **mode 600**; at most 1 KiB; never opened) and adds `compose.auth-google.yaml` or `compose.auth-github.yaml`, which mount the secret into the **api** service only. One setting without the other, a client ID of the wrong form, or another mode stops the wrapper with a message naming the problem. The API logs `Google sign-in configured.` / `GitHub sign-in configured.` (never the IDs or secrets).

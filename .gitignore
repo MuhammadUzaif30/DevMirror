@@ -7,6 +7,9 @@
 *.p12
 .secrets/
 postgres_password
+postgres_migrator_password
+postgres_api_password
+postgres_worker_password
 redis_password
 redis_api_password
 redis_ops_password

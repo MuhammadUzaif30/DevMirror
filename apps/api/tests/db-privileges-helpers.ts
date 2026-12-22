@@ -1,0 +1,168 @@
+// Shared by the gated privilege tests: the exact rights that exist in the
+// database, and how to connect as each role.
+import type { ClientBase, ClientConfig } from "pg";
+import { loadDatabaseConfig } from "../src/config/database.js";
+import { toClientConfig } from "../src/db/migrate.js";
+import { DATABASE_ROLES, ROLE_PASSWORD_VARIABLES, type DatabaseRoleKey } from "../src/db/roles.js";
+
+type Matrix = Record<string, Record<"devmirror_api" | "devmirror_worker", string[]>>;
+
+/**
+ * THE privilege matrix: every table in schema public x runtime role x right.
+ * A migration that creates a table adds its GRANT lines and its row here. A
+ * table, sequence, view or grant that is not listed fails the test.
+ */
+export const EXPECTED_PRIVILEGES: Matrix = {
+  access_allowlist: { devmirror_api: ["SELECT"], devmirror_worker: [] },
+  auth_identities: { devmirror_api: ["INSERT", "SELECT", "UPDATE"], devmirror_worker: [] },
+  oauth_transactions: { devmirror_api: ["DELETE", "INSERT", "SELECT"], devmirror_worker: [] },
+  pgmigrations: { devmirror_api: [], devmirror_worker: [] },
+  sessions: { devmirror_api: ["DELETE", "INSERT", "SELECT", "UPDATE"], devmirror_worker: [] },
+  users: { devmirror_api: ["INSERT", "SELECT", "UPDATE"], devmirror_worker: [] },
+  worker_probe_results: { devmirror_api: [], devmirror_worker: ["INSERT", "SELECT"] },
+};
+/** The only sequence (pgmigrations.id); no runtime role may use it. */
+export const EXPECTED_SEQUENCES = ["pgmigrations_id_seq"];
+
+const MIGRATOR = DATABASE_ROLES.migrator;
+
+/** What the catalogs must contain, in the form readPrivileges returns. */
+export function expectedPrivileges(database: string) {
+  return {
+    relations: [
+      ...Object.keys(EXPECTED_PRIVILEGES).map((name) => `r ${name} owner=${MIGRATOR}`),
+      ...EXPECTED_SEQUENCES.map((name) => `S ${name} owner=${MIGRATOR}`),
+    ].sort(),
+    grants: Object.entries(EXPECTED_PRIVILEGES)
+      .flatMap(([table, roles]) =>
+        Object.entries(roles).flatMap(([role, privileges]) =>
+          privileges.map((privilege) => `${table} ${role} ${privilege}`),
+        ),
+      )
+      .sort(),
+    effective: Object.entries(EXPECTED_PRIVILEGES)
+      .flatMap(([table, roles]) =>
+        Object.entries(roles).flatMap(([role, privileges]) =>
+          privileges.map((privilege) => `${table} ${role} ${privilege}`),
+        ),
+      )
+      .sort(),
+    columnGrants: [],
+    functions: [],
+    schema: [
+      "PUBLIC USAGE",
+      "devmirror_api USAGE",
+      `${MIGRATOR} CREATE`,
+      `${MIGRATOR} USAGE`,
+      "devmirror_worker USAGE",
+    ].sort(),
+    databases: [
+      `${database} devmirror_api CONNECT`,
+      `${database} ${MIGRATOR} CONNECT`,
+      `${database} devmirror_worker CONNECT`,
+    ].sort(),
+    // Global (all schemas), only for the migrator: PUBLIC lost its built-in
+    // rights on functions and types, and nobody was given anything.
+    defaults: [`f ${MIGRATOR}: ${MIGRATOR} EXECUTE`, `T ${MIGRATOR}: ${MIGRATOR} USAGE`].sort(),
+    roles: ["devmirror_api", MIGRATOR, "devmirror_worker"].sort(),
+    memberships: [],
+  };
+}
+
+/** Every right in the connected database, read from the catalogs. */
+export async function readPrivileges(client: ClientBase) {
+  const list = async (sql: string) =>
+    (await client.query<{ line: string }>(sql)).rows.map((row) => row.line).sort();
+  const grantee = (acl: string) =>
+    `CASE ${acl}.grantee WHEN 0 THEN 'PUBLIC' ELSE pg_get_userbyid(${acl}.grantee)::text END`;
+  const option = (acl: string) =>
+    `CASE WHEN ${acl}.is_grantable THEN ' WITH GRANT OPTION' ELSE '' END`;
+
+  return {
+    relations: await list(
+      `SELECT c.relkind::text || ' ' || c.relname || ' owner=' || pg_get_userbyid(c.relowner) AS line
+       FROM pg_class c
+       WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S')`,
+    ),
+    grants: await list(
+      `SELECT c.relname || ' ' || ${grantee("a")} || ' ' || a.privilege_type || ${option("a")} AS line
+       FROM pg_class c, aclexplode(c.relacl) a
+       WHERE c.relnamespace = 'public'::regnamespace AND a.grantee <> c.relowner`,
+    ),
+    // The same through the server's own check, which also sees rights from
+    // PUBLIC, ownership and role membership.
+    effective: await list(
+      `SELECT c.relname || ' ' || r.rolname || ' ' || p.privilege AS line
+       FROM pg_class c
+       CROSS JOIN pg_roles r
+       CROSS JOIN unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES',
+                               'TRIGGER', 'MAINTAIN']) AS p(privilege)
+       WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+         AND r.rolname IN ('devmirror_api', 'devmirror_worker')
+         AND has_table_privilege(r.oid, c.oid, p.privilege)
+       UNION ALL
+       SELECT c.relname || ' ' || r.rolname || ' ' || p.privilege
+       FROM (SELECT * FROM pg_class WHERE relkind = 'S') c
+       CROSS JOIN pg_roles r
+       CROSS JOIN unnest(ARRAY['USAGE', 'SELECT', 'UPDATE']) AS p(privilege)
+       WHERE c.relnamespace = 'public'::regnamespace
+         AND r.rolname IN ('devmirror_api', 'devmirror_worker')
+         AND has_sequence_privilege(r.oid, c.oid, p.privilege)`,
+    ),
+    columnGrants: await list(
+      `SELECT attrelid::regclass || '.' || attname AS line FROM pg_attribute
+       WHERE attacl IS NOT NULL AND attrelid IN
+         (SELECT oid FROM pg_class WHERE relnamespace = 'public'::regnamespace)`,
+    ),
+    functions: await list(
+      "SELECT proname::text AS line FROM pg_proc WHERE pronamespace = 'public'::regnamespace",
+    ),
+    schema: await list(
+      `SELECT ${grantee("a")} || ' ' || a.privilege_type || ${option("a")} AS line
+       FROM pg_namespace n, aclexplode(n.nspacl) a
+       WHERE n.nspname = 'public' AND a.grantee <> n.nspowner`,
+    ),
+    // Every database that accepts connections, so a right in postgres or
+    // template1 shows up as well.
+    databases: await list(
+      `SELECT d.datname || ' ' || ${grantee("a")} || ' ' || a.privilege_type || ${option("a")} AS line
+       FROM pg_database d, aclexplode(COALESCE(d.datacl, acldefault('d', d.datdba))) a
+       WHERE d.datallowconn AND a.grantee <> d.datdba AND d.datname !~ '^devmirror_migtest_'`,
+    ),
+    defaults: await list(
+      `SELECT d.defaclobjtype::text || ' ' || pg_get_userbyid(d.defaclrole)
+              || CASE d.defaclnamespace WHEN 0 THEN '' ELSE ' in ' || d.defaclnamespace::regnamespace END
+              || ': ' || ${grantee("a")} || ' ' || a.privilege_type || ${option("a")} AS line
+       FROM pg_default_acl d, aclexplode(d.defaclacl) a`,
+    ),
+    // Roles with exactly the restricted attributes.
+    roles: await list(
+      `SELECT rolname::text AS line FROM pg_roles
+       WHERE rolname LIKE 'devmirror\\_%' AND NOT (rolsuper OR rolcreatedb OR rolcreaterole
+         OR rolreplication OR rolbypassrls OR rolinherit)`,
+    ),
+    memberships: await list(
+      `SELECT pg_get_userbyid(member) || ' in ' || pg_get_userbyid(roleid) AS line
+       FROM pg_auth_members
+       WHERE pg_get_userbyid(member) LIKE 'devmirror%' OR pg_get_userbyid(roleid) LIKE 'devmirror%'`,
+    ),
+  };
+}
+
+/** Connection settings of the bootstrap superuser (tests' admin path). */
+export function adminClientConfig(): ClientConfig {
+  return toClientConfig(loadDatabaseConfig());
+}
+
+/** The same server and database, logged in as one of the roles. */
+export function roleClientConfig(key: DatabaseRoleKey): ClientConfig {
+  const url = new URL(process.env.DATABASE_URL ?? "");
+  url.username = DATABASE_ROLES[key];
+
+  return toClientConfig(
+    loadDatabaseConfig({
+      DATABASE_URL: url.toString(),
+      DATABASE_PASSWORD_FILE: process.env[ROLE_PASSWORD_VARIABLES[key]],
+    }),
+  );
+}

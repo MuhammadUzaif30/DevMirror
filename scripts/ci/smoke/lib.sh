@@ -5,6 +5,8 @@
 set -euo pipefail
 
 compose=(node scripts/dev-compose.mjs --project-name devmirror-ci)
+# The same without the three PostgreSQL role password files (steps 01 and 02).
+compose_without_role_files=(env -u DEVMIRROR_POSTGRES_MIGRATOR_PASSWORD_FILE -u DEVMIRROR_POSTGRES_API_PASSWORD_FILE -u DEVMIRROR_POSTGRES_WORKER_PASSWORD_FILE "${compose[@]}")
 ready_ok='{"status":"ok","service":"api","dependencies":{"postgres":"ok","redis":"ok"}}'
 
 # Fails if a password file's contents appear in the given text. The
@@ -12,7 +14,7 @@ ready_ok='{"status":"ok","service":"api","dependencies":{"postgres":"ok","redis"
 # this script's arguments or output.
 assert_no_secrets() {
   local label="$1" text="$2"
-  for secret_file in "$DEVMIRROR_POSTGRES_PASSWORD_FILE" "$DEVMIRROR_REDIS_API_PASSWORD_FILE" "$DEVMIRROR_REDIS_OPS_PASSWORD_FILE" "$DEVMIRROR_REDIS_WORKER_PASSWORD_FILE"; do
+  for secret_file in "$DEVMIRROR_POSTGRES_PASSWORD_FILE" "$DEVMIRROR_POSTGRES_MIGRATOR_PASSWORD_FILE" "$DEVMIRROR_POSTGRES_API_PASSWORD_FILE" "$DEVMIRROR_POSTGRES_WORKER_PASSWORD_FILE" "$DEVMIRROR_REDIS_API_PASSWORD_FILE" "$DEVMIRROR_REDIS_OPS_PASSWORD_FILE" "$DEVMIRROR_REDIS_WORKER_PASSWORD_FILE"; do
     if grep -qF -f "$secret_file" <<< "$text"; then
       echo "A password was found in ${label}" >&2
       return 1
@@ -77,4 +79,24 @@ expect_redis_reply() {
 # input (never in an argument or an environment variable).
 redis_cli_wrong_password() {
   printf 'wrong-%s\n' "$(openssl rand -hex 16)" | "${compose[@]}" exec -T redis redis-cli --askpass ping
+}
+# expect_gated_tests <label> <minimum> <command...>: runs a gated vitest
+# command that must pass, skip nothing and report at least <minimum> passed
+# tests, so a test that did not run can never look like a pass.
+expect_gated_tests() {
+  local label="$1" minimum="$2" output passed
+  shift 2
+  if ! output="$("$@" 2>&1)"; then
+    tail -n 60 <<< "$output" >&2
+    echo "::error::${label}: the gated tests failed." >&2
+    return 1
+  fi
+  output="$(sed -E 's/\x1b\[[0-9;]*m//g' <<< "$output")"
+  passed="$(sed -nE 's/^ *Tests +([0-9]+) passed.*/\1/p' <<< "$output")"
+  if grep -qiE "skipped|todo" <<< "$output" || [ "${passed:-0}" -lt "$minimum" ]; then
+    tail -n 20 <<< "$output" >&2
+    echo "::error::${label}: expected at least ${minimum} passed tests and none skipped; got ${passed:-0}." >&2
+    return 1
+  fi
+  echo "${label}: ${passed} tests passed, none skipped."
 }

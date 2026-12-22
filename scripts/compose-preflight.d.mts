@@ -26,6 +26,15 @@ export function validateRedisWorkerPasswordFile(
   configuredPath: string | undefined,
 ): string;
 
+export const DATABASE_ROLE_SECRET_VARIABLES: readonly string[];
+
+export const DATABASE_ROLES_COMPOSE_FILE: string;
+
+export function resolveDatabaseRolePasswordFiles(
+  environment: Readonly<Record<string, string | undefined>>,
+  workspacePath: string,
+): Record<string, string> | undefined;
+
 export function assertDistinctSecretFiles(secretPaths: Readonly<Record<string, string>>): void;
 
 export function assertRetiredSecretVariablesUnset(

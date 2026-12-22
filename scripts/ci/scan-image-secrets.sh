@@ -23,11 +23,13 @@
 # Checks (the names printed in findings):
 # - file-name: names the ignore files keep out of images: .env and .env.*
 #   (except .env.example), *.pem, *.key, *.p12, postgres_password,
-#   redis_password, redis_*_password (one per Redis ACL user),
+#   postgres_*_password (one per PostgreSQL role), redis_password, redis_*_password (one per Redis ACL user),
 #   google_oauth_client_secret, github_app_client_secret (the sign-in client
 #   secrets), and directories named secrets or .git.
 # - password-file-contents: the contents of the files named by
-#   DEVMIRROR_POSTGRES_PASSWORD_FILE, DEVMIRROR_REDIS_API_PASSWORD_FILE,
+#   DEVMIRROR_POSTGRES_PASSWORD_FILE, DEVMIRROR_POSTGRES_MIGRATOR_PASSWORD_FILE,
+#   DEVMIRROR_POSTGRES_API_PASSWORD_FILE,
+#   DEVMIRROR_POSTGRES_WORKER_PASSWORD_FILE, DEVMIRROR_REDIS_API_PASSWORD_FILE,
 #   DEVMIRROR_REDIS_OPS_PASSWORD_FILE and DEVMIRROR_REDIS_WORKER_PASSWORD_FILE,
 #   when those variables are set (in CI: the throwaway passwords of the
 #   run).
@@ -113,7 +115,7 @@ file_name_matches() {
   find "$root" -mindepth 1 \( \
     -name '.env' -o \( -name '.env.*' ! -name '.env.example' \) \
     -o -name '*.pem' -o -name '*.key' -o -name '*.p12' \
-    -o -name 'postgres_password' -o -name 'redis_password' -o -name 'redis_*_password' \
+    -o -name 'postgres_password' -o -name 'postgres_*_password' -o -name 'redis_password' -o -name 'redis_*_password' \
     -o -name 'google_oauth_client_secret' -o -name 'github_app_client_secret' \
     -o \( -type d \( -name 'secrets' -o -name '.git' \) \) \
     \) -print | while IFS= read -r path; do
@@ -252,7 +254,7 @@ for image in "$@"; do
 done
 
 secret_mounts=()
-for variable in DEVMIRROR_POSTGRES_PASSWORD_FILE DEVMIRROR_REDIS_API_PASSWORD_FILE DEVMIRROR_REDIS_OPS_PASSWORD_FILE DEVMIRROR_REDIS_WORKER_PASSWORD_FILE; do
+for variable in DEVMIRROR_POSTGRES_PASSWORD_FILE DEVMIRROR_POSTGRES_MIGRATOR_PASSWORD_FILE DEVMIRROR_POSTGRES_API_PASSWORD_FILE DEVMIRROR_POSTGRES_WORKER_PASSWORD_FILE DEVMIRROR_REDIS_API_PASSWORD_FILE DEVMIRROR_REDIS_OPS_PASSWORD_FILE DEVMIRROR_REDIS_WORKER_PASSWORD_FILE; do
   secret_file="${!variable:-}"
   if [ -n "$secret_file" ]; then
     if [ ! -f "$secret_file" ] || [ ! -r "$secret_file" ]; then
