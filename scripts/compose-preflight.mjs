@@ -43,6 +43,34 @@ const SECRET_FILES = {
 };
 
 /**
+ * The password files of the PostgreSQL least-privilege roles, mounted only
+ * into the one-shot db-roles service (compose.db-roles.yaml). All three are
+ * exported together, or none: the roles then exist but cannot log in.
+ */
+const DATABASE_ROLE_SECRETS = {
+  postgresMigrator: {
+    variable: "DEVMIRROR_POSTGRES_MIGRATOR_PASSWORD_FILE",
+    label: "PostgreSQL migrator role",
+    fileName: "postgres_migrator_password",
+  },
+  postgresApi: {
+    variable: "DEVMIRROR_POSTGRES_API_PASSWORD_FILE",
+    label: "PostgreSQL api role",
+    fileName: "postgres_api_password",
+  },
+  postgresWorker: {
+    variable: "DEVMIRROR_POSTGRES_WORKER_PASSWORD_FILE",
+    label: "PostgreSQL worker role",
+    fileName: "postgres_worker_password",
+  },
+};
+export const DATABASE_ROLE_SECRET_VARIABLES = Object.values(DATABASE_ROLE_SECRETS).map(
+  (secret) => secret.variable,
+);
+/** The Compose file that mounts those files into the db-roles service. */
+export const DATABASE_ROLES_COMPOSE_FILE = "compose.db-roles.yaml";
+
+/**
  * The optional GitHub App private key. Unlike the files above it is not
  * required: the wrapper checks it, and adds compose.github.yaml, only when
  * DEVMIRROR_GITHUB_APP_PRIVATE_KEY_FILE is exported.
@@ -167,6 +195,33 @@ export function validateRedisOpsPasswordFile(workspacePath, configuredPath) {
 
 export function validateRedisWorkerPasswordFile(workspacePath, configuredPath) {
   return validateSecretFile(workspacePath, configuredPath, SECRET_FILES.redisWorker);
+}
+
+/**
+ * The three database role password files: undefined when none is exported,
+ * refused when only some are, else a map from variable to canonical path,
+ * each checked exactly like the other password files.
+ */
+export function resolveDatabaseRolePasswordFiles(environment, workspacePath) {
+  const secrets = Object.values(DATABASE_ROLE_SECRETS);
+  const missing = secrets.filter(({ variable }) => !environment[variable]?.trim());
+
+  if (missing.length === secrets.length) {
+    return undefined;
+  }
+
+  if (missing.length > 0) {
+    throw new Error(
+      `The PostgreSQL role password files are incomplete: export ${DATABASE_ROLE_SECRET_VARIABLES.join(", ")} together, or none of them (missing: ${missing.map(({ variable }) => variable).join(", ")}).`,
+    );
+  }
+
+  return Object.fromEntries(
+    secrets.map((secret) => [
+      secret.variable,
+      validateSecretFile(workspacePath, environment[secret.variable], secret),
+    ]),
+  );
 }
 
 /**
@@ -387,7 +442,10 @@ export function assertDistinctSecretFiles(secretPaths) {
         resolve(a.path) === resolve(b.path) ||
         (a.stats.dev === b.stats.dev && a.stats.ino === b.stats.ino)
       ) {
-        const secret = Object.values(SECRET_FILES).find((entry) => entry.variable === b.variable);
+        const secret = [
+          ...Object.values(SECRET_FILES),
+          ...Object.values(DATABASE_ROLE_SECRETS),
+        ].find((entry) => entry.variable === b.variable);
         const example = secret ? ` For example $HOME/.config/devmirror/${secret.fileName}.` : "";
 
         throw new Error(
@@ -437,6 +495,9 @@ const REQUIRED_IGNORE_PATTERNS = {
   ".gitignore": [
     ".env",
     "postgres_password",
+    "postgres_migrator_password",
+    "postgres_api_password",
+    "postgres_worker_password",
     "redis_password",
     "redis_api_password",
     "redis_ops_password",
@@ -451,6 +512,12 @@ const REQUIRED_IGNORE_PATTERNS = {
     "**/.env.*",
     "postgres_password",
     "**/postgres_password",
+    "postgres_migrator_password",
+    "**/postgres_migrator_password",
+    "postgres_api_password",
+    "**/postgres_api_password",
+    "postgres_worker_password",
+    "**/postgres_worker_password",
     "redis_password",
     "**/redis_password",
     "redis_api_password",

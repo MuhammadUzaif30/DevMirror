@@ -152,18 +152,28 @@ jobs:
           secret_dir="$(mktemp -d "$RUNNER_TEMP/devmirror-secrets.XXXXXX")"
           chmod 700 "$secret_dir"
           secret_file="$secret_dir/postgres_password"
+          # One throwaway password per PostgreSQL least-privilege role.
+          migrator_secret_file="$secret_dir/postgres_migrator_password"
+          api_secret_file="$secret_dir/postgres_api_password"
+          worker_secret_file="$secret_dir/postgres_worker_password"
           # One throwaway password per Redis access-control user.
           redis_api_secret_file="$secret_dir/redis_api_password"
           redis_ops_secret_file="$secret_dir/redis_ops_password"
           redis_worker_secret_file="$secret_dir/redis_worker_password"
           umask 077
           openssl rand -hex 32 > "$secret_file"
+          openssl rand -hex 32 > "$migrator_secret_file"
+          openssl rand -hex 32 > "$api_secret_file"
+          openssl rand -hex 32 > "$worker_secret_file"
           openssl rand -hex 32 > "$redis_api_secret_file"
           openssl rand -hex 32 > "$redis_ops_secret_file"
           openssl rand -hex 32 > "$redis_worker_secret_file"
-          chmod 644 "$secret_file" "$redis_api_secret_file" "$redis_ops_secret_file" "$redis_worker_secret_file"
+          chmod 644 "$secret_file" "$migrator_secret_file" "$api_secret_file" "$worker_secret_file" "$redis_api_secret_file" "$redis_ops_secret_file" "$redis_worker_secret_file"
           {
             echo "DEVMIRROR_POSTGRES_PASSWORD_FILE=$secret_file"
+            echo "DEVMIRROR_POSTGRES_MIGRATOR_PASSWORD_FILE=$migrator_secret_file"
+            echo "DEVMIRROR_POSTGRES_API_PASSWORD_FILE=$api_secret_file"
+            echo "DEVMIRROR_POSTGRES_WORKER_PASSWORD_FILE=$worker_secret_file"
             echo "DEVMIRROR_REDIS_API_PASSWORD_FILE=$redis_api_secret_file"
             echo "DEVMIRROR_REDIS_OPS_PASSWORD_FILE=$redis_ops_secret_file"
             echo "DEVMIRROR_REDIS_WORKER_PASSWORD_FILE=$redis_worker_secret_file"
@@ -186,7 +196,7 @@ jobs:
         id: smoke_start
         run: bash scripts/ci/smoke/01-start.sh
 
-      - name: "Smoke: migrations"
+      - name: "Smoke: database roles and migrations"
         run: bash scripts/ci/smoke/02-migrations.sh
 
       - name: "Smoke: PostgreSQL, Redis and worker integration tests and one probe"
@@ -358,6 +368,6 @@ jobs:
         run: |
           set -euo pipefail
           if [[ -n "${DEVMIRROR_SECRET_DIR:-}" && "${DEVMIRROR_SECRET_DIR}" == "$RUNNER_TEMP"/devmirror-secrets.* ]]; then
-            rm -f -- "$DEVMIRROR_POSTGRES_PASSWORD_FILE" "${DEVMIRROR_REDIS_API_PASSWORD_FILE:-}" "${DEVMIRROR_REDIS_OPS_PASSWORD_FILE:-}" "${DEVMIRROR_REDIS_WORKER_PASSWORD_FILE:-}"
+            rm -f -- "$DEVMIRROR_POSTGRES_PASSWORD_FILE" "${DEVMIRROR_POSTGRES_MIGRATOR_PASSWORD_FILE:-}" "${DEVMIRROR_POSTGRES_API_PASSWORD_FILE:-}" "${DEVMIRROR_POSTGRES_WORKER_PASSWORD_FILE:-}" "${DEVMIRROR_REDIS_API_PASSWORD_FILE:-}" "${DEVMIRROR_REDIS_OPS_PASSWORD_FILE:-}" "${DEVMIRROR_REDIS_WORKER_PASSWORD_FILE:-}"
             rmdir -- "$DEVMIRROR_SECRET_DIR"
           fi

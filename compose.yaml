@@ -131,6 +131,93 @@ services:
       retries: 10
       start_period: 10s
 
+  # One-shot PostgreSQL role setup (apps/api/src/db/roles.ts): runs on every
+  # `up` as the bootstrap superuser, creates or repairs the least-privilege
+  # roles devmirror_migrator, devmirror_api and devmirror_worker, and exits.
+  # Everything that uses the database waits until it has succeeded. Without
+  # the three role password files the roles exist but cannot log in;
+  # compose.db-roles.yaml (added by the wrapper) mounts the files here only.
+  db-roles:
+    restart: "no"
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+      target: dev
+    init: true
+    command:
+      - /workspace/node_modules/.bin/tsx
+      - --tsconfig
+      - apps/api/tsconfig.json
+      - apps/api/src/db/roles-cli.ts
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://devmirror@postgres:5432/devmirror
+      DATABASE_PASSWORD_FILE: /run/secrets/postgres_password
+      NODE_ENV: development
+    secrets:
+      - postgres_password
+    volumes:
+      - ./apps:/workspace/apps:ro
+      - ./packages:/workspace/packages:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777,nosuid,nodev
+    user: "1000:1000"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    pids_limit: 128
+
+  # Migrations and admin commands, one at a time with `run --rm migrate`
+  # (README "Database migrations"); never started by `up` (profile "tools").
+  # It reuses the db-roles image,
+  # which every `up --build` rebuilds.
+  migrate:
+    restart: "no"
+    profiles:
+      - tools
+    image: ${COMPOSE_PROJECT_NAME}-db-roles
+    pull_policy: never
+    init: true
+    command:
+      - /workspace/node_modules/.bin/tsx
+      - --tsconfig
+      - apps/api/tsconfig.json
+      - apps/api/src/db/migrate-cli.ts
+      - up
+    depends_on:
+      db-roles:
+        condition: service_completed_successfully
+    environment:
+      DATABASE_URL: postgresql://devmirror@postgres:5432/devmirror
+      DATABASE_PASSWORD_FILE: /run/secrets/postgres_password
+      NODE_ENV: development
+      # The allowlist command enforces the same owner-only gate as the API.
+      DEVMIRROR_OWNER_EMAIL: "${DEVMIRROR_OWNER_EMAIL:-}"
+      DEVMIRROR_OWNER_GITHUB_ID: "${DEVMIRROR_OWNER_GITHUB_ID:-}"
+      # npm writes only to /tmp: the root file system is read-only.
+      npm_config_cache: /tmp/npm
+      npm_config_update_notifier: "false"
+    secrets:
+      - postgres_password
+    volumes:
+      - ./apps:/workspace/apps:ro
+      - ./packages:/workspace/packages:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777,nosuid,nodev
+    user: "1000:1000"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    pids_limit: 128
+
   api:
     restart: "on-failure:3"
     # Must exceed the API's internal shutdown deadline (9s, apps/api/src/config/timeouts.ts).
@@ -145,6 +232,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      db-roles:
+        condition: service_completed_successfully
     environment:
       API_PORT: "4000"
       DATABASE_URL: postgresql://devmirror@postgres:5432/devmirror
@@ -206,6 +295,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      db-roles:
+        condition: service_completed_successfully
     environment:
       DATABASE_URL: postgresql://devmirror@postgres:5432/devmirror
       DATABASE_PASSWORD_FILE: /run/secrets/postgres_password

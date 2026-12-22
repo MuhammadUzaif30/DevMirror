@@ -19,7 +19,7 @@ test "$liveness_status" = "200"
 persisted_marker="$("${compose[@]}" exec -T postgres psql -U devmirror -d devmirror -v ON_ERROR_STOP=1 -tA -c "SELECT marker FROM phase1a2a_volume_probe WHERE id = 1;")"
 test "$persisted_marker" = "persisted"
 # The migration history survives on the volume as well.
-"${compose[@]}" run --rm api npm run migrate:check
+"${compose[@]}" run --rm migrate npm run migrate:check
 
 ready_after_recovery="$(curl --fail --silent --show-error http://127.0.0.1:5173/api/v1/ready)"
 test "$ready_after_recovery" = "$ready_ok"

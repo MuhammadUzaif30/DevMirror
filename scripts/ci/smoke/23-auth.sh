@@ -84,7 +84,7 @@ expect_response "logout from the web origin without a session" 401 "$unauthentic
 
 # --- Allowlist command (owner-only gate) ---
 allowlist() {
-  "${compose[@]}" exec -T "$@"
+  "${compose[@]}" run --rm --no-deps -T "$@"
 }
 expect_exit() {
   local label="$1" expected="$2" actual
@@ -99,19 +99,19 @@ expect_exit() {
   fi
   echo "Allowlist command: ${label}: exit ${actual} as expected."
 }
-expect_exit "refuses a non-owner email" 1 allowlist api npm run --silent allowlist -- add email someone-else@example.test
-expect_exit "refuses a non-owner GitHub ID" 1 allowlist api npm run --silent allowlist -- add github-id 87654321
+expect_exit "refuses a non-owner email" 1 allowlist migrate npm run --silent allowlist -- add email someone-else@example.test
+expect_exit "refuses a non-owner GitHub ID" 1 allowlist migrate npm run --silent allowlist -- add github-id 87654321
 expect_exit "refuses everything when the owner settings are blank" 1 \
-  allowlist -e DEVMIRROR_OWNER_EMAIL= -e DEVMIRROR_OWNER_GITHUB_ID= api npm run --silent allowlist -- add email owner@example.test
-expect_exit "adds the owner email" 0 allowlist api npm run --silent allowlist -- add email owner@example.test
-expect_exit "adds the owner GitHub ID" 0 allowlist api npm run --silent allowlist -- add github-id 12345678
+  allowlist -e DEVMIRROR_OWNER_EMAIL= -e DEVMIRROR_OWNER_GITHUB_ID= migrate npm run --silent allowlist -- add email owner@example.test
+expect_exit "adds the owner email" 0 allowlist migrate npm run --silent allowlist -- add email owner@example.test
+expect_exit "adds the owner GitHub ID" 0 allowlist migrate npm run --silent allowlist -- add github-id 12345678
 allowlist_rows="$("${compose[@]}" exec -T postgres psql -U devmirror -d devmirror -v ON_ERROR_STOP=1 -tA -c "SELECT identifier_type || ' ' || identifier FROM access_allowlist ORDER BY 1;")"
 if [ "$allowlist_rows" != $'email owner@example.test\ngithub_id 12345678' ]; then
   echo "::error::Allowlist command: expected exactly the two owner rows; got $(wc -l <<< "$allowlist_rows") row(s)." >&2
   exit 1
 fi
-expect_exit "removes the owner email" 0 allowlist api npm run --silent allowlist -- remove email owner@example.test
-expect_exit "removes the owner GitHub ID" 0 allowlist api npm run --silent allowlist -- remove github-id 12345678
+expect_exit "removes the owner email" 0 allowlist migrate npm run --silent allowlist -- remove email owner@example.test
+expect_exit "removes the owner GitHub ID" 0 allowlist migrate npm run --silent allowlist -- remove github-id 12345678
 test "$("${compose[@]}" exec -T postgres psql -U devmirror -d devmirror -v ON_ERROR_STOP=1 -tA -c "SELECT count(*) FROM access_allowlist;")" = "0"
 
 # --- Real PostgreSQL and the running API (sessions created by the service) ---

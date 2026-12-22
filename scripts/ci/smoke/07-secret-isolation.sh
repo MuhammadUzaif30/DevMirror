@@ -32,6 +32,21 @@ echo "redis_worker_password: present in redis and worker; absent from frontend, 
 # The worker gets only its Redis password and the PostgreSQL password.
 "${compose[@]}" exec -T worker sh -c 'test -e /run/secrets/postgres_password && test -e /run/secrets/redis_worker_password && for s in redis_password redis_api_password redis_ops_password; do test ! -e "/run/secrets/$s" || exit 1; done'
 
+# The three PostgreSQL role passwords are mounted only into the one-shot
+# db-roles service: into none of the running containers, and not into migrate.
+for service in postgres redis api worker frontend; do
+  role_secrets="$("${compose[@]}" exec -T "$service" sh -c 'for s in postgres_migrator_password postgres_api_password postgres_worker_password; do if test -e "/run/secrets/$s"; then echo present; else echo absent; fi; done' | tr '\n' ' ')"
+  if [ "$role_secrets" != "absent absent absent " ]; then
+    echo "::error::PostgreSQL role passwords: expected all absent in the ${service} container; got: ${role_secrets:-no answer}." >&2
+    exit 1
+  fi
+done
+one_shot_secrets() {
+  "${compose[@]}" run --rm --no-deps -T "$1" ls /run/secrets | sort | tr '\n' ' '
+}
+test "$(one_shot_secrets db-roles)" = "postgres_api_password postgres_migrator_password postgres_password postgres_worker_password "
+test "$(one_shot_secrets migrate)" = "postgres_password "
+
 # The GitHub App is optional and CI configures none: the key secret is
 # mounted nowhere (compose.github.yaml is not loaded), and the API started
 # normally and logged that GitHub is not configured.
@@ -52,7 +67,7 @@ echo "GitHub App: not configured; github_app_private_key absent from all five co
 
 # Neither password appears in docker inspect output or in any
 # container's process command lines or environment variables.
-assert_no_secrets "docker inspect" "$(docker inspect $("${compose[@]}" ps --quiet))"
+assert_no_secrets "docker inspect" "$(docker inspect $("${compose[@]}" ps --all --quiet))"
 # Processes that exit during the scan, or whose environment is not
 # readable by the container user, are skipped.
 for service in postgres redis api worker frontend; do

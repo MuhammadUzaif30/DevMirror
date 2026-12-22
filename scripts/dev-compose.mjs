@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  DATABASE_ROLES_COMPOSE_FILE,
   SECRET_FILE_VARIABLES,
   assertDistinctSecretFiles,
   assertNoComposeFileOverrides,
@@ -11,6 +12,7 @@ import {
   buildComposeFileArguments,
   describeMissingSecretVariable,
   SIGN_IN_PROVIDERS,
+  resolveDatabaseRolePasswordFiles,
   resolveGitHubAppKeyFile,
   resolveSignInSecretFile,
   validatePostgresPasswordFile,
@@ -69,7 +71,14 @@ if (args.length === 0) {
     const gitHubAppKeyFile = resolveGitHubAppKeyFile(process.env, projectRoot);
     // Optional: each sign-in provider, only when its client ID and secret
     // file are exported (compose.auth-google.yaml, compose.auth-github.yaml).
-    const signInComposeFiles = [];
+    const optionalComposeFiles = [];
+    // The PostgreSQL role password files (compose.db-roles.yaml): all or none.
+    const rolePasswordFiles = resolveDatabaseRolePasswordFiles(process.env, projectRoot);
+
+    if (rolePasswordFiles !== undefined) {
+      Object.assign(secretFiles, rolePasswordFiles);
+      optionalComposeFiles.push(DATABASE_ROLES_COMPOSE_FILE);
+    }
 
     for (const name of ["google", "github"]) {
       const provider = SIGN_IN_PROVIDERS[name];
@@ -77,14 +86,14 @@ if (args.length === 0) {
 
       if (secretFile !== undefined) {
         secretFiles[provider.variable] = secretFile;
-        signInComposeFiles.push(provider.composeFile);
+        optionalComposeFiles.push(provider.composeFile);
       }
     }
 
     const composeFiles = buildComposeFileArguments(
       projectRoot,
       gitHubAppKeyFile !== undefined,
-      signInComposeFiles,
+      optionalComposeFiles,
     );
 
     if (gitHubAppKeyFile !== undefined) {

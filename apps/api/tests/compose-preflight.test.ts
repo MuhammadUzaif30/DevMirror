@@ -22,6 +22,7 @@ import {
   assertSecretPatternsIgnored,
   buildComposeFileArguments,
   describeMissingSecretVariable,
+  resolveDatabaseRolePasswordFiles,
   resolveSignInSecretFile,
   validatePostgresPasswordFile,
   validateRedisApiPasswordFile,
@@ -374,6 +375,99 @@ describe("assertDistinctSecretFiles", () => {
   });
 });
 
+describe("resolveDatabaseRolePasswordFiles", () => {
+  const variables = [
+    ["DEVMIRROR_POSTGRES_MIGRATOR_PASSWORD_FILE", "postgres_migrator_password", "migrator"],
+    ["DEVMIRROR_POSTGRES_API_PASSWORD_FILE", "postgres_api_password", "api"],
+    ["DEVMIRROR_POSTGRES_WORKER_PASSWORD_FILE", "postgres_worker_password", "worker"],
+  ] as const;
+  let workspacePath: string;
+  let externalDirectory: string;
+  let environment: Record<string, string>;
+
+  beforeEach(() => {
+    workspacePath = mkdtempSync(join(tmpdir(), "devmirror-project-"));
+    externalDirectory = mkdtempSync(join(tmpdir(), "devmirror-external-secret-"));
+    environment = {};
+    for (const [variable, fileName] of variables) {
+      environment[variable] = join(externalDirectory, fileName);
+      writeFileSync(join(externalDirectory, fileName), `test-only ${fileName}`);
+    }
+  });
+
+  afterEach(() => {
+    rmSync(workspacePath, { recursive: true, force: true });
+    rmSync(externalDirectory, { recursive: true, force: true });
+  });
+
+  it("is off when none is exported or all are blank", () => {
+    expect(resolveDatabaseRolePasswordFiles({}, workspacePath)).toBeUndefined();
+    expect(
+      resolveDatabaseRolePasswordFiles(
+        Object.fromEntries(variables.map(([variable]) => [variable, " "])),
+        workspacePath,
+      ),
+    ).toBeUndefined();
+  });
+
+  it("returns the canonical path of all three", () => {
+    expect(resolveDatabaseRolePasswordFiles(environment, workspacePath)).toEqual(
+      Object.fromEntries(
+        variables.map(([variable, fileName]) => [
+          variable,
+          realpathSync(join(externalDirectory, fileName)),
+        ]),
+      ),
+    );
+  });
+
+  it.each(variables)("refuses the other two without %s", (variable) => {
+    delete environment[variable];
+
+    expect(() => resolveDatabaseRolePasswordFiles(environment, workspacePath)).toThrow(
+      `(missing: ${variable})`,
+    );
+  });
+
+  it.each(variables)(
+    "applies the password-file rules to %s (inside the workspace, hard link, missing, relative)",
+    (variable, fileName, role) => {
+      const inside = join(workspacePath, fileName);
+      writeFileSync(inside, "test-only secret value");
+      const linked = join(externalDirectory, "linked");
+      writeFileSync(linked, "test-only secret value");
+      linkSync(linked, join(externalDirectory, "second-name"));
+
+      for (const [path, message] of [
+        [inside, `The PostgreSQL ${role} role secret file must be outside the project workspace`],
+        [linked, `The PostgreSQL ${role} role secret file must not have hard links`],
+        [join(externalDirectory, "missing"), `The PostgreSQL ${role} role secret file must exist`],
+        ["relative/path", `${variable} must be an absolute path`],
+      ] as const) {
+        expect(() =>
+          resolveDatabaseRolePasswordFiles({ ...environment, [variable]: path }, workspacePath),
+        ).toThrow(message);
+      }
+    },
+  );
+
+  it("all four PostgreSQL secrets must be different files", () => {
+    const superuser = join(externalDirectory, "postgres_password");
+    writeFileSync(superuser, "test-only superuser");
+    const all = { DEVMIRROR_POSTGRES_PASSWORD_FILE: superuser, ...environment };
+    const names = Object.keys(all) as (keyof typeof all)[];
+
+    expect(() => assertDistinctSecretFiles(all)).not.toThrow();
+    for (const [index, first] of names.entries()) {
+      for (const second of names.slice(index + 1)) {
+        expect(() => assertDistinctSecretFiles({ ...all, [second]: all[first] })).toThrow(
+          `${first} and ${second} point to the same file.`,
+        );
+      }
+    }
+  });
+});
+
 describe("assertRetiredSecretVariablesUnset", () => {
   let workspacePath: string;
 
@@ -474,7 +568,7 @@ describe("assertSecretPatternsIgnored", () => {
   it("rejects a workspace without a .dockerignore", () => {
     writeFileSync(
       join(workspacePath, ".gitignore"),
-      ".env\npostgres_password\nredis_password\nredis_api_password\nredis_ops_password\nredis_worker_password\ngoogle_oauth_client_secret\ngithub_app_client_secret\n*.pem\n",
+      ".env\npostgres_password\npostgres_migrator_password\npostgres_api_password\npostgres_worker_password\nredis_password\nredis_api_password\nredis_ops_password\nredis_worker_password\ngoogle_oauth_client_secret\ngithub_app_client_secret\n*.pem\n",
     );
 
     expect(() => assertSecretPatternsIgnored(workspacePath)).toThrow(".dockerignore must exist");
@@ -482,6 +576,12 @@ describe("assertSecretPatternsIgnored", () => {
 
   it.each([
     "**/postgres_password",
+    "postgres_migrator_password",
+    "**/postgres_migrator_password",
+    "postgres_api_password",
+    "**/postgres_api_password",
+    "postgres_worker_password",
+    "**/postgres_worker_password",
     "**/.env",
     "**/.env.*",
     "redis_password",
@@ -507,6 +607,12 @@ describe("assertSecretPatternsIgnored", () => {
         "**/.env.*",
         "postgres_password",
         "**/postgres_password",
+        "postgres_migrator_password",
+        "**/postgres_migrator_password",
+        "postgres_api_password",
+        "**/postgres_api_password",
+        "postgres_worker_password",
+        "**/postgres_worker_password",
         "redis_password",
         "**/redis_password",
         "redis_api_password",
@@ -526,7 +632,7 @@ describe("assertSecretPatternsIgnored", () => {
         .join("\n");
       writeFileSync(
         join(workspacePath, ".gitignore"),
-        ".env\npostgres_password\nredis_password\nredis_api_password\nredis_ops_password\nredis_worker_password\ngoogle_oauth_client_secret\ngithub_app_client_secret\n*.pem\n",
+        ".env\npostgres_password\npostgres_migrator_password\npostgres_api_password\npostgres_worker_password\nredis_password\nredis_api_password\nredis_ops_password\nredis_worker_password\ngoogle_oauth_client_secret\ngithub_app_client_secret\n*.pem\n",
       );
       writeFileSync(join(workspacePath, ".dockerignore"), dockerIgnore + "\n");
 
@@ -537,6 +643,9 @@ describe("assertSecretPatternsIgnored", () => {
   );
 
   it.each([
+    "postgres_migrator_password",
+    "postgres_api_password",
+    "postgres_worker_password",
     "redis_password",
     "redis_api_password",
     "redis_ops_password",
@@ -548,6 +657,9 @@ describe("assertSecretPatternsIgnored", () => {
     const gitIgnore = [
       ".env",
       "postgres_password",
+      "postgres_migrator_password",
+      "postgres_api_password",
+      "postgres_worker_password",
       "redis_password",
       "redis_api_password",
       "redis_ops_password",
@@ -569,7 +681,7 @@ describe("assertSecretPatternsIgnored", () => {
   it("requires the nested forms even when the root-only patterns are present", () => {
     writeFileSync(
       join(workspacePath, ".gitignore"),
-      ".env\npostgres_password\nredis_password\nredis_api_password\nredis_ops_password\nredis_worker_password\ngoogle_oauth_client_secret\ngithub_app_client_secret\n*.pem\n",
+      ".env\npostgres_password\npostgres_migrator_password\npostgres_api_password\npostgres_worker_password\nredis_password\nredis_api_password\nredis_ops_password\nredis_worker_password\ngoogle_oauth_client_secret\ngithub_app_client_secret\n*.pem\n",
     );
     writeFileSync(join(workspacePath, ".dockerignore"), ".env\n.env.*\npostgres_password\n");
 
