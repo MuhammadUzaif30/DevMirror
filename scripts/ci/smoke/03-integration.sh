@@ -4,7 +4,8 @@
 # number order); moved verbatim from the former single smoke step.
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-"${compose[@]}" exec -T -e DEVMIRROR_RUN_POSTGRES_INTEGRATION=1 api npm test -- apps/api/tests/postgres.integration.test.ts
+expect_gated_tests "PostgreSQL connectivity" 2 \
+  "${compose[@]}" exec -T -e NO_COLOR=1 -e DEVMIRROR_RUN_POSTGRES_INTEGRATION=1 api npm test -- apps/api/tests/postgres.integration.test.ts
 # The migration tests create and drop their own databases, which no runtime
 # role may do: they run in the db-roles container (superuser as the admin
 # path) and migrate as devmirror_migrator.
