@@ -179,7 +179,9 @@ describe.skipIf(!shouldRun)("database role setup on a scratch server", { timeout
     ).rejects.toMatchObject({ code: "42704" });
 
     const status = await readMigrationStatus(adminClientConfig());
-    expect(status.pending).toEqual([GRANTS_MIGRATION]);
+    expect(status.pending).toEqual(
+      listMigrationNames(resolveMigrationsDir()).filter((name) => name >= GRANTS_MIGRATION),
+    );
     expect(status.applied).toHaveLength(2);
   });
 
@@ -217,7 +219,9 @@ describe.skipIf(!shouldRun)("database role setup on a scratch server", { timeout
   it("the migrator applies the grants migration, and the matrix is exact", async () => {
     expect(
       await runMigrations({ clientConfig: as("migrator", first.migrator), direction: "up" }),
-    ).toEqual([GRANTS_MIGRATION]);
+    ).toEqual(
+      listMigrationNames(resolveMigrationsDir()).filter((name) => name >= GRANTS_MIGRATION),
+    );
     expect(await readPrivileges(admin)).toEqual(expectedPrivileges("devmirror"));
     expect(await rows()).toEqual(before);
   });

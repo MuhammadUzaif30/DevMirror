@@ -131,7 +131,7 @@ function mintFailure(
       ? "HTTP_ERROR"
       : "INVALID_RESPONSE",
     `Could not mint the installation access token. Failed check: ${check}. ${detail}`,
-    details,
+    { ...details, duringMint: true },
   );
 }
 
@@ -255,6 +255,15 @@ export function createInstallationTokenProvider({
       });
 
       return inFlight;
+    },
+    /**
+     * Forgets the cached token if it is the one GitHub just refused (401). A
+     * newer token, minted meanwhile by another caller, is kept.
+     */
+    invalidate(token: string): void {
+      if (cached?.token === token) {
+        cached = undefined;
+      }
     },
   };
 }

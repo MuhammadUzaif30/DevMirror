@@ -1,4 +1,4 @@
-// Phase 1b spike command, run by hand inside the api container; never started
+// Phase 1b spike command, run by hand inside the worker container; never started
 // by the API or the worker. Usage: github:resolve <owner>/<repo> [--archive]
 import { runResolveCommand } from "./resolve.js";
 

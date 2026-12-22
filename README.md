@@ -613,9 +613,9 @@ node scripts/dev-compose.mjs exec -T postgres psql -U devmirror -d devmirror -c 
 
 ## GitHub App (optional)
 
-DevMirror reads GitHub only through a GitHub App (read-only Contents and Metadata, webhooks off), never with a personal token and never without authentication. GitHub is optional: with nothing configured the stack starts as usual and the API logs `DevMirror API: GitHub App not configured; GitHub features are disabled.` Phase 1b has the client code and one hand-run spike command (`github:resolve`, below); no API route or job uses GitHub yet.
+DevMirror reads GitHub only through a GitHub App (read-only Contents and Metadata, webhooks off), never with a personal token and never without authentication. GitHub is optional: with nothing configured the stack starts as usual and the worker logs `DevMirror worker: GitHub App not configured; analyses will fail with GITHUB_NOT_CONFIGURED.` Only the `worker` has the key and calls GitHub (ADR 0004): it runs the repository scans. `github:resolve` (below) is a hand-run check.
 
-To connect your own development App, you need three things from GitHub: the **App ID** (the App's settings page), the **installation ID** (the number at the end of the installation's settings URL, `.../installations/<ID>`), and a **private key** file (`.pem`, generated on the App's settings page). Store the key outside the repository, readable only by you (mode 600 works because the api container runs as uid 1000, the default WSL user; check with `id -u`), and never paste it anywhere:
+To connect your own development App, you need three things from GitHub: the **App ID** (the App's settings page), the **installation ID** (the number at the end of the installation's settings URL, `.../installations/<ID>`), and a **private key** file (`.pem`, generated on the App's settings page). Store the key outside the repository, readable only by you (mode 600 works because the worker container runs as uid 1000, the default WSL user; check with `id -u`), and never paste it anywhere:
 
 ```sh
 mkdir -p "$HOME/.config/devmirror"
@@ -636,7 +636,7 @@ When `DEVMIRROR_GITHUB_APP_PRIVATE_KEY_FILE` is exported, `scripts/dev-compose.m
 
 ### GitHub App spike: live run
 
-`github:resolve` checks, against the real GitHub, what Phase 2 relies on (ADR `docs/adr/0001-github-app-public-repository-access-spike.md`). It runs by hand inside the api container and prints identifiers, counts, statuses, hosts and rate-limit headers only: never a token, the key, an Authorization header or a signed URL.
+`github:resolve` checks, against the real GitHub, what Phase 2 relies on (ADR `docs/adr/0001-github-app-public-repository-access-spike.md`). It runs by hand inside the worker container, the only one with the key, and prints identifiers, counts, statuses, hosts and rate-limit headers only: never a token, the key, an Authorization header or a signed URL.
 
 1. Pick a **public repository that is not selected** in your App's installation (the case the spike must prove), and, as a control, one that is selected.
 2. In an Ubuntu (WSL) shell, export the three settings from the section above and start the stack:
@@ -651,8 +651,8 @@ When `DEVMIRROR_GITHUB_APP_PRIVATE_KEY_FILE` is exported, `scripts/dev-compose.m
 3. Resolve the repository, then repeat with the archive spike:
 
    ```sh
-   node scripts/dev-compose.mjs exec -T api npm run -s github:resolve -- <owner>/<repo>
-   node scripts/dev-compose.mjs exec -T api npm run -s github:resolve -- <owner>/<repo> --archive
+   node scripts/dev-compose.mjs exec -T worker node_modules/.bin/tsx apps/api/src/github/resolve-cli.ts <owner>/<repo>
+   node scripts/dev-compose.mjs exec -T worker node_modules/.bin/tsx apps/api/src/github/resolve-cli.ts <owner>/<repo> --archive
    ```
 
    The first prints the repository id, visibility, default branch, its commit SHA, one recursive tree request (entry count, whether GitHub truncated it) and the rate-limit headers of each request. `--archive` then requests the tarball at that SHA, follows at most one redirect, only over HTTPS to an allowlisted host (`codeload.github.com`) and without the Authorization header, and prints the redirect host (never its path or query), the statuses, content-type, byte count, elapsed time and rate-limit headers. The archive is counted and discarded (capped at 50,000,000 bytes), never saved or extracted. Every failure exits non-zero with one line `github:resolve failed [CODE]: ...`; without the three settings it says `GitHub not configured`.

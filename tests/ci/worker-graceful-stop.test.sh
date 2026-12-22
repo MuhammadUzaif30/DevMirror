@@ -112,7 +112,7 @@ process.on("SIGTERM", () => {
     // The production worker's shutdown lines; the worker logs the
     // abandonment, failed and deadline lines on stderr (console.error).
     const err = (line) => process.stderr.write(line + "\n");
-    const abandon = "DevMirror worker: the active job did not finish within 5000 ms; it will be retried after the worker restarts.";
+    const abandon = "DevMirror worker: the active job did not finish within 5000 ms; the stalled-job check returns it to the queue or fails it.";
     const failed = (end = ".") => "DevMirror worker shutdown failed: Database and Redis connections did not close before the deadline" + end;
     const exceeded = "DevMirror worker shutdown exceeded its deadline; exiting.";
     const at = (ms, f) => setTimeout(f, ms);
@@ -305,7 +305,7 @@ if [ "$suite" = production ]; then
     'expected exactly one "DevMirror worker shutdown failed: Database and Redis connections did not close before the deadline." line after the stop began; found 0 (shutdown failed lines: 1).' "${stop4[@]}"
   prod_case "stop 5: complete at once" 5 normal pass "" "${stop5[@]}"
   prod_case "stop 3: the job finishes inside the close (no abandonment)" 3 held fail \
-    'expected exactly one "DevMirror worker: the active job did not finish within 5000 ms; it will be retried after the worker restarts." line after the stop began; found 0.' "${stop3[@]}"
+    'expected exactly one "DevMirror worker: the active job did not finish within 5000 ms; the stalled-job check returns it to the queue or fails it." line after the stop began; found 0.' "${stop3[@]}"
   prod_case "stop 3: on the deadline path (exit 1)" 3 prod-deadline fail \
     "docker wait reported exit code 1, not 0 (137 means Docker killed it)." "${stop3[@]}"
   prod_case "stop 4: exits at 8 s right after the failed line" 4 prod-failed-exit fail \

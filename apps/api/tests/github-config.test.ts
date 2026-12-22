@@ -239,7 +239,7 @@ describe("loadGitHubAppConfig", () => {
       }),
     ).toBe("not configured");
     expect(describeGitHubAppConfig({ configured: false })).toBe(
-      "DevMirror API: GitHub App not configured; GitHub features are disabled.",
+      "DevMirror worker: GitHub App not configured; analyses will fail with GITHUB_NOT_CONFIGURED.",
     );
   });
 
@@ -254,7 +254,7 @@ describe("loadGitHubAppConfig", () => {
 
     const line = describeGitHubAppConfig(config);
     expect(line).toBe(
-      "DevMirror API: GitHub App configured (app ID 123456, installation ID 7890123).",
+      "DevMirror worker: GitHub App configured (app ID 123456, installation ID 7890123).",
     );
     expect(line).not.toContain(keyFile);
   });

@@ -2,10 +2,21 @@ import { Pool } from "pg";
 import { loadDatabaseConfig } from "../config/database.js";
 import { createPostgresSocketFactory } from "./socket.js";
 
-export function createDatabasePool(): Pool {
+/** Server- and client-side limits for one statement; without them it may wait for ever. */
+export interface QueryLimits {
+  statement_timeout: number;
+  lock_timeout: number;
+  query_timeout: number;
+}
+
+export function createDatabasePool(limits?: QueryLimits): Pool {
   // Connects through CancellableDnsSocket, so a DNS lookup of a stopped or
   // unreachable PostgreSQL host never delays the API's exit.
-  const pool = new Pool({ ...loadDatabaseConfig(), stream: createPostgresSocketFactory() });
+  const pool = new Pool({
+    ...loadDatabaseConfig(),
+    ...limits,
+    stream: createPostgresSocketFactory(),
+  });
 
   pool.on("error", () => {
     console.error("Unexpected error from an idle PostgreSQL connection.");

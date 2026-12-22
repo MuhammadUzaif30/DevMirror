@@ -15,13 +15,31 @@ type Matrix = Record<string, Record<"devmirror_api" | "devmirror_worker", string
  */
 export const EXPECTED_PRIVILEGES: Matrix = {
   access_allowlist: { devmirror_api: ["SELECT"], devmirror_worker: [] },
+  analysis_files: { devmirror_api: ["SELECT"], devmirror_worker: ["INSERT", "SELECT"] },
+  // The API's INSERT and UPDATE are limited to single columns (below).
+  analysis_runs: {
+    devmirror_api: ["SELECT"],
+    devmirror_worker: ["DELETE", "SELECT", "UPDATE"],
+  },
   auth_identities: { devmirror_api: ["INSERT", "SELECT", "UPDATE"], devmirror_worker: [] },
   oauth_transactions: { devmirror_api: ["DELETE", "INSERT", "SELECT"], devmirror_worker: [] },
   pgmigrations: { devmirror_api: [], devmirror_worker: [] },
+  repositories: {
+    devmirror_api: ["DELETE", "SELECT"],
+    devmirror_worker: ["INSERT", "SELECT", "UPDATE"],
+  },
   sessions: { devmirror_api: ["DELETE", "INSERT", "SELECT", "UPDATE"], devmirror_worker: [] },
+  usage_records: { devmirror_api: ["INSERT", "SELECT"], devmirror_worker: ["INSERT"] },
   users: { devmirror_api: ["INSERT", "SELECT", "UPDATE"], devmirror_worker: [] },
   worker_probe_results: { devmirror_api: [], devmirror_worker: ["INSERT", "SELECT"] },
 };
+
+/** Rights on single columns, as "table.column role privilege"; nothing else may exist. */
+export const EXPECTED_COLUMN_PRIVILEGES = [
+  "analysis_runs.cancel_requested_at devmirror_api UPDATE",
+  "analysis_runs.requested_name devmirror_api INSERT",
+  "analysis_runs.user_id devmirror_api INSERT",
+];
 /** The only sequence (pgmigrations.id); no runtime role may use it. */
 export const EXPECTED_SEQUENCES = ["pgmigrations_id_seq"];
 
@@ -48,7 +66,8 @@ export function expectedPrivileges(database: string) {
         ),
       )
       .sort(),
-    columnGrants: [],
+    columnGrants: EXPECTED_COLUMN_PRIVILEGES,
+    effectiveColumns: EXPECTED_COLUMN_PRIVILEGES,
     schemas: ["public"],
     types: [],
     functions: [],
@@ -113,9 +132,23 @@ export async function readPrivileges(client: ClientBase) {
          AND has_sequence_privilege(r.oid, c.oid, p.privilege)`,
     ),
     columnGrants: await list(
-      `SELECT attrelid::regclass || '.' || attname AS line FROM pg_attribute
-       WHERE attacl IS NOT NULL AND attrelid IN
-         (SELECT oid FROM pg_class WHERE relnamespace = 'public'::regnamespace)`,
+      `SELECT t.attrelid::regclass || '.' || t.attname || ' ' || ${grantee("a")} || ' '
+              || a.privilege_type || ${option("a")} AS line
+       FROM pg_attribute t, aclexplode(t.attacl) a
+       WHERE t.attrelid IN (SELECT oid FROM pg_class WHERE relnamespace = 'public'::regnamespace)`,
+    ),
+    // Through the server's own check: columns a role may use although it has
+    // no right on the whole table.
+    effectiveColumns: await list(
+      `SELECT c.relname || '.' || t.attname || ' ' || r.rolname || ' ' || p.privilege AS line
+       FROM pg_class c
+       JOIN pg_attribute t ON t.attrelid = c.oid AND t.attnum > 0 AND NOT t.attisdropped
+       CROSS JOIN pg_roles r
+       CROSS JOIN unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'REFERENCES']) AS p(privilege)
+       WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+         AND r.rolname IN ('devmirror_api', 'devmirror_worker')
+         AND has_column_privilege(r.oid, c.oid, t.attnum, p.privilege)
+         AND NOT has_table_privilege(r.oid, c.oid, p.privilege)`,
     ),
     // Rights are read from schema public only, so there may be no other one.
     schemas: await list(

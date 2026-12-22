@@ -2,13 +2,13 @@
 # file by itself (it is not compose.override.yaml): scripts/dev-compose.mjs
 # adds it, after its preflight checks, only when
 # DEVMIRROR_GITHUB_APP_PRIVATE_KEY_FILE is exported. Without it the stack
-# starts unchanged and the API logs "GitHub App not configured".
+# starts unchanged and the worker logs "GitHub App not configured".
 #
-# The private key is mounted into the api service only. The worker gets it
-# in Phase 2, when it fetches archives. App ID and installation ID are
+# The private key is mounted into the worker service only: it alone calls
+# GitHub. The API, the scanner and every other container never see it. App ID and installation ID are
 # identifiers, not secrets, so they are plain environment settings.
 services:
-  api:
+  worker:
     environment:
       GITHUB_APP_ID: "${GITHUB_APP_ID:?Export GITHUB_APP_ID (the GitHub App's numeric ID)}"
       GITHUB_APP_INSTALLATION_ID: "${GITHUB_APP_INSTALLATION_ID:?Export GITHUB_APP_INSTALLATION_ID (the numeric installation ID)}"

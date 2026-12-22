@@ -30,6 +30,11 @@ export class GitHubError extends Error {
    * GITHUB_MESSAGE_MAX_CHARS characters.
    */
   readonly githubMessage: string | undefined;
+  /**
+   * True when minting the installation token failed: the status then says
+   * something about the App's configuration, not about a repository.
+   */
+  readonly duringMint: boolean;
 
   constructor(
     code: GitHubErrorCode,
@@ -39,6 +44,7 @@ export class GitHubError extends Error {
       rateLimit?: RateLimitInfo;
       retryAfterMs?: number;
       githubMessage?: string;
+      duringMint?: boolean;
     } = {},
   ) {
     super(message);
@@ -48,5 +54,6 @@ export class GitHubError extends Error {
     this.rateLimit = details.rateLimit;
     this.retryAfterMs = details.retryAfterMs;
     this.githubMessage = details.githubMessage;
+    this.duringMint = details.duringMint ?? false;
   }
 }

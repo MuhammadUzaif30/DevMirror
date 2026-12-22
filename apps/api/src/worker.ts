@@ -8,27 +8,47 @@
 // variable once, when it is evaluated). tests/msgpackr-guard.test.ts checks
 // the order; CI smoke step 19 (R11c) proves it on the production image.
 import "./config/msgpackr-guard-run.js";
-import { Worker } from "bullmq";
+import { Queue, Worker } from "bullmq";
 import { Redis } from "ioredis";
+import { createDispatcher } from "./analysis/dispatcher.js";
+import { createAnalysisRunner } from "./analysis/run.js";
+import { createAnalysisStore } from "./analysis/store.js";
+import { describeGitHubAppConfig, loadGitHubAppConfig } from "./config/github.js";
 import { loadRedisConfig } from "./config/redis.js";
+import { WORKER_QUERY_LIMITS } from "./config/timeouts.js";
 import { createDatabasePool } from "./db/pool.js";
+import { createGitHubAppClient } from "./github/client.js";
 import { createHeartbeat } from "./jobs/heartbeat.js";
 import { cleanupProcessor, createAnalysisProcessor } from "./jobs/processors.js";
-import { BULLMQ_PREFIX, QUEUE_NAMES, WORKER_CONCURRENCY } from "./jobs/queues.js";
+import {
+  BULLMQ_PREFIX,
+  DEFAULT_JOB_OPTIONS,
+  QUEUE_NAMES,
+  WORKER_CONCURRENCY,
+} from "./jobs/queues.js";
 import { createWorkerShutdown } from "./jobs/worker-lifecycle.js";
 import {
   toProducerConnectionOptions,
   toWorkerConnectionOptions,
 } from "./redis/bullmq-connection.js";
 import { closeRedisClient, createRedisErrorLogger, describeRedisError } from "./redis/client.js";
+import { scanWithScanner } from "./scanner/client.js";
+import { loadScanLimits } from "./scanner/limits.js";
 import { closeResourcesInParallel, createSignalShutdownHandler } from "./server-lifecycle.js";
 
 let redisConfig;
+let gitHubApp;
+let limits;
 
 try {
   redisConfig = loadRedisConfig();
   // Fails here, with a clear message, unless REDIS_USERNAME is worker.
   toWorkerConnectionOptions(redisConfig);
+  // GitHub is optional: without it the worker starts, and every analysis
+  // fails with GITHUB_NOT_CONFIGURED. A partial or invalid configuration, or
+  // a scan limit above its maximum, stops the start here.
+  gitHubApp = loadGitHubAppConfig();
+  limits = loadScanLimits();
 } catch (error) {
   console.error(
     "DevMirror worker could not start: " +
@@ -37,19 +57,49 @@ try {
   process.exit(1);
 }
 
-const pool = createDatabasePool();
+console.info(describeGitHubAppConfig(gitHubApp));
+
+const pool = createDatabasePool(WORKER_QUERY_LIMITS);
 const errorLogger = createRedisErrorLogger();
-// A separate fail-fast connection for the heartbeat PING, so a health check
-// never queues behind a blocking BZPOPMIN.
+// A separate fail-fast connection for the heartbeat PING and for adding jobs,
+// so neither ever queues behind a blocking BZPOPMIN.
 const healthClient = new Redis(toProducerConnectionOptions(redisConfig));
+
+const store = createAnalysisStore(pool);
+let gitHubRequests = 0;
+const analyses = createAnalysisRunner({
+  store,
+  gitHub: gitHubApp.configured
+    ? createGitHubAppClient(gitHubApp, {
+        fetch: (url, init) => {
+          gitHubRequests += 1;
+          return fetch(url, init);
+        },
+        // Never waits inside a job: a rate limit is a delayed requeue. Its log
+        // line, which would name the repository, is never written either.
+        rateLimitMaxWaitMs: -1,
+      })
+    : undefined,
+  gitHubRequests: () => gitHubRequests,
+  scan: scanWithScanner,
+  limits,
+});
+const analysisQueue = new Queue(QUEUE_NAMES.analysis, {
+  connection: healthClient,
+  prefix: BULLMQ_PREFIX,
+  defaultJobOptions: DEFAULT_JOB_OPTIONS,
+});
+const dispatcher = createDispatcher({ store, queue: analysisQueue });
 
 const workerOptions = {
   connection: toWorkerConnectionOptions(redisConfig),
   prefix: BULLMQ_PREFIX,
   concurrency: WORKER_CONCURRENCY,
+  // A crash may interrupt a run twice; the database allows three starts.
+  maxStalledCount: 2,
 };
 const workers = [
-  new Worker(QUEUE_NAMES.analysis, createAnalysisProcessor(pool), workerOptions),
+  new Worker(QUEUE_NAMES.analysis, createAnalysisProcessor(pool, analyses), workerOptions),
   new Worker(QUEUE_NAMES.cleanup, cleanupProcessor, workerOptions),
 ];
 
@@ -61,6 +111,7 @@ function onConnectionError(error: unknown): void {
 }
 
 healthClient.on("error", onConnectionError);
+analysisQueue.on("error", onConnectionError);
 healthClient.on("ready", () => errorLogger.onReady());
 
 for (const worker of workers) {
@@ -85,6 +136,7 @@ for (const worker of workers) {
 pool.on("error", () => heartbeat.recordError());
 
 heartbeat.start();
+dispatcher.start();
 console.info(
   "DevMirror worker started (queues: " +
     Object.values(QUEUE_NAMES).join(", ") +
@@ -98,6 +150,10 @@ const shutdown = createSignalShutdownHandler({
   shutdown: createWorkerShutdown({
     workers,
     stopHeartbeat: () => heartbeat.stop(),
+    interruptWork: () => {
+      analyses.stop();
+      return dispatcher.stop();
+    },
     closeResources: () =>
       closeResourcesInParallel([
         { name: "PostgreSQL pool", close: () => pool.end() },

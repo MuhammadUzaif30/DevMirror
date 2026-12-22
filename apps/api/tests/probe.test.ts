@@ -17,6 +17,12 @@ function fakeDatabase() {
 const INSERT =
   "INSERT INTO worker_probe_results (probe_id, job_id, attempts_made) VALUES ($1, $2, $3) ON CONFLICT (probe_id) DO NOTHING";
 
+/** The probe never moves its job. */
+const noMoves = {
+  moveToDelayed: () => Promise.reject(new Error("not expected")),
+  moveToWait: () => Promise.reject(new Error("not expected")),
+};
+
 describe("runProbeJob", () => {
   it("records the probe once, with the attempt number", async () => {
     const database = fakeDatabase();
@@ -91,7 +97,13 @@ describe("processors", () => {
     const database = fakeDatabase();
     const process = createAnalysisProcessor(database);
 
-    await process({ name: "probe", id: "probe-x", data: { probeId: "x" }, attemptsMade: 0 });
+    await process({
+      name: "probe",
+      id: "probe-x",
+      data: { probeId: "x" },
+      attemptsMade: 0,
+      ...noMoves,
+    });
 
     expect(database.query).toHaveBeenCalledOnce();
   });
@@ -99,10 +111,10 @@ describe("processors", () => {
   it("fails any other analysis job at once, without retries", async () => {
     const database = fakeDatabase();
     const process = createAnalysisProcessor(database);
-    const result = process({ name: "analyze", data: {}, attemptsMade: 0 });
+    const result = process({ name: "analyze", data: {}, attemptsMade: 0, ...noMoves });
 
     await expect(result).rejects.toBeInstanceOf(UnrecoverableError);
-    await expect(result).rejects.toThrow("Analysis jobs are not implemented yet.");
+    await expect(result).rejects.toThrow("Unknown job on the analysis queue.");
     expect(database.query).not.toHaveBeenCalled();
   });
 

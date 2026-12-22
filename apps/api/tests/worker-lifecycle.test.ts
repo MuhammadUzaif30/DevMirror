@@ -82,7 +82,7 @@ describe("createWorkerShutdown", () => {
     await done;
     expect(t.order.at(-1)).toBe("close resources");
     expect(t.log.error).toHaveBeenCalledWith(
-      "DevMirror worker: the active job did not finish within 5000 ms; it will be retried after the worker restarts.",
+      "DevMirror worker: the active job did not finish within 5000 ms; the stalled-job check returns it to the queue or fails it.",
     );
   });
 
@@ -123,5 +123,33 @@ describe("createWorkerShutdown", () => {
     const done = t.shutdown().catch((error: Error) => error.message);
     await vi.advanceTimersByTimeAsync(8_000);
     expect(await done).toBe("Database and Redis connections did not close before the deadline.");
+  });
+
+  it("interrupts work while the workers close, and waits for it", async () => {
+    const order: string[] = [];
+    let finishJob: () => void = () => undefined;
+    const shutdown = createWorkerShutdown({
+      workers: [
+        {
+          close: () => {
+            order.push("close worker");
+            return new Promise((resolve) => (finishJob = resolve));
+          },
+        },
+      ],
+      stopHeartbeat: () => Promise.resolve(),
+      interruptWork: () => {
+        order.push("interrupt");
+        finishJob();
+      },
+      closeResources: () => {
+        order.push("close resources");
+        return Promise.resolve();
+      },
+      log: { info: vi.fn(), error: vi.fn() },
+    });
+
+    await shutdown();
+    expect(order).toEqual(["close worker", "interrupt", "close resources"]);
   });
 });

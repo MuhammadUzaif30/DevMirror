@@ -113,6 +113,7 @@ describe("migration file selection", () => {
       "1796671288817_create_worker_probe_results",
       "1797267394150_create_auth_tables",
       "1797945971049_grant_runtime_roles",
+      "1797954000000_create_analysis_tables",
     ]);
   });
 });
