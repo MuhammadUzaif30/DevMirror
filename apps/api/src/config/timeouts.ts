@@ -17,6 +17,9 @@ export const HTTP_READINESS_TIMEOUT_MS = 2_500;
 export const WORKER_QUERY_LIMITS = {
   lock_timeout: 10_000,
   statement_timeout: 15_000,
+  // A worker frozen in the middle of a publish: its transaction ends before
+  // the next worker's lock_timeout does, so the run is not failed for it.
+  idle_in_transaction_session_timeout: 5_000,
   query_timeout: 20_000,
 };
 

@@ -5,6 +5,7 @@ import { createPostgresSocketFactory } from "./socket.js";
 /** Server- and client-side limits for one statement; without them it may wait for ever. */
 export interface QueryLimits {
   statement_timeout: number;
+  idle_in_transaction_session_timeout: number;
   lock_timeout: number;
   query_timeout: number;
 }

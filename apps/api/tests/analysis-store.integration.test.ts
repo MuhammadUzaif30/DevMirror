@@ -361,6 +361,7 @@ describe.skipIf(!shouldRun)("analysis store", { timeout: 90_000 }, () => {
     // The worker has 5 s to finish its job after SIGTERM.
     expect(performance.now() - started).toBeLessThan(3_000);
     expect((await row(runId)).status).toBe(status);
+    expect(log.join("\n")).not.toMatch(/Class|method|src\//);
     expect([await storedFiles(runId), await storedSymbols(runId)]).toEqual([0, 0]);
 
     if (status === "QUEUED") {
@@ -401,6 +402,30 @@ describe.skipIf(!shouldRun)("analysis store", { timeout: 90_000 }, () => {
       expect((await row(run.runId)).status).toBe("RUNNING");
       // The pool goes on with a new connection.
       expect((await pool.query("SELECT 1")).rowCount).toBe(1);
+    } finally {
+      await pool.end();
+    }
+  });
+
+  it("a publish under way cannot finish once another worker has claimed the run", async () => {
+    const run = await claimed(await submit());
+    await confirm(run);
+    const publishing = store.publish(run, largest);
+    await symbolsBeingWritten();
+    const next = await claimed(run.runId);
+    expect(await publishing).toBe(false);
+    expect([await storedFiles(run.runId), await storedSymbols(run.runId)]).toEqual([0, 0]);
+    await confirm(next);
+    expect(await store.publish(next, result)).toBe(true);
+  });
+
+  it("a transaction nobody continues ends before another worker gives up on its locks", async () => {
+    const pool = createDatabasePool(WORKER_QUERY_LIMITS);
+
+    try {
+      const shown = await pool.query("SHOW idle_in_transaction_session_timeout");
+      expect(shown.rows).toEqual([{ idle_in_transaction_session_timeout: "5s" }]);
+      expect(WORKER_QUERY_LIMITS.lock_timeout).toBeGreaterThan(5_000);
     } finally {
       await pool.end();
     }
