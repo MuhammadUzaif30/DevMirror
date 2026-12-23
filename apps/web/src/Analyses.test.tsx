@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 
-import type { AnalysisRun } from "@devmirror/shared";
+import type { AnalysisParseSummary, AnalysisRun, AnalysisSymbol } from "@devmirror/shared";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ANALYSIS_ERROR_CODES } from "../../api/src/analysis/errors";
 import { Analyses, POLL_INTERVAL_MS, REQUEST_TIMEOUT_MS } from "./Analyses";
-import { displayPath, failureMessage, requestErrorMessage } from "./analysis-text";
+import { displayText, failureMessage, parseSummary, requestErrorMessage } from "./analysis-text";
 import { CSRF_HEADER, setCsrfToken } from "./api";
 
 const TOKEN = "test-csrf-value-not-a-secret";
@@ -34,7 +34,24 @@ function run(overrides: Partial<AnalysisRun> = {}): AnalysisRun {
   };
 }
 
-const completed = (files = 1) =>
+const FILE = "00000000-0000-4000-8000-000000000003";
+const file = { id: FILE, language: "typescript", sizeBytes: 1, lineCount: 1, generated: false };
+const parsed = (overrides: Partial<AnalysisParseSummary["files"]> = {}): AnalysisParseSummary => ({
+  files: {
+    parsed: 1,
+    partial: 0,
+    skipped: 0,
+    timed_out: 0,
+    too_complex: 0,
+    limit_reached: 0,
+    not_parsed: 0,
+    ...overrides,
+  },
+  symbols: 1234,
+  skippedNames: 0,
+});
+
+const completed = (files = 1, parse?: AnalysisParseSummary) =>
   run({
     status: "COMPLETED",
     repositoryId: REPOSITORY,
@@ -47,6 +64,7 @@ const completed = (files = 1) =>
       extractedBytes: 1,
       commitVerified: true,
       skipped: { binary: 3, symlink: 0 },
+      ...(parse && { parse }),
     },
   });
 
@@ -305,7 +323,7 @@ describe("Analyses", () => {
       json(200, {
         page: number,
         pageSize: 100,
-        files: [{ path, language: "typescript", sizeBytes: 1, lineCount: 1, generated: false }],
+        files: [{ ...file, id: String(number), path, parseStatus: "parsed" }],
       });
     answers[`GET /api/v1/analysis/${RUN}/files?page=1`] = page(1, "<img src=x>/\u202Egpj.ts");
     answers[`GET /api/v1/analysis/${RUN}/files?page=2`] = page(2, "second.ts");
@@ -316,14 +334,127 @@ describe("Analyses", () => {
     // Repeated spaces in a path stay visible.
     expect(path.className).toBe("whitespace-pre-wrap");
     expect(container.querySelector("img")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next page of files" }));
     expect(screen.queryByText(/gpj\.ts/)).toBeNull();
     await waitFor(() => expect(screen.getByText("second.ts")).toBeTruthy());
-    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Next" }).disabled).toBe(true);
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", { name: "Next page of files" }).disabled,
+    ).toBe(true);
+  });
+});
+
+describe("Symbols", () => {
+  const symbol = (overrides: Partial<AnalysisSymbol> = {}): AnalysisSymbol => ({
+    kind: "function",
+    name: "a",
+    qualifiedName: "a",
+    startLine: 1,
+    endLine: 1,
+    exported: false,
+    ...overrides,
+  });
+  const symbolsPath = (page: number) =>
+    `GET /api/v1/analysis/${RUN}/symbols?file=${FILE}&page=${page}`;
+  const symbolsPage = (page: number, total: number, symbols: AnalysisSymbol[]) => () =>
+    json(200, { page, pageSize: 100, parseStatus: "parsed", total, symbols });
+
+  /** The page with the files of one completed run shown. */
+  async function open(parseStatus: string | null, parse?: AnalysisParseSummary) {
+    runs = [completed(1, parse)];
+    answers[`GET /api/v1/analysis/${RUN}/files?page=1`] = () =>
+      json(200, { page: 1, pageSize: 100, files: [{ ...file, path: "src/a.ts", parseStatus }] });
+    const result = render(<Analyses />);
+    fireEvent.click(await screen.findByRole("button", { name: "Show files" }));
+    await screen.findByText("src/a.ts");
+    return result;
+  }
+  const clickFile = () => fireEvent.click(screen.getByRole("button", { name: "src/a.ts" }));
+
+  it("a click on a file shows its symbols, kinds and lines; another click hides them", async () => {
+    answers[symbolsPath(1)] = symbolsPage(1, 2, [
+      symbol({ kind: "type_alias", qualifiedName: "Store.Key", exported: true }),
+      // A letter that is invisible, and allowed in a name.
+      symbol({ qualifiedName: "pay\u3164", startLine: 3, endLine: 9 }),
+    ]);
+    const { container } = await open("parsed", parsed());
+    expect(calls.some(({ path }) => path.includes("/symbols"))).toBe(false);
+    clickFile();
+    await screen.findByText("2 symbols detected");
+    const cells = [...container.querySelectorAll("table table tbody tr")].map((row) =>
+      [...row.children].map((cell) => cell.textContent),
+    );
+    expect(cells).toEqual([
+      ["Store.Key", "type alias", "yes", "1"],
+      ["pay\\u{3164}", "function", "-", "3-9"],
+    ]);
+    clickFile();
+    expect(screen.queryByText("2 symbols detected")).toBeNull();
+  });
+
+  it("pages through the symbols of a large file", async () => {
+    answers[symbolsPath(1)] = symbolsPage(1, 101, [symbol({ qualifiedName: "first" })]);
+    answers[symbolsPath(2)] = symbolsPage(2, 101, [symbol({ qualifiedName: "last" })]);
+    await open("parsed", parsed());
+    clickFile();
+    await screen.findByText("first");
+    const next = () =>
+      screen.getByRole<HTMLButtonElement>("button", { name: "Next page of symbols" });
+    fireEvent.click(next());
+    expect(screen.queryByText("first")).toBeNull();
+    expect(await screen.findByText("last")).toBeTruthy();
+    expect(next().disabled).toBe(true);
+  });
+
+  it.each<[string | null, AnalysisParseSummary | undefined, RegExp]>([
+    ["partial", parsed(), /syntax errors, so symbols may be missing/],
+    ["timed_out", parsed(), /took too long.*can vary between runs/],
+    ["not_parsed", parsed(), /was not parsed/],
+    [null, parsed(), /JavaScript and TypeScript files only/],
+    [null, undefined, /^This result was analyzed before symbols were supported\.$/],
+  ])("says what became of a file: %s", async (status, parse, text) => {
+    answers[symbolsPath(1)] = symbolsPage(1, 0, []);
+    await open(status, parse);
+    const before = screen.queryAllByText(text).length;
+    clickFile();
+    await waitFor(() => expect(screen.queryByText("Loading symbols...")).toBeNull());
+    expect(screen.getAllByText(text)).toHaveLength(before + 1);
+    expect(screen.queryByText(/0 symbols/)).toBeNull();
+  });
+
+  it("says so if the symbols cannot be loaded", async () => {
+    answers[symbolsPath(1)] = () => json(404, { error: { code: "NOT_FOUND" } });
+    await open("parsed", parsed());
+    clickFile();
+    expect((await screen.findByRole("alert")).textContent).toBe("The symbols could not be loaded.");
   });
 });
 
 describe("texts", () => {
+  const summaryLines = (parse?: AnalysisParseSummary) => parseSummary(completed(1, parse).summary!);
+
+  it("sums up the parsing of a run, and never claims to have found everything", () => {
+    expect(summaryLines()).toEqual(["This result was analyzed before symbols were supported."]);
+    expect(summaryLines(parsed({ parsed: 0 }))).toEqual([
+      "No JavaScript or TypeScript files, so no symbols detected.",
+    ]);
+    expect(summaryLines(parsed())).toEqual([
+      "1,234 symbols detected in 1 JavaScript and TypeScript file",
+    ]);
+    const all = {
+      ...parsed({ partial: 2, skipped: 3, timed_out: 1, not_parsed: 4 }),
+      skippedNames: 5,
+    };
+    expect(summaryLines(all)).toEqual([
+      "1,234 symbols detected in 11 JavaScript and TypeScript files",
+      "2 files with syntax errors: symbols may be missing",
+      "3 files not parsed: generated",
+      "1 file not parsed: took too long",
+      "4 files not parsed: a limit of the analysis was reached, or no usable answer",
+      "5 declarations left out: a computed, quoted or too long name",
+      "Time limits depend on the server's load, so another run can give other counts",
+    ]);
+  });
+
   it("has a message for every error code of a run", () => {
     const generic = failureMessage({ errorCode: "NO_SUCH_CODE", retryAt: null });
     const missing = ANALYSIS_ERROR_CODES.filter(
@@ -344,12 +475,12 @@ describe("texts", () => {
   });
 
   it("writes out blanks that look like a plain space, but not the plain space", () => {
-    expect(displayPath("a\u00A0b\u2800c\u3000d  e")).toBe("a\\u{a0}b\\u{2800}c\\u{3000}d  e");
+    expect(displayText("a\u00A0b\u2800c\u3000d  e")).toBe("a\\u{a0}b\\u{2800}c\\u{3000}d  e");
   });
 
   it("writes out control, zero-width and bidirectional characters only", () => {
-    expect(displayPath("a\u200Bb\u2066c\u0007\u2028")).toBe("a\\u{200b}b\\u{2066}c\\u{7}\\u{2028}");
-    expect(displayPath("a\u3164\uFE0F\\u{202e}")).toBe("a\\u{3164}\\u{fe0f}\\\\u{202e}");
-    expect(displayPath("src/été/日本語 (1).ts")).toBe("src/été/日本語 (1).ts");
+    expect(displayText("a\u200Bb\u2066c\u0007\u2028")).toBe("a\\u{200b}b\\u{2066}c\\u{7}\\u{2028}");
+    expect(displayText("a\u3164\uFE0F\\u{202e}")).toBe("a\\u{3164}\\u{fe0f}\\\\u{202e}");
+    expect(displayText("src/été/日本語 (1).ts")).toBe("src/été/日本語 (1).ts");
   });
 });

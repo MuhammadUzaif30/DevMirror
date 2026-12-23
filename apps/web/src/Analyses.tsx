@@ -3,11 +3,15 @@ import type {
   AnalysisFilesResponse,
   AnalysisRun,
   AnalysisRunsResponse,
+  AnalysisSymbolsResponse,
 } from "@devmirror/shared";
-import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { type FormEvent, Fragment, useCallback, useEffect, useRef, useState } from "react";
 import {
-  displayPath,
+  count,
+  displayText,
   failureMessage,
+  parseSummary,
+  parseText,
   requestErrorMessage,
   statusText,
   warnings,
@@ -56,43 +60,152 @@ async function loadRuns(): Promise<AnalysisRun[] | undefined> {
   }
 }
 
-function Files({ run }: { run: AnalysisRun }) {
-  const [page, setPage] = useState(1);
-  const [answer, setAnswer] = useState<{ page: number; files: AnalysisFile[] | "failed" }>();
-  const pages = Math.max(1, Math.ceil((run.summary?.files ?? 0) / 100));
+/**
+ * One page of a list. "failed" if it could not be loaded, undefined while it
+ * loads: the rows of another page are never shown under this page's number.
+ */
+function usePage<T>(path: string, page: number): T | "failed" | undefined {
+  const url = `${path}page=${page}`;
+  const [answer, setAnswer] = useState<{ url: string; content: T | "failed" }>();
 
   useEffect(() => {
     const controller = new AbortController();
     // Ends with the page or, if the answer never comes, with an error message.
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]);
 
-    void apiFetch(`/api/v1/analysis/${run.id}/files?page=${page}`, { signal })
+    void apiFetch(url, { signal })
       .then(async (response) => {
-        const files = response.ok
-          ? ((await response.json()) as AnalysisFilesResponse).files
-          : "failed";
+        const content = response.ok ? ((await response.json()) as T) : "failed";
 
         if (!controller.signal.aborted) {
-          setAnswer({ page, files });
+          setAnswer({ url, content });
         }
       })
       .catch(() => {
         if (!controller.signal.aborted) {
-          setAnswer({ page, files: "failed" });
+          setAnswer({ url, content: "failed" });
         }
       });
 
     return () => controller.abort();
-  }, [run.id, page]);
+  }, [url]);
 
-  // The rows of another page are never shown under this page's number.
-  const files = answer?.page === page ? answer.files : undefined;
+  return answer?.url === url ? answer.content : undefined;
+}
+
+/** Nothing for a single page. `of` tells the buttons of two lists apart. */
+function Pages({
+  page,
+  pages,
+  of,
+  onPage,
+}: {
+  page: number;
+  pages: number;
+  of: string;
+  onPage: (page: number) => void;
+}) {
+  return (
+    pages > 1 && (
+      <div className="mt-3 flex items-center gap-3 text-sm">
+        <button
+          aria-label={`Previous page of ${of}`}
+          className={buttonClass}
+          disabled={page <= 1}
+          onClick={() => onPage(page - 1)}
+          type="button"
+        >
+          Previous
+        </button>
+        <span>
+          Page {page} of {pages}
+        </span>
+        <button
+          aria-label={`Next page of ${of}`}
+          className={buttonClass}
+          disabled={page >= pages}
+          onClick={() => onPage(page + 1)}
+          type="button"
+        >
+          Next
+        </button>
+      </div>
+    )
+  );
+}
+
+function Symbols({ run, file }: { run: AnalysisRun; file: AnalysisFile }) {
+  const [page, setPage] = useState(1);
+  const answer = usePage<AnalysisSymbolsResponse>(
+    `/api/v1/analysis/${run.id}/symbols?file=${file.id}&`,
+    page,
+  );
+  const [total, setTotal] = useState(0);
+
+  // Kept while another page loads, so that its buttons stay in place.
+  if (answer !== undefined && answer !== "failed" && answer.total !== total) {
+    setTotal(answer.total);
+  }
+
+  return (
+    <div className="border-l-2 border-cyan-400/50 py-2 pl-4">
+      <p className="text-slate-400">{parseText(file, run)}</p>
+      {answer === undefined ? (
+        <p className="mt-2 text-slate-400">Loading symbols...</p>
+      ) : answer === "failed" ? (
+        <p className="mt-2 text-rose-300" role="alert">
+          The symbols could not be loaded.
+        </p>
+      ) : (
+        answer.total > 0 && (
+          <>
+            <p className="mt-2">{count(answer.total, "symbol")} detected</p>
+            <table className="mt-2 w-full text-left">
+              <thead className="text-slate-400">
+                <tr>
+                  <th className="py-1 pr-4 font-medium">Symbol</th>
+                  <th className="py-1 pr-4 font-medium">Kind</th>
+                  <th className="py-1 pr-4 font-medium">Exported</th>
+                  <th className="py-1 text-right font-medium">Lines</th>
+                </tr>
+              </thead>
+              <tbody>
+                {answer.symbols.map((symbol, index) => (
+                  // Two symbols of a file may be equal in everything shown.
+                  <tr className="border-t border-slate-800" key={index}>
+                    <td className="py-1 pr-4 font-mono break-all">
+                      <bdi>{displayText(symbol.qualifiedName)}</bdi>
+                    </td>
+                    <td className="py-1 pr-4">{symbol.kind.replace("_", " ")}</td>
+                    <td className="py-1 pr-4">{symbol.exported ? "yes" : "-"}</td>
+                    <td className="py-1 text-right whitespace-nowrap">
+                      {symbol.startLine === symbol.endLine
+                        ? symbol.startLine
+                        : `${symbol.startLine}-${symbol.endLine}`}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </>
+        )
+      )}
+      <Pages of="symbols" onPage={setPage} page={page} pages={Math.ceil(total / 100)} />
+    </div>
+  );
+}
+
+function Files({ run }: { run: AnalysisRun }) {
+  const [page, setPage] = useState(1);
+  const [openId, setOpenId] = useState<string>();
+  const pages = Math.max(1, Math.ceil((run.summary?.files ?? 0) / 100));
+  const answer = usePage<AnalysisFilesResponse>(`/api/v1/analysis/${run.id}/files?`, page);
 
   return (
     <div className="mt-4 overflow-x-auto">
-      {files === undefined ? (
+      {answer === undefined ? (
         <p className="text-sm text-slate-400">Loading files...</p>
-      ) : files === "failed" ? (
+      ) : answer === "failed" ? (
         <p className="text-sm text-rose-300" role="alert">
           The files could not be loaded.
         </p>
@@ -107,43 +220,37 @@ function Files({ run }: { run: AnalysisRun }) {
             </tr>
           </thead>
           <tbody>
-            {files.map((file) => (
-              <tr className="border-t border-slate-800" key={file.path}>
-                <td className="py-1 pr-4 font-mono break-all">
-                  <bdi className="whitespace-pre-wrap">{displayPath(file.path)}</bdi>
-                  {file.generated && <span className="ml-2 text-slate-400">(generated)</span>}
-                </td>
-                <td className="py-1 pr-4">{file.language ?? "-"}</td>
-                <td className="py-1 pr-4 text-right">{file.lineCount.toLocaleString()}</td>
-                <td className="py-1 text-right">{file.sizeBytes.toLocaleString()}</td>
-              </tr>
+            {answer.files.map((file) => (
+              <Fragment key={file.id}>
+                <tr className="border-t border-slate-800">
+                  <td className="py-1 pr-4 font-mono break-all">
+                    <button
+                      aria-expanded={openId === file.id}
+                      className="text-left underline decoration-slate-600 underline-offset-4 hover:decoration-cyan-400"
+                      onClick={() => setOpenId(openId === file.id ? undefined : file.id)}
+                      type="button"
+                    >
+                      <bdi className="whitespace-pre-wrap">{displayText(file.path)}</bdi>
+                    </button>
+                    {file.generated && <span className="ml-2 text-slate-400">(generated)</span>}
+                  </td>
+                  <td className="py-1 pr-4">{file.language ?? "-"}</td>
+                  <td className="py-1 pr-4 text-right">{file.lineCount.toLocaleString()}</td>
+                  <td className="py-1 text-right">{file.sizeBytes.toLocaleString()}</td>
+                </tr>
+                {openId === file.id && (
+                  <tr>
+                    <td className="pb-3" colSpan={4}>
+                      <Symbols file={file} run={run} />
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
             ))}
           </tbody>
         </table>
       )}
-      {pages > 1 && (
-        <div className="mt-3 flex items-center gap-3 text-sm">
-          <button
-            className={buttonClass}
-            disabled={page <= 1}
-            onClick={() => setPage(page - 1)}
-            type="button"
-          >
-            Previous
-          </button>
-          <span>
-            Page {page} of {pages}
-          </span>
-          <button
-            className={buttonClass}
-            disabled={page >= pages}
-            onClick={() => setPage(page + 1)}
-            type="button"
-          >
-            Next
-          </button>
-        </div>
-      )}
+      <Pages of="files" onPage={setPage} page={page} pages={pages} />
     </div>
   );
 }
@@ -221,6 +328,11 @@ function Run({
           </p>
           <ul className="mt-1 text-sm text-slate-400">
             {warnings(summary).map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+          <ul className="mt-3 text-sm text-slate-400">
+            {parseSummary(summary).map((line) => (
               <li key={line}>{line}</li>
             ))}
           </ul>
