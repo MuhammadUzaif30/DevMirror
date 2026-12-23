@@ -1,10 +1,13 @@
 import type { Pool, PoolClient } from "pg";
-import type { ScannedFile, ScanSummary } from "../scanner/scan.js";
+import type { ScanResult } from "../scanner/client.js";
+import type { ScannedFile } from "../scanner/scan.js";
+import type { SymbolFact } from "../scanner/symbols.js";
 import {
   FAILED_RUN_RETENTION_DAYS,
   MAX_CLEAN_REQUEUES,
   MAX_RATE_LIMIT_WAIT_MS,
   MAX_STARTS,
+  SYMBOL_BATCH_SIZE,
 } from "./config.js";
 import type { AnalysisErrorCode } from "./errors.js";
 
@@ -34,6 +37,61 @@ export type RunCheck = "ok" | "cancelled" | "lost";
 // "$1 = the run, $2 = the claim": a write by a worker that lost its run (for
 // example after a stall) matches no row.
 const MINE = "id = $1 AND claims = $2 AND status = 'RUNNING'";
+
+/** Rolls a publish back: the run was cancelled or belongs to another worker. */
+class NotPublishedError extends Error {}
+
+/** Every symbol of a result with its file's ID, in batches of bounded size. */
+function* symbolBatches(
+  files: readonly ScannedFile[],
+  fileIds: ReadonlyMap<string, string>,
+): Generator<{ fileId: string; position: number; symbol: SymbolFact }[]> {
+  let batch: { fileId: string; position: number; symbol: SymbolFact }[] = [];
+
+  for (const file of files) {
+    const fileId = fileIds.get(file.path) as string;
+
+    for (const [position, symbol] of file.symbols.entries()) {
+      batch.push({ fileId, position, symbol });
+
+      if (batch.length === SYMBOL_BATCH_SIZE) {
+        yield batch;
+        batch = [];
+      }
+    }
+  }
+
+  if (batch.length > 0) {
+    yield batch;
+  }
+}
+
+async function insertFiles(
+  client: PoolClient,
+  runId: string,
+  files: readonly ScannedFile[],
+): Promise<Map<string, string>> {
+  const inserted = await client.query<{ id: string; path: string }>(
+    `INSERT INTO analysis_files
+       (analysis_id, path, language, content_hash, size_bytes, line_count, is_generated,
+        parse_status)
+     SELECT $1, * FROM unnest($2::text[], $3::text[], $4::text[], $5::int[], $6::int[],
+                              $7::boolean[], $8::text[])
+     RETURNING id, path`,
+    [
+      runId,
+      files.map((file) => file.path),
+      files.map((file) => file.language),
+      files.map((file) => file.sha256),
+      files.map((file) => file.size),
+      files.map((file) => file.lines),
+      files.map((file) => file.generated),
+      files.map((file) => file.parse),
+    ],
+  );
+
+  return new Map(inserted.rows.map((row) => [row.path, row.id]));
+}
 
 /**
  * Serializes, per user, what must not overlap: the API's submit (quota, one
@@ -217,47 +275,78 @@ export function createAnalysisStore(pool: Pool) {
     },
 
     /**
-     * Publishes the result: COMPLETED and every file in one transaction, or
-     * nothing. The first statement decides the race with a cancellation: it
-     * locks the row and, if the cancel was committed first, matches nothing;
-     * a cancel that comes later waits for this commit and then finds a
-     * finished run.
+     * Publishes the result: COMPLETED, every file and every symbol in one
+     * transaction, or nothing. The run is completed last, so the row stays
+     * free for a cancellation while the symbols are written, and that last
+     * statement decides the race: if a cancel was committed first it matches
+     * nothing and everything is rolled back; a cancel that comes later waits
+     * for this commit and then finds a finished run. An abort of `signal`
+     * (cancellation, shutdown, deadline) is noticed between two batches.
      */
-    publish(
+    async publish(
       { runId, claim }: Claim,
-      files: readonly ScannedFile[],
-      summary: ScanSummary,
+      { files, summary, parse }: ScanResult,
+      signal?: AbortSignal,
     ): Promise<boolean> {
-      return transaction(async (client) => {
-        const completed = await client.query(
-          `UPDATE analysis_runs
-           SET status = 'COMPLETED', stage = NULL, summary = $3, completed_at = now(),
-               updated_at = now()
-           WHERE ${MINE} AND cancel_requested_at IS NULL`,
-          [runId, claim, JSON.stringify(summary)],
-        );
+      const mine = `${MINE} AND cancel_requested_at IS NULL`;
 
-        if (completed.rowCount !== 1) {
+      try {
+        await transaction(async (client) => {
+          // Not a lock, only an early answer: the last statement asks again.
+          const run = await client.query(`SELECT 1 FROM analysis_runs WHERE ${mine}`, [
+            runId,
+            claim,
+          ]);
+
+          if (run.rowCount !== 1) {
+            throw new NotPublishedError();
+          }
+
+          const fileIds = await insertFiles(client, runId, files);
+
+          for (const batch of symbolBatches(files, fileIds)) {
+            signal?.throwIfAborted();
+            await client.query(
+              `INSERT INTO symbols
+                 (file_id, position, parent_position, kind, name, qualified_name, start_line,
+                  end_line, is_exported)
+               SELECT * FROM unnest($1::uuid[], $2::int[], $3::int[], $4::text[], $5::text[],
+                                    $6::text[], $7::int[], $8::int[], $9::boolean[])`,
+              [
+                batch.map((row) => row.fileId),
+                batch.map((row) => row.position),
+                batch.map((row) => row.symbol.parent),
+                batch.map((row) => row.symbol.kind),
+                batch.map((row) => row.symbol.name),
+                batch.map((row) => row.symbol.qualifiedName),
+                batch.map((row) => row.symbol.startLine),
+                batch.map((row) => row.symbol.endLine),
+                batch.map((row) => row.symbol.exported),
+              ],
+            );
+          }
+
+          signal?.throwIfAborted();
+          const completed = await client.query(
+            `UPDATE analysis_runs
+             SET status = 'COMPLETED', stage = NULL, summary = $3, completed_at = now(),
+                 updated_at = now()
+             WHERE ${mine}`,
+            [runId, claim, JSON.stringify({ ...summary, parse })],
+          );
+
+          if (completed.rowCount !== 1) {
+            throw new NotPublishedError();
+          }
+        });
+        return true;
+      } catch (error) {
+        if (error instanceof NotPublishedError) {
           return false;
         }
 
-        await client.query(
-          `INSERT INTO analysis_files
-             (analysis_id, path, language, content_hash, size_bytes, line_count, is_generated)
-           SELECT $1, * FROM unnest($2::text[], $3::text[], $4::text[], $5::int[], $6::int[],
-                                    $7::boolean[])`,
-          [
-            runId,
-            files.map((file) => file.path),
-            files.map((file) => file.language),
-            files.map((file) => file.sha256),
-            files.map((file) => file.size),
-            files.map((file) => file.lines),
-            files.map((file) => file.generated),
-          ],
-        );
-        return true;
-      });
+        throw error;
+      }
     },
 
     /** Ends the attempt as CANCELLED if that was asked for, else as FAILED. */

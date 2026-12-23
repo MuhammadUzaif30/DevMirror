@@ -83,6 +83,9 @@ describe.skipIf(!shouldRun)("PostgreSQL least-privilege roles", { timeout: 30_00
       "GRANT SELECT ON users TO PUBLIC",
       "GRANT SELECT (email) ON users TO devmirror_worker",
       "GRANT UPDATE (status) ON analysis_runs TO devmirror_api",
+      "GRANT INSERT ON symbols TO devmirror_api",
+      "GRANT UPDATE ON symbols TO devmirror_worker",
+      "REVOKE SELECT ON symbols FROM devmirror_api",
       "GRANT INSERT (commit_sha) ON analysis_runs TO devmirror_api",
       "REVOKE UPDATE (cancel_requested_at) ON analysis_runs FROM devmirror_api",
       "GRANT USAGE ON SEQUENCE pgmigrations_id_seq TO devmirror_api",
@@ -173,6 +176,7 @@ describe.skipIf(!shouldRun)("PostgreSQL least-privilege roles", { timeout: 30_00
       );
       await run("usage_records SELECT", `SELECT * FROM usage_records WHERE user_id = ${id}`);
       await run("analysis_files SELECT", `SELECT * FROM analysis_files WHERE path = 'none'`, 0);
+      await run("symbols SELECT", `SELECT * FROM symbols WHERE name = 'none'`, 0);
       await run("repositories SELECT", `SELECT * FROM repositories WHERE id = ${id}`, 0);
       await run("repositories DELETE", `DELETE FROM repositories WHERE id = ${id}`, 0);
       await api.query("SELECT * FROM access_allowlist");
@@ -250,6 +254,8 @@ describe.skipIf(!shouldRun)("PostgreSQL least-privilege roles", { timeout: 30_00
       "repositories INSERT",
       "repositories SELECT",
       "repositories UPDATE",
+      "symbols INSERT",
+      "symbols SELECT",
       "usage_records INSERT",
       "worker_probe_results INSERT",
       "worker_probe_results SELECT",

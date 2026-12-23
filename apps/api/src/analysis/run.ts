@@ -161,12 +161,15 @@ export function createAnalysisRunner({
     await store.setStage(run, "FINALIZING");
     signal.throwIfAborted();
 
-    if (!(await store.publish(run, result.files, result.summary))) {
+    if (!(await store.publish(run, result, signal))) {
       // Cancelled just before, or claimed by another worker.
       throw new StopError((await store.check(run)) === "cancelled" ? "cancelled" : "lost");
     }
 
-    return `completed (${result.summary.files} files, ${result.summary.entries} entries)`;
+    return (
+      `completed (${result.summary.files} files, ${result.summary.entries} entries, ` +
+      `${result.parse.symbols} symbols)`
+    );
   }
 
   /** Records a failed attempt; returns the delay after which to run it again. */

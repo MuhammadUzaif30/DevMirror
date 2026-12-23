@@ -72,7 +72,8 @@ expect_response "me with a Cookie header over 4096 bytes" 400 "$invalid_cookie" 
 # --- The analysis routes are behind the same guards ---
 api_url="${auth_url%/auth}"
 run_id="00000000-0000-4000-8000-000000000001"
-for path in analysis "analysis/${run_id}" "analysis/${run_id}/files"; do
+for path in analysis "analysis/${run_id}" "analysis/${run_id}/files" \
+  "analysis/${run_id}/symbols?file=${run_id}"; do
   expect_response "GET /${path} without a session" 401 "$unauthenticated" none "$api_url/$path"
 done
 for request in "POST repositories" "DELETE repositories/${run_id}" "POST analysis/${run_id}/cancel"; do

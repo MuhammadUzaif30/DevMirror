@@ -1,9 +1,13 @@
-import type { AnalysisFilesResponse, AnalysisRunsResponse } from "@devmirror/shared";
+import type {
+  AnalysisFilesResponse,
+  AnalysisRunsResponse,
+  AnalysisSymbolsResponse,
+} from "@devmirror/shared";
 import type { Request, Response, Router } from "express";
 import { type GuardDependencies, activeSession, createGuardedRouter } from "../auth/guards.js";
 import { repositoryPath } from "../github/repository-name.js";
 import { SCAN_LIMITS } from "../scanner/limits.js";
-import { type AnalysisService, FILES_PER_PAGE } from "./service.js";
+import { type AnalysisService, FILES_PER_PAGE, SYMBOLS_PER_PAGE } from "./service.js";
 
 export interface AnalysisDependencies {
   service: AnalysisService;
@@ -12,7 +16,8 @@ export interface AnalysisDependencies {
 }
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
-const LAST_PAGE = SCAN_LIMITS.maxFiles / FILES_PER_PAGE;
+const LAST_FILES_PAGE = SCAN_LIMITS.maxFiles / FILES_PER_PAGE;
+const LAST_SYMBOLS_PAGE = SCAN_LIMITS.maxSymbolsPerFile / SYMBOLS_PER_PAGE;
 
 function sendError(response: Response, status: number, code: string, details: object = {}): void {
   response.status(status).json({ error: { code, ...details } });
@@ -51,6 +56,15 @@ function idOf(request: Request): string | undefined {
   const id = request.params.id;
 
   return typeof id === "string" && UUID.test(id) ? id : undefined;
+}
+
+/** The page asked for, 1 by default; undefined if it cannot exist. */
+function pageOf(request: Request, last: number): number | undefined {
+  const { page = "1" } = request.query;
+
+  return typeof page === "string" && /^[1-9][0-9]?$/.test(page) && Number(page) <= last
+    ? Number(page)
+    : undefined;
 }
 
 /** /api/v1/repositories */
@@ -134,9 +148,9 @@ export function createAnalysisRouter(
 
     router.get("/:id/files", async (request, response) => {
       const id = idOf(request);
-      const { page = "1" } = request.query;
+      const page = pageOf(request, LAST_FILES_PAGE);
 
-      if (typeof page !== "string" || !/^[1-9][0-9]?$/.test(page) || Number(page) > LAST_PAGE) {
+      if (page === undefined) {
         sendError(response, 400, "INVALID_PAGE");
         return;
       }
@@ -150,11 +164,44 @@ export function createAnalysisRouter(
         sendError(response, 409, "ANALYSIS_NOT_COMPLETED");
       } else {
         const payload: AnalysisFilesResponse = {
-          page: Number(page),
+          page,
           pageSize: FILES_PER_PAGE,
-          files: await service.files(userId, run.id, Number(page)),
+          files: await service.files(userId, run.id, page),
         };
         response.status(200).json(payload);
+      }
+    });
+
+    router.get("/:id/symbols", async (request, response) => {
+      const id = idOf(request);
+      const { file } = request.query;
+      const page = pageOf(request, LAST_SYMBOLS_PAGE);
+
+      if (page === undefined) {
+        sendError(response, 400, "INVALID_PAGE");
+        return;
+      }
+
+      if (typeof file !== "string" || !UUID.test(file)) {
+        sendError(response, 400, "INVALID_FILE");
+        return;
+      }
+
+      const { userId } = activeSession(response);
+      const run = id && (await service.get(userId, id));
+
+      if (run && run.status !== "COMPLETED") {
+        sendError(response, 409, "ANALYSIS_NOT_COMPLETED");
+        return;
+      }
+
+      const found = run && (await service.symbols(userId, run.id, file, page));
+
+      if (found) {
+        const payload: AnalysisSymbolsResponse = { page, pageSize: SYMBOLS_PER_PAGE, ...found };
+        response.status(200).json(payload);
+      } else {
+        notFound(response);
       }
     });
 

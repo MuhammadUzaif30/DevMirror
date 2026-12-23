@@ -1,4 +1,4 @@
-import type { AnalysisFile, AnalysisRun } from "@devmirror/shared";
+import type { AnalysisFile, AnalysisRun, AnalysisSymbol } from "@devmirror/shared";
 import type { Pool, PoolClient } from "pg";
 import { lockUserAnalyses } from "./store.js";
 
@@ -6,6 +6,15 @@ import { lockUserAnalyses } from "./store.js";
 export const DAILY_ANALYSIS_LIMIT = 10;
 export const RUN_LIST_LIMIT = 50;
 export const FILES_PER_PAGE = 100;
+export const SYMBOLS_PER_PAGE = 100;
+
+/** One page of one file's symbols. */
+export interface FileSymbols {
+  parseStatus: AnalysisFile["parseStatus"];
+  /** All symbols of the file, not only this page's. */
+  total: number;
+  symbols: AnalysisSymbol[];
+}
 
 export type SubmitResult =
   | { kind: "created" | "existing"; id: string }
@@ -164,8 +173,9 @@ export function createAnalysisService(pool: Pool) {
     /** One page of a finished run's files (of the earlier run it reuses, if any). */
     async files(userId: string, runId: string, page: number): Promise<AnalysisFile[]> {
       const result = await pool.query<AnalysisFile>(
-        `SELECT file.path, file.language, file.size_bytes AS "sizeBytes",
-                file.line_count AS "lineCount", file.is_generated AS "generated"
+        `SELECT file.id, file.path, file.language, file.size_bytes AS "sizeBytes",
+                file.line_count AS "lineCount", file.is_generated AS "generated",
+                file.parse_status AS "parseStatus"
          FROM analysis_runs AS run
          JOIN analysis_runs AS source
            ON source.id = COALESCE(run.reused_run_id, run.id) AND source.user_id = run.user_id
@@ -175,6 +185,61 @@ export function createAnalysisService(pool: Pool) {
         [userId, runId, (page - 1) * FILES_PER_PAGE],
       );
       return result.rows;
+    },
+
+    /**
+     * One page of the symbols of one file, in the order of the file's
+     * analysis. Undefined unless the file belongs to this finished run of this
+     * user (or to the user's earlier run it reuses).
+     */
+    async symbols(
+      userId: string,
+      runId: string,
+      fileId: string,
+      page: number,
+    ): Promise<FileSymbols | undefined> {
+      type Row = AnalysisSymbol & {
+        parse_status: FileSymbols["parseStatus"];
+        total: number;
+        position: number | null;
+      };
+      const result = await pool.query<Row>(
+        `SELECT file.parse_status,
+                (SELECT count(*)::int FROM symbols WHERE symbols.file_id = file.id) AS total,
+                symbol.position, symbol.kind, symbol.name,
+                symbol.qualified_name AS "qualifiedName", symbol.start_line AS "startLine",
+                symbol.end_line AS "endLine", symbol.is_exported AS "exported"
+         FROM analysis_runs AS run
+         JOIN analysis_runs AS source
+           ON source.id = COALESCE(run.reused_run_id, run.id) AND source.user_id = run.user_id
+         JOIN analysis_files AS file ON file.analysis_id = source.id AND file.id = $3
+         LEFT JOIN LATERAL (
+           SELECT * FROM symbols WHERE symbols.file_id = file.id
+           ORDER BY symbols.position LIMIT ${SYMBOLS_PER_PAGE} OFFSET $4::int
+         ) AS symbol ON true
+         WHERE run.id = $2 AND run.user_id = $1 AND run.status = 'COMPLETED'
+         ORDER BY symbol.position`,
+        [userId, runId, fileId, (page - 1) * SYMBOLS_PER_PAGE],
+      );
+      const first = result.rows[0];
+
+      return (
+        first && {
+          parseStatus: first.parse_status,
+          total: first.total,
+          symbols: result.rows
+            // The one row of a file without symbols (on this page).
+            .filter((row) => row.position !== null)
+            .map(({ kind, name, qualifiedName, startLine, endLine, exported }) => ({
+              kind,
+              name,
+              qualifiedName,
+              startLine,
+              endLine,
+              exported,
+            })),
+        }
+      );
     },
 
     /**
@@ -201,7 +266,7 @@ export function createAnalysisService(pool: Pool) {
     },
 
     /**
-     * Deletes a repository with its runs and files, unless one of its runs is
+     * Deletes a repository with its runs, files and symbols, unless one of its runs is
      * active (or an active run names it but is not tied to it yet).
      */
     deleteRepository(
