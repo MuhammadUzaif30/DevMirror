@@ -159,7 +159,7 @@ The volume names assume the default Compose project name `devmirror` (the reposi
 
 ### The scanner container
 
-`scanner` parses downloaded repository archives, which are untrusted. It has no network, no secrets, no database and no Redis access. The `worker` streams each archive to it through a Unix socket and gets back file facts (path, language, hash, size, line count), never contents. Nothing is written to disk, and each scan runs in a fresh child process that is killed at its deadline. The limits can be lowered, not raised, with the `DEVMIRROR_SCAN_*` settings in `.env.example`. ADR 0004 explains the design.
+`scanner` parses downloaded repository archives, which are untrusted. It has no network, no secrets, no database and no Redis access. The `worker` streams each archive to it through a Unix socket and gets back file facts (path, language, hash, size, line count) and the names, kinds and lines of symbols, never contents. Nothing is written to disk, and each scan runs in a fresh child process that is killed at its deadline. The limits can be lowered, not raised, with the `DEVMIRROR_SCAN_*` settings in `.env.example`. ADR 0004 explains the design.
 
 JavaScript and TypeScript files are also parsed there, to find their symbols (functions, classes and so on, with their lines). Parsing runs in one more process, which is killed if a file takes longer than 2 seconds or needs too much memory; that file is marked and the next one gets a new process. The code of a repository is never executed. ADR 0005 lists the limits and what counts as a symbol.
 

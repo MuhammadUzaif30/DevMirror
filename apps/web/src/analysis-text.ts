@@ -126,12 +126,17 @@ const PARSE_STATUS: Readonly<Record<ParseStatus, string>> = {
   parsed: "The file was parsed.",
   partial: "The file has syntax errors, so symbols may be missing.",
   skipped: "The file is generated, so it was not parsed.",
-  timed_out: "Parsing the file took too long and was stopped. This can vary between runs.",
+  timed_out: "Parsing the file took too long and was stopped. Time-outs can vary between runs.",
   too_complex: "The file is nested too deeply or needs too much memory, so it was not parsed.",
   limit_reached: "The file reached a symbol limit: only its first symbols were recorded.",
   not_parsed:
     "The file was not parsed: the analysis had reached a limit, or the parser gave no usable answer.",
 };
+
+/** False if there is nothing to ask the API for. */
+export function mayHaveSymbols({ parseStatus }: AnalysisFile): boolean {
+  return parseStatus === "parsed" || parseStatus === "partial" || parseStatus === "limit_reached";
+}
 
 export function parseText(file: AnalysisFile, run: AnalysisRun): string {
   if (file.parseStatus !== null) {
@@ -165,7 +170,8 @@ export function parseSummary({ parse }: NonNullable<AnalysisRun["summary"]>): st
   }
 
   const lines = [
-    `${count(parse.symbols, "symbol")} detected in ${count(files, "JavaScript and TypeScript file")}`,
+    `${count(parse.symbols, "symbol")} detected`,
+    `${count(files, "JavaScript and TypeScript file")}, ${parse.files.parsed.toLocaleString()} parsed completely`,
   ];
 
   for (const [status, text] of PARSE_COUNTS) {
@@ -176,12 +182,14 @@ export function parseSummary({ parse }: NonNullable<AnalysisRun["summary"]>): st
 
   if (parse.skippedNames > 0) {
     lines.push(
-      `${count(parse.skippedNames, "declaration")} left out: a computed, quoted or too long name`,
+      `${count(parse.skippedNames, "declaration")} left out: a computed, quoted, numeric or too long name, or inside one of these`,
     );
   }
 
   if (parse.files.timed_out + parse.files.not_parsed > 0) {
-    lines.push("Time limits depend on the server's load, so another run can give other counts");
+    lines.push(
+      "Time-outs can vary between runs. For a new run of the same commit, delete the repository first.",
+    );
   }
 
   return lines;

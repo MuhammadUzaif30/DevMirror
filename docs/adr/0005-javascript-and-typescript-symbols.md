@@ -45,7 +45,7 @@ run may take. One bad file must not cost the rest of the result.
 5. **Stored:** name, qualified name (up to 1,024 bytes), kind, lines, parent and
    an exported flag for each symbol, a status for each file, totals for each
    run. Never source text, comments or values; names are in no log or error.
-6. **Published at once.** Files and symbols are written in batches and the run is
+6. **Published at once.** Files are written first, then symbols in batches, and the run is
    completed last, all in one transaction. A cancellation is not kept waiting,
    and like a shutdown it is noticed between two batches. The database ends a
    transaction of the worker that is idle for 5 s.
@@ -61,19 +61,27 @@ and inclusive and end at `\n`.
 
 - **A function or class assigned to a name** has the kind of its value.
   `app.use = function` is a function with the parent `app` if the file declares
-  `app` before; `Foo.prototype.bar = function` is a method of `Foo`. A class
-  property holding a function is a method; other properties are no symbols.
+  `app` before; in the same way `Foo.prototype.bar = function` is a method, with
+  the parent `Foo`. A class property holding a function is a method and one
+  holding a class is a class; other properties are no symbols.
 - **Overloads** next to each other are one symbol, from the first signature to
   the end of the implementation. **Merged declarations** are separate symbols;
   exporting the name marks all of them. **A getter and a setter** are two
   methods. A constructor is the method `constructor`.
 - **Exports** set the flag of the symbol and create none: `export { a }`,
   `module.exports = { a }`, `exports.a = a`, `export default a`. An unnamed
-  default function or class is called `default`, an unnamed
-  `module.exports = function` is called `exports`. Members never have the flag.
+  default function or class (also `export = function`) is called `default`, an
+  unnamed `module.exports = function` is called `exports`. Members never have the flag.
 - **Left out and counted:** computed, quoted and numeric names, which can carry
-  any text, names above 256 bytes, and the members of what was left out.
-- **Left out:** local variables, callbacks, everything inside function bodies
+  any text, names above 256 bytes, qualified names above 1,024 bytes, and the
+  members of what was left out.
+- **Left out and not counted: functions inside object literals and calls.**
+  `const store = { save() {} }` is the variable `store` only, `export default
+{ data() {} }` is nothing, `const w = memo(function X() {})` is the variable
+  `w`. Only the object of `module.exports = { ... }` is looked into. Such files
+  are common (stores, Vue options, handler maps); a later engine version may
+  add them.
+- **Left out and not counted:** local variables, callbacks, everything inside function bodies
   and blocks, interface and enum members, exports built at run time and
   re-exports (Phase 4).
 
@@ -103,7 +111,7 @@ and inclusive and end at `\n`.
 - Hostile files with a good file next to each, which must still be parsed; runs
   that exhaust each limit and still finish; forged answers.
 - In the real scanner container (CI step 24): hanging, nested and memory-hungry
-  files, and a run with the TypeScript package hidden from API and worker.
+  files; API, worker and scanner start with the TypeScript package hidden.
 - As the real database roles (step 02): 150,000 symbols published and deleted;
   cancel, shutdown and a lost connection while they are written; other users.
 - Measured 2026-12-23, scanner container: at most 282 MB (production image) and
