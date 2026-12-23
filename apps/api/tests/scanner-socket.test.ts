@@ -169,12 +169,25 @@ describe("the scanner over its socket", { timeout: 20_000 }, () => {
     scanning.catch(() => undefined);
     await expect.poll(grandchildren, { timeout: 5_000, interval: 20 }).toHaveLength(1);
     const [parser = ""] = grandchildren();
+    expect(readFileSync(`/proc/${parser}/cmdline`, "utf8")).toContain("--max-old-space-size=192\0");
     // Until the parser is inside the file, where it can notice nothing.
     await new Promise((resolve) => setTimeout(resolve, 900));
     process.kill(Number(parentOf(parser)), "SIGKILL");
     await expect(scanning).rejects.toEqual(code("SCANNER_FAILED"));
     // Before the file's own limit of 2 s, which nobody would enforce any more.
     await expect.poll(() => parentOf(parser), { timeout: 600, interval: 20 }).toBe(undefined);
+  });
+
+  it("names skipped in bulk never make the worker refuse the run", async () => {
+    await startScanner();
+    const source = "a[0]=".repeat(990) + `class{${"5(){}".repeat(990)}}`;
+    // Counted per target, one file would exceed what this scan may report.
+    const { files, parse } = await scan({
+      source: chunks(gzipSync(archive(file("a.js", source), file("b.ts", "class B {}\n")))),
+      limits: { ...SCAN_LIMITS, maxParsedBytes: 20_000 },
+    });
+    expect(files.map((entry) => entry.parse)).toEqual(["parsed", "parsed"]);
+    expect(parse).toMatchObject({ symbols: 1, skippedNames: 991 });
   });
 
   it("a new scan waits for one whose worker left while a file was being parsed", async () => {

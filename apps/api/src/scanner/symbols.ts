@@ -1,5 +1,3 @@
-import { SCAN_LIMITS } from "./limits.js";
-
 /**
  * What parsing one file may tell the rest of the system. These shapes leave a
  * process that has read hostile text, so both the scanner (from its parser)
@@ -180,11 +178,16 @@ export function decodeSymbol(
   };
 }
 
-/** The parser's answer for one file, from one JSON line; undefined if not exact. */
+/**
+ * The parser's answer for one file, from one JSON line; undefined if not
+ * exact. A skipped name takes at least one of the file's bytes, so the total of
+ * a scan can never exceed what the worker accepts.
+ */
 export function decodeFileParse(
   line: string,
   lines: number,
-  maxSymbols: number = SCAN_LIMITS.maxSymbolsPerFile,
+  bytes: number,
+  maxSymbols: number,
 ): FileParse | undefined {
   let record: unknown;
 
@@ -206,7 +209,7 @@ export function decodeFileParse(
     rows.length > (mayHaveSymbols(status as ParseStatus) ? maxSymbols : 0) ||
     !Number.isSafeInteger(skippedNames) ||
     (skippedNames as number) < 0 ||
-    (skippedNames as number) > SCAN_LIMITS.maxFileBytes
+    (skippedNames as number) > bytes
   ) {
     return undefined;
   }

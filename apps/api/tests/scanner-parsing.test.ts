@@ -74,7 +74,8 @@ describe("hostile files", { timeout: 30_000 }, () => {
   });
 
   it("a file that needs too much memory is killed; the next one parses", async () => {
-    const parse = start({}, { heapMb: 64 });
+    // So much time that only the memory limit can end it, on any machine.
+    const parse = start({ maxFileParseMs: 25_000 }, { heapMb: 64 });
     expect(await parse("[],".repeat(330_000))).toEqual(["too_complex", 0]);
     expect(await parse(GOOD)).toEqual(["parsed", 1]);
   });
@@ -217,6 +218,13 @@ describe("a parser that misbehaves", { timeout: 30_000 }, () => {
 
   it("one that never starts ends parsing without an error", async () => {
     const parse = start({}, { path: join(folder, "missing.mjs"), execArgv: [] });
+    expect(await parse(GOOD)).toEqual(["not_parsed", 0]);
+    expect(await parse(GOOD)).toEqual(["not_parsed", 0]);
+  });
+
+  it("one that cannot even be started ends parsing without an error", async () => {
+    // spawn() itself throws for a path with a NUL, as it does without memory.
+    const parse = start({}, { path: "a\0b", execArgv: [] });
     expect(await parse(GOOD)).toEqual(["not_parsed", 0]);
     expect(await parse(GOOD)).toEqual(["not_parsed", 0]);
   });
