@@ -1,4 +1,4 @@
-import type { AnalysisRun } from "@devmirror/shared";
+import type { AnalysisFile, AnalysisRun, ParseStatus } from "@devmirror/shared";
 
 /** Fixed texts for the API's fixed codes; an unknown code is never shown as is. */
 const FAILURES: Readonly<Record<string, string>> = {
@@ -115,15 +115,87 @@ export function warnings(summary: NonNullable<AnalysisRun["summary"]>): string[]
   return lines;
 }
 
+export function count(value: number, noun: string): string {
+  return `${value.toLocaleString()} ${noun}${value === 1 ? "" : "s"}`;
+}
+
+export const BEFORE_SYMBOLS = "This result was analyzed before symbols were supported.";
+
+/** What became of one JavaScript or TypeScript file, for the file itself. */
+const PARSE_STATUS: Readonly<Record<ParseStatus, string>> = {
+  parsed: "The file was parsed.",
+  partial: "The file has syntax errors, so symbols may be missing.",
+  skipped: "The file is generated, so it was not parsed.",
+  timed_out: "Parsing the file took too long and was stopped. This can vary between runs.",
+  too_complex: "The file is nested too deeply or needs too much memory, so it was not parsed.",
+  limit_reached: "The file reached a symbol limit: only its first symbols were recorded.",
+  not_parsed:
+    "The file was not parsed: the analysis had reached a limit, or the parser gave no usable answer.",
+};
+
+export function parseText(file: AnalysisFile, run: AnalysisRun): string {
+  if (file.parseStatus !== null) {
+    return PARSE_STATUS[file.parseStatus];
+  }
+
+  return run.summary?.parse === undefined
+    ? BEFORE_SYMBOLS
+    : "Symbols are detected in JavaScript and TypeScript files only.";
+}
+
+/** The same for all files of a run: how much was looked at, and what was not. */
+const PARSE_COUNTS: readonly (readonly [ParseStatus, string])[] = [
+  ["partial", "with syntax errors: symbols may be missing"],
+  ["skipped", "not parsed: generated"],
+  ["timed_out", "not parsed: took too long"],
+  ["too_complex", "not parsed: nested too deeply, or too much memory needed"],
+  ["limit_reached", "only partly recorded: too many symbols"],
+  ["not_parsed", "not parsed: a limit of the analysis was reached, or no usable answer"],
+];
+
+export function parseSummary({ parse }: NonNullable<AnalysisRun["summary"]>): string[] {
+  if (parse === undefined) {
+    return [BEFORE_SYMBOLS];
+  }
+
+  const files = Object.values(parse.files).reduce((sum, value) => sum + value, 0);
+
+  if (files === 0) {
+    return ["No JavaScript or TypeScript files, so no symbols detected."];
+  }
+
+  const lines = [
+    `${count(parse.symbols, "symbol")} detected in ${count(files, "JavaScript and TypeScript file")}`,
+  ];
+
+  for (const [status, text] of PARSE_COUNTS) {
+    if (parse.files[status] > 0) {
+      lines.push(`${count(parse.files[status], "file")} ${text}`);
+    }
+  }
+
+  if (parse.skippedNames > 0) {
+    lines.push(
+      `${count(parse.skippedNames, "declaration")} left out: a computed, quoted or too long name`,
+    );
+  }
+
+  if (parse.files.timed_out + parse.files.not_parsed > 0) {
+    lines.push("Time limits depend on the server's load, so another run can give other counts");
+  }
+
+  return lines;
+}
+
 // Controls, invisible characters (zero-width, fillers, variation selectors),
 // bidirectional overrides, line separators and every blank except the plain
-// space: they could make one path look like another. The backslash is included
+// space: they could make one path or name look like another. The backslash is included
 // so that a written-out character cannot be imitated.
 const DECEPTIVE =
   /(?! )[\\\u2800\p{Zs}\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}\p{Default_Ignorable_Code_Point}]/gu;
 
-/** A repository path for display, with deceptive characters written out. */
-export function displayPath(path: string): string {
+/** A path or name from a repository for display, with deceptive characters written out. */
+export function displayText(path: string): string {
   return path.replace(DECEPTIVE, (character) =>
     character === "\\" ? "\\\\" : `\\u{${(character.codePointAt(0) as number).toString(16)}}`,
   );
