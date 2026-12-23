@@ -489,6 +489,7 @@ describe("symbols from an untrusted sender", () => {
     ["an unknown kind", changed(0, "script")],
     ["a name that is not text", changed(1, 5)],
     ["an empty name", ["method", "", "A.", 2, 3, 0, false]],
+    ["a name that is a path", ["method", "b.m", "A.b.m", 2, 3, 0, false]],
     ["a name with a blank", ["method", "a b", "A.a b", 2, 3, 0, false]],
     ["a control character", ["method", "a\n", "A.a\n", 2, 3, 0, false]],
     ["a bidirectional override", ["method", "a\u202e", "A.a\u202e", 2, 3, 0, false]],
