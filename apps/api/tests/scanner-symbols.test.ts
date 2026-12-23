@@ -28,7 +28,9 @@ function extract(extension: string, text: string, maxSymbols = 2_000) {
   const lines = text.split("\n").length - (text.endsWith("\n") ? 1 : 0);
   const result = extractSymbols(extension, text, lines, maxSymbols);
   // Whatever is extracted must pass the checks its receivers apply.
-  expect(decodeFileParse(encodeFileParse(result).trimEnd(), lines, maxSymbols)).toEqual(result);
+  expect(
+    decodeFileParse(encodeFileParse(result).trimEnd(), lines, Buffer.byteLength(text), maxSymbols),
+  ).toEqual(result);
   return { ...result, symbols: describeSymbols(result.symbols) };
 }
 
@@ -421,6 +423,12 @@ describe("single rules", () => {
     });
   });
 
+  it("counts a skipped name once, however many targets its class is assigned to", () => {
+    const source = "a[0]=".repeat(500) + `class{${"5(){}".repeat(500)}}`;
+    // The 500 members, and the class itself.
+    expect(extract("js", source)).toEqual({ status: "parsed", symbols: [], skippedNames: 501 });
+  });
+
   it("keeps the first symbols up to the limit, and only then says so", () => {
     const source = "class A { m() {} n() {} }\nvar b;\n";
     expect(extract("ts", source, 4).status).toBe("parsed");
@@ -524,10 +532,11 @@ describe("symbols from an untrusted sender", () => {
       ["timed_out", [["variable", "a", "a", 1, 1, null, false]], 0],
     ],
     ["a negative count", ["parsed", [], -1]],
+    ["more skipped names than bytes", ["parsed", [], 11]],
     ["an extra field", ["parsed", [], 0, "text"]],
     ["too many symbols", ["parsed", Array(3).fill(["variable", "a", "a", 1, 1, null, false]), 0]],
   ])("refuses a file's answer with %s", (_name, value) => {
-    expect(decodeFileParse(JSON.stringify(value), 1, 2)).toBeUndefined();
+    expect(decodeFileParse(JSON.stringify(value), 1, 10, 2)).toBeUndefined();
   });
 
   it("knows identifiers", () => {

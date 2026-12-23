@@ -110,7 +110,8 @@ export function extractSymbols(
   /** Names of this file that an export statement mentions. */
   const exportedNames = new Set<string>();
   const newlines: number[] = [];
-  let skippedNames = 0;
+  /** Each declaration once, however many names it is assigned to. */
+  const skipped = new Set<ts.Node>();
   let full = false;
 
   for (let at = text.indexOf("\n"); at !== -1; at = text.indexOf("\n", at + 1)) {
@@ -153,7 +154,10 @@ export function extractSymbols(
     const qualifiedName = prefix + name;
 
     if (name === undefined || parent === SKIPPED || !isQualifiedName(qualifiedName, name)) {
-      skippedNames += full ? 0 : 1;
+      if (!full) {
+        skipped.add(node);
+      }
+
       return SKIPPED;
     }
 
@@ -489,6 +493,6 @@ export function extractSymbols(
   return {
     status: full ? "limit_reached" : parseDiagnostics.length > 0 ? "partial" : "parsed",
     symbols,
-    skippedNames,
+    skippedNames: skipped.size,
   };
 }

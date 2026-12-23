@@ -161,7 +161,14 @@ export function createFileParser(
     const leftMs = () => limits.maxParseMs - spentMs - (performance.now() - started);
 
     if (!running || running.over !== undefined) {
-      running = new ParserProcess(path, heapMb, execArgv);
+      try {
+        running = new ParserProcess(path, heapMb, execArgv);
+      } catch {
+        // For example no memory for another process.
+        stopped = true;
+        return without("not_parsed");
+      }
+
       const ready = await running.read(Math.min(START_TIMEOUT_MS, leftMs()));
 
       if (typeof ready === "string" || ready.line !== "ready") {
@@ -177,7 +184,9 @@ export function createFileParser(
     running.send([extension, contents.length, lines, maxSymbols], contents);
     const answer = await running.read(Math.max(1, Math.min(limits.maxFileParseMs, leftMs())));
     const parsed =
-      typeof answer === "string" ? undefined : decodeFileParse(answer.line, lines, maxSymbols);
+      typeof answer === "string"
+        ? undefined
+        : decodeFileParse(answer.line, lines, contents.length, maxSymbols);
 
     if (parsed) {
       if (parsed.status === "too_complex" || parsed.status === "not_parsed") {
