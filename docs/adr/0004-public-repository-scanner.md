@@ -5,6 +5,8 @@
   `scan-isolation` (#39), PR2 `scan-job` (#40), PR3 `scan-api-ui` (#41) and
   review fixes (#43). The scanner-reuse risk under "Consequences" stays open.
 - Date: 2026-12-22
+- Amended by: ADR 0005 (128 processes; 200 s for download, scan and parsing;
+  symbols are stored too)
 - Builds on: ADR 0001 (GitHub App access), ADR 0002 (owner-only gate),
   ADR 0003 (PostgreSQL roles)
 

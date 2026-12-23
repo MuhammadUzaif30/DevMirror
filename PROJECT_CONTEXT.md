@@ -8,7 +8,9 @@
   is complete (2026-12-15; ADR 0002; live proofs owner-run, passed). The
   PostgreSQL least-privilege role slice is complete (2026-12-22; ADR 0003).
   Phase 2 (public repository scanner) is complete (2026-12-22; ADR 0004;
-  live proofs owner-run, reported passed). (Update this line and Section 21
+  live proofs owner-run, reported passed). Phase 3 (JavaScript and
+  TypeScript symbols) is built (ADR 0005); its live proofs are open.
+  (Update this line and Section 21
   as slices are completed.)
 - **Document precedence:** This file is the source of truth for product
   scope and architecture. `AGENTS.md` holds the working rules. If the two
@@ -94,7 +96,7 @@ Do not build six independent analyzers.
     (2026-12-14, ADR 0001); Phase 1c (authentication) is complete
     (2026-12-15, ADR 0002); the PostgreSQL least-privilege roles are in
     place (2026-12-22, ADR 0003); Phase 2 is complete (2026-12-22, ADR
-    0004). Do not
+    0004); Phase 3 is built, live proofs open (ADR 0005). Do not
     silently change product decisions or begin large implementation
     without approval.
 
@@ -115,7 +117,7 @@ codebase. Do not introduce microservices or Kubernetes prematurely.
 | Database | PostgreSQL |
 | Queue | Redis + BullMQ |
 | Parsing | Tree-sitter plus native language parsers |
-| JS/TS parsing | TypeScript Compiler API where appropriate |
+| JS/TS parsing | TypeScript 6.0.3, its parser only, in the `scanner` (ADR 0005) |
 | Python parsing | Python AST / Tree-sitter |
 | Graph storage | PostgreSQL relational tables initially |
 | Progress | Server-Sent Events |
@@ -777,6 +779,8 @@ Phase 2 created `repositories`, `analysis_runs`, `analysis_files` and
 `usage_records` (migration `1797954000000_create_analysis_tables`; ADR
 0004), one repository row per user. Deferred: `analysis_jobs` (its state is
 in `analysis_runs`), and `description` and `html_url` of `repositories`.
+Phase 3 created `symbols` and `analysis_files.parse_status` (migration
+`1798023515127_create_symbols`; ADR 0005).
 
 Core tables and responsibilities:
 
@@ -808,9 +812,11 @@ Core tables and responsibilities:
 -   `analysis_runs`: repository_id, commit_sha, branch_name, status,
     analysis_version, started_at, completed_at, error_code, summary.
 -   `analysis_files`: analysis_id, path, language, content_hash,
-    size_bytes, line_count, is_generated. Unique `(analysis_id, path)`.
--   `symbols`: file_id, name, qualified_name, symbol_type, start_line,
-    end_line, metadata.
+    size_bytes, line_count, is_generated, parse_status. Unique
+    `(analysis_id, path)`.
+-   `symbols`: file_id, position, parent_position, kind, name,
+    qualified_name, start_line, end_line, is_exported. Unique
+    `(file_id, position)`. No metadata column.
 -   `graph_nodes`: analysis_id, node_type, entity_id, label, metadata.
 -   `graph_edges`: analysis_id, source_node_id, target_node_id,
     relationship_type, confidence, detection_method, evidence.
@@ -832,7 +838,7 @@ Core tables and responsibilities:
 
 Important indexes: repositories by owner and GitHub ID; analysis runs by
 `(repository_id, commit_sha)`; files by `(analysis_id, path)`; symbols
-by `(file_id, name)` and name; graph nodes by
+by `(file_id, position)` (name indexes come with symbol search); graph nodes by
 `(analysis_id, node_type)`; edges by analysis/source and
 analysis/target; chat messages by `(session_id, created_at)`; usage by
 `(user_id, created_at)`.
@@ -888,7 +894,7 @@ Analysis:
 - `POST /analysis/:id/cancel` (Phase 2)
 - `GET /analysis/:id/progress` (SSE, deferred; the page polls every 2 s)
 - `GET /analysis/:id/files` (Phase 2; pages of 100)
-- `GET /analysis/:id/symbols`
+- `GET /analysis/:id/symbols?file=<file ID>` (Phase 3; pages of 100)
 - `GET /analysis/:id/architecture`
 - `GET /analysis/:id/dependencies`
 - `GET /analysis/:id/impact`
@@ -2820,6 +2826,23 @@ Update after each completed slice.
         `postgres-socket.test.ts` flake (seen again locally under load), the
         redaction wording, shared rate-limit counters (Phase 11).
 -   [ ] 3. JavaScript/TypeScript AST parsing and symbol extraction
+        (ADR 0005). Built 2026-12-23; ticked after the owner's live proofs.
+    -   [x] PR 1 `parse-isolation` (#45): the parser process in the
+        scanner, its limits, and the checks of its results.
+    -   [x] PR 2 `symbol-store`: the table, its grants, the publish in
+        batches, engine version `scan-2` and the symbols route. Also fixed: a
+        database connection lost inside a transaction ended the process.
+    -   [x] PR 3 `symbol-ui`: the symbols on the page and ADR 0005.
+    -   [ ] Live proofs (owner-run):
+        -   [ ] `expressjs/express` lists symbols, and three of them match
+            GitHub in name, kind and lines;
+        -   [ ] a TypeScript repository shows its parse summary;
+        -   [ ] a result from before shows the notice, and submitting the
+            repository again gives a new result with symbols;
+        -   [ ] a running analysis of a large repository is cancelled;
+        -   [ ] a repository with many symbols is deleted.
+    -   Open: the API's database connections have no statement time limit
+        (decide with Phases 4 and 5).
 -   [ ] 4. Relationship extraction
 -   [ ] 5. Knowledge graph storage and queries
 -   [ ] 6. Architecture graph UI and clickable source (Milestone 1)
