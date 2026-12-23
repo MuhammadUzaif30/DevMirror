@@ -1,0 +1,107 @@
+# ADR 0005: JavaScript and TypeScript symbols
+
+- Status: **Accepted; live proofs open** (owner, 2026-12-23: plan). Implemented
+  in PR1 `parse-isolation` (#45), PR2 `symbol-store` and PR3 `symbol-ui`.
+- Date: 2026-12-23
+- Builds on: ADR 0003 (PostgreSQL roles), ADR 0004 (scanner)
+
+## Context
+
+Phase 3 finds the functions, classes and other symbols of JavaScript and
+TypeScript files. A parser is large and was not written for hostile input:
+`async(` 24 times, 144 characters, keeps TypeScript's busy for longer than any
+run may take. One bad file must not cost the rest of the result.
+
+## Decision
+
+1. **TypeScript 6.0.3, only its parser**, exactly pinned, a runtime dependency
+   of the API package. No type checking, no module resolution, no
+   configuration. One small module imports it (`scanner/extract.ts`), so it can
+   be replaced; the alternative is `@babel/parser`. The API, the worker and the
+   scanner's own processes never load it.
+2. **A separate parser process** inside the scanner container (no network, no
+   secrets): fresh for each scan, one file at a time, nothing but `NODE_ENV` in
+   its environment. If a file takes too long, the process gets SIGKILL and the
+   next file a new one. It ends together with its scan.
+3. **Limits mark files, they never fail a run** (settings may only lower them):
+
+   | Limit                                                       | Reached                                          |
+   | ----------------------------------------------------------- | ------------------------------------------------ |
+   | 2 s per file                                                | `timed_out`                                      |
+   | 192 MB JavaScript heap; nested too deeply                   | `too_complex`                                    |
+   | 2,000 symbols per file                                      | `limit_reached`, the first ones are kept         |
+   | 150,000 symbols per run                                     | that file `limit_reached`, the rest `not_parsed` |
+   | 20 killed files, 60 MB of source or 60 s of parsing per run | the rest `not_parsed`                            |
+
+   The 60 s include starting and replacing processes, which is also what bounds
+   files that are nested too deeply. Symbols may take at most 20 MB of the
+   answer, so parsing cannot make it too large. Download, scan and parsing
+   together have 200 s, an attempt still 5 minutes.
+
+4. **Nobody trusts the process before.** The scanner checks its parser, the
+   worker checks the scanner: exact shapes, known kinds, identifiers only, lines
+   inside the file, existing parents, every cap and total counted again. A
+   violation there fails the run.
+5. **Stored:** name, qualified name (up to 1,024 bytes), kind, lines, parent and
+   an exported flag for each symbol, a status for each file, totals for each
+   run. Never source text, comments or values; names are in no log or error.
+6. **Published at once.** Files and symbols are written in batches and the run is
+   completed last, all in one transaction. A cancellation is not kept waiting,
+   and like a shutdown it is noticed between two batches.
+7. **Engine version `scan-2`.** Older results stay readable, are never converted
+   and never reused; the page says that they came before symbols.
+
+## What counts as a symbol
+
+Functions, classes, methods, interfaces, type aliases, enums, namespaces and
+module-level variables, in `.ts .tsx .mts .cts .js .jsx .mjs .cjs` and
+declaration files. JSX is accepted in every JavaScript file. Lines are 1-based
+and inclusive and end at `\n`.
+
+- **A function or class assigned to a name** has the kind of its value.
+  `app.use = function` is a function with the parent `app` if the file declares
+  `app` before; `Foo.prototype.bar = function` is a method of `Foo`. A class
+  property holding a function is a method; other properties are no symbols.
+- **Overloads** next to each other are one symbol, from the first signature to
+  the end of the implementation. **Merged declarations** are separate symbols;
+  exporting the name marks all of them. **A getter and a setter** are two
+  methods. A constructor is the method `constructor`.
+- **Exports** set the flag of the symbol and create none: `export { a }`,
+  `module.exports = { a }`, `exports.a = a`, `export default a`. An unnamed
+  default function or class is called `default`, an unnamed
+  `module.exports = function` is called `exports`. Members never have the flag.
+- **Left out and counted:** computed, quoted and numeric names, which can carry
+  any text, names above 256 bytes, and the members of what was left out.
+- **Left out:** local variables, callbacks, everything inside function bodies
+  and blocks, interface and enum members, exports built at run time and
+  re-exports (Phase 4).
+
+## Consequences
+
+- The page says "symbols detected", never "all symbols". Files that hit a time
+  limit can differ between two runs of the same commit; a reused result keeps
+  the first outcome.
+- Identifiers can still deceive: `а` (Cyrillic) looks like `a`. Invisible and
+  bidirectional characters are written out, look-alike letters are not.
+- The 192 MB apply to the JavaScript heap; the whole process was measured at up
+  to about 280 MB. Killing it is not a sandbox: the open risk of ADR 0004, a
+  compromised scan child, now includes the TypeScript parser.
+- While a file is parsed, the download waits. GitHub could end a connection that
+  waits too long; the run would then fail and can be started again.
+- The API's database connections have no statement time limit. The largest
+  delete was therefore measured against the worker's 15 s.
+
+## How it is tested
+
+- Hand-checked fixtures (TypeScript, TSX, JavaScript, CommonJS, broken syntax,
+  Windows line endings, Unicode): names, kinds and lines match exactly.
+- Hostile files with a good file next to each, which must still be parsed; runs
+  that exhaust each limit and still finish; forged answers.
+- In the real scanner container (CI step 24): hanging, nested and memory-hungry
+  files, and a run with the TypeScript package hidden from API and worker.
+- As the real database roles (step 02): 150,000 symbols published and deleted;
+  cancel, shutdown and a lost connection while they are written; other users.
+- Measured 2026-12-23, scanner container: at most 282 MB (production image) and
+  372 MB (development image), 29 and 66 processes. 150,000 symbols on a
+  development machine: scanned in 7 s, published in 10 s, deleted in 4 s.
+- Every guard was mutated in a scratch copy and its test went red.

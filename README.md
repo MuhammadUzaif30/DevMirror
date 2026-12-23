@@ -161,6 +161,8 @@ The volume names assume the default Compose project name `devmirror` (the reposi
 
 `scanner` parses downloaded repository archives, which are untrusted. It has no network, no secrets, no database and no Redis access. The `worker` streams each archive to it through a Unix socket and gets back file facts (path, language, hash, size, line count), never contents. Nothing is written to disk, and each scan runs in a fresh child process that is killed at its deadline. The limits can be lowered, not raised, with the `DEVMIRROR_SCAN_*` settings in `.env.example`. ADR 0004 explains the design.
 
+JavaScript and TypeScript files are also parsed there, to find their symbols (functions, classes and so on, with their lines). Parsing runs in one more process, which is killed if a file takes longer than 2 seconds or needs too much memory; that file is marked and the next one gets a new process. The code of a repository is never executed. ADR 0005 lists the limits and what counts as a symbol.
+
 ### Restart policy
 
 Every service uses `restart: "on-failure:3"`:
@@ -640,6 +642,8 @@ Sign in, type `owner/name` on the home page and press **Analyze**. The page foll
 
 - One analysis at a time per user, and at most 10 in 24 hours. Deleting a repository does not give an analysis back.
 - The same commit is not downloaded twice: the earlier result is shown.
+- **Show files** lists the files of a result. Click a file to see the symbols detected in it, with their kinds and lines (JavaScript and TypeScript only). The summary of each analysis says how many files could not be parsed completely, and why. Time limits depend on the load of your computer, so two analyses can differ there.
+- A result from before symbols were supported stays readable, with a notice. Submit the repository again to get its symbols.
 - **Cancel** stops a running analysis within a few seconds. **Delete repository** removes it with all its analyses.
 - Limits: 50 MB compressed, 200 MB uncompressed, 100,000 entries, 5,000 files, 1 MB per file, 5 minutes. A repository over a limit is refused as a whole; a file over 1 MB is skipped and counted.
 - Files marked `export-ignore` in the repository's `.gitattributes` are missing from GitHub's archives, so they are missing from the result too.
