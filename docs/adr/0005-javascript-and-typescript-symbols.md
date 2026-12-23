@@ -93,8 +93,8 @@ and inclusive and end at `\n`.
   Only deleting the repository and submitting it again gives a new one.
 - Identifiers can still deceive: `а` (Cyrillic) looks like `a`. Invisible and
   bidirectional characters are written out, look-alike letters are not.
-- The 192 MB apply to the JavaScript heap; the whole process was measured at up
-  to about 280 MB. Killing it is not a sandbox: the open risk of ADR 0004, a
+- The 192 MB apply to the JavaScript heap; the whole process needs up to about
+  300 MB. Killing it is not a sandbox: the open risk of ADR 0004, a
   compromised scan child, now includes the TypeScript parser.
 - While a file is parsed, the download waits. GitHub could end a connection that
   waits too long; the run would then fail and can be started again.
@@ -114,7 +114,7 @@ and inclusive and end at `\n`.
   files; API, worker and scanner start with the TypeScript package hidden.
 - As the real database roles (step 02): 150,000 symbols published and deleted;
   cancel, shutdown and a lost connection while they are written; other users.
-- Measured 2026-12-23, scanner container: at most 282 MB (production image) and
-  372 MB (development image), 29 and 66 processes. 150,000 symbols on a
-  development machine: scanned in 7 s, published in 10 s, deleted in 4 s.
+- Measured 2026-12-23, scanner container: at most 306 MB (production image) and
+  395 MB (development image) of its 512 MB, 28 and 67 of 128 processes. 150,000 symbols on a
+  development machine: scanned in 3-7 s, published in 9-15 s, deleted in 4-5 s.
 - Every guard was mutated in a scratch copy and its test went red.
