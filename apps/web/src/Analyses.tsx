@@ -10,6 +10,7 @@ import {
   count,
   displayText,
   failureMessage,
+  mayHaveSymbols,
   parseSummary,
   parseText,
   requestErrorMessage,
@@ -134,7 +135,7 @@ function Pages({
   );
 }
 
-function Symbols({ run, file }: { run: AnalysisRun; file: AnalysisFile }) {
+function SymbolList({ run, file }: { run: AnalysisRun; file: AnalysisFile }) {
   const [page, setPage] = useState(1);
   const answer = usePage<AnalysisSymbolsResponse>(
     `/api/v1/analysis/${run.id}/symbols?file=${file.id}&`,
@@ -148,49 +149,57 @@ function Symbols({ run, file }: { run: AnalysisRun; file: AnalysisFile }) {
   }
 
   return (
-    <div className="border-l-2 border-cyan-400/50 py-2 pl-4">
-      <p className="text-slate-400">{parseText(file, run)}</p>
+    <>
       {answer === undefined ? (
         <p className="mt-2 text-slate-400">Loading symbols...</p>
       ) : answer === "failed" ? (
         <p className="mt-2 text-rose-300" role="alert">
           The symbols could not be loaded.
         </p>
+      ) : answer.total === 0 ? (
+        <p className="mt-2">No symbols detected</p>
       ) : (
-        answer.total > 0 && (
-          <>
-            <p className="mt-2">{count(answer.total, "symbol")} detected</p>
-            <table className="mt-2 w-full text-left">
-              <thead className="text-slate-400">
-                <tr>
-                  <th className="py-1 pr-4 font-medium">Symbol</th>
-                  <th className="py-1 pr-4 font-medium">Kind</th>
-                  <th className="py-1 pr-4 font-medium">Exported</th>
-                  <th className="py-1 text-right font-medium">Lines</th>
+        <>
+          <p className="mt-2">{count(answer.total, "symbol")} detected</p>
+          <table className="mt-2 w-full text-left">
+            <thead className="text-slate-400">
+              <tr>
+                <th className="py-1 pr-4 font-medium">Symbol</th>
+                <th className="py-1 pr-4 font-medium">Kind</th>
+                <th className="py-1 pr-4 font-medium">Exported</th>
+                <th className="py-1 text-right font-medium">Lines</th>
+              </tr>
+            </thead>
+            <tbody>
+              {answer.symbols.map((symbol, index) => (
+                // Two symbols of a file may be equal in everything shown.
+                <tr className="border-t border-slate-800" key={index}>
+                  <td className="py-1 pr-4 font-mono break-all">
+                    <bdi>{displayText(symbol.qualifiedName)}</bdi>
+                  </td>
+                  <td className="py-1 pr-4">{symbol.kind.replace("_", " ")}</td>
+                  <td className="py-1 pr-4">{symbol.exported ? "yes" : "-"}</td>
+                  <td className="py-1 text-right whitespace-nowrap">
+                    {symbol.startLine === symbol.endLine
+                      ? symbol.startLine
+                      : `${symbol.startLine}-${symbol.endLine}`}
+                  </td>
                 </tr>
-              </thead>
-              <tbody>
-                {answer.symbols.map((symbol, index) => (
-                  // Two symbols of a file may be equal in everything shown.
-                  <tr className="border-t border-slate-800" key={index}>
-                    <td className="py-1 pr-4 font-mono break-all">
-                      <bdi>{displayText(symbol.qualifiedName)}</bdi>
-                    </td>
-                    <td className="py-1 pr-4">{symbol.kind.replace("_", " ")}</td>
-                    <td className="py-1 pr-4">{symbol.exported ? "yes" : "-"}</td>
-                    <td className="py-1 text-right whitespace-nowrap">
-                      {symbol.startLine === symbol.endLine
-                        ? symbol.startLine
-                        : `${symbol.startLine}-${symbol.endLine}`}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </>
-        )
+              ))}
+            </tbody>
+          </table>
+        </>
       )}
       <Pages of="symbols" onPage={setPage} page={page} pages={Math.ceil(total / 100)} />
+    </>
+  );
+}
+
+function Symbols({ run, file }: { run: AnalysisRun; file: AnalysisFile }) {
+  return (
+    <div className="border-l-2 border-cyan-400/50 py-2 pl-4">
+      <p className="text-slate-400">{parseText(file, run)}</p>
+      {mayHaveSymbols(file) && <SymbolList file={file} run={run} />}
     </div>
   );
 }

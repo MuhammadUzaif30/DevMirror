@@ -405,20 +405,39 @@ describe("Symbols", () => {
     expect(next().disabled).toBe(true);
   });
 
-  it.each<[string | null, AnalysisParseSummary | undefined, RegExp]>([
-    ["partial", parsed(), /syntax errors, so symbols may be missing/],
-    ["timed_out", parsed(), /took too long.*can vary between runs/],
-    ["not_parsed", parsed(), /was not parsed/],
-    [null, parsed(), /JavaScript and TypeScript files only/],
-    [null, undefined, /^This result was analyzed before symbols were supported\.$/],
-  ])("says what became of a file: %s", async (status, parse, text) => {
+  it.each<[string | null, AnalysisParseSummary | undefined, RegExp, boolean]>([
+    ["parsed", parsed(), /^The file was parsed\.$/, true],
+    ["partial", parsed(), /syntax errors, so symbols may be missing/, true],
+    ["limit_reached", parsed(), /only its first symbols were recorded/, true],
+    ["skipped", parsed(), /is generated, so it was not parsed/, false],
+    ["timed_out", parsed(), /took too long.*can vary between runs/, false],
+    ["too_complex", parsed(), /nested too deeply or needs too much memory/, false],
+    ["not_parsed", parsed(), /^The file was not parsed/, false],
+    [null, parsed(), /JavaScript and TypeScript files only/, false],
+    [null, undefined, /^This result was analyzed before symbols were supported\.$/, false],
+  ])("says what became of a file (%s), and asks only if it can have symbols", async (...row) => {
+    const [status, parse, text, asks] = row;
     answers[symbolsPath(1)] = symbolsPage(1, 0, []);
     await open(status, parse);
     const before = screen.queryAllByText(text).length;
     clickFile();
-    await waitFor(() => expect(screen.queryByText("Loading symbols...")).toBeNull());
     expect(screen.getAllByText(text)).toHaveLength(before + 1);
-    expect(screen.queryByText(/0 symbols/)).toBeNull();
+    if (asks) await screen.findByText("No symbols detected");
+    expect(calls.some(({ path }) => path.includes("/symbols"))).toBe(asks);
+  });
+
+  it("gives up the request of a file that is closed again", async () => {
+    let signal: AbortSignal | null | undefined;
+    answers[symbolsPath(1)] = () => {
+      signal = calls.at(-1)!.init.signal;
+      return stalled(calls.at(-1)!.init);
+    };
+    await open("parsed", parsed());
+    clickFile();
+    await screen.findByText("Loading symbols...");
+    expect(signal!.aborted).toBe(false);
+    clickFile();
+    expect(signal!.aborted).toBe(true);
   });
 
   it("says so if the symbols cannot be loaded", async () => {
@@ -438,20 +457,22 @@ describe("texts", () => {
       "No JavaScript or TypeScript files, so no symbols detected.",
     ]);
     expect(summaryLines(parsed())).toEqual([
-      "1,234 symbols detected in 1 JavaScript and TypeScript file",
+      "1,234 symbols detected",
+      "1 JavaScript and TypeScript file, 1 parsed completely",
     ]);
-    const all = {
-      ...parsed({ partial: 2, skipped: 3, timed_out: 1, not_parsed: 4 }),
-      skippedNames: 5,
-    };
+    const files = { partial: 2, skipped: 3, timed_out: 1, too_complex: 6, limit_reached: 7 };
+    const all = { ...parsed({ ...files, not_parsed: 4 }), skippedNames: 5 };
     expect(summaryLines(all)).toEqual([
-      "1,234 symbols detected in 11 JavaScript and TypeScript files",
+      "1,234 symbols detected",
+      "24 JavaScript and TypeScript files, 1 parsed completely",
       "2 files with syntax errors: symbols may be missing",
       "3 files not parsed: generated",
       "1 file not parsed: took too long",
+      "6 files not parsed: nested too deeply, or too much memory needed",
+      "7 files only partly recorded: too many symbols",
       "4 files not parsed: a limit of the analysis was reached, or no usable answer",
-      "5 declarations left out: a computed, quoted or too long name",
-      "Time limits depend on the server's load, so another run can give other counts",
+      "5 declarations left out: a computed, quoted, numeric or too long name, or inside one of these",
+      "Time-outs can vary between runs. For a new run of the same commit, delete the repository first.",
     ]);
   });
 
