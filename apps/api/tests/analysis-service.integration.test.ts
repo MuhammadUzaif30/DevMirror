@@ -9,7 +9,10 @@ import { ENGINE_VERSION } from "../src/analysis/config.js";
 import { type AnalysisService, createAnalysisService } from "../src/analysis/service.js";
 import { type AnalysisStore, type ClaimedRun, createAnalysisStore } from "../src/analysis/store.js";
 import type { ScannedFile, ScanSummary } from "../src/scanner/scan.js";
-import { type SymbolFact, emptyParseSummary } from "../src/scanner/symbols.js";
+import { type FileParser, createFileParser } from "../src/scanner/parsing.js";
+import { SCAN_LIMITS } from "../src/scanner/limits.js";
+import { type SymbolFact, SYMBOL_KINDS, emptyParseSummary } from "../src/scanner/symbols.js";
+import * as fixtures from "./archive-fixtures.js";
 import { createAdminPool, createRolePool } from "./db-privileges-helpers.js";
 
 const shouldRun = process.env.DEVMIRROR_RUN_DB_PRIVILEGES === "1";
@@ -299,6 +302,57 @@ describe.skipIf(!shouldRun)("analysis service", { timeout: 30_000 }, () => {
         symbols: [],
       });
       expect(await service.symbols(userId, id, randomUUID(), 1)).toBeUndefined();
+    }
+  });
+
+  it("everything the real parser finds fits the tables and comes back unchanged", async () => {
+    const long = "n".repeat(256);
+    const nested = [long, long, long, "x".repeat(251), "f"];
+    const source = [
+      "export class Shop<T> { #secret() {} get name() { return 1; } constructor() {} }",
+      "interface Item { id: string }\r",
+      "type Key = keyof Item;",
+      "enum Color { Red }",
+      `namespace ${nested.slice(0, 4).join(".")} { export function f() {} }`,
+      "export const größe = 1, pay\u3164 = 2;",
+      "function broken( {",
+    ].join("\n");
+    let parser: FileParser | undefined;
+
+    try {
+      parser = createFileParser(SCAN_LIMITS, { execArgv: ["--import", "tsx"] });
+      const scanned = await fixtures.scan(
+        fixtures.archive(
+          fixtures.file("a.ts", source),
+          fixtures.file("deep.ts", "(".repeat(5_000)),
+          fixtures.file("many.js", "var a=1;".repeat(2_001)),
+        ),
+        { parser },
+      );
+      const [a, deep, many] = scanned.files as [ScannedFile, ScannedFile, ScannedFile];
+      expect([a.parse, deep.parse, many.parse]).toEqual([
+        "partial",
+        "too_complex",
+        "limit_reached",
+      ]);
+      expect(new Set(a.symbols.map(({ kind }) => kind))).toEqual(new Set(SYMBOL_KINDS));
+      // The longest name and the longest qualified name are among them.
+      expect(Math.max(...a.symbols.map(({ name }) => name.length))).toBe(256);
+      expect(Math.max(...a.symbols.map(({ qualifiedName }) => qualifiedName.length))).toBe(1_024);
+
+      const id = await finished(scanned.files);
+      const stored = await service.files(userId, id, 1);
+      const symbols = await service.symbols(userId, id, stored[0]!.id, 1);
+      expect(a.symbols).toMatchObject(symbols!.symbols);
+      expect(symbols!.total).toBe(a.symbols.length);
+      expect(await service.symbols(userId, id, stored[2]!.id, 20)).toMatchObject({
+        parseStatus: "limit_reached",
+        total: 2_000,
+        symbols: { length: 100 },
+      });
+      expect(await service.symbols(userId, id, stored[1]!.id, 1)).toMatchObject({ total: 0 });
+    } finally {
+      parser?.close();
     }
   });
 
