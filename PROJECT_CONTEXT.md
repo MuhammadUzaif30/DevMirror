@@ -2829,7 +2829,7 @@ Update after each completed slice.
         (ADR 0005). Built 2026-12-23; ticked after the owner's live proofs.
     -   [x] PR 1 `parse-isolation` (#45): the parser process in the
         scanner, its limits, and the checks of its results.
-    -   [x] PR 2 `symbol-store`: the table, its grants, the publish in
+    -   [x] PR 2 `symbol-store` (#46): the table, its grants, the publish in
         batches, engine version `scan-2` and the symbols route. Also fixed: a
         database connection lost inside a transaction ended the process.
     -   [x] PR 3 `symbol-ui`: the symbols on the page and ADR 0005.
