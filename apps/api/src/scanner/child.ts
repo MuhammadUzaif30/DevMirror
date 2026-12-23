@@ -1,9 +1,11 @@
 // One scan: started by server.ts as a fresh process for every connection.
 // Reads the request line and the archive from standard input, writes the
 // result lines to standard output and exits. It holds no secret, reads no
-// file and opens no connection.
+// file and opens no connection. JavaScript and TypeScript sources go to a
+// parser process of its own (parsing.ts).
 import { once } from "node:events";
 import { ScanError } from "./errors.js";
+import { type FileParser, createFileParser } from "./parsing.js";
 import { MAX_REQUEST_LINE_BYTES, encodeMessage, parseRequest } from "./protocol.js";
 import { scanArchive } from "./scan.js";
 
@@ -12,6 +14,8 @@ async function write(line: string): Promise<void> {
     await once(process.stdout, "drain");
   }
 }
+
+let parser: FileParser | undefined;
 
 async function main(): Promise<void> {
   const input = process.stdin[Symbol.asyncIterator]() as AsyncIterator<Buffer>;
@@ -48,10 +52,15 @@ async function main(): Promise<void> {
     }
   }
 
-  const summary = await scanArchive(archive(), request, (file) =>
-    write(encodeMessage({ t: "file", file })),
-  );
-  await write(encodeMessage({ t: "done", summary }));
+  parser = createFileParser(request.limits);
+  const result = await scanArchive(archive(), request, parser, async (file) => {
+    await write(encodeMessage({ t: "file", file }));
+
+    for (const symbol of file.symbols) {
+      await write(encodeMessage({ t: "symbol", symbol }));
+    }
+  });
+  await write(encodeMessage({ t: "done", ...result }));
 }
 
 let finalLine = "";
@@ -65,5 +74,6 @@ try {
   });
 }
 
+parser?.close();
 // Exit even if the worker is still sending: the answer is complete.
 process.stdout.write(finalLine, () => process.exit(0));

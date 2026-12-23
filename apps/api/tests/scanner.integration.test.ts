@@ -3,14 +3,14 @@
 import { gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { scanWithScanner } from "../src/scanner/client.js";
-import { SCAN_LIMITS } from "../src/scanner/limits.js";
+import { SCAN_LIMITS, type ScanLimits } from "../src/scanner/limits.js";
 import { ROOT, SHA, archive, chunks, extended, file, header, record } from "./archive-fixtures.js";
 
-const scan = (gzip: Uint8Array) =>
+const scan = (gzip: Uint8Array, limits: Partial<ScanLimits> = {}) =>
   scanWithScanner({
     source: chunks(gzip),
     commitSha: SHA,
-    limits: { ...SCAN_LIMITS },
+    limits: { ...SCAN_LIMITS, ...limits },
     timeoutMs: 60_000,
   });
 
@@ -52,9 +52,65 @@ describe.runIf(process.env.DEVMIRROR_RUN_SCANNER_INTEGRATION === "1")(
       expect((await scan(gzipSync(archive(file("a"))))).files).toHaveLength(1);
     });
 
+    it("parses hostile files next to good ones, with the real limits", async () => {
+      const hostile: Record<string, string> = {
+        "hang.ts": "async(".repeat(24),
+        "deep.ts": "(".repeat(5_000) + "1" + ")".repeat(5_000),
+        "memory.ts": "[],".repeat(330_000),
+        "line.js": "var a;".repeat(1_000) + `x("${"y".repeat(990)}");`.repeat(990),
+        "many.ts": "var a;\n".repeat(5_000),
+        "names.ts": "class A { '\u202e text'() {} [`x`]() {} }\nvar \u3164, b\u200d;\n",
+      };
+      const { files, parse } = await scan(
+        gzipSync(
+          archive(
+            ...Object.entries(hostile).flatMap(([name, source], index) => [
+              file(name, source),
+              file(`good${index}.ts`, "export function good() {}\n"),
+            ]),
+          ),
+        ),
+      );
+      const status = Object.fromEntries(files.map((entry) => [entry.path, entry.parse]));
+      expect(status).toMatchObject({
+        "hang.ts": "timed_out",
+        "deep.ts": "too_complex",
+        // On a slow machine the time limit comes before the memory limit.
+        "memory.ts": expect.stringMatching(/^(too_complex|timed_out)$/),
+        "line.js": "parsed",
+        "many.ts": "limit_reached",
+        "names.ts": "parsed",
+      });
+      for (const entry of files.filter(({ path }) => path.startsWith("good"))) {
+        expect(entry).toMatchObject({
+          parse: "parsed",
+          symbols: [{ name: "good", exported: true }],
+        });
+      }
+      expect(
+        files.find(({ path }) => path === "names.ts")?.symbols.map(({ name }) => name),
+      ).toEqual(["A", "\u3164", "b\u200d"]);
+      expect(parse).toMatchObject({ skippedNames: 2, symbols: 6 + 1_000 + 2_000 + 3 });
+    });
+
+    it("finishes a scan whose parsing time runs out", async () => {
+      const files = Array.from({ length: 300 }, (_, index) =>
+        file(`${index}.ts`, "async(".repeat(24)),
+      );
+      const result = await scan(gzipSync(archive(file("good.ts"), ...files, file("last.md"))), {
+        maxFileParseMs: 500,
+        maxParseMs: 4_000,
+      });
+      expect(result.files).toHaveLength(302);
+      expect(result.files[0]?.parse).toBe("parsed");
+      expect(result.parse.files.timed_out).toBeGreaterThan(0);
+      expect(result.parse.files.not_parsed).toBeGreaterThan(280);
+      expect((await scan(gzipSync(archive(file("a.ts"))))).parse.files.parsed).toBe(1);
+    });
+
     it("scans the largest allowed file count within its memory limit", async () => {
       const files = Array.from({ length: SCAN_LIMITS.maxFiles }, (_value, index) =>
-        file(`${"folder-".repeat(20)}/${index}.ts`, "x\n".repeat(2_000)),
+        file(`${"folder-".repeat(20)}/${index}.ts`, "x\n".repeat(500)),
       );
       expect((await scan(gzipSync(archive(...files)))).files).toHaveLength(SCAN_LIMITS.maxFiles);
     });

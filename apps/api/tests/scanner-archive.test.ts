@@ -40,8 +40,10 @@ describe("a normal archive", () => {
         size: 7,
         lines: 2,
         generated: false,
+        parse: "parsed",
+        symbols: [],
       },
-      expect.objectContaining({ path: "empty.md", size: 0, lines: 0 }),
+      expect.objectContaining({ path: "empty.md", size: 0, lines: 0, parse: null }),
     ]);
     expect(summary).toMatchObject({ entries: 4, directories: 1, files: 2, commitVerified: true });
   });
@@ -392,5 +394,41 @@ describe("skipped and flagged entries", () => {
     const result = await scan(archive(file(".env", `KEY=${secret}\n`), padded(Buffer.alloc(0))));
     expect(JSON.stringify(result)).not.toContain(secret);
     expect(result.files).toHaveLength(1);
+  });
+});
+
+describe("which files are parsed", () => {
+  it("JavaScript and TypeScript, except generated ones, with their contents and line count", async () => {
+    const seen: unknown[] = [];
+    const { files, parse } = await scan(
+      archive(
+        file("a.ts", "one\ntwo"),
+        file("b.md", "text"),
+        file("c.js", "// @generated\n"),
+        file("d.min.js", "x"),
+        file("e.CJS", "y\n"),
+        file("node_modules/f.js", "z"),
+      ),
+      {
+        parser: {
+          parse: async (path, contents, lines) => {
+            seen.push([path, contents.toString(), lines]);
+            return { status: "partial", symbols: [], skippedNames: 2 };
+          },
+        },
+      },
+    );
+    expect(seen).toEqual([
+      ["a.ts", "one\ntwo", 2],
+      ["e.CJS", "y\n", 1],
+    ]);
+    expect(files.map((entry) => entry.parse)).toEqual([
+      "partial",
+      null,
+      "skipped",
+      "skipped",
+      "partial",
+    ]);
+    expect(parse).toMatchObject({ files: { partial: 2, skipped: 2 }, skippedNames: 4 });
   });
 });
