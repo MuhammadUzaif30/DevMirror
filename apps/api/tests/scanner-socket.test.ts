@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { type Server, type Socket, connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -90,7 +90,7 @@ describe("the scanner over its socket", { timeout: 20_000 }, () => {
   });
 
   it("refuses a second scan while one runs; a health check does not disturb it", async () => {
-    await startScanner();
+    await startScanner({ slotWaitMs: 300 });
     const controller = new AbortController();
     const running = scan({ source: endless(), signal: controller.signal });
     running.catch(() => undefined);
@@ -113,6 +113,82 @@ describe("the scanner over its socket", { timeout: 20_000 }, () => {
         { timeout: 10_000 },
       )
       .toBe(2);
+  });
+
+  it("parses, and a file that hangs the parser does not stop the others", async () => {
+    await startScanner();
+    const { files, parse } = await scan({
+      source: chunks(
+        gzipSync(
+          archive(
+            file("a.ts", "export function one() {}\n"),
+            file("hang.ts", "async(".repeat(24)),
+            file("b.js", "class Two {}\n"),
+            file("c.md", "text\n"),
+            file("d.min.js", "var skipped;\n"),
+          ),
+        ),
+      ),
+      limits: { ...SCAN_LIMITS, maxFileParseMs: 700 },
+    });
+    expect(files.map((entry) => [entry.path, entry.parse, entry.symbols[0]?.name])).toEqual([
+      ["a.ts", "parsed", "one"],
+      ["hang.ts", "timed_out", undefined],
+      ["b.js", "parsed", "Two"],
+      ["c.md", null, undefined],
+      ["d.min.js", "skipped", undefined],
+    ]);
+    expect(parse).toMatchObject({ symbols: 2, files: { parsed: 2, timed_out: 1, skipped: 1 } });
+  });
+
+  it("a scan that dies takes its parser with it, even one stuck in a file", async () => {
+    await startScanner();
+    /** The parent of a process, or undefined once it is gone (or only waits to be reaped). */
+    const parentOf = (pid: string) => {
+      try {
+        const [state, parent] = readFileSync(`/proc/${pid}/stat`, "utf8")
+          .replace(/^.*\) /, "")
+          .split(" ");
+        return state === "Z" ? undefined : parent;
+      } catch {
+        return undefined;
+      }
+    };
+    // Processes started by a scan of this test: this process's grandchildren.
+    const grandchildren = () =>
+      readdirSync("/proc").filter((pid) => {
+        const parent = /^\d+$/.test(pid) ? parentOf(pid) : undefined;
+        return (
+          parent !== undefined &&
+          parentOf(parent) === String(process.pid) &&
+          readFileSync(`/proc/${pid}/cmdline`, "utf8").includes("src/scanner/parser.ts")
+        );
+      });
+    const hanging = gzipSync(archive(file("hang.ts", "async(".repeat(24))));
+    const scanning = scan({ source: chunks(hanging) });
+    scanning.catch(() => undefined);
+    await expect.poll(grandchildren, { timeout: 5_000, interval: 20 }).toHaveLength(1);
+    const [parser = ""] = grandchildren();
+    // Until the parser is inside the file, where it can notice nothing.
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    process.kill(Number(parentOf(parser)), "SIGKILL");
+    await expect(scanning).rejects.toEqual(code("SCANNER_FAILED"));
+    // Before the file's own limit of 2 s, which nobody would enforce any more.
+    await expect.poll(() => parentOf(parser), { timeout: 600, interval: 20 }).toBe(undefined);
+  });
+
+  it("a new scan waits for one whose worker left while a file was being parsed", async () => {
+    await startScanner();
+    const controller = new AbortController();
+    const scanning = scan({
+      source: chunks(gzipSync(archive(file("hang.ts", "async(".repeat(24)), file("b.ts")))),
+      signal: controller.signal,
+    });
+    scanning.catch(() => undefined);
+    await new Promise((resolve) => setTimeout(resolve, 1_200));
+    controller.abort(new Error("cancelled"));
+    await expect(scanning).rejects.toThrow("cancelled");
+    expect((await scan()).files).toHaveLength(2);
   });
 
   it("kills a child that hangs, and one that dies gives no result", async () => {
@@ -195,7 +271,27 @@ describe("the worker never trusts the scanner", { timeout: 20_000 }, () => {
     size: 3,
     lines: 1,
     generated: false,
+    parse: "parsed",
+    symbols: 0,
   };
+  const parse = ({ symbols = 0, skippedNames = 0, ...files }: Record<string, number> = {}) => ({
+    files: {
+      parsed: 0,
+      partial: 0,
+      skipped: 0,
+      timed_out: 0,
+      too_complex: 0,
+      limit_reached: 0,
+      not_parsed: 0,
+      ...files,
+    },
+    symbols,
+    skippedNames,
+  });
+  const symbol = (...row: unknown[]) => ({
+    t: "symbol",
+    symbol: row.length > 0 ? row : ["variable", "a", "a", 1, 1, null, false],
+  });
   /** Answers with these lines after reading the whole upload. */
   const answer = (...lines: unknown[]) =>
     startHostile((socket) => {
@@ -207,8 +303,105 @@ describe("the worker never trusts the scanner", { timeout: 20_000 }, () => {
     });
 
   it("accepts an exact answer and does not wait for the scanner to close", async () => {
-    await answer(entry, { t: "done", summary: summary(1) });
-    expect((await scan()).files).toHaveLength(1);
+    await answer({ ...entry, symbols: 1 }, symbol(), {
+      t: "done",
+      summary: summary(1),
+      parse: parse({ parsed: 1, symbols: 1 }),
+    });
+    const { files } = await scan();
+    expect(files.map((file) => [file.path, file.parse, file.symbols.length])).toEqual([
+      ["a.ts", "parsed", 1],
+    ]);
+  });
+
+  const withSymbol = { ...entry, symbols: 1 };
+  const done = (files: number, totals: Record<string, number>) => ({
+    t: "done",
+    summary: summary(files),
+    parse: parse(totals),
+  });
+
+  it.each<[string, unknown[], object?]>([
+    ["a symbol before any file", [symbol()]],
+    ["more symbols than announced", [withSymbol, symbol(), symbol()]],
+    ["fewer symbols than announced", [withSymbol, done(1, { parsed: 1 })]],
+    ["another file before the symbols", [withSymbol, { ...entry, path: "b.ts" }]],
+    ["a line outside the file", [withSymbol, symbol("variable", "a", "a", 1, 2, null, false)]],
+    [
+      "source text as a name",
+      [withSymbol, symbol("variable", "a = 1", "a = 1", 1, 1, null, false)],
+    ],
+    ["a missing parent", [withSymbol, symbol("method", "a", "B.a", 1, 1, 0, false)]],
+    ["an extra field on a symbol", [withSymbol, { ...symbol(), text: "secret" }]],
+    ["an unknown status", [{ ...entry, parse: "fine" }]],
+    ["no status for a parsed language", [{ ...entry, parse: null }]],
+    ["a status for another language", [{ ...entry, path: "a.md" }]],
+    ["a parsed generated file", [{ ...entry, generated: true }]],
+    ["a skipped file that is not generated", [{ ...entry, parse: "skipped" }]],
+    ["symbols of a file that timed out", [{ ...withSymbol, parse: "timed_out" }]],
+    ["more symbols than one file may have", [{ ...entry, symbols: 2_001 }]],
+    ["wrong symbol totals", [withSymbol, symbol(), done(1, { parsed: 1, symbols: 2 })]],
+    ["wrong status totals", [entry, done(1, { partial: 1 })]],
+    ["an impossible skip count", [entry, done(1, { parsed: 1, skippedNames: 1e9 })]],
+    ["no parse totals", [entry, { t: "done", summary: summary(1) }]],
+    [
+      "more symbols than a run may have",
+      [withSymbol, symbol(), { ...withSymbol, path: "b.ts" }, symbol()],
+      { maxSymbols: 1 },
+    ],
+    ["more source than may be parsed", [entry, { ...entry, path: "b.ts" }], { maxParsedBytes: 5 }],
+    [
+      "more killed files than allowed",
+      ["a", "b"].map((name) => ({ ...entry, path: `${name}.ts`, parse: "timed_out" })),
+      { maxKilledFiles: 1 },
+    ],
+  ])("refuses %s", async (_name, lines, limits = {}) => {
+    await answer(...lines);
+    await expect(scan({ limits: { ...SCAN_LIMITS, ...limits } })).rejects.toEqual(
+      code("SCANNER_FAILED"),
+    );
+  });
+
+  it("accepts exactly what those limits allow", async () => {
+    const second = { ...entry, path: "b.ts", parse: "timed_out" };
+    await answer(withSymbol, symbol(), second, done(2, { parsed: 1, timed_out: 1, symbols: 1 }));
+    const limits = { ...SCAN_LIMITS, maxSymbols: 1, maxParsedBytes: 6, maxKilledFiles: 1 };
+    expect((await scan({ limits })).parse.symbols).toBe(1);
+  });
+
+  it("refuses an answer above the total size", async () => {
+    await startHostile((socket) => {
+      socket.resume().on("end", () => {
+        // Valid lines only: the size alone must end it.
+        const files = Array.from({ length: 40 }, (_, index) =>
+          Buffer.from(
+            JSON.stringify({
+              ...entry,
+              size: 1_000_000,
+              lines: 1,
+              symbols: 2_000,
+              path: `${index}.ts`,
+            }) +
+              "\n" +
+              (
+                JSON.stringify(
+                  symbol(
+                    "variable",
+                    "a".repeat(256),
+                    ("a".repeat(255) + ".").repeat(2) + "a".repeat(256),
+                    1,
+                    1,
+                    null,
+                    false,
+                  ),
+                ) + "\n"
+              ).repeat(2_000),
+          ),
+        );
+        for (const bytes of files) socket.write(bytes);
+      });
+    });
+    await expect(scan()).rejects.toThrow("answer too large");
   });
 
   it.each<[string, unknown[]]>([
@@ -226,8 +419,14 @@ describe("the worker never trusts the scanner", { timeout: 20_000 }, () => {
     ["more lines than bytes", [{ ...entry, lines: 4 }]],
     ["a fractional size", [{ ...entry, size: 1.5 }]],
     ["a repeated path", [entry, entry]],
-    ["a wrong file count", [entry, { t: "done", summary: summary(2) }]],
-    ["an impossible summary", [{ t: "done", summary: { ...summary(0), entries: 1e9 } }]],
+    [
+      "a wrong file count",
+      [entry, { t: "done", summary: summary(2), parse: parse({ parsed: 1 }) }],
+    ],
+    [
+      "an impossible summary",
+      [{ t: "done", summary: { ...summary(0), entries: 1e9 }, parse: parse() }],
+    ],
     ["an unknown error code", [{ t: "error", code: "<b>" }]],
     ["an endless line", ["x".repeat(20_000)]],
   ])("refuses %s", async (_name, lines) => {
@@ -245,7 +444,7 @@ describe("the worker never trusts the scanner", { timeout: 20_000 }, () => {
   it("refuses a result sent before the archive was complete", async () => {
     await startHostile((socket) => {
       socket.once("data", () =>
-        socket.write(JSON.stringify({ t: "done", summary: summary(0) }) + "\n"),
+        socket.write(JSON.stringify({ t: "done", summary: summary(0), parse: parse() }) + "\n"),
       );
     });
     await expect(scan({ source: endless() })).rejects.toEqual(code("SCANNER_FAILED"));

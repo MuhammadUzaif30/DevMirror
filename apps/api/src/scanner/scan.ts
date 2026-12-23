@@ -2,7 +2,15 @@ import { createGunzip } from "node:zlib";
 import { detectLanguage, inspectContents } from "./classify.js";
 import { ScanError } from "./errors.js";
 import type { ScanLimits } from "./limits.js";
+import type { FileParser } from "./parsing.js";
 import { PathChecker, SKIP_REASONS, type SkipReason } from "./paths.js";
+import {
+  type ParseStatus,
+  type ParseSummary,
+  type SymbolFact,
+  emptyParseSummary,
+  parsableExtension,
+} from "./symbols.js";
 import { type TarEntry, TarReader, type TarSink } from "./tar.js";
 
 /** One kept file: facts about it, never its contents. */
@@ -13,6 +21,9 @@ export interface ScannedFile {
   size: number;
   lines: number;
   generated: boolean;
+  /** Null for a language that is not parsed. */
+  parse: ParseStatus | null;
+  symbols: SymbolFact[];
 }
 
 export interface ScanSummary {
@@ -34,15 +45,18 @@ export interface ScanRequest {
 
 /**
  * Scans one gzip-compressed tar archive from a stream, in memory: at most one
- * file (maxFileBytes) is held at a time and nothing is written anywhere.
- * Kept files go to `emit` in archive order; the summary comes last. Throws
- * ScanError for a refused archive.
+ * file (maxFileBytes) and one chunk of small ones are held at a time and
+ * nothing is written anywhere. JavaScript and TypeScript files go through
+ * `parser`, one by one; meanwhile the stream waits. Kept files go to `emit` in
+ * archive order; the summaries come last. Throws ScanError for a refused
+ * archive, never because of what parsing did.
  */
 export async function scanArchive(
   source: AsyncIterable<Uint8Array>,
   { commitSha, limits }: ScanRequest,
+  parser: Pick<FileParser, "parse">,
   emit: (file: ScannedFile) => Promise<void> | void,
-): Promise<ScanSummary> {
+): Promise<{ summary: ScanSummary; parse: ParseSummary }> {
   const summary: ScanSummary = {
     entries: 0,
     directories: 0,
@@ -55,9 +69,10 @@ export async function scanArchive(
       number
     >,
   };
+  const parse = emptyParseSummary();
   const paths = new PathChecker(limits);
   const foldedPaths = new Set<string>();
-  const ready: ScannedFile[] = [];
+  const ready: { file: ScannedFile; source: Buffer | undefined }[] = [];
 
   function keep(path: string, contents: Buffer): void {
     const facts = inspectContents(path, contents);
@@ -80,7 +95,33 @@ export async function scanArchive(
     }
 
     foldedPaths.add(folded);
-    ready.push({ path, language: detectLanguage(path), size: contents.length, ...facts });
+
+    const parsable = parsableExtension(path) !== undefined;
+    ready.push({
+      file: {
+        path,
+        language: detectLanguage(path),
+        size: contents.length,
+        ...facts,
+        parse: parsable ? "skipped" : null,
+        symbols: [],
+      },
+      source: parsable && !facts.generated ? contents : undefined,
+    });
+  }
+
+  async function parseFile(file: ScannedFile, source: Buffer | undefined): Promise<void> {
+    if (source) {
+      const parsed = await parser.parse(file.path, source, file.lines);
+      file.parse = parsed.status;
+      file.symbols = parsed.symbols;
+      parse.symbols += parsed.symbols.length;
+      parse.skippedNames += parsed.skippedNames;
+    }
+
+    if (file.parse !== null) {
+      parse.files[file.parse] += 1;
+    }
   }
 
   function entry({ type, path, size }: TarEntry): TarSink | undefined {
@@ -182,7 +223,8 @@ export async function scanArchive(
 
       reader.write(chunk);
 
-      for (const file of ready.splice(0)) {
+      for (const { file, source } of ready.splice(0)) {
+        await parseFile(file, source);
         await emit(file);
       }
     }
@@ -211,5 +253,5 @@ export async function scanArchive(
 
   await feeding;
 
-  return summary;
+  return { summary, parse };
 }

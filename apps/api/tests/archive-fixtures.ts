@@ -2,7 +2,9 @@
 // would write. No malicious archive is stored in the repository.
 import { gzipSync } from "node:zlib";
 import { SCAN_LIMITS, type ScanLimits } from "../src/scanner/limits.js";
+import type { FileParser } from "../src/scanner/parsing.js";
 import { type ScanSummary, type ScannedFile, scanArchive } from "../src/scanner/scan.js";
+import type { ParseSummary } from "../src/scanner/symbols.js";
 
 export const SHA = "0123456789abcdef0123456789abcdef01234567";
 export const ROOT = "owner-repo-0123456";
@@ -89,6 +91,11 @@ export async function* chunks(bytes: Uint8Array, size = 65_536): AsyncGenerator<
   }
 }
 
+/** Stands in for the parser process where a test is about the archive. */
+export const noParser: Pick<FileParser, "parse"> = {
+  parse: async () => ({ status: "parsed", symbols: [], skippedNames: 0 }),
+};
+
 /** Compresses and scans; `raw` passes the bytes through unchanged. */
 export async function scan(
   tar: Buffer,
@@ -97,13 +104,21 @@ export async function scan(
     raw = false,
     chunkSize,
     sha = SHA,
-  }: { limits?: Partial<ScanLimits>; raw?: boolean; chunkSize?: number; sha?: string } = {},
-): Promise<{ files: ScannedFile[]; summary: ScanSummary }> {
+    parser = noParser,
+  }: {
+    limits?: Partial<ScanLimits>;
+    raw?: boolean;
+    chunkSize?: number;
+    sha?: string;
+    parser?: Pick<FileParser, "parse">;
+  } = {},
+): Promise<{ files: ScannedFile[]; summary: ScanSummary; parse: ParseSummary }> {
   const files: ScannedFile[] = [];
-  const summary = await scanArchive(
+  const result = await scanArchive(
     chunks(raw ? tar : gzipSync(tar), chunkSize),
     { commitSha: sha, limits: { ...SCAN_LIMITS, ...limits } },
+    parser,
     (entry) => void files.push(entry),
   );
-  return { files, summary };
+  return { files, ...result };
 }

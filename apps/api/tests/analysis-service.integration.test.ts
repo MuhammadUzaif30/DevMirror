@@ -18,6 +18,8 @@ const file = (path: string): ScannedFile => ({
   size: 1,
   lines: 1,
   generated: false,
+  parse: null,
+  symbols: [],
 });
 
 describe.skipIf(!shouldRun)("analysis service", { timeout: 30_000 }, () => {

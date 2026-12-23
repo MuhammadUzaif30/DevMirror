@@ -26,7 +26,7 @@ scanner_isolation_failures() {
     same("User", container.Config.User, "1000:1000");
     same("Memory", host.Memory, 536870912);
     same("NanoCpus", host.NanoCpus, 1000000000);
-    same("PidsLimit", host.PidsLimit, 64);
+    same("PidsLimit", host.PidsLimit, 128);
     same("Tmpfs", host.Tmpfs, { "/tmp": "size=64m,mode=1777,nosuid,nodev" });
     same("PortBindings", host.PortBindings ?? {}, {});
     // Exactly these mounts: no secret, no Docker socket, no writable source.

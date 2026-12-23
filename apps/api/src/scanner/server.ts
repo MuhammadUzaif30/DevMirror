@@ -14,9 +14,13 @@ import { SCANNER_SOCKET_PATH, encodeMessage } from "./protocol.js";
 export const CHILD_DEADLINE_MS = 5 * 60 * 1_000;
 /** A connection that has sent nothing by then is closed. */
 export const IDLE_CONNECTION_MS = 10_000;
-/** How long a new scan waits for the previous child to be gone. */
-export const SLOT_WAIT_MS = 1_000;
-/** V8 heap of one child: the container has 512 MB for everything. */
+/**
+ * How long a new scan waits for the previous child to be gone. When a worker
+ * leaves after its upload, only the child's next line shows it: at most one
+ * file (2 s of parsing) and a new parser later.
+ */
+export const SLOT_WAIT_MS = 5_000;
+/** V8 heap of one child, besides its parser (parsing.ts); the container has 512 MB for everything. */
 const CHILD_HEAP_MB = 320;
 
 const scanChildPath = fileURLToPath(
@@ -26,6 +30,7 @@ const scanChildPath = fileURLToPath(
 export interface ScannerServerOptions {
   deadlineMs?: number;
   idleMs?: number;
+  slotWaitMs?: number;
   /** Tests only: another child program, and the flags that load TypeScript. */
   childPath?: string;
   execArgv?: readonly string[];
@@ -34,6 +39,7 @@ export interface ScannerServerOptions {
 export function createScannerServer({
   deadlineMs = CHILD_DEADLINE_MS,
   idleMs = IDLE_CONNECTION_MS,
+  slotWaitMs = SLOT_WAIT_MS,
   childPath = scanChildPath,
   execArgv = process.execArgv,
 }: ScannerServerOptions = {}): { server: Server; close: () => Promise<void> } {
@@ -49,9 +55,19 @@ export function createScannerServer({
       {
         env: { NODE_ENV: process.env.NODE_ENV ?? "production" },
         stdio: ["pipe", "pipe", "ignore"],
+        // Its own process group, so that its parser process ends with it: a
+        // parser stuck in a file would notice nothing.
+        detached: true,
       },
     );
-    const kill = () => void child.kill("SIGKILL");
+    const kill = () => {
+      try {
+        // Without a pid the child never started.
+        if (child.pid !== undefined) process.kill(-child.pid, "SIGKILL");
+      } catch {
+        // The group is already gone.
+      }
+    };
     const deadline = setTimeout(kill, deadlineMs);
     let release = () => {};
     const mine = { kill, ended: new Promise<void>((resolve) => (release = resolve)) };
@@ -69,6 +85,7 @@ export function createScannerServer({
       release();
       socket.end();
     };
+    child.once("exit", kill);
     child.once("close", finish);
     child.on("error", () => {
       // The process never started: do not wait for a "close" event.
@@ -119,7 +136,7 @@ export function createScannerServer({
   /** The previous worker may be done while its child is still exiting: wait briefly. */
   async function takeSlot(socket: Socket, firstBytes: Buffer): Promise<void> {
     if (active) {
-      const waited = new Promise<void>((resolve) => setTimeout(resolve, SLOT_WAIT_MS));
+      const waited = new Promise<void>((resolve) => setTimeout(resolve, slotWaitMs));
       await Promise.race([active.ended, waited]);
     }
 

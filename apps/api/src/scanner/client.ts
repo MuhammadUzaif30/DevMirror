@@ -2,10 +2,12 @@ import { connect } from "node:net";
 import { ScanError } from "./errors.js";
 import { ResultCollector, SCANNER_SOCKET_PATH, encodeRequest } from "./protocol.js";
 import type { ScanRequest, ScannedFile, ScanSummary } from "./scan.js";
+import type { ParseSummary } from "./symbols.js";
 
 export interface ScanResult {
   files: ScannedFile[];
   summary: ScanSummary;
+  parse: ParseSummary;
 }
 
 export interface ScannerClientOptions extends ScanRequest {

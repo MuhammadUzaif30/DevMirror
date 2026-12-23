@@ -23,8 +23,19 @@ const files: ScannedFile[] = [
     size: 3,
     lines: 1,
     generated: false,
+    parse: "parsed",
+    symbols: [],
   },
-  { path: "A.ts", language: null, sha256: "c".repeat(64), size: 0, lines: 0, generated: true },
+  {
+    path: "A.ts",
+    language: null,
+    sha256: "c".repeat(64),
+    size: 0,
+    lines: 0,
+    generated: true,
+    parse: "skipped",
+    symbols: [],
+  },
 ];
 const summary = { files: 2, entries: 3 } as ScanSummary;
 

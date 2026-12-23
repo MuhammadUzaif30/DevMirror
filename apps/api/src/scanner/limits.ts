@@ -1,6 +1,6 @@
 /**
  * The scan limits (PROJECT_CONTEXT.md Section 13, plus the entry-count and
- * path-length limits of ADR 0004). Each is a setting of the worker that may
+ * path-length limits of ADR 0004 and the parsing limits of ADR 0005). Each is a setting of the worker that may
  * only LOWER the default: the scanner container's memory is sized for these
  * values, so raising one needs a measurement and a code change. The scanner
  * applies the same ceiling again to whatever the worker sends.
@@ -20,6 +20,18 @@ export interface ScanLimits {
   maxPathBytes: number;
   /** Folders above a file; deeper: skipped. */
   maxPathDepth: number;
+  /** Parsing one file; longer: its process is killed and the file marked. */
+  maxFileParseMs: number;
+  /** All parsing of one scan, with kills and restarts; then the rest is not parsed. */
+  maxParseMs: number;
+  /** Source given to the parser in one scan; then the rest is not parsed. */
+  maxParsedBytes: number;
+  /** Files whose parser had to be killed; then the rest is not parsed. */
+  maxKilledFiles: number;
+  /** Only the first symbols of a file are kept. */
+  maxSymbolsPerFile: number;
+  /** Symbols of one scan; then the rest is not parsed. */
+  maxSymbols: number;
 }
 
 export const SCAN_LIMITS: Readonly<ScanLimits> = {
@@ -30,6 +42,12 @@ export const SCAN_LIMITS: Readonly<ScanLimits> = {
   maxFileBytes: 1_000_000,
   maxPathBytes: 1_024,
   maxPathDepth: 20,
+  maxFileParseMs: 2_000,
+  maxParseMs: 60_000,
+  maxParsedBytes: 60_000_000,
+  maxKilledFiles: 20,
+  maxSymbolsPerFile: 2_000,
+  maxSymbols: 150_000,
 };
 
 export const SCAN_LIMIT_SETTINGS: Readonly<Record<keyof ScanLimits, string>> = {
@@ -40,6 +58,12 @@ export const SCAN_LIMIT_SETTINGS: Readonly<Record<keyof ScanLimits, string>> = {
   maxFileBytes: "DEVMIRROR_SCAN_MAX_FILE_BYTES",
   maxPathBytes: "DEVMIRROR_SCAN_MAX_PATH_BYTES",
   maxPathDepth: "DEVMIRROR_SCAN_MAX_PATH_DEPTH",
+  maxFileParseMs: "DEVMIRROR_SCAN_MAX_FILE_PARSE_MS",
+  maxParseMs: "DEVMIRROR_SCAN_MAX_PARSE_MS",
+  maxParsedBytes: "DEVMIRROR_SCAN_MAX_PARSED_BYTES",
+  maxKilledFiles: "DEVMIRROR_SCAN_MAX_KILLED_FILES",
+  maxSymbolsPerFile: "DEVMIRROR_SCAN_MAX_SYMBOLS_PER_FILE",
+  maxSymbols: "DEVMIRROR_SCAN_MAX_SYMBOLS",
 };
 
 export const SCAN_LIMIT_NAMES = Object.keys(SCAN_LIMITS) as (keyof ScanLimits)[];

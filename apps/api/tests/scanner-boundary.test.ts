@@ -1,5 +1,5 @@
 import { readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 // The scanner container parses untrusted input. Its code may import only its
@@ -17,6 +17,45 @@ const ALLOWED = new Set([
   "node:zlib",
 ]);
 
+/** Every module a program loads from this repository, and every package, from its sources. */
+function moduleGraph(entry: string): { files: Set<string>; packages: Set<string> } {
+  const files = new Set<string>();
+  const packages = new Set<string>();
+  const visit = (path: string) => {
+    if (files.has(path)) return;
+    files.add(path);
+    const source = readFileSync(path, "utf8").replace(/^import type [^;]+;$/gm, "");
+
+    for (const [, specifier = ""] of source.matchAll(
+      /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["']([^"']+)["']/g,
+    )) {
+      if (specifier.startsWith(".")) {
+        visit(resolve(dirname(path), specifier.replace(/\.js$/, ".ts")));
+      } else {
+        packages.add(specifier);
+      }
+    }
+  };
+  visit(resolve(folder, entry));
+  return { files, packages };
+}
+
+describe("who loads the parser", () => {
+  it.each(["../server.ts", "../worker.ts", "server.ts", "child.ts"])(
+    "%s never loads TypeScript",
+    (entry) => {
+      const { files, packages } = moduleGraph(entry);
+      expect(packages.has("typescript")).toBe(false);
+      expect([...files].filter((path) => /scanner\/(extract|parser)\.ts$/.test(path))).toEqual([]);
+      expect(files.size).toBeGreaterThan(entry.startsWith("..") ? 30 : 1);
+    },
+  );
+
+  it("the parser process does (the check above can see it)", () => {
+    expect(moduleGraph("parser.ts").packages).toEqual(new Set(["typescript"]));
+  });
+});
+
 describe("scanner module boundary", () => {
   it.each(readdirSync(folder))("%s imports only allowed modules", (name) => {
     const source = readFileSync(join(folder, name), "utf8");
@@ -26,16 +65,19 @@ describe("scanner module boundary", () => {
 
     for (const specifier of imports) {
       expect(
-        ALLOWED.has(specifier) || /^\.\/[a-z]+\.js$/.test(specifier),
+        ALLOWED.has(specifier) ||
+          /^\.\/[a-z]+\.js$/.test(specifier) ||
+          // The parser package, in the one file that wraps it.
+          (specifier === "typescript" && name === "extract.ts"),
         `${name} imports ${specifier}`,
       ).toBe(true);
     }
   });
 
-  it("only server.ts starts a process, and only one that exists", () => {
+  it("only server.ts and parsing.ts start a process", () => {
     const using = readdirSync(folder).filter((name) =>
       /child_process/.test(readFileSync(join(folder, name), "utf8")),
     );
-    expect(using).toEqual(["server.ts"]);
+    expect(using).toEqual(["parsing.ts", "server.ts"]);
   });
 });

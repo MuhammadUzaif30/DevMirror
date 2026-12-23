@@ -1,3 +1,5 @@
+import { GITHUB_ARCHIVE_TOTAL_TIMEOUT_MS } from "../config/timeouts.js";
+
 /**
  * Identifies what a scan records and how. Raise it whenever the same archive
  * would give a different result; stored results are reused only within one
@@ -7,8 +9,8 @@ export const ENGINE_VERSION = "scan-1";
 
 /** One attempt, from claim to publish (PROJECT_CONTEXT.md Section 13). */
 export const JOB_TIMEOUT_MS = 300_000;
-/** The archive download and its scan, which run together. */
-export const DOWNLOAD_TIMEOUT_MS = 120_000;
+/** The archive's download, scan and parsing, which run together. */
+export const DOWNLOAD_TIMEOUT_MS = GITHUB_ARCHIVE_TOTAL_TIMEOUT_MS;
 export const MAX_STARTS = 3;
 export const MAX_CLEAN_REQUEUES = 10;
 export const MAX_RATE_LIMIT_WAIT_MS = 600_000;

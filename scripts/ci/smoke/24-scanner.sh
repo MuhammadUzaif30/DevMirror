@@ -41,7 +41,7 @@ expect_weakened 'c.HostConfig.PortBindings = { "1/tcp": [] }' 'PortBindings is'
 expect_weakened 'c.Mounts[0].RW = !c.Mounts[0].RW' 'mounts is'
 expect_weakened 'c.Mounts.push({ Type: "bind", Destination: "/run/secrets/x", RW: false })' 'mounts is'
 expect_weakened 'c.Config.Env.push("DATABASE_URL=x")' 'environment names is'
-echo "Scanner isolation: no network, read-only root and source, no capabilities, no secrets, 512 MiB, 1 CPU, 64 pids; 17 weakened copies are refused."
+echo "Scanner isolation: no network, read-only root and source, no capabilities, no secrets, 512 MiB, 1 CPU, 128 pids; 17 weakened copies are refused."
 
 # --- Isolation, live: what the kernel enforces ------------------------------
 live="$("${compose[@]}" exec -T scanner node -e '
@@ -79,7 +79,7 @@ if [ "$worker_socket" != EROFS ]; then
 fi
 
 # --- Archives through the real socket ---------------------------------------
-expect_gated_tests "scanner container" 7 \
+expect_gated_tests "scanner container" 9 \
   "${compose[@]}" run --rm --no-deps -T -e NO_COLOR=1 -e XDG_DATA_HOME=/tmp/vitest-data -e DEVMIRROR_RUN_SCANNER_INTEGRATION=1 \
   worker node_modules/.bin/vitest run --configLoader runner apps/api/tests/scanner.integration.test.ts
 
@@ -135,7 +135,7 @@ echo "Scanner crash: the client failed with SCANNER_FAILED; the scanner restarte
 # --- The production image: a real git archive -------------------------------
 production_scanner=devmirror-ci-prodworker-scanner
 docker run --detach --rm --name "$production_scanner" --init --network none --read-only --user 1000:1000 \
-  --cap-drop ALL --security-opt no-new-privileges:true --memory 512m --pids-limit 64 \
+  --cap-drop ALL --security-opt no-new-privileges:true --memory 512m --pids-limit 128 \
   --tmpfs /tmp:size=64m,nosuid,nodev --tmpfs /run/devmirror-scanner:size=64k,uid=1000,gid=1000,mode=0700 \
   devmirror-api:ci node apps/api/dist/scanner/server.js > /dev/null
 trap 'docker rm --force "$production_scanner" > /dev/null 2>&1 || true; rm -f -- "$client_log"' EXIT
@@ -144,16 +144,38 @@ production_result="$(git archive --format=tar.gz --prefix=repo/ "$head_sha" | do
   const { scanWithScanner } = await import("/workspace/apps/api/dist/scanner/client.js");
   const { SCAN_LIMITS } = await import("/workspace/apps/api/dist/scanner/limits.js");
   const { files, summary } = await scanWithScanner({ source: process.stdin, commitSha: process.argv[1], limits: { ...SCAN_LIMITS }, timeoutMs: 60_000 });
-  console.log(files.some((f) => f.path === "compose.yaml") && files.length > 100 ? "ok" : "bad", summary.commitVerified);
+  const symbols = files.find((f) => f.path === "apps/api/src/scanner/parsing.ts")?.symbols ?? [];
+  const found = symbols.some((s) => s.name === "createFileParser" && s.kind === "function" && s.exported);
+  console.log(files.some((f) => f.path === "compose.yaml") && files.length > 100 && found ? "ok" : "bad", summary.commitVerified);
 ' "$head_sha")"
 if [ "$production_result" != "ok true" ]; then
   echo "::error::Production scanner: expected this commit's git archive to be scanned and verified; got: ${production_result:-no answer}." >&2
   exit 1
 fi
+
+# --- TypeScript is loaded by the parser process only ------------------------
+# With the package hidden, the API and the worker still load every module they
+# have and stop only at their missing configuration; the parser cannot start.
+without_typescript() {
+  docker run --rm --network none --tmpfs /workspace/node_modules/typescript devmirror-api:ci \
+    node "apps/api/dist/$1" 2>&1 < /dev/null || true
+}
+expect_without_typescript() {
+  local program="$1" expected="$2" output
+  output="$(without_typescript "$program")"
+  if ! grep -qF -- "$expected" <<< "$output" || { [ "$program" != scanner/parser.js ] && grep -qi "typescript" <<< "$output"; }; then
+    echo "::error::TypeScript isolation: ${program} without the typescript package: expected '${expected}'; got: $(head -c 300 <<< "$output")" >&2
+    exit 1
+  fi
+}
+expect_without_typescript server.js "DATABASE_URL"
+expect_without_typescript worker.js "DevMirror worker could not start"
+expect_without_typescript scanner/parser.js "ERR_MODULE_NOT_FOUND"
+echo "TypeScript isolation: api and worker load without the typescript package; the parser process does not."
 docker rm --force "$production_scanner" > /dev/null
 rm -f -- "$client_log"
 trap - EXIT
-echo "Production scanner: this commit's git archive was scanned and its commit ID verified."
+echo "Production scanner: this commit's git archive was scanned, its commit ID verified and its symbols found."
 
 # --- api and frontend cannot write to the checkout --------------------------
 expect_read_only() {

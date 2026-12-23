@@ -106,7 +106,7 @@ describe("one analysis", () => {
       "scan-1",
     );
     expect(t.scan).toHaveBeenCalledWith(
-      expect.objectContaining({ source: "body", commitSha: SHA, timeoutMs: 120_000 }),
+      expect.objectContaining({ source: "body", commitSha: SHA, timeoutMs: 200_000 }),
     );
     expect(t.store.publish).toHaveBeenCalledWith(t.run, result.files, result.summary);
     expect(t.job.moveToDelayed).not.toHaveBeenCalled();
