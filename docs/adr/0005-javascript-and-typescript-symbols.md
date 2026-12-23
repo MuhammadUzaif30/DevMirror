@@ -47,7 +47,8 @@ run may take. One bad file must not cost the rest of the result.
    run. Never source text, comments or values; names are in no log or error.
 6. **Published at once.** Files and symbols are written in batches and the run is
    completed last, all in one transaction. A cancellation is not kept waiting,
-   and like a shutdown it is noticed between two batches.
+   and like a shutdown it is noticed between two batches. The database ends a
+   transaction of the worker that is idle for 5 s.
 7. **Engine version `scan-2`.** Older results stay readable, are never converted
    and never reused; the page says that they came before symbols.
 
@@ -79,8 +80,9 @@ and inclusive and end at `\n`.
 ## Consequences
 
 - The page says "symbols detected", never "all symbols". Files that hit a time
-  limit can differ between two runs of the same commit; a reused result keeps
-  the first outcome.
+  limit can differ between two runs of the same commit.
+- **A result is reused as it is, also if a busy server left files unparsed.**
+  Only deleting the repository and submitting it again gives a new one.
 - Identifiers can still deceive: `а` (Cyrillic) looks like `a`. Invisible and
   bidirectional characters are written out, look-alike letters are not.
 - The 192 MB apply to the JavaScript heap; the whole process was measured at up
@@ -89,7 +91,10 @@ and inclusive and end at `\n`.
 - While a file is parsed, the download waits. GitHub could end a connection that
   waits too long; the run would then fail and can be started again.
 - The API's database connections have no statement time limit. The largest
-  delete was therefore measured against the worker's 15 s.
+  delete was therefore measured against the worker's 15 s. That is one commit:
+  the time grows with every stored commit of a repository, so several very large
+  ones together can exceed the page's 15 s. The delete then still finishes, but
+  the page reports a failure.
 
 ## How it is tested
 

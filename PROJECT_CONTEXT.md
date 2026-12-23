@@ -2841,8 +2841,10 @@ Update after each completed slice.
             repository again gives a new result with symbols;
         -   [ ] a running analysis of a large repository is cancelled;
         -   [ ] a repository with many symbols is deleted.
-    -   Open: the API's database connections have no statement time limit
-        (decide with Phases 4 and 5).
+    -   Open, to decide with Phases 4 and 5 (ADR 0005 "Consequences"): the
+        API's database connections have no statement time limit; deleting a
+        repository takes longer with every stored commit; a result with
+        files left unparsed by a busy server is reused.
 -   [ ] 4. Relationship extraction
 -   [ ] 5. Knowledge graph storage and queries
 -   [ ] 6. Architecture graph UI and clickable source (Milestone 1)

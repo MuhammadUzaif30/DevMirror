@@ -642,7 +642,7 @@ Sign in, type `owner/name` on the home page and press **Analyze**. The page foll
 
 - One analysis at a time per user, and at most 10 in 24 hours. Deleting a repository does not give an analysis back.
 - The same commit is not downloaded twice: the earlier result is shown.
-- **Show files** lists the files of a result. Click a file to see the symbols detected in it, with their kinds and lines (JavaScript and TypeScript only). The summary of each analysis says how many files could not be parsed completely, and why. Time limits depend on the load of your computer, so two analyses can differ there.
+- **Show files** lists the files of a result. Click a file to see the symbols detected in it, with their kinds and lines (JavaScript and TypeScript only). The summary of each analysis says how many files could not be parsed completely, and why. Time limits depend on the load of your computer, so two analyses can differ there. An earlier result is reused as it is; to analyze the same commit again, delete the repository first.
 - A result from before symbols were supported stays readable, with a notice. Submit the repository again to get its symbols.
 - **Cancel** stops a running analysis within a few seconds. **Delete repository** removes it with all its analyses.
 - Limits: 50 MB compressed, 200 MB uncompressed, 100,000 entries, 5,000 files, 1 MB per file, 5 minutes. A repository over a limit is refused as a whole; a file over 1 MB is skipped and counted.
