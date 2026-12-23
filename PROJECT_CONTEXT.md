@@ -2832,7 +2832,7 @@ Update after each completed slice.
     -   [x] PR 2 `symbol-store` (#46): the table, its grants, the publish in
         batches, engine version `scan-2` and the symbols route. Also fixed: a
         database connection lost inside a transaction ended the process.
-    -   [x] PR 3 `symbol-ui`: the symbols on the page and ADR 0005.
+    -   [x] PR 3 `symbol-ui` (#47): the symbols on the page and ADR 0005.
     -   [ ] Live proofs (owner-run):
         -   [ ] `expressjs/express` lists symbols, and three of them match
             GitHub in name, kind and lines;

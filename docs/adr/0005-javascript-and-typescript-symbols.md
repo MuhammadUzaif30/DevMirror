@@ -1,7 +1,8 @@
 # ADR 0005: JavaScript and TypeScript symbols
 
 - Status: **Accepted; live proofs open** (owner, 2026-12-23: plan). Implemented
-  in PR1 `parse-isolation` (#45), PR2 `symbol-store` (#46) and PR3 `symbol-ui`.
+  in PR1 `parse-isolation` (#45), PR2 `symbol-store` (#46) and PR3 `symbol-ui`
+  (#47).
 - Date: 2026-12-23
 - Builds on: ADR 0003 (PostgreSQL roles), ADR 0004 (scanner)
 
