@@ -202,6 +202,19 @@ describe("a parser that misbehaves", { timeout: 30_000 }, () => {
     expect(await parse("live")).toEqual(["parsed", 0]);
   });
 
+  it("one that gave up on a file is not used for the next", async () => {
+    const once = program(
+      `let status = "too_complex";
+       process.stdin.on("data", () => {
+         process.stdout.write(JSON.stringify([status, [], 0]) + "\\n");
+         status = "partial";
+       });`,
+    );
+    const parse = start({}, once);
+    expect(await parse(GOOD)).toEqual(["too_complex", 0]);
+    expect(await parse(GOOD)).toEqual(["too_complex", 0]);
+  });
+
   it("one that never starts ends parsing without an error", async () => {
     const parse = start({}, { path: join(folder, "missing.mjs"), execArgv: [] });
     expect(await parse(GOOD)).toEqual(["not_parsed", 0]);
