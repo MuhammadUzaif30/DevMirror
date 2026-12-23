@@ -44,6 +44,11 @@ GRANT SELECT ON symbols TO devmirror_api;
 GRANT SELECT, INSERT ON symbols TO devmirror_worker;
 
 -- Down Migration
+-- Results without their symbols stay readable, but must not be reused as
+-- complete ones after the next "up".
+UPDATE analysis_runs
+SET engine_version = 'scan-2-without-symbols-' || id, summary = summary - 'parse'
+WHERE engine_version = 'scan-2';
 DROP INDEX analysis_runs_repository_idx;
 DROP TABLE symbols;
 ALTER TABLE analysis_files DROP COLUMN parse_status;
