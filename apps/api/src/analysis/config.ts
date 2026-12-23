@@ -5,12 +5,14 @@ import { GITHUB_ARCHIVE_TOTAL_TIMEOUT_MS } from "../config/timeouts.js";
  * would give a different result; stored results are reused only within one
  * version.
  */
-export const ENGINE_VERSION = "scan-1";
+export const ENGINE_VERSION = "scan-2";
 
 /** One attempt, from claim to publish (PROJECT_CONTEXT.md Section 13). */
 export const JOB_TIMEOUT_MS = 300_000;
 /** The archive's download, scan and parsing, which run together. */
 export const DOWNLOAD_TIMEOUT_MS = GITHUB_ARCHIVE_TOTAL_TIMEOUT_MS;
+/** Symbols per INSERT; between two of them a publish can be stopped. */
+export const SYMBOL_BATCH_SIZE = 5_000;
 export const MAX_STARTS = 3;
 export const MAX_CLEAN_REQUEUES = 10;
 export const MAX_RATE_LIMIT_WAIT_MS = 600_000;

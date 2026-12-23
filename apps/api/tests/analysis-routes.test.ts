@@ -16,6 +16,8 @@ import {
 } from "./auth-test-helpers.js";
 
 const ID = "00000000-0000-4000-8000-0000000000aa";
+const FILE_ID = "00000000-0000-4000-8000-0000000000bb";
+const symbols = { parseStatus: "parsed", total: 1, symbols: [{ name: "a" }] };
 const run = { id: ID, status: "COMPLETED" };
 
 /** Every route, with a request the service would accept. */
@@ -26,6 +28,7 @@ const ROUTES = [
   ["get", `/api/v1/analysis/${ID}`, undefined],
   ["get", `/api/v1/analysis/${ID}/files`, undefined],
   ["post", `/api/v1/analysis/${ID}/cancel`, {}],
+  ["get", `/api/v1/analysis/${ID}/symbols?file=${FILE_ID}`, undefined],
 ] as const;
 
 async function setup({ probeRedis = async () => undefined, configured = true } = {}) {
@@ -41,6 +44,7 @@ async function setup({ probeRedis = async () => undefined, configured = true } =
     list: vi.fn(async () => [run]),
     get: vi.fn(async () => run),
     files: vi.fn(async () => [{ path: "a.ts" }]),
+    symbols: vi.fn(async () => symbols as typeof symbols | undefined),
     cancel: vi.fn(async () => "requested"),
     deleteRepository: vi.fn(async () => "deleted"),
   };
@@ -199,6 +203,40 @@ describe("IDs, pages and conflicts", () => {
       }
     }
     expect(t.service.files).not.toHaveBeenCalled();
+    expect(t.service.symbols).not.toHaveBeenCalled();
+  });
+
+  it("symbols: one file by its ID, pages 1 to 20, 404 for a file of something else", async () => {
+    const t = await setup();
+    const get = (query: string) =>
+      t.send(["get", `/api/v1/analysis/${ID}/symbols${query}`, undefined]);
+
+    for (const page of ["0", "21", "-1", "1e1", "1&page=2", ""]) {
+      const response = await get(`?file=${FILE_ID}&page=${page}`);
+      expect([response.status, response.body.error?.code], page).toEqual([400, "INVALID_PAGE"]);
+    }
+    for (const query of [
+      "",
+      "?file=",
+      "?file=x",
+      `?file=${FILE_ID}&file=${FILE_ID}`,
+      "?file[a]=b",
+    ]) {
+      const response = await get(query);
+      expect([response.status, response.body.error?.code], query).toEqual([400, "INVALID_FILE"]);
+    }
+    expect(t.service.symbols).not.toHaveBeenCalled();
+
+    expect((await get(`?file=${FILE_ID}&page=20`)).body).toEqual({
+      page: 20,
+      pageSize: 100,
+      ...symbols,
+    });
+    expect(t.service.symbols).toHaveBeenCalledWith(OWNER_USER_ID, ID, FILE_ID, 20);
+
+    t.service.symbols.mockResolvedValue(undefined);
+    const missing = await get(`?file=${FILE_ID}`);
+    expect([missing.status, missing.body]).toEqual([404, { error: { code: "NOT_FOUND" } }]);
   });
 
   it("accepts pages 1 to 50 only", async () => {
@@ -234,6 +272,7 @@ describe("IDs, pages and conflicts", () => {
       return [response.status, response.body.error.code];
     };
     expect(await code(ROUTES[4])).toEqual([409, "ANALYSIS_NOT_COMPLETED"]);
+    expect(await code(ROUTES[6])).toEqual([409, "ANALYSIS_NOT_COMPLETED"]);
     expect(await code(ROUTES[5])).toEqual([409, "ANALYSIS_FINISHED"]);
     expect(await code(ROUTES[1])).toEqual([409, "ANALYSIS_ACTIVE"]);
   });

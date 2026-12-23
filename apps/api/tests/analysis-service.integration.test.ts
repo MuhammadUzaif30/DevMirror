@@ -2,15 +2,19 @@
 // devmirror_api, with the worker's side as devmirror_worker. Runs in the
 // db-roles container (CI smoke step 02), like analysis-store.integration.test.ts.
 import { randomBytes, randomUUID } from "node:crypto";
+import type { AnalysisFile } from "@devmirror/shared";
 import type { Pool } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { ENGINE_VERSION } from "../src/analysis/config.js";
 import { type AnalysisService, createAnalysisService } from "../src/analysis/service.js";
 import { type AnalysisStore, type ClaimedRun, createAnalysisStore } from "../src/analysis/store.js";
 import type { ScannedFile, ScanSummary } from "../src/scanner/scan.js";
+import { type SymbolFact, emptyParseSummary } from "../src/scanner/symbols.js";
 import { createAdminPool, createRolePool } from "./db-privileges-helpers.js";
 
 const shouldRun = process.env.DEVMIRROR_RUN_DB_PRIVILEGES === "1";
 const summary = { files: 1, entries: 2 } as ScanSummary;
+const parse = emptyParseSummary();
 const file = (path: string): ScannedFile => ({
   path,
   language: null,
@@ -60,7 +64,7 @@ describe.skipIf(!shouldRun)("analysis service", { timeout: 30_000 }, () => {
     store.confirmRepository(
       run,
       { gitHubId, fullName: "Fake/Repository", defaultBranch: "main", commitSha: "a".repeat(40) },
-      "scan-1",
+      ENGINE_VERSION,
     );
 
   async function submitted(name = "fake/repository", user = userId): Promise<string> {
@@ -73,7 +77,8 @@ describe.skipIf(!shouldRun)("analysis service", { timeout: 30_000 }, () => {
     const id = await submitted("fake/repository", user);
     const run = (await store.claim(id))!;
     await confirm(run);
-    if (!(await store.reuse(run))) expect(await store.publish(run, files, summary)).toBe(true);
+    if (!(await store.reuse(run)))
+      expect(await store.publish(run, { files, summary, parse })).toBe(true);
     return id;
   }
 
@@ -199,11 +204,20 @@ describe.skipIf(!shouldRun)("analysis service", { timeout: 30_000 }, () => {
     const active = await submitted();
     expect(await service.cancel(stranger, active)).toBe("missing");
 
+    // Neither the run nor the file helps, alone or with something of their own.
+    const fileId = (await service.files(userId, id, 1))[0]!.id;
+    const strangers = await finished([file("theirs")], stranger);
+    expect(await service.symbols(userId, id, fileId, 1)).toBeDefined();
+    expect(await service.symbols(stranger, id, fileId, 1)).toBeUndefined();
+    expect(await service.symbols(stranger, strangers, fileId, 1)).toBeUndefined();
+    expect(await service.symbols(userId, strangers, fileId, 1)).toBeUndefined();
+
     // The same repository analyzed by the stranger is their own copy.
-    const own = await finished([file("own")], stranger);
-    expect((await service.files(stranger, own, 1)).map(({ path }) => path)).toEqual(["own"]);
+    const own = await finished([file("not used: the same commit")], stranger);
+    expect((await service.files(stranger, own, 1)).map(({ path }) => path)).toEqual(["theirs"]);
     expect((await service.files(userId, id, 1)).map(({ path }) => path)).toEqual(["a"]);
-    expect((await service.get(stranger, own))!.reused).toBe(false);
+    expect((await service.get(stranger, own))!.reused).toBe(true);
+    expect((await service.get(stranger, strangers))!.reused).toBe(false);
   });
 
   it("a reused run shows the earlier run's files, in stable pages", async () => {
@@ -214,7 +228,7 @@ describe.skipIf(!shouldRun)("analysis service", { timeout: 30_000 }, () => {
       reused: true,
       name: "Fake/Repository",
       status: "COMPLETED",
-      summary,
+      summary: { ...summary, parse },
     });
 
     for (const id of [first, again]) {
@@ -226,6 +240,85 @@ describe.skipIf(!shouldRun)("analysis service", { timeout: 30_000 }, () => {
       expect(pages.map((page) => page.length)).toEqual([100, 50, 0]);
       expect(pages.flat().map(({ path }) => path)).toEqual(paths);
     }
+  });
+
+  const symbol = (name: string, line: number, more: Partial<SymbolFact> = {}): SymbolFact => ({
+    kind: "function",
+    name,
+    qualifiedName: name,
+    startLine: line,
+    endLine: line,
+    parent: null,
+    exported: false,
+    ...more,
+  });
+
+  it("shows a file's symbols in order, in pages of 100, also through a reused run", async () => {
+    const symbols = [
+      symbol("A", 1, { kind: "class", endLine: 9, exported: true }),
+      symbol("m", 2, { kind: "method", qualifiedName: "A.m", parent: 0 }),
+      ...Array.from({ length: 148 }, (_, index) => symbol(`f${index}`, index + 10)),
+    ];
+    const first = await finished([
+      { ...file("a.ts"), lines: 200, parse: "parsed", symbols },
+      { ...file("b.ts"), parse: "timed_out" },
+      file("c.md"),
+    ]);
+    const again = await finished();
+    expect((await service.get(userId, again))!.reused).toBe(true);
+
+    for (const id of [first, again]) {
+      const [a, b, c] = (await service.files(userId, id, 1)) as [
+        AnalysisFile,
+        AnalysisFile,
+        AnalysisFile,
+      ];
+      expect([a.parseStatus, b.parseStatus, c.parseStatus]).toEqual(["parsed", "timed_out", null]);
+      const pages = [1, 2, 3].map((page) => service.symbols(userId, id, a.id, page));
+      const [one, two, three] = await Promise.all(pages);
+      expect(one).toMatchObject({ parseStatus: "parsed", total: 150, symbols: { length: 100 } });
+      expect(two).toMatchObject({ total: 150, symbols: { length: 50 } });
+      expect(three).toEqual({ parseStatus: "parsed", total: 150, symbols: [] });
+      expect(one!.symbols.slice(0, 2)).toEqual([
+        { kind: "class", name: "A", qualifiedName: "A", startLine: 1, endLine: 9, exported: true },
+        {
+          kind: "method",
+          name: "m",
+          qualifiedName: "A.m",
+          startLine: 2,
+          endLine: 2,
+          exported: false,
+        },
+      ]);
+      expect([...one!.symbols, ...two!.symbols].map(({ name }) => name)).toEqual(
+        symbols.map(({ name }) => name),
+      );
+      expect(await service.symbols(userId, id, b.id, 1)).toEqual({
+        parseStatus: "timed_out",
+        total: 0,
+        symbols: [],
+      });
+      expect(await service.symbols(userId, id, randomUUID(), 1)).toBeUndefined();
+    }
+  });
+
+  it("a result from before symbols stays readable, and is not reused", async () => {
+    const id = await finished([file("a.ts")]);
+    // What a "scan-1" result looks like: no statuses and no totals.
+    await admin.query(
+      "UPDATE analysis_runs SET engine_version = 'scan-1', summary = summary - 'parse' WHERE id = $1",
+      [id],
+    );
+    const old = (await service.get(userId, id))!;
+    expect(old).toMatchObject({ status: "COMPLETED", engineVersion: "scan-1" });
+    expect(old.summary!.parse).toBeUndefined();
+    const fileId = (await service.files(userId, id, 1))[0]!.id;
+    expect(await service.symbols(userId, id, fileId, 1)).toEqual({
+      parseStatus: null,
+      total: 0,
+      symbols: [],
+    });
+    expect((await service.get(userId, await finished()))!.reused).toBe(false);
   });
 
   it("cancel asks once, keeps the first time, and refuses a finished run", async () => {

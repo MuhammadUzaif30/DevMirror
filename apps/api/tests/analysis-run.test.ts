@@ -12,6 +12,7 @@ const SHA = "a".repeat(40);
 const result = {
   files: [],
   summary: { files: 0, entries: 1, commitVerified: true },
+  parse: { symbols: 3 },
 } as unknown as ScanResult;
 const never = () => new Promise<never>(() => undefined);
 /** Rejects with the abort's reason, like the real client and scanner. */
@@ -103,12 +104,12 @@ describe("one analysis", () => {
     expect(t.store.confirmRepository).toHaveBeenCalledWith(
       t.run,
       { gitHubId: 7, fullName: "real/name", defaultBranch: "main", commitSha: SHA },
-      "scan-1",
+      "scan-2",
     );
     expect(t.scan).toHaveBeenCalledWith(
       expect.objectContaining({ source: "body", commitSha: SHA, timeoutMs: 200_000 }),
     );
-    expect(t.store.publish).toHaveBeenCalledWith(t.run, result.files, result.summary);
+    expect(t.store.publish).toHaveBeenCalledWith(t.run, result, expect.any(AbortSignal));
     expect(t.job.moveToDelayed).not.toHaveBeenCalled();
     // IDs, counts and codes only: never the repository's name.
     expect(t.lines.join("\n")).not.toMatch(/real|name|Typed/i);

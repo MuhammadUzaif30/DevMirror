@@ -8,7 +8,12 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { type AnalysisStore, type ClaimedRun, createAnalysisStore } from "../src/analysis/store.js";
 import { WORKER_QUERY_LIMITS } from "../src/config/timeouts.js";
 import { createDatabasePool } from "../src/db/pool.js";
+import type { ScanResult } from "../src/scanner/client.js";
+import { SCAN_LIMITS } from "../src/scanner/limits.js";
 import type { ScannedFile, ScanSummary } from "../src/scanner/scan.js";
+import { emptyParseSummary } from "../src/scanner/symbols.js";
+import { createAnalysisService } from "../src/analysis/service.js";
+import { createAnalysisRunner } from "../src/analysis/run.js";
 import { createAdminPool, createRolePool } from "./db-privileges-helpers.js";
 
 const shouldRun = process.env.DEVMIRROR_RUN_DB_PRIVILEGES === "1";
@@ -38,8 +43,35 @@ const files: ScannedFile[] = [
   },
 ];
 const summary = { files: 2, entries: 3 } as ScanSummary;
+const parse = emptyParseSummary();
+const result: ScanResult = { files, summary, parse };
 
-describe.skipIf(!shouldRun)("analysis store", { timeout: 30_000 }, () => {
+/** 75 files with 2,000 symbols each: the most one run may have. */
+const largest: ScanResult = {
+  files: Array.from({ length: 75 }, (_, index) => ({
+    ...files[0]!,
+    path: `src/${index}.ts`,
+    lines: 2_000,
+    symbols: Array.from({ length: 2_000 }, (_unused, position) => {
+      // One class for every ten symbols, like real code: most rows have a parent.
+      const parent = position - (position % 10);
+      const member = position !== parent;
+      return {
+        kind: member ? ("method" as const) : ("class" as const),
+        name: member ? `method${position}` : `Class${position}`,
+        qualifiedName: member ? `Class${parent}.method${position}` : `Class${position}`,
+        startLine: position + 1,
+        endLine: position + 1,
+        parent: member ? parent : null,
+        exported: !member,
+      };
+    }),
+  })),
+  summary: { files: 75, entries: 76 } as ScanSummary,
+  parse: { ...parse, symbols: 150_000 },
+};
+
+describe.skipIf(!shouldRun)("analysis store", { timeout: 90_000 }, () => {
   let admin: Pool;
   let api: Pool;
   let worker: Pool;
@@ -101,6 +133,29 @@ describe.skipIf(!shouldRun)("analysis store", { timeout: 30_000 }, () => {
       "UPDATE analysis_runs SET updated_at = now() - $2::int * interval '1 minute' WHERE id = $1",
       [runId, minutes],
     );
+  const storedSymbols = async (runId: string): Promise<number> =>
+    (
+      await admin.query(
+        `SELECT count(*)::int AS n FROM symbols JOIN analysis_files AS file ON file.id = file_id
+         WHERE analysis_id = $1`,
+        [runId],
+      )
+    ).rows[0].n;
+  /** Resolves once symbols are being written, in a transaction nobody can see into yet. */
+  const symbolsBeingWritten = () =>
+    expect
+      .poll(
+        async () =>
+          (
+            await admin.query(
+              `SELECT 1 FROM pg_stat_activity
+               WHERE usename = 'devmirror_worker' AND xact_start IS NOT NULL
+                 AND query LIKE 'INSERT INTO symbols%'`,
+            )
+          ).rowCount,
+        { timeout: 10_000, interval: 5 },
+      )
+      .toBe(1);
   const storedFiles = async (runId: string) =>
     (await admin.query("SELECT path FROM analysis_files WHERE analysis_id = $1", [runId])).rowCount;
 
@@ -117,13 +172,13 @@ describe.skipIf(!shouldRun)("analysis store", { timeout: 30_000 }, () => {
     expect(await confirm(run)).toBeDefined();
     expect(await store.reuse(run)).toBe(false);
     expect(await store.setStage(run, "SCANNING")).toBe(true);
-    expect(await store.publish(run, files, summary)).toBe(true);
+    expect(await store.publish(run, result)).toBe(true);
     expect(await row(runId)).toMatchObject({
       status: "COMPLETED",
       stage: null,
       commit_sha: SHA,
       engine_version: "scan-1",
-      summary,
+      summary: { ...summary, parse },
       reused_run_id: null,
     });
     expect(await storedFiles(runId)).toBe(2);
@@ -138,7 +193,7 @@ describe.skipIf(!shouldRun)("analysis store", { timeout: 30_000 }, () => {
   it("the same commit is reused; another user's result never is", async () => {
     const first = await claimed(await submit());
     await confirm(first);
-    await store.publish(first, files, summary);
+    await store.publish(first, result);
 
     const again = await claimed(await submit());
     await confirm(again);
@@ -146,7 +201,7 @@ describe.skipIf(!shouldRun)("analysis store", { timeout: 30_000 }, () => {
     expect(await row(again.runId)).toMatchObject({
       status: "COMPLETED",
       reused_run_id: first.runId,
-      summary,
+      summary: { ...summary, parse },
     });
     expect(await storedFiles(again.runId)).toBe(0);
 
@@ -166,13 +221,13 @@ describe.skipIf(!shouldRun)("analysis store", { timeout: 30_000 }, () => {
     // An earlier result of the same commit, so that reuse would be possible.
     const earlier = await claimed(await submit());
     await confirm(earlier);
-    await store.publish(earlier, files, summary);
+    await store.publish(earlier, result);
     const run = await claimed(await submit());
     await confirm(run);
     expect(await requestCancel(run.runId)).toBe(1);
     expect(await store.check(run)).toBe("cancelled");
     expect(await store.reuse(run)).toBe(false);
-    expect(await store.publish(run, files, summary)).toBe(false);
+    expect(await store.publish(run, result)).toBe(false);
     expect(await storedFiles(run.runId)).toBe(0);
     // Whatever ended the attempt, the run is CANCELLED, never FAILED.
     expect(await store.fail(run, "TIMED_OUT")).toBe(true);
@@ -184,7 +239,7 @@ describe.skipIf(!shouldRun)("analysis store", { timeout: 30_000 }, () => {
       const run = await claimed(await submit());
       await confirm(run, round.toString(16).padStart(40, "0"));
       const [published, cancelled] = await Promise.all([
-        store.publish(run, files, summary),
+        store.publish(run, result),
         requestCancel(run.runId),
       ]);
       expect(published ? 0 : 1).toBe(cancelled);
@@ -217,6 +272,184 @@ describe.skipIf(!shouldRun)("analysis store", { timeout: 30_000 }, () => {
     }
   });
 
+  it("the largest result: published and deleted well inside the time limits", async () => {
+    const service = createAnalysisService(api);
+    const run = await claimed(await submit());
+    const repositoryId = (await confirm(run))!;
+    let started = performance.now();
+    const publishing = store.publish(run, largest);
+    await symbolsBeingWritten();
+    // Nothing of it can be seen before the end.
+    expect((await service.get(userId, run.runId))!.status).toBe("RUNNING");
+    expect(await service.files(userId, run.runId, 1)).toEqual([]);
+    expect([await storedFiles(run.runId), await storedSymbols(run.runId)]).toEqual([0, 0]);
+    expect(await publishing).toBe(true);
+    const publishMs = performance.now() - started;
+    expect([await storedFiles(run.runId), await storedSymbols(run.runId)]).toEqual([75, 150_000]);
+
+    started = performance.now();
+    expect(await service.deleteRepository(userId, repositoryId)).toBe("deleted");
+    const deleteMs = performance.now() - started;
+    console.info(
+      `Largest result: published in ${Math.round(publishMs)} ms, deleted in ${Math.round(deleteMs)} ms.`,
+    );
+    expect(await storedSymbols(run.runId)).toBe(0);
+    // One statement deletes everything: half of what a statement may take.
+    expect(deleteMs).toBeLessThan(WORKER_QUERY_LIMITS.statement_timeout / 2);
+    expect(publishMs).toBeLessThan(60_000);
+  });
+
+  it("a cancel while symbols are written does not wait, and nothing is stored", async () => {
+    const run = await claimed(await submit());
+    await confirm(run);
+    // Without a signal the last statement alone has to notice it.
+    const publishing = store.publish(run, largest);
+    await symbolsBeingWritten();
+    const started = performance.now();
+    expect(await requestCancel(run.runId)).toBe(1);
+    expect(performance.now() - started).toBeLessThan(500);
+    expect(await publishing).toBe(false);
+    expect([await storedFiles(run.runId), await storedSymbols(run.runId)]).toEqual([0, 0]);
+  });
+
+  it.each([
+    ["a cancel", "CANCELLED"],
+    ["a shutdown (SIGTERM)", "QUEUED"],
+  ])("%s stops the worker between two batches and leaves nothing", async (what, status) => {
+    const runId = await submit();
+    const log: string[] = [];
+    const runner = createAnalysisRunner({
+      store,
+      gitHub: {
+        authenticate: async () => undefined,
+        getRepository: async () => ({
+          repository: {
+            id: gitHubId,
+            fullName: "Fake/Repository",
+            private: false,
+            visibility: "public",
+            defaultBranch: "main",
+          },
+        }),
+        getBranchHead: async () => ({ sha: SHA }),
+        streamArchive: (
+          _o: string,
+          _r: string,
+          _s: string,
+          _x: object,
+          use: (body: never) => unknown,
+        ) => use(undefined as never),
+      } as never,
+      scan: async () => ({ ...largest, summary: { ...largest.summary, commitVerified: true } }),
+      limits: SCAN_LIMITS,
+      cancelPollMs: 50,
+      log: { info: (line: string) => log.push(line), error: (line: string) => log.push(line) },
+    });
+    const job = { data: { runId }, moveToDelayed: async () => {}, moveToWait: async () => {} };
+    const processing = runner.process(job).catch((error: Error) => error.name);
+    await symbolsBeingWritten();
+    const started = performance.now();
+
+    if (what === "a cancel") {
+      expect(await requestCancel(runId)).toBe(1);
+    } else {
+      // What the worker's SIGTERM handler calls first.
+      runner.stop();
+    }
+
+    expect(await processing).toBe(what === "a cancel" ? undefined : "WaitingError");
+    // The worker has 5 s to finish its job after SIGTERM.
+    expect(performance.now() - started).toBeLessThan(3_000);
+    expect((await row(runId)).status).toBe(status);
+    expect([await storedFiles(runId), await storedSymbols(runId)]).toEqual([0, 0]);
+
+    if (status === "QUEUED") {
+      // The next start is not hindered by anything the first one left.
+      const next = await claimed(runId);
+      await confirm(next);
+      expect(await store.publish(next, result)).toBe(true);
+      expect(await storedFiles(runId)).toBe(2);
+    }
+  });
+
+  it("a connection lost while symbols are written: an error, no crash, nothing stored", async () => {
+    // The real pool; without its error listener the lost connection would be
+    // an uncaught exception here, and the end of the worker in production.
+    const pool = createDatabasePool(WORKER_QUERY_LIMITS);
+
+    try {
+      const run = await claimed(await submit());
+      await confirm(run);
+      const publishing = createAnalysisStore(pool)
+        .publish(run, largest)
+        .catch(() => "connection lost");
+      const writing = "pid <> pg_backend_pid() AND query LIKE 'INSERT INTO symbols%'";
+      await expect
+        .poll(
+          async () =>
+            (
+              await admin.query(
+                `SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+                 WHERE state = 'active' AND ${writing}`,
+              )
+            ).rowCount,
+          { timeout: 10_000, interval: 5 },
+        )
+        .toBe(1);
+      expect(await publishing).toBe("connection lost");
+      expect([await storedFiles(run.runId), await storedSymbols(run.runId)]).toEqual([0, 0]);
+      expect((await row(run.runId)).status).toBe("RUNNING");
+      // The pool goes on with a new connection.
+      expect((await pool.query("SELECT 1")).rowCount).toBe(1);
+    } finally {
+      await pool.end();
+    }
+  });
+
+  it("every foreign key a repository's delete follows has an index", async () => {
+    const missing = await admin.query(
+      `SELECT c.conrelid::regclass::text || ' ' || pg_get_constraintdef(c.oid) AS line
+       FROM pg_constraint AS c
+       WHERE c.contype = 'f'
+         AND c.confrelid IN ('repositories'::regclass, 'analysis_runs'::regclass,
+                             'analysis_files'::regclass, 'symbols'::regclass)
+         AND NOT EXISTS (
+           SELECT 1 FROM pg_index AS i
+           WHERE i.indrelid = c.conrelid AND i.indisvalid
+             AND (i.indkey::int2[])[0:cardinality(c.conkey) - 1] = c.conkey
+             -- A partial index serves only if it leaves out nothing but nulls.
+             AND (i.indpred IS NULL
+                  OR pg_get_expr(i.indpred, i.indrelid) ~ '^\\(\\w+ IS NOT NULL\\)$'))`,
+    );
+    expect(missing.rows).toEqual([]);
+    const foreignKeys = await admin.query(
+      "SELECT 1 FROM pg_constraint WHERE contype = 'f' AND conrelid = 'symbols'::regclass",
+    );
+    expect(foreignKeys.rowCount).toBe(2);
+  });
+
+  it.each<[string, string]>([
+    ["position", "2000, NULL, 'class', 'A', 'A', 1, 1"],
+    ["parent", "1, 1, 'class', 'A', 'A', 1, 1"],
+    ["kind", "1, NULL, 'script', 'A', 'A', 1, 1"],
+    ["name", "1, NULL, 'class', '', 'A', 1, 1"],
+    ["qualified_name", "1, NULL, 'class', 'A', repeat('a', 1025), 1, 1"],
+    ["start_line", "1, NULL, 'class', 'A', 'A', 0, 1"],
+    ["end_line", "1, NULL, 'class', 'A', 'A', 2, 1"],
+  ])("the table itself refuses a wrong %s", async (_name, values) => {
+    const run = await claimed(await submit());
+    await confirm(run);
+    await store.publish(run, result);
+    await expect(
+      worker.query(
+        `INSERT INTO symbols (file_id, position, parent_position, kind, name, qualified_name,
+                              start_line, end_line, is_exported)
+         SELECT id, ${values}, false FROM analysis_files WHERE analysis_id = $1 LIMIT 1`,
+        [run.runId],
+      ),
+    ).rejects.toMatchObject({ code: "23514" });
+  });
+
   it("only the latest claim may write", async () => {
     const runId = await submit();
     const crashed = await claimed(runId);
@@ -229,10 +462,10 @@ describe.skipIf(!shouldRun)("analysis store", { timeout: 30_000 }, () => {
     expect((await admin.query(repositories, [userId])).rowCount).toBe(0);
     await confirm(current);
     expect(await store.setStage(crashed, "SCANNING")).toBe(false);
-    expect(await store.publish(crashed, files, summary)).toBe(false);
+    expect(await store.publish(crashed, result)).toBe(false);
     expect(await store.fail(crashed, "INTERRUPTED")).toBe(false);
     expect(await store.requeueForShutdown(crashed)).toBe(false);
-    expect(await store.publish(current, files, summary)).toBe(true);
+    expect(await store.publish(current, result)).toBe(true);
   });
 
   it("a run starts three times at most, then fails as INTERRUPTED", async () => {
@@ -348,7 +581,7 @@ describe.skipIf(!shouldRun)("analysis store", { timeout: 30_000 }, () => {
     await store.fail(recent, "INTERRUPTED");
     const completed = await claimed(await submit());
     await confirm(completed);
-    await store.publish(completed, files, summary);
+    await store.publish(completed, result);
     await admin.query(
       `UPDATE analysis_runs SET completed_at = now() - interval '31 days' WHERE id = ANY($1::uuid[])`,
       [[old.runId, completed.runId]],
