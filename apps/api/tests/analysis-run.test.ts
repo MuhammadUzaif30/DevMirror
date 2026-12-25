@@ -3,9 +3,11 @@ import { describe, expect, it, vi } from "vitest";
 import { type AnalysisRunnerOptions, createAnalysisRunner } from "../src/analysis/run.js";
 import type { AnalysisStore, ClaimedRun } from "../src/analysis/store.js";
 import { GitHubError } from "../src/github/errors.js";
+import { describeJobFailure } from "../src/jobs/processors.js";
 import type { ScanResult } from "../src/scanner/client.js";
 import { ScanError } from "../src/scanner/errors.js";
 import { SCAN_LIMITS } from "../src/scanner/limits.js";
+import type { SymbolFact } from "../src/scanner/symbols.js";
 
 const RUN_ID = "00000000-0000-4000-8000-0000000000aa";
 const SHA = "a".repeat(40);
@@ -104,7 +106,7 @@ describe("one analysis", () => {
     expect(t.store.confirmRepository).toHaveBeenCalledWith(
       t.run,
       { gitHubId: 7, fullName: "real/name", defaultBranch: "main", commitSha: SHA },
-      "scan-2",
+      "scan-3-pre",
     );
     expect(t.scan).toHaveBeenCalledWith(
       expect.objectContaining({ source: "body", commitSha: SHA, timeoutMs: 200_000 }),
@@ -113,6 +115,64 @@ describe("one analysis", () => {
     expect(t.job.moveToDelayed).not.toHaveBeenCalled();
     // IDs, counts and codes only: never the repository's name.
     expect(t.lines.join("\n")).not.toMatch(/real|name|Typed/i);
+  });
+
+  it("never logs a name found in the code, whether it works or fails", async () => {
+    const canary = "canarySymbol";
+    const found: SymbolFact = {
+      kind: "function",
+      name: canary,
+      qualifiedName: canary,
+      startLine: 1,
+      endLine: 1,
+      parent: null,
+      exported: true,
+    };
+    const scanned: ScanResult = {
+      ...result,
+      files: [
+        {
+          path: "a.ts",
+          language: "TypeScript",
+          sha256: "0".repeat(64),
+          size: 9,
+          lines: 1,
+          generated: false,
+          parse: "parsed",
+          symbols: [found],
+        },
+      ],
+      parse: { ...result.parse, symbols: 1 },
+    };
+    const lines: string[] = [];
+
+    for (const publish of [
+      async () => true,
+      async () => false,
+      // Like PostgreSQL's errors, which quote the row.
+      () =>
+        Promise.reject(
+          Object.assign(new Error(`invalid: ${canary}`), {
+            code: "23514",
+            detail: `Failing row contains (${canary}).`,
+          }),
+        ),
+    ]) {
+      const scan = vi.fn(async () => scanned);
+      const t = setup({ store: { publish }, scan });
+      await t.runner.process(t.job).catch((error: unknown) => {
+        lines.push(describeJobFailure("analysis", { id: RUN_ID, attemptsMade: 1 }, error as Error));
+      });
+      expect(scan).toHaveBeenCalled();
+      lines.push(...t.lines);
+    }
+
+    expect(lines).toEqual([
+      expect.stringMatching(/completed .*1 symbols/),
+      expect.stringMatching(/another worker/),
+      `DevMirror worker: job analysis/${RUN_ID} failed (attempt 1, Error).`,
+    ]);
+    expect(lines.join("\n")).not.toContain(canary);
   });
 
   it("does not download anything when the commit was analyzed before", async () => {

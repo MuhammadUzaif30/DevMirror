@@ -1,5 +1,6 @@
 import { UnrecoverableError } from "bullmq";
 import { ANALYSIS_JOB_NAME, type AnalysisJob } from "../analysis/run.js";
+import { describeRedisError } from "../redis/client.js";
 import { PROBE_JOB_NAME, runProbeJob, type ProbeDatabase, type ProbeJob } from "./probe.js";
 
 export interface NamedJob extends ProbeJob {
@@ -41,4 +42,19 @@ export function createAnalysisProcessor(
  */
 export async function cleanupProcessor(): Promise<void> {
   throw new UnrecoverableError("Cleanup jobs are not implemented yet (stub).");
+}
+
+/**
+ * The log line for a failed job. The error only by name: jobs handle repository
+ * data, and error messages are not free of it.
+ */
+export function describeJobFailure(
+  queue: string,
+  job: { id?: string | undefined; attemptsMade: number } | undefined,
+  error: Error,
+): string {
+  return (
+    `DevMirror worker: job ${queue}/${job?.id ?? "unknown"} failed ` +
+    `(attempt ${job?.attemptsMade ?? "?"}, ${error.name || describeRedisError(error)}).`
+  );
 }

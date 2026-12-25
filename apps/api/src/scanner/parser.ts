@@ -3,20 +3,16 @@
 // [extension, bytes, lines, max symbols], then the bytes) and answers each
 // with one line. It holds no secret, opens no connection and never runs what
 // it reads. Its answers are not trusted either: parsing.ts checks them.
-import { extractSymbols } from "./extract.js";
-import { type FileParse, encodeFileParse } from "./symbols.js";
+import { type FileParse, encodeFileParse, withoutSymbols } from "./answer.js";
+import { extractFile } from "./extract.js";
 
 function parse(extension: string, text: string, lines: number, maxSymbols: number): FileParse {
   try {
-    return extractSymbols(extension, text, lines, maxSymbols);
+    return extractFile(extension, text, lines, maxSymbols);
   } catch (error) {
     // Too deep a nesting ends in a full stack. Anything else is a defect of
     // the parser. parsing.ts replaces this process in both cases.
-    return {
-      status: error instanceof RangeError ? "too_complex" : "not_parsed",
-      symbols: [],
-      skippedNames: 0,
-    };
+    return withoutSymbols(error instanceof RangeError ? "too_complex" : "not_parsed");
   }
 }
 

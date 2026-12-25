@@ -76,12 +76,13 @@ and inclusive and end at `\n`.
 - **Left out and counted:** computed, quoted and numeric names, which can carry
   any text, names above 256 bytes, qualified names above 1,024 bytes, and the
   members of what was left out.
-- **Left out and not counted: functions inside object literals and calls.**
-  `const store = { save() {} }` is the variable `store` only, `export default
-{ data() {} }` is nothing, `const w = memo(function X() {})` is the variable
-  `w`. Only the object of `module.exports = { ... }` is looked into. Such files
-  are common (stores, Vue options, handler maps); a later engine version may
-  add them.
+- **Functions inside object literals** are methods since Phase 4 (engine version
+  `scan-3`): `const store = { save() {} }` gives `store` and `store.save`,
+  `export default { data() {} }` gives `default.data`, also for objects inside
+  objects. They never have the exported flag. The functions directly in
+  `module.exports = { ... }` stay exported functions, as before.
+- **Left out and not counted: functions given to calls and in lists.**
+  `const w = memo(function X() {})` is the variable `w` only.
 - **Left out and not counted:** local variables, callbacks, everything inside function bodies
   and blocks, interface and enum members, exports built at run time and
   re-exports (Phase 4).

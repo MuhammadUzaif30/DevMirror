@@ -5,11 +5,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { SCAN_LIMITS, type ScanLimits } from "../src/scanner/limits.js";
+import { encodeReferences, noReferences } from "../src/scanner/references.js";
 import { type FileParserOptions, createFileParser } from "../src/scanner/parsing.js";
 import { MAX_SYMBOL_BYTES, encodeMessage } from "../src/scanner/protocol.js";
 import { file, archive, scan } from "./archive-fixtures.js";
 
 const TSX = ["--import", "tsx"];
+/** What a parser program answers for a file without symbols, as text of a JavaScript literal. */
+const NONE = JSON.stringify(encodeReferences(noReferences()));
 const GOOD = "export function good() {}\n";
 /** 144 characters that keep TypeScript's parser busy for ever. */
 const HANG = "async(".repeat(24);
@@ -161,10 +164,16 @@ describe("a parser that misbehaves", { timeout: 30_000 }, () => {
 
   it.each([
     ["text", "hello\n"],
-    ["a symbol that is not one", '["parsed",[["variable","a b","a b",1,1,null,false]],0]\n'],
-    ["a line outside the file", '["parsed",[["variable","a","a",1,9,null,false]],0]\n'],
-    ["two answers", '["parsed",[],0]\n["parsed",[],0]\n'],
+    [
+      "a symbol that is not one",
+      `["parsed",[["variable","a b","a b",1,1,null,false]],0,${NONE}]\n`,
+    ],
+    ["a line outside the file", `["parsed",[["variable","a","a",1,9,null,false]],0,${NONE}]\n`],
+    ["two answers", `["parsed",[],0,${NONE}]\n["parsed",[],0,${NONE}]\n`],
   ])("%s is refused", async (_name, line) => {
+    // The same without the mistake is accepted.
+    const right = `["parsed",[["variable","a","a",1,1,null,false]],0,${NONE}]\n`;
+    expect(await start({}, answering(right))(GOOD)).toEqual(["parsed", 1]);
     expect(await start({}, answering(line))(GOOD)).toEqual(["not_parsed", 0]);
   });
 
@@ -181,8 +190,8 @@ describe("a parser that misbehaves", { timeout: 30_000 }, () => {
     // Answers twice, the second time while no file is being parsed.
     const eager = program(
       `process.stdin.once("data", () => {
-         process.stdout.write('["parsed",[],0]\\n');
-         setTimeout(() => process.stdout.write('["partial",[],0]\\n'), 50);
+         process.stdout.write('["parsed",[],0,${NONE}]\\n');
+         setTimeout(() => process.stdout.write('["partial",[],0,${NONE}]\\n'), 50);
        });`,
     );
     const parse = start({}, eager);
@@ -195,7 +204,7 @@ describe("a parser that misbehaves", { timeout: 30_000 }, () => {
     const dying = program(
       `process.stdin.on("data", (data) => {
          if (String(data).includes("die")) process.exit(1);
-         process.stdout.write('["parsed",[],0]\\n');
+         process.stdout.write('["parsed",[],0,${NONE}]\\n');
        });`,
     );
     const parse = start({}, dying);
@@ -207,7 +216,7 @@ describe("a parser that misbehaves", { timeout: 30_000 }, () => {
     const once = program(
       `let status = "too_complex";
        process.stdin.on("data", () => {
-         process.stdout.write(JSON.stringify([status, [], 0]) + "\\n");
+         process.stdout.write(JSON.stringify([status, [], 0, ${NONE}]) + "\\n");
          status = "partial";
        });`,
     );
@@ -234,7 +243,7 @@ describe("a parser that misbehaves", { timeout: 30_000 }, () => {
     cleanups.push(() => void delete process.env.DEVMIRROR_TEST_CANARY);
     const shown = program(
       `const names = Object.keys(process.env).filter((name) => name !== "NODE_ENV");
-       process.stdin.on("data", () => process.stdout.write(names.length ? "bad\\n" : '["parsed",[],0]\\n'));`,
+       process.stdin.on("data", () => process.stdout.write(names.length ? "bad\\n" : '["parsed",[],0,${NONE}]\\n'));`,
     );
     expect(await start({}, shown)(GOOD)).toEqual(["parsed", 0]);
   });

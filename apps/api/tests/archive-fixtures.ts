@@ -1,6 +1,7 @@
 // Builds tar archives at run time, byte by byte, including ones no real tool
 // would write. No malicious archive is stored in the repository.
 import { gzipSync } from "node:zlib";
+import { withoutSymbols } from "../src/scanner/answer.js";
 import { SCAN_LIMITS, type ScanLimits } from "../src/scanner/limits.js";
 import type { FileParser } from "../src/scanner/parsing.js";
 import { type ScanSummary, type ScannedFile, scanArchive } from "../src/scanner/scan.js";
@@ -93,7 +94,7 @@ export async function* chunks(bytes: Uint8Array, size = 65_536): AsyncGenerator<
 
 /** Stands in for the parser process where a test is about the archive. */
 export const noParser: Pick<FileParser, "parse"> = {
-  parse: async () => ({ status: "parsed", symbols: [], skippedNames: 0 }),
+  parse: async () => withoutSymbols("parsed"),
 };
 
 /** Compresses and scans; `raw` passes the bytes through unchanged. */

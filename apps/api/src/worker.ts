@@ -19,7 +19,11 @@ import { WORKER_QUERY_LIMITS } from "./config/timeouts.js";
 import { createDatabasePool } from "./db/pool.js";
 import { createGitHubAppClient } from "./github/client.js";
 import { createHeartbeat } from "./jobs/heartbeat.js";
-import { cleanupProcessor, createAnalysisProcessor } from "./jobs/processors.js";
+import {
+  cleanupProcessor,
+  createAnalysisProcessor,
+  describeJobFailure,
+} from "./jobs/processors.js";
 import {
   BULLMQ_PREFIX,
   DEFAULT_JOB_OPTIONS,
@@ -31,7 +35,7 @@ import {
   toProducerConnectionOptions,
   toWorkerConnectionOptions,
 } from "./redis/bullmq-connection.js";
-import { closeRedisClient, createRedisErrorLogger, describeRedisError } from "./redis/client.js";
+import { closeRedisClient, createRedisErrorLogger } from "./redis/client.js";
 import { scanWithScanner } from "./scanner/client.js";
 import { loadScanLimits } from "./scanner/limits.js";
 import { closeResourcesInParallel, createSignalShutdownHandler } from "./server-lifecycle.js";
@@ -119,21 +123,7 @@ healthClient.on("ready", () => errorLogger.onReady());
 
 for (const worker of workers) {
   worker.on("error", onConnectionError);
-  // Job errors are logged by name only: later jobs handle repository data,
-  // and error messages are not guaranteed to be free of it.
-  worker.on("failed", (job, error) => {
-    console.error(
-      "DevMirror worker: job " +
-        worker.name +
-        "/" +
-        (job?.id ?? "unknown") +
-        " failed (attempt " +
-        String(job?.attemptsMade ?? "?") +
-        ", " +
-        (error.name || describeRedisError(error)) +
-        ").",
-    );
-  });
+  worker.on("failed", (job, error) => console.error(describeJobFailure(worker.name, job, error)));
 }
 
 for (const pool of [probePool, analysisPool]) {

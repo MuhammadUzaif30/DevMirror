@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
+import { withoutSymbols } from "../src/scanner/answer.js";
 import {
   END,
   ROOT,
@@ -413,7 +414,7 @@ describe("which files are parsed", () => {
         parser: {
           parse: async (path, contents, lines) => {
             seen.push([path, contents.toString(), lines]);
-            return { status: "partial", symbols: [], skippedNames: 2 };
+            return { ...withoutSymbols("partial"), skippedNames: 2 };
           },
         },
       },
