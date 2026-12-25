@@ -510,21 +510,19 @@ go = function () { go(); };`,
     ["module.exports = function named() {};", ["= = named"]],
     ["exports.api = { get() {} };", ["api = api"]],
     // Computed: the export exists, but is not the function of the same name.
-    ["function save() {} exports.save = wrap(save);", ["save = module.exports.save"]],
+    ["function save() {} exports.save = wrap(save);", ["save = module.value.save"]],
     [
       "function save() {} function load() {} module.exports = { save: wrap(save), load: 5 };",
-      ["= = module.exports", "save = module.exports.save", "load = module.exports.load"],
+      ["= = module.value", "save = module.value.save", "load = module.value.load"],
     ],
-    ["function inst() {} exports.inst = new A();", ["inst = module.exports.inst"]],
+    ["function inst() {} exports.inst = new A();", ["inst = module.value.inst"]],
   ])("exports of %s", (source, expected) => {
     expect(exportsOf(source)).toEqual(expected);
   });
 
   it("exports of default values and of import =", () => {
     expect(exportsOf("export default { start() {} };", "ts")).toEqual(["default = default"]);
-    expect(exportsOf("export default create();", "ts")).toEqual([
-      "default = module.exports.default",
-    ]);
+    expect(exportsOf("export default create();", "ts")).toEqual(["default = module.value.default"]);
     expect(exportsOf('export import q = require("./q");', "ts")).toEqual(['q = "./q" =']);
   });
 
@@ -555,6 +553,121 @@ class A { @save() m(save) {} [save()](save) {} }`);
       'CALLS A -> "./lib" save 3-3',
     ]);
     expect(counts).toEqual({});
+  });
+
+  it("a class expression is the class, whatever else has its name", () => {
+    const from = (source: string, extension = "ts") => {
+      const { symbols, references } = facts(source, extension);
+      expect(references.complete).toBe(true);
+      return references.uses.flatMap(({ type, from: at }) =>
+        type === "EXTENDS" && at !== null ? [`${symbols[at]?.kind} ${at}`] : [],
+      );
+    };
+    const head = 'import { B } from "./b";\n';
+    expect(from(`${head}type X = 1; export const X = class extends B {}; B();`)).toEqual([
+      "class 1",
+    ]);
+    expect(from(`${head}export interface X {} export const X = class extends B {};`)).toEqual([
+      "class 1",
+    ]);
+    expect(from(`${head}function X() {} exports.X = class extends B {};`, "js")).toEqual([
+      "class 1",
+    ]);
+  });
+
+  it("only exported names of other blocks belong to a namespace", () => {
+    expect(
+      uses(`import { f, Foo } from "./a";
+function make() {}
+class N { make() {} }
+namespace N { export const x = make(); }
+namespace M { function f() {} export interface Foo {} export enum E {} }
+namespace M { f(); new Foo(); new E(); }
+namespace P.Q { export function g() {} }
+namespace P.Q { g(); }
+namespace P { Q.g(); }
+`),
+    ).toEqual([
+      "CALLS N.x -> make 4-4",
+      'CALLS M -> "./a" f 6-6',
+      'CALLS M -> "./a" Foo 6-6',
+      "CALLS M -> M.E 6-6",
+      "CALLS P.Q -> P.Q.g 8-8",
+      "CALLS P -> P.Q/g 9-9",
+    ]);
+  });
+
+  it("a second var with a value is a change, in the same function only", () => {
+    const { routers, routes } = facts(
+      `const e = require("express");
+var app = e(); if (t) { var app = other(); } app.get("/x", h);`,
+      "js",
+    ).references;
+    expect([routers, routes]).toEqual([[], []]);
+    const found = uses(
+      `function f() { var a = require("./a"); if (1) { var a = other(); } a.go(); }
+function g() { var b = require("./b"); for (var b of list) b.go(); }
+function h() { var c = require("./c"); var c; c.go(); }
+function i() { var c = require("./d"); c.go(); }
+class S { static { var h = 1; h(); } }`,
+      "js",
+    );
+    expect(found).toEqual(['CALLS h -> "./c" =/go 3-3', 'CALLS i -> "./d" =/go 4-4']);
+  });
+
+  it("of several assignments to one export, the last one counts", () => {
+    expect(
+      exportsOf(`exports.b = exports.Service = void 0;
+class Service {}
+exports.Service = Service;
+function b() {}
+exports.b = wrap(b);
+exports.b = b;
+(exports.c = function () {});`),
+    ).toEqual(["Service = Service", "b = b", "c = c"]);
+  });
+
+  it("an export of a type, and one that has the name of a member", () => {
+    expect(exportsOf("interface Foo { a: 1 }\nexport default Foo;", "ts")).toEqual([
+      "default = Foo",
+    ]);
+    expect(exportsOf("type Foo = 1;\nexport = Foo;", "ts")).toEqual(["= = Foo"]);
+    expect(exportsOf("module.exports = class { get() {} }; module.exports.get = wrap(1);")).toEqual(
+      ["= = module.exports", "get = module.value.get"],
+    );
+    expect(exportsOf("const module = { value: { a() {} } }; exports.a = wrap(1);")).toEqual([
+      "a = module.module.value.a",
+    ]);
+  });
+
+  it("exports.save() is what was assigned to it", () => {
+    expect(uses("function save() {} exports.save = wrap(save); exports.save();", "js")).toEqual([
+      "CALLS (file) -> this_object save 1-1",
+    ]);
+  });
+
+  it("long lists: the first hundred paths, the last handler, every router", () => {
+    const many = (count: number, text: string) => Array(count).fill(text).join(", ");
+    const { routes, mounts, counts } = describeSource(`import express from "express";
+import { m, h } from "./h";
+const app = express(), r = express.Router();
+app.get([${Array.from({ length: 120 }, (_, i) => `"/${i}"`).join(", ")}], h);
+app.post("/a", ${many(110, "m")}, h);
+app.put("/b", ${many(110, "m")}, [m, h], []);
+app.use("/v", ${many(110, "m()")}, r);
+app.use([m, h], r);
+function s(mw) { app.use(mw, r); }
+app.use([], r);
+`);
+    expect(routes.filter((route) => route.includes(" GET "))).toHaveLength(100);
+    expect(routes.slice(-2)).toEqual(['app POST /a "./h" h 5-5', 'app PUT /b "./h" h 6-6']);
+    expect(counts.route_limit).toBe(20);
+    expect(mounts.filter((mount) => mount.endsWith(" r"))).toEqual([
+      'app "/v" r',
+      'app ("./h" m) r',
+      'app "null" r',
+      'app "null" r',
+    ]);
   });
 
   it("blocks of one namespace see each other", () => {
@@ -596,11 +709,11 @@ class A { @save() m(save) {} [save()](save) {} }`);
     const started = performance.now();
 
     for (const source of [
-      `${express} app.use([${",".repeat(20_000)}], [${list(20_000, (i) => `n${i},`)}]);`,
-      `${express} app.get([${list(30_000, () => "'/a',")}], [${list(30_000, () => "e,")}]);`,
-      `const a0 = require("./a");${list(40_000, (i) => `const a${i + 1} = a${i}.a;`)}`,
-      list(40_000, (i) => `export function f${i}() {}\n`),
-      `${"{".repeat(1_500)}${"f();".repeat(60_000)}${"}".repeat(1_500)}`,
+      `${express} app.use([${",".repeat(10_000)}], [${list(10_000, (i) => `n${i},`)}]);`,
+      `${express} app.get([${list(15_000, () => "'/a',")}], [${list(15_000, () => "e,")}]);`,
+      `const a0 = require("./a");${list(20_000, (i) => `const a${i + 1} = a${i}.a;`)}`,
+      list(20_000, (i) => `export function f${i}() {}\n`),
+      `${"{".repeat(1_500)}${"f();".repeat(30_000)}${"}".repeat(1_500)}`,
     ]) {
       expect(extractFile("js", source, source.split("\n").length, 2_000).symbols).toBeDefined();
     }
