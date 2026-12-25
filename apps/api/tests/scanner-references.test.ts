@@ -606,7 +606,7 @@ var app = e(); if (t) { var app = other(); } app.get("/x", h);`,
     expect([routers, routes]).toEqual([[], []]);
     const found = uses(
       `function f() { var a = require("./a"); if (1) { var a = other(); } a.go(); }
-function g() { var b = require("./b"); for (var b of list) b.go(); }
+function g() { var b = require("./b"); for (var b of list) {} b.go(); }
 function h() { var c = require("./c"); var c; c.go(); }
 function i() { var c = require("./d"); c.go(); }
 class S { static { var h = 1; h(); } }`,
