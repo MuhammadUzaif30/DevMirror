@@ -194,6 +194,10 @@ describe("links from an untrusted scanner", () => {
     ["a group of one", [candidate(0), call]],
     ["a group of six", [0, 1, 2, 3, 4, 5].map((symbol) => candidate(symbol))],
     ["the same candidate twice", [candidate(0), candidate(0)]],
+    [
+      "the same candidate found in two ways",
+      [candidate(0), { ...candidate(0), method: "reexport" }],
+    ],
     ["candidates of different calls", [candidate(0), { ...candidate(1), symbol: 2 }]],
     ["candidates with different lines", [candidate(0), { ...candidate(1), endLine: 8 }]],
     ["a group that starts at 1", [candidate(0, 1), candidate(1, 1)]],
