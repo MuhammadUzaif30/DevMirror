@@ -907,7 +907,7 @@ describe("references from an untrusted sender", () => {
     ["an import with an extra field", (row) => row.with(2, [[0, 0, false, 1, 1, 1, "text"]])],
     [
       "too many facts",
-      (row) => row.with(1, Array(MAX_FACTS_PER_FILE).fill((row[1] as unknown[])[0])),
+      (row) => row.with(2, Array(MAX_FACTS_PER_FILE).fill((row[2] as unknown[])[0])),
     ],
     ["more static members than symbols", (row) => row.with(5, [0, 1, 1])],
   ])("refuses %s", (_name, change) => {
@@ -916,7 +916,9 @@ describe("references from an untrusted sender", () => {
 
   it("accepts as many facts as the parser may send", () => {
     const [first] = good.imports;
-    const imports = Array(MAX_FACTS_PER_FILE).fill(first) as typeof good.imports;
+    const imports = Array(MAX_FACTS_PER_FILE - good.modules.length).fill(
+      first,
+    ) as typeof good.imports;
     const only = { ...noReferences(), modules: good.modules };
     expect(decode(encodeReferences({ ...only, imports }))?.imports).toHaveLength(
       MAX_FACTS_PER_FILE - good.modules.length,
