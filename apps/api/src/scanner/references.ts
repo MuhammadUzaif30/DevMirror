@@ -160,7 +160,7 @@ export interface MountFact {
   /** Position in `routers`. */
   router: number;
   /**
-   * Null: there is a path, but not a plain one. A name can hold a path or a
+   * Null: there may be a path, but it is not known. A name can hold a path or a
    * function that comes before the router: known when all files are.
    */
   path: string | null | Ref;

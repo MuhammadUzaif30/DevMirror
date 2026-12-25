@@ -257,11 +257,12 @@ export function extractFile(
     container: Container,
     exported = false,
   ): void {
-    const self = inside(add("class", name, at, container, exported));
+    const index = add("class", name, at, container, exported);
+    const self = inside(index);
     let overload: Overload;
 
-    if (self.index !== SKIPPED) {
-      selves.set(node, { prefix: self.prefix, object: false });
+    if (index !== SKIPPED) {
+      selves.set(node, { prefix: self.prefix, object: false, index });
     }
 
     for (const member of node.members) {
@@ -614,6 +615,8 @@ export function extractFile(
 interface SelfName {
   prefix: string;
   object: boolean;
+  /** The symbol of a class. */
+  index?: number;
 }
 
 /** What extract.ts knows about the same tree. */
@@ -690,15 +693,15 @@ class Scope {
   readonly types = new Map<string, Binding>();
   readonly parent: Scope | undefined;
   /** What other blocks of the same namespace declare. */
-  readonly merged: ((name: string) => Binding | undefined) | undefined;
+  readonly merged: ((name: string, space: Space) => Binding | undefined) | undefined;
 
   constructor(parent?: Scope, merged?: Scope["merged"]) {
     this.parent = parent;
     this.merged = merged;
   }
 
-  find(name: string, space: "values" | "types"): Binding | undefined {
-    return this[space].get(name) ?? this.merged?.(name) ?? this.parent?.find(name, space);
+  find(name: string, space: Space): Binding | undefined {
+    return this[space].get(name) ?? this.merged?.(name, space) ?? this.parent?.find(name, space);
   }
 
   get isEmpty(): boolean {
@@ -764,10 +767,84 @@ const isLiteral = (node: ts.Node) =>
   ts.isRegularExpressionLiteral(node) ||
   ts.isNumericLiteral(node);
 
-/** Every name that is assigned to, or counted up, after its declaration. */
+type Space = "values" | "types";
+
+/** What the blocks of each namespace, by its name and ".", export to one another. */
+function namespaceExports(file: ts.SourceFile): Map<string, Record<Space, Set<string>>> {
+  const all = new Map<string, Record<Space, Set<string>>>();
+  const waiting: { statements: readonly ts.Statement[]; prefix: string }[] = [
+    { statements: file.statements, prefix: "" },
+  ];
+
+  for (let next = waiting.pop(); next; next = waiting.pop()) {
+    const { prefix } = next;
+    const names = all.get(prefix) ?? { values: new Set<string>(), types: new Set<string>() };
+    all.set(prefix, names);
+
+    for (const node of next.statements) {
+      const isExported = hasModifier(node, ts.SyntaxKind.ExportKeyword);
+
+      if (ts.isVariableStatement(node)) {
+        for (const { name } of isExported ? node.declarationList.declarations : []) {
+          if (ts.isIdentifier(name)) names.values.add(name.text);
+        }
+      } else if (
+        ts.isFunctionDeclaration(node) ||
+        ts.isClassDeclaration(node) ||
+        ts.isEnumDeclaration(node) ||
+        ts.isInterfaceDeclaration(node) ||
+        ts.isTypeAliasDeclaration(node) ||
+        ts.isModuleDeclaration(node)
+      ) {
+        const isType = ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node);
+
+        if (isExported && node.name) {
+          if (!isType) names.values.add(node.name.text);
+          if (!ts.isFunctionDeclaration(node)) names.types.add(node.name.text);
+        }
+      }
+
+      let at = prefix;
+
+      for (
+        let inner: ts.Node | undefined = node;
+        inner && ts.isModuleDeclaration(inner);
+        inner = inner.body
+      ) {
+        at += `${inner.name.text}.`;
+        const { body } = inner;
+        if (body && ts.isModuleBlock(body)) {
+          waiting.push({ statements: body.statements, prefix: at });
+        } else if (body && ts.isModuleDeclaration(body)) {
+          // `namespace A.B {}` is a block of A that exports B.
+          const above = all.get(at) ?? { values: new Set<string>(), types: new Set<string>() };
+          above.values.add(body.name.text);
+          above.types.add(body.name.text);
+          all.set(at, above);
+        }
+      }
+    }
+  }
+
+  return all;
+}
+
+/**
+ * Every name that is assigned to, or counted up, after its declaration, or that
+ * one function declares with `var` and a value more than once.
+ */
 function changedNames(file: ts.SourceFile): Set<string> {
   const names = new Set<string>();
-  const waiting: ts.Node[] = [file];
+  /** With the names that `var` gives a value in the function around the node. */
+  const waiting: { node: ts.Node; vars: Set<string> }[] = [{ node: file, vars: new Set() }];
+  const declare = (list: ts.VariableDeclarationList, vars: Set<string>, isLoop: boolean) => {
+    for (const { name, initializer } of isVar(list) ? list.declarations : []) {
+      if (ts.isIdentifier(name) && (initializer || isLoop)) {
+        if (vars.has(name.text)) names.add(name.text);
+        vars.add(name.text);
+      }
+    }
+  };
   /** Also the names in `[a, { b }] = value`; too many names do no harm. */
   const add = (target: ts.Node) => {
     const targets = [target];
@@ -781,7 +858,13 @@ function changedNames(file: ts.SourceFile): Set<string> {
     }
   };
 
-  for (let node = waiting.pop(); node; node = waiting.pop()) {
+  for (let next = waiting.pop(); next; next = waiting.pop()) {
+    const { node } = next;
+    const vars =
+      ts.isFunctionLike(node) || ts.isClassStaticBlockDeclaration(node)
+        ? new Set<string>()
+        : next.vars;
+
     if (
       ts.isBinaryExpression(node) &&
       node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
@@ -790,21 +873,21 @@ function changedNames(file: ts.SourceFile): Set<string> {
       add(node.left);
     } else if (ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node)) {
       if (ts.isIdentifier(node.operand)) add(node.operand);
-    } else if (
-      (ts.isForOfStatement(node) || ts.isForInStatement(node)) &&
-      !ts.isVariableDeclarationList(node.initializer)
-    ) {
-      add(node.initializer);
+    } else if (ts.isForOfStatement(node) || ts.isForInStatement(node)) {
+      if (ts.isVariableDeclarationList(node.initializer)) declare(node.initializer, vars, true);
+      else add(node.initializer);
+    } else if (ts.isVariableDeclarationList(node)) {
+      declare(node, vars, false);
     }
 
-    for (const child of children(node)) waiting.push(child);
+    for (const child of children(node)) waiting.push({ node: child, vars });
   }
 
   return names;
 }
 
-/** Paths and handlers of one call that are looked at. */
-const MAX_LIST = 100;
+/** Paths of one call that are looked at; the rest is counted. */
+const MAX_PATHS = 100;
 
 /** Statements that can hold a `var` of the function around them. */
 function* statementsWithin(statements: Iterable<ts.Node>): Generator<ts.Node> {
@@ -1024,7 +1107,7 @@ function extractReferences(file: ts.SourceFile, map: SymbolMap): FileReferences 
   function refTo(
     expression: ts.Expression,
     scope: Scope,
-    space: "values" | "types" = "values",
+    space: Space = "values",
   ): Ref | undefined {
     const access = splitAccess(expression);
 
@@ -1359,9 +1442,11 @@ function extractReferences(file: ts.SourceFile, map: SymbolMap): FileReferences 
   }
 
   // --- Exports -----------------------------------------------------------------
-  const exported = new Set<string>();
+  /** With the position of the last one of that name. */
+  const exported = new Map<string, number>();
 
-  function addExport(name: string, node: ts.Node, ref: Ref | undefined): void {
+  /** `replaces`: of several assignments to one property, the last one counts. */
+  function addExport(name: string, node: ts.Node, ref: Ref | undefined, replaces = false): void {
     if (!ref || !(name === MODULE_VALUE || isSymbolName(name))) {
       return;
     }
@@ -1369,19 +1454,25 @@ function extractReferences(file: ts.SourceFile, map: SymbolMap): FileReferences 
     const fact: ExportFact = { name, line: lineAt(node), ref };
 
     if (fits(encodeFact.exports(fact))) {
-      exported.add(name);
-      result.exports.push(fact);
+      const known = replaces ? exported.get(name) : undefined;
+
+      if (known === undefined) {
+        exported.set(name, result.exports.push(fact) - 1);
+      } else {
+        result.exports[known] = fact;
+      }
     }
   }
 
   /**
    * The value of an export: a name, or the symbol that is created right there by
    * `holder`. Anything else exists, but has no symbol: it gets a name that no
-   * symbol of the file can have, so nothing else is taken for it.
+   * symbol of the file has, so nothing else is taken for it.
    */
   function exportedValue(expression: ts.Expression, own: string, holder: ts.Node): Ref | undefined {
     const value = lastValue(expression);
-    const nameless = own === MODULE_VALUE ? "module.exports" : `module.exports.${own}`;
+    let nameless = own === MODULE_VALUE ? "module.value" : `module.value.${own}`;
+    while (names.has(nameless)) nameless = `module.${nameless}`;
     const imported = importedValue(value, top);
 
     if (imported) {
@@ -1389,7 +1480,7 @@ function extractReferences(file: ts.SourceFile, map: SymbolMap): FileReferences 
     }
 
     if (ts.isIdentifier(value) || ts.isPropertyAccessExpression(value)) {
-      return refTo(value, top) ?? localName(nameless);
+      return refTo(value, top) ?? refTo(value, top, "types") ?? localName(nameless);
     }
 
     const created = symbols[owners.get(holder) ?? -1]?.qualifiedName;
@@ -1462,8 +1553,13 @@ function extractReferences(file: ts.SourceFile, map: SymbolMap): FileReferences 
       value = unwrap(value.right);
     }
 
+    // Compilers write `exports.a = void 0;` before the value.
+    if (ts.isVoidExpression(value)) {
+      return;
+    }
+
     for (const name of targets) {
-      addExport(name, expression, exportedValue(value, name, holder));
+      addExport(name, expression, exportedValue(value, name, holder), true);
 
       if (name === MODULE_VALUE && ts.isObjectLiteralExpression(value)) {
         exportObject(value);
@@ -1486,6 +1582,7 @@ function extractReferences(file: ts.SourceFile, map: SymbolMap): FileReferences 
             : ts.isPropertyAssignment(property)
               ? exportedValue(property.initializer, name, property)
               : localName(symbols[owners.get(property) ?? -1]?.qualifiedName ?? ""),
+          true,
         );
       }
     }
@@ -1543,7 +1640,7 @@ function extractReferences(file: ts.SourceFile, map: SymbolMap): FileReferences 
     }
 
     if (ts.isExpressionStatement(node)) {
-      exportAssignment(node.expression, unwrap(node.expression));
+      exportAssignment(node.expression, node.expression);
       return;
     }
 
@@ -1743,7 +1840,8 @@ function extractReferences(file: ts.SourceFile, map: SymbolMap): FileReferences 
     } else if (binding || assigned.has(root.text)) {
       use(refTo(callee, scope));
     } else if (root.text === "exports" && members.length > 0) {
-      use(validRef(null, "name", members));
+      // Whatever was assigned to that property.
+      use(validRef(null, "this_object", members));
     } else if (GLOBAL_OBJECTS.has(root.text) && members.length > 0) {
       count(GLOBALS.has(members[0] as string) ? "call_builtin" : "call_undeclared");
     } else {
@@ -1755,12 +1853,8 @@ function extractReferences(file: ts.SourceFile, map: SymbolMap): FileReferences 
     node: ts.ClassLikeDeclaration | ts.InterfaceDeclaration,
     step: Step,
   ): void {
-    // The class itself: a class expression belongs to the variable it is given to.
-    const self = selves.get(node);
-    const from = ts.isInterfaceDeclaration(node)
-      ? owners.get(node)
-      : self && names.get(self.prefix.slice(0, -1));
-    const own = owners.get(node) ?? from;
+    // The symbol of a class expression belongs to the variable it is given to.
+    const own = ts.isInterfaceDeclaration(node) ? owners.get(node) : selves.get(node)?.index;
 
     if (own === undefined) {
       return;
@@ -1835,15 +1929,11 @@ function extractReferences(file: ts.SourceFile, map: SymbolMap): FileReferences 
     return undefined;
   }
 
-  /** A list as an argument, or one value as a list; the rest of a long one is left out. */
-  const listOf = (node: ts.Expression): ts.Expression[] => {
+  /** A list as an argument, or one value as a list. */
+  const listOf = (node: ts.Expression): readonly ts.Expression[] => {
     const inner = unwrap(node);
-    return ts.isArrayLiteralExpression(inner)
-      ? inner.elements.slice(0, MAX_LIST).map(unwrap)
-      : [inner];
+    return ts.isArrayLiteralExpression(inner) ? inner.elements : [inner];
   };
-  const flat = (nodes: readonly ts.Expression[]) =>
-    nodes.slice(0, MAX_LIST).flatMap(listOf).slice(0, MAX_LIST);
 
   /** The text of a literal, or of a constant that holds one. */
   function textOf(node: ts.Expression, scope: Scope): string | undefined {
@@ -1854,11 +1944,18 @@ function extractReferences(file: ts.SourceFile, map: SymbolMap): FileReferences 
   }
 
   /** The texts of a path argument; null for each that is not a plain one. */
-  const routePaths = (node: ts.Expression, scope: Scope): (string | null)[] =>
-    listOf(node).map((item) => {
-      const text = textOf(item, scope);
+  function routePaths(node: ts.Expression, scope: Scope): (string | null)[] {
+    const items = listOf(node);
+
+    if (items.length > MAX_PATHS) {
+      count("route_limit", items.length - MAX_PATHS);
+    }
+
+    return items.slice(0, MAX_PATHS).map((item) => {
+      const text = textOf(unwrap(item), scope);
       return text !== undefined && isRoutePath(text) ? text : null;
     });
+  }
 
   function visitRoute(call: ts.CallExpression, { scope, owner }: Step): void {
     const callee = unwrap(call.expression);
@@ -1885,7 +1982,9 @@ function extractReferences(file: ts.SourceFile, map: SymbolMap): FileReferences 
       return;
     }
 
-    const last = flat(rest).at(-1);
+    const holder = rest.findLast((argument) => listOf(argument).length > 0);
+    const item = holder && listOf(holder).at(-1);
+    const last = item && unwrap(item);
     const handler =
       last && (ts.isArrowFunction(last) || ts.isFunctionExpression(last))
         ? ("inline" as const)
@@ -1926,7 +2025,7 @@ function extractReferences(file: ts.SourceFile, map: SymbolMap): FileReferences 
 
     const paths = others.length === 0 ? [""] : mountPaths(first, scope);
 
-    for (const node of flat(call.arguments)) {
+    for (const node of call.arguments.flatMap((argument) => listOf(argument).map(unwrap))) {
       const target = routerNamed(node, scope) ?? refTo(node, scope);
 
       for (const path of target === undefined ? [] : paths) {
@@ -1941,18 +2040,18 @@ function extractReferences(file: ts.SourceFile, map: SymbolMap): FileReferences 
 
   /** What the first of several arguments of use() says about the path. */
   function mountPaths(node: ts.Expression, scope: Scope): MountFact["path"][] {
-    const [first, ...rest] = listOf(node);
+    // Express looks at the first one of a list as well.
+    const [item] = listOf(node);
+    const first = item && unwrap(item);
 
     if (
       !first ||
-      rest.length > 0 ||
       textOf(first, scope) !== undefined ||
       ts.isTemplateExpression(first) ||
       ts.isBinaryExpression(first) ||
       ts.isRegularExpressionLiteral(first)
     ) {
-      const isList = first !== undefined && listOf(node).every((item) => isMiddleware(item, scope));
-      return isList ? [""] : [...new Set(routePaths(node, scope))];
+      return first ? [...new Set(routePaths(node, scope))] : [null];
     }
 
     // A name can hold a path or a function: that is known when all files are.
@@ -1967,6 +2066,7 @@ function extractReferences(file: ts.SourceFile, map: SymbolMap): FileReferences 
     routerNamed(node, scope) !== undefined;
 
   // --- The walk ------------------------------------------------------------------
+  let namespaces: ReturnType<typeof namespaceExports> | undefined;
   /** Function bodies, which also hold every `var` of the function. */
   const bodies = new Set<ts.Node>();
 
@@ -2006,6 +2106,7 @@ function extractReferences(file: ts.SourceFile, map: SymbolMap): FileReferences 
 
     if (ts.isClassStaticBlockDeclaration(node) || ts.isPropertyDeclaration(node)) {
       const isStatic = ts.isClassStaticBlockDeclaration(node) || hasStatic(node);
+      if (ts.isClassStaticBlockDeclaration(node)) bodies.add(node.body);
       return { scope, self: self && { ...self, isStatic } };
     }
 
@@ -2030,8 +2131,10 @@ function extractReferences(file: ts.SourceFile, map: SymbolMap): FileReferences 
     if (ts.isModuleBlock(node)) {
       const own = step.owner === null ? undefined : symbols[step.owner];
       const prefix = own?.kind === "namespace" ? `${own.qualifiedName}.` : null;
-      const inner = new Scope(scope, (name) =>
-        prefix !== null && names.has(prefix + name)
+      const shared =
+        prefix === null ? undefined : (namespaces ??= namespaceExports(file)).get(prefix);
+      const inner = new Scope(scope, (name, space) =>
+        shared?.[space].has(name) && names.has(prefix + name)
           ? { kind: "symbol", name: prefix + name }
           : undefined,
       );
