@@ -5,8 +5,9 @@
 // parser process of its own (parsing.ts).
 import { once } from "node:events";
 import { ScanError } from "./errors.js";
+import { Linker } from "./link.js";
 import { type FileParser, createFileParser } from "./parsing.js";
-import { MAX_REQUEST_LINE_BYTES, encodeMessage, parseRequest } from "./protocol.js";
+import { MAX_REQUEST_LINE_BYTES, encodeLinks, encodeMessage, parseRequest } from "./protocol.js";
 import { scanArchive } from "./scan.js";
 
 async function write(line: string): Promise<void> {
@@ -16,6 +17,12 @@ async function write(line: string): Promise<void> {
 }
 
 let parser: FileParser | undefined;
+
+/**
+ * When resolving ends at the latest, counted from the start of this process: the
+ * worker waits 200 s for the whole scan, and the answer still has to be sent.
+ */
+const LATEST_LINK_MS = 180_000;
 
 async function main(): Promise<void> {
   const input = process.stdin[Symbol.asyncIterator]() as AsyncIterator<Buffer>;
@@ -53,14 +60,41 @@ async function main(): Promise<void> {
   }
 
   parser = createFileParser(request.limits);
-  const result = await scanArchive(archive(), request, parser, async (file) => {
-    await write(encodeMessage({ t: "file", file }));
+  const linker = new Linker(request.limits);
+  const result = await scanArchive(
+    archive(),
+    request,
+    parser,
+    async (file) => {
+      await write(encodeMessage({ t: "file", file }));
 
-    for (const symbol of file.symbols) {
-      await write(encodeMessage({ t: "symbol", symbol }));
-    }
-  });
-  await write(encodeMessage({ t: "done", ...result }));
+      for (const symbol of file.symbols) {
+        await write(encodeMessage({ t: "symbol", symbol }));
+      }
+    },
+    linker,
+  );
+  // Its memory is needed now.
+  parser.close();
+  const deadline = Math.min(performance.now() + request.limits.maxResolveMs, LATEST_LINK_MS);
+  const links = linker.link(() => performance.now() > deadline);
+
+  for (const line of encodeLinks(links)) {
+    await write(line);
+  }
+
+  const { packages, routes, relations } = links;
+  await write(
+    encodeMessage({
+      t: "done",
+      ...result,
+      links: {
+        packages: packages.length,
+        routes: routes.length,
+        relations: relations.length,
+      },
+    }),
+  );
 }
 
 let finalLine = "";

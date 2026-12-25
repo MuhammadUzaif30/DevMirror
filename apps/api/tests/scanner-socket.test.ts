@@ -115,6 +115,30 @@ describe("the scanner over its socket", { timeout: 20_000 }, () => {
       .toBe(2);
   });
 
+  it("links files, and uses their configuration", async () => {
+    await startScanner();
+    const source = () =>
+      chunks(
+        gzipSync(
+          archive(
+            file("a.ts", 'import { b } from "@/b";\nb();\n'),
+            file("src/b.ts", "export function b() {}\n"),
+            file("tsconfig.json", '{ "compilerOptions": { "paths": { "@/*": ["./src/*"] } } }'),
+          ),
+        ),
+      );
+    const { links } = await scan({ source: source() });
+    expect(links.relations.map(({ type, target }) => [type, target.index, target.symbol])).toEqual([
+      ["IMPORTS", 1, null],
+      ["CALLS", 1, 0],
+    ]);
+    expect(links.outcomes.map((outcome) => outcome?.status)).toEqual([
+      "resolved",
+      "resolved",
+      undefined,
+    ]);
+  });
+
   it("parses, and a file that hangs the parser does not stop the others", async () => {
     await startScanner();
     const { files, parse } = await scan({
@@ -305,6 +329,13 @@ describe("the worker never trusts the scanner", { timeout: 20_000 }, () => {
     t: "symbol",
     symbol: row.length > 0 ? row : ["variable", "a", "a", 1, 1, null, false],
   });
+  const NO_LINKS = { packages: 0, routes: 0, relations: 0 };
+  /** What became of the references of the files at these positions. */
+  const resolved = (...files: number[]) => ({
+    t: "links",
+    kind: "outcomes",
+    rows: files.map((index) => [index, 0, {}]),
+  });
   /** Answers with these lines after reading the whole upload. */
   const answer = (...lines: unknown[]) =>
     startHostile((socket) => {
@@ -316,12 +347,14 @@ describe("the worker never trusts the scanner", { timeout: 20_000 }, () => {
     });
 
   it("accepts an exact answer and does not wait for the scanner to close", async () => {
-    await answer({ ...entry, symbols: 1 }, symbol(), {
+    await answer({ ...entry, symbols: 1 }, symbol(), resolved(0), {
       t: "done",
       summary: summary(1),
       parse: parse({ parsed: 1, symbols: 1 }),
+      links: NO_LINKS,
     });
-    const { files } = await scan();
+    const { files, links } = await scan();
+    expect(links.outcomes).toEqual([{ status: "resolved", counts: {} }]);
     expect(files.map((file) => [file.path, file.parse, file.symbols.length])).toEqual([
       ["a.ts", "parsed", 1],
     ]);
@@ -332,9 +365,41 @@ describe("the worker never trusts the scanner", { timeout: 20_000 }, () => {
     t: "done",
     summary: summary(files),
     parse: parse(totals),
+    links: NO_LINKS,
+  });
+  /** A call in line 1 of the file to its first symbol. */
+  const call = [2, 0, null, 1, 0, 0, 7, 0, null, 0, 1, 1, 1];
+  const calls = (...rows: unknown[][]) => ({ t: "links", kind: "relations", rows });
+
+  it("accepts links between what it has accepted before", async () => {
+    const totals = done(1, { parsed: 1, symbols: 1 });
+    await answer(withSymbol, symbol(), calls(call), resolved(0), {
+      ...totals,
+      links: { ...NO_LINKS, relations: 1 },
+    });
+    expect((await scan()).links.relations).toMatchObject([
+      { type: "CALLS", target: { kind: "symbol", index: 0, symbol: 0 }, method: "local" },
+    ]);
   });
 
   it.each<[string, unknown[], object?]>([
+    ["a relation to a symbol that does not exist", [entry, calls(call)]],
+    ["links before the symbols", [withSymbol, resolved(0)]],
+    ["a file after the links", [entry, resolved(0), { ...entry, path: "b.ts" }]],
+    ["links with an extra field", [entry, { ...resolved(0), text: "secret" }]],
+    ["no outcome for a parsed file", [entry, done(1, { parsed: 1 })]],
+    [
+      "wrong link totals",
+      [entry, resolved(0), { ...done(1, { parsed: 1 }), links: { ...NO_LINKS, routes: 1 } }],
+    ],
+    [
+      "an extra link total",
+      [entry, resolved(0), { ...done(1, { parsed: 1 }), links: { ...NO_LINKS, secrets: 0 } }],
+    ],
+    [
+      "no link totals",
+      [entry, resolved(0), { t: "done", summary: summary(1), parse: parse({ parsed: 1 }) }],
+    ],
     ["a symbol before any file", [symbol()]],
     ["more symbols than announced", [withSymbol, symbol(), symbol()]],
     ["fewer symbols than announced", [withSymbol, done(1, { parsed: 1 })]],
@@ -353,10 +418,13 @@ describe("the worker never trusts the scanner", { timeout: 20_000 }, () => {
     ["a skipped file that is not generated", [{ ...entry, parse: "skipped" }]],
     ["symbols of a file that timed out", [{ ...withSymbol, parse: "timed_out" }]],
     ["more symbols than one file may have", [{ ...entry, symbols: 2_001 }]],
-    ["wrong symbol totals", [withSymbol, symbol(), done(1, { parsed: 1, symbols: 2 })]],
-    ["wrong status totals", [entry, done(1, { partial: 1 })]],
-    ["an impossible skip count", [entry, done(1, { parsed: 1, skippedNames: 1e9 })]],
-    ["no parse totals", [entry, { t: "done", summary: summary(1) }]],
+    [
+      "wrong symbol totals",
+      [withSymbol, symbol(), resolved(0), done(1, { parsed: 1, symbols: 2 })],
+    ],
+    ["wrong status totals", [entry, resolved(0), done(1, { partial: 1 })]],
+    ["an impossible skip count", [entry, resolved(0), done(1, { parsed: 1, skippedNames: 1e9 })]],
+    ["no parse totals", [entry, resolved(0), { t: "done", summary: summary(1), links: NO_LINKS }]],
     [
       "more symbols than a run may have",
       [withSymbol, symbol(), { ...withSymbol, path: "b.ts" }, symbol()],
@@ -377,7 +445,13 @@ describe("the worker never trusts the scanner", { timeout: 20_000 }, () => {
 
   it("accepts exactly what those limits allow", async () => {
     const second = { ...entry, path: "b.ts", parse: "timed_out" };
-    await answer(withSymbol, symbol(), second, done(2, { parsed: 1, timed_out: 1, symbols: 1 }));
+    await answer(
+      withSymbol,
+      symbol(),
+      second,
+      resolved(0),
+      done(2, { parsed: 1, timed_out: 1, symbols: 1 }),
+    );
     const limits = { ...SCAN_LIMITS, maxSymbols: 1, maxParsedBytes: 6, maxKilledFiles: 1 };
     expect((await scan({ limits })).parse.symbols).toBe(1);
   });
@@ -434,11 +508,22 @@ describe("the worker never trusts the scanner", { timeout: 20_000 }, () => {
     ["a repeated path", [entry, entry]],
     [
       "a wrong file count",
-      [entry, { t: "done", summary: summary(2), parse: parse({ parsed: 1 }) }],
+      [
+        entry,
+        resolved(0),
+        { t: "done", summary: summary(2), parse: parse({ parsed: 1 }), links: NO_LINKS },
+      ],
     ],
     [
       "an impossible summary",
-      [{ t: "done", summary: { ...summary(0), entries: 1e9 }, parse: parse() }],
+      [
+        {
+          t: "done",
+          summary: { ...summary(0), entries: 1e9 },
+          parse: parse(),
+          links: NO_LINKS,
+        },
+      ],
     ],
     ["an unknown error code", [{ t: "error", code: "<b>" }]],
     ["an endless line", ["x".repeat(20_000)]],
@@ -457,7 +542,10 @@ describe("the worker never trusts the scanner", { timeout: 20_000 }, () => {
   it("refuses a result sent before the archive was complete", async () => {
     await startHostile((socket) => {
       socket.once("data", () =>
-        socket.write(JSON.stringify({ t: "done", summary: summary(0), parse: parse() }) + "\n"),
+        socket.write(
+          JSON.stringify({ t: "done", summary: summary(0), parse: parse(), links: NO_LINKS }) +
+            "\n",
+        ),
       );
     });
     await expect(scan({ source: endless() })).rejects.toEqual(code("SCANNER_FAILED"));
