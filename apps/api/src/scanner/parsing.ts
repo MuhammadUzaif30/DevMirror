@@ -1,9 +1,10 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { extname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { type FileParse, decodeFileParse, withoutSymbols } from "./answer.js";
 import type { ScanLimits } from "./limits.js";
 import { MAX_SYMBOL_BYTES, encodeMessage } from "./protocol.js";
-import { type FileParse, type ParseStatus, decodeFileParse, parsableExtension } from "./symbols.js";
+import { parsableExtension } from "./symbols.js";
 
 /**
  * V8 heap of the parser process; above it V8 aborts the process. The whole
@@ -13,8 +14,8 @@ import { type FileParse, type ParseStatus, decodeFileParse, parsableExtension } 
 export const PARSER_HEAP_MB = 192;
 /** Starting Node and loading TypeScript; it also counts as parsing time. */
 const START_TIMEOUT_MS = 15_000;
-/** More than the largest valid answer: 2,000 symbols with the longest names. */
-const MAX_ANSWER_BYTES = 4_000_000;
+/** More than the largest valid answer: 2,000 symbols with the longest names, and 1 MB of references. */
+const MAX_ANSWER_BYTES = 5_000_000;
 
 const parserPath = fileURLToPath(
   new URL("./parser" + extname(fileURLToPath(import.meta.url)), import.meta.url),
@@ -154,8 +155,6 @@ export function createFileParser(
   let symbols = 0;
   let symbolBytes = 0;
 
-  const without = (status: ParseStatus): FileParse => ({ status, symbols: [], skippedNames: 0 });
-
   async function ask(extension: string, contents: Buffer, lines: number): Promise<FileParse> {
     const started = performance.now();
     const leftMs = () => limits.maxParseMs - spentMs - (performance.now() - started);
@@ -166,7 +165,7 @@ export function createFileParser(
       } catch {
         // For example no memory for another process.
         stopped = true;
-        return without("not_parsed");
+        return withoutSymbols("not_parsed");
       }
 
       const ready = await running.read(Math.min(START_TIMEOUT_MS, leftMs()));
@@ -175,7 +174,7 @@ export function createFileParser(
         // No parser, or no time left to start one: not this file's fault.
         running.end("invalid");
         stopped = true;
-        return without("not_parsed");
+        return withoutSymbols("not_parsed");
       }
     }
 
@@ -202,10 +201,10 @@ export function createFileParser(
 
     if (answer === "timeout" && runEndsFirst) {
       stopped = true;
-      return without("not_parsed");
+      return withoutSymbols("not_parsed");
     }
 
-    return without(
+    return withoutSymbols(
       answer === "timeout" ? "timed_out" : answer === "died" ? "too_complex" : "not_parsed",
     );
   }
@@ -237,7 +236,7 @@ export function createFileParser(
         symbols >= limits.maxSymbols
       ) {
         stopped = true;
-        return without("not_parsed");
+        return withoutSymbols("not_parsed");
       }
 
       const started = performance.now();

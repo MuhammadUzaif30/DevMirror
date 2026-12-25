@@ -1,12 +1,12 @@
 // The extraction rules of ADR 0005 on hand-checked sources: every expected
 // name, kind and line below was counted by hand, not copied from a result.
 import { describe, expect, it } from "vitest";
-import { extractSymbols } from "../src/scanner/extract.js";
+import { decodeFileParse, encodeFileParse } from "../src/scanner/answer.js";
+import { extractFile } from "../src/scanner/extract.js";
+import { encodeReferences, noReferences } from "../src/scanner/references.js";
 import {
   type SymbolFact,
-  decodeFileParse,
   decodeSymbol,
-  encodeFileParse,
   isSymbolName,
   parsableExtension,
 } from "../src/scanner/symbols.js";
@@ -26,12 +26,13 @@ function describeSymbols(symbols: readonly SymbolFact[]): string[] {
 
 function extract(extension: string, text: string, maxSymbols = 2_000) {
   const lines = text.split("\n").length - (text.endsWith("\n") ? 1 : 0);
-  const result = extractSymbols(extension, text, lines, maxSymbols);
+  const result = extractFile(extension, text, lines, maxSymbols);
   // Whatever is extracted must pass the checks its receivers apply.
   expect(
     decodeFileParse(encodeFileParse(result).trimEnd(), lines, Buffer.byteLength(text), maxSymbols),
   ).toEqual(result);
-  return { ...result, symbols: describeSymbols(result.symbols) };
+  const { status, skippedNames } = result;
+  return { status, skippedNames, symbols: describeSymbols(result.symbols) };
 }
 
 describe("hand-checked files", () => {
@@ -285,6 +286,56 @@ module.exports = {
     });
   });
 
+  it("functions in object literals, also in objects inside them", () => {
+    const source = `export const store = {
+  save(id) {
+    return { nested() {} };
+  },
+  load: async () => {},
+  Model: class {
+    run() {}
+  },
+  get size() { return 1; },
+  limits: { reset: function () {} },
+  "text key"() {},
+  [computed]: () => 1,
+  value: 5,
+  list: [{ hidden() {} }],
+  ...other,
+  shorthand,
+};
+export default {
+  start() {},
+};
+app.handlers = { open() {} };
+const typed = { close() {} } satisfies object;
+`;
+
+    expect(extract("ts", source)).toEqual({
+      status: "parsed",
+      skippedNames: 2,
+      symbols: [
+        "variable store 1-17 exported",
+        "method store.save 2-4 in store",
+        "method store.load 5-5 in store",
+        "class store.Model 6-8 in store",
+        "method store.Model.run 7-7 in store.Model",
+        "method store.size 9-9 in store",
+        "method store.limits.reset 10-10 in store",
+        "method default.start 19-19",
+        "method app.handlers.open 21-21",
+        "variable typed 22-22",
+        "method typed.close 22-22 in typed",
+      ],
+    });
+    // A skipped object skips what is in it, and an exported one has members of its own.
+    expect(extract("js", "module.exports = { api: { get() {} }, [x]: { put() {} } };")).toEqual({
+      status: "parsed",
+      skippedNames: 1,
+      symbols: ["method api.get 1-1"],
+    });
+  });
+
   it("broken syntax: partial, with what could still be read", () => {
     const source = `function before() {}
 
@@ -385,7 +436,9 @@ describe("single rules", () => {
   });
 
   it.each([
-    "export default { a: 1, b() {} };",
+    "export default { a: 1 };",
+    "run({ a() {} });",
+    "return_({ a: { b() {} } });",
     "module.exports = { a: 1 };",
     "exports = function () {};",
     "exports.version = '1';",
@@ -525,16 +578,27 @@ describe("symbols from an untrusted sender", () => {
     expect(decode(row)).toBeUndefined();
   });
 
+  /** No references at all, as the parser writes them. */
+  const NONE = encodeReferences(noReferences());
+
+  it("accepts a file's answer without anything in it", () => {
+    expect(decodeFileParse(JSON.stringify(["parsed", [], 0, NONE]), 1, 10, 2)).toBeDefined();
+  });
+
   it.each<[string, unknown]>([
-    ["an unknown status", ["fine", [], 0]],
+    ["an unknown status", ["fine", [], 0, NONE]],
     [
       "symbols of a file that timed out",
-      ["timed_out", [["variable", "a", "a", 1, 1, null, false]], 0],
+      ["timed_out", [["variable", "a", "a", 1, 1, null, false]], 0, NONE],
     ],
-    ["a negative count", ["parsed", [], -1]],
-    ["more skipped names than bytes", ["parsed", [], 11]],
-    ["an extra field", ["parsed", [], 0, "text"]],
-    ["too many symbols", ["parsed", Array(3).fill(["variable", "a", "a", 1, 1, null, false]), 0]],
+    ["a negative count", ["parsed", [], -1, NONE]],
+    ["more skipped names than bytes", ["parsed", [], 11, NONE]],
+    ["no references", ["parsed", [], 0]],
+    ["an extra field", ["parsed", [], 0, NONE, "text"]],
+    [
+      "too many symbols",
+      ["parsed", Array(3).fill(["variable", "a", "a", 1, 1, null, false]), 0, NONE],
+    ],
   ])("refuses a file's answer with %s", (_name, value) => {
     expect(decodeFileParse(JSON.stringify(value), 1, 10, 2)).toBeUndefined();
   });

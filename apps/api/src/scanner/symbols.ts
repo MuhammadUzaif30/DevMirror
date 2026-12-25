@@ -51,13 +51,6 @@ export type ParseStatus = (typeof PARSE_STATUSES)[number];
 /** The statuses that can come with symbols. */
 const WITH_SYMBOLS: ReadonlySet<ParseStatus> = new Set(["parsed", "partial", "limit_reached"]);
 
-export interface FileParse {
-  status: ParseStatus;
-  symbols: SymbolFact[];
-  /** Symbols left out because of their name: computed, a string or number, or too long. */
-  skippedNames: number;
-}
-
 export interface ParseSummary {
   /** JavaScript and TypeScript files by status. */
   files: Record<ParseStatus, number>;
@@ -176,59 +169,4 @@ export function decodeSymbol(
     parent: parent as number | null,
     exported,
   };
-}
-
-/**
- * The parser's answer for one file, from one JSON line; undefined if not
- * exact. A skipped name takes at least one of the file's bytes, so the total of
- * a scan can never exceed what the worker accepts.
- */
-export function decodeFileParse(
-  line: string,
-  lines: number,
-  bytes: number,
-  maxSymbols: number,
-): FileParse | undefined {
-  let record: unknown;
-
-  try {
-    record = JSON.parse(line);
-  } catch {
-    return undefined;
-  }
-
-  if (!Array.isArray(record) || record.length !== 3) {
-    return undefined;
-  }
-
-  const [status, rows, skippedNames] = record as unknown[];
-
-  if (
-    !PARSE_STATUSES.includes(status as ParseStatus) ||
-    !Array.isArray(rows) ||
-    rows.length > (mayHaveSymbols(status as ParseStatus) ? maxSymbols : 0) ||
-    !Number.isSafeInteger(skippedNames) ||
-    (skippedNames as number) < 0 ||
-    (skippedNames as number) > bytes
-  ) {
-    return undefined;
-  }
-
-  const symbols: SymbolFact[] = [];
-
-  for (const row of rows) {
-    const symbol = decodeSymbol(row, symbols, lines);
-
-    if (!symbol) {
-      return undefined;
-    }
-
-    symbols.push(symbol);
-  }
-
-  return { status: status as ParseStatus, symbols, skippedNames: skippedNames as number };
-}
-
-export function encodeFileParse({ status, symbols, skippedNames }: FileParse): string {
-  return JSON.stringify([status, symbols.map(encodeSymbol), skippedNames]) + "\n";
 }
