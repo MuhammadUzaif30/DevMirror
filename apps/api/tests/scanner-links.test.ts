@@ -1,6 +1,7 @@
 // Linking whole repositories (ADR 0006). The edge lists are complete and were
 // written by hand from the sources: an edge too many fails like one too few.
 import { describe, expect, it } from "vitest";
+import { fillPattern } from "../src/scanner/configs.js";
 import { SCAN_LIMITS } from "../src/scanner/limits.js";
 import { nextRoute } from "../src/scanner/link.js";
 import { type Sources, describeRelation, graph, linkSources } from "./link-fixtures.js";
@@ -596,6 +597,52 @@ import "./packages/../main";
     expect(
       await edges({ ...main, "tsconfig.json": `\ufeff{ /* , } */ ${paths}, // }\n }` }),
     ).toEqual(found);
+  });
+
+  it("only relative paths inside the repository are followed in configurations", async () => {
+    const found = async (config: string, more: Record<string, string> = {}) =>
+      edges({ "main.ts": 'import "@/x";\n', "src/x.ts": "\n", "tsconfig.json": config, ...more });
+    const paths = (target: string, base = "") =>
+      `{ "compilerOptions": { ${base} "paths": { "@/*": ["${target}"] } } }`;
+    expect(await found(paths("./src/*"))).toHaveLength(1);
+    expect(await found(paths("/src/*"))).toEqual([]);
+    expect(await found(paths("../src/*"))).toEqual([]);
+    // A base outside: its targets are not looked up from somewhere else instead.
+    expect(await found(paths("./src/*", '"baseUrl": "..",'))).toEqual([]);
+    // The configuration of a package, which is not installed.
+    const extended = { "base/tsconfig.json": paths("../src/*") };
+    expect(await found('{ "extends": "./base/tsconfig.json" }', extended)).toHaveLength(1);
+    expect(await found('{ "extends": "base/tsconfig.json" }', extended)).toEqual([]);
+  });
+
+  it("very long patterns are not used", async () => {
+    const found = (pattern: string) =>
+      edges({
+        "main.ts": 'import "n";\n',
+        "package.json": `{ "workspaces": ["${pattern}"] }`,
+        "p/n/package.json": '{ "name": "n" }',
+        "p/n/index.ts": "\n",
+      });
+    expect(await found(`${"./".repeat(500)}p/*`)).toEqual([
+      "IMPORTS main.ts -> p/n/index.ts [workspace detected] 1-1",
+    ]);
+    expect(await found(`${"./".repeat(600)}p/*`)).toEqual([
+      "IMPORTS main.ts -> <n> [package inferred] 1-1",
+    ]);
+    expect(fillPattern("a/*/*", "b")).toBe("a/b/b");
+    expect(fillPattern("*".repeat(1_000), "a".repeat(900))).toBeUndefined();
+  });
+
+  it("a route that is too long with its prefix is counted", async () => {
+    const { routes, counts } = await graph({
+      "app.js": `const express = require("express");
+const app = express(), api = express.Router();
+app.use("/${"a".repeat(200)}", api);
+api.get("/${"b".repeat(100)}", (req, res) => {});
+`,
+    });
+    expect(routes).toEqual([]);
+    expect(counts["app.js"]).toMatchObject({ route_path: 1 });
   });
 
   it("configurations above the limits are not read", async () => {
