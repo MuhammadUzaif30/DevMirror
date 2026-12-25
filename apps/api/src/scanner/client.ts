@@ -1,6 +1,7 @@
 import { connect } from "node:net";
 import { ScanError } from "./errors.js";
 import { ResultCollector, SCANNER_SOCKET_PATH, encodeRequest } from "./protocol.js";
+import type { Links } from "./relations.js";
 import type { ScanRequest, ScannedFile, ScanSummary } from "./scan.js";
 import type { ParseSummary } from "./symbols.js";
 
@@ -8,6 +9,8 @@ export interface ScanResult {
   files: ScannedFile[];
   summary: ScanSummary;
   parse: ParseSummary;
+  /** How the files belong together; every position in it was checked. */
+  links: Links;
 }
 
 export interface ScannerClientOptions extends ScanRequest {

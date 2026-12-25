@@ -9,6 +9,7 @@ import { type AnalysisStore, type ClaimedRun, createAnalysisStore } from "../src
 import { WORKER_QUERY_LIMITS } from "../src/config/timeouts.js";
 import { createDatabasePool } from "../src/db/pool.js";
 import type { ScanResult } from "../src/scanner/client.js";
+import type { Links } from "../src/scanner/relations.js";
 import { SCAN_LIMITS } from "../src/scanner/limits.js";
 import type { ScannedFile, ScanSummary } from "../src/scanner/scan.js";
 import { emptyParseSummary } from "../src/scanner/symbols.js";
@@ -44,7 +45,13 @@ const files: ScannedFile[] = [
 ];
 const summary = { files: 2, entries: 3 } as ScanSummary;
 const parse = emptyParseSummary();
-const result: ScanResult = { files, summary, parse };
+const links: Links = {
+  packages: [],
+  routes: [],
+  relations: [],
+  outcomes: [{ status: "resolved", counts: {} }, null],
+};
+const result: ScanResult = { files, summary, parse, links };
 
 /** 75 files with 2,000 symbols each: the most one run may have. */
 const largest: ScanResult = {
@@ -69,6 +76,7 @@ const largest: ScanResult = {
   })),
   summary: { files: 75, entries: 76 } as ScanSummary,
   parse: { ...parse, symbols: 150_000 },
+  links: { ...links, outcomes: Array(75).fill({ status: "resolved", counts: {} }) },
 };
 
 describe.skipIf(!shouldRun)("analysis store", { timeout: 90_000 }, () => {

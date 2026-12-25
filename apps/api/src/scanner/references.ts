@@ -40,6 +40,11 @@ export const OUTCOMES = [
   "call_limit",
   "heritage_limit",
   "route_limit",
+  // Left out because the time for resolving was over.
+  "import_timeout",
+  "call_timeout",
+  "heritage_timeout",
+  "route_timeout",
 ] as const;
 
 export type Outcome = (typeof OUTCOMES)[number];

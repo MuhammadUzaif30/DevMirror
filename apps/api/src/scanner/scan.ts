@@ -1,14 +1,18 @@
 import { createGunzip } from "node:zlib";
 import { detectLanguage, inspectContents } from "./classify.js";
+import { isConfigFile } from "./configs.js";
 import { ScanError } from "./errors.js";
 import type { ScanLimits } from "./limits.js";
+import type { Linker } from "./link.js";
 import type { FileParser } from "./parsing.js";
 import { PathChecker, SKIP_REASONS, type SkipReason } from "./paths.js";
+import type { FileReferences } from "./references.js";
 import {
   type ParseStatus,
   type ParseSummary,
   type SymbolFact,
   emptyParseSummary,
+  mayHaveSymbols,
   parsableExtension,
 } from "./symbols.js";
 import { type TarEntry, TarReader, type TarSink } from "./tar.js";
@@ -48,14 +52,15 @@ export interface ScanRequest {
  * file (maxFileBytes) and one chunk of small ones are held at a time and
  * nothing is written anywhere. JavaScript and TypeScript files go through
  * `parser`, one by one; meanwhile the stream waits. Kept files go to `emit` in
- * archive order; the summaries come last. Throws ScanError for a refused
- * archive, never because of what parsing did.
+ * archive order, and to `linker` with their references; the summaries come last.
+ * Throws ScanError for a refused archive, never because of what parsing did.
  */
 export async function scanArchive(
   source: AsyncIterable<Uint8Array>,
   { commitSha, limits }: ScanRequest,
   parser: Pick<FileParser, "parse">,
   emit: (file: ScannedFile) => Promise<void> | void,
+  linker?: Pick<Linker, "file" | "config">,
 ): Promise<{ summary: ScanSummary; parse: ParseSummary }> {
   const summary: ScanSummary = {
     entries: 0,
@@ -96,6 +101,10 @@ export async function scanArchive(
 
     foldedPaths.add(folded);
 
+    if (linker && isConfigFile(path, contents)) {
+      linker.config(path, contents);
+    }
+
     const parsable = parsableExtension(path) !== undefined;
     ready.push({
       file: {
@@ -111,13 +120,18 @@ export async function scanArchive(
   }
 
   async function parseFile(file: ScannedFile, source: Buffer | undefined): Promise<void> {
+    let references: FileReferences | null = null;
+
     if (source) {
       const parsed = await parser.parse(file.path, source, file.lines);
       file.parse = parsed.status;
       file.symbols = parsed.symbols;
       parse.symbols += parsed.symbols.length;
       parse.skippedNames += parsed.skippedNames;
+      references = mayHaveSymbols(parsed.status) ? parsed.references : null;
     }
+
+    linker?.file(file, references);
 
     if (file.parse !== null) {
       parse.files[file.parse] += 1;

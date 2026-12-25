@@ -1,9 +1,10 @@
 /**
  * The scan limits (PROJECT_CONTEXT.md Section 13, plus the entry-count and
- * path-length limits of ADR 0004 and the parsing limits of ADR 0005). Each is a setting of the worker that may
- * only LOWER the default: the scanner container's memory is sized for these
- * values, so raising one needs a measurement and a code change. The scanner
- * applies the same ceiling again to whatever the worker sends.
+ * path-length limits of ADR 0004, the parsing limits of ADR 0005 and the limits
+ * for relations of ADR 0006). Each is a setting of the worker that may only
+ * LOWER the default: the scanner container's memory is sized for these values,
+ * so raising one needs a measurement and a code change. The scanner applies the
+ * same ceiling again to whatever the worker sends.
  */
 export interface ScanLimits {
   /** Compressed archive bytes (50 MB). Exceeded: the repository is rejected. */
@@ -32,6 +33,16 @@ export interface ScanLimits {
   maxSymbolsPerFile: number;
   /** Symbols of one scan; then the rest is not parsed. */
   maxSymbols: number;
+  /** One package.json, tsconfig.json or similar; a larger one is not read for imports. */
+  maxConfigFileBytes: number;
+  /** All of them together; the rest is not read. */
+  maxConfigBytes: number;
+  /** Resolving the references of all files; then the rest is only counted. */
+  maxResolveMs: number;
+  /** Relations and routes of one file; the rest is only counted. */
+  maxRelationsPerFile: number;
+  /** The same for the whole scan. */
+  maxRelations: number;
 }
 
 export const SCAN_LIMITS: Readonly<ScanLimits> = {
@@ -48,6 +59,11 @@ export const SCAN_LIMITS: Readonly<ScanLimits> = {
   maxKilledFiles: 20,
   maxSymbolsPerFile: 2_000,
   maxSymbols: 150_000,
+  maxConfigFileBytes: 256_000,
+  maxConfigBytes: 8_000_000,
+  maxResolveMs: 30_000,
+  maxRelationsPerFile: 2_000,
+  maxRelations: 200_000,
 };
 
 export const SCAN_LIMIT_SETTINGS: Readonly<Record<keyof ScanLimits, string>> = {
@@ -64,6 +80,11 @@ export const SCAN_LIMIT_SETTINGS: Readonly<Record<keyof ScanLimits, string>> = {
   maxKilledFiles: "DEVMIRROR_SCAN_MAX_KILLED_FILES",
   maxSymbolsPerFile: "DEVMIRROR_SCAN_MAX_SYMBOLS_PER_FILE",
   maxSymbols: "DEVMIRROR_SCAN_MAX_SYMBOLS",
+  maxConfigFileBytes: "DEVMIRROR_SCAN_MAX_CONFIG_FILE_BYTES",
+  maxConfigBytes: "DEVMIRROR_SCAN_MAX_CONFIG_BYTES",
+  maxResolveMs: "DEVMIRROR_SCAN_MAX_RESOLVE_MS",
+  maxRelationsPerFile: "DEVMIRROR_SCAN_MAX_RELATIONS_PER_FILE",
+  maxRelations: "DEVMIRROR_SCAN_MAX_RELATIONS",
 };
 
 export const SCAN_LIMIT_NAMES = Object.keys(SCAN_LIMITS) as (keyof ScanLimits)[];

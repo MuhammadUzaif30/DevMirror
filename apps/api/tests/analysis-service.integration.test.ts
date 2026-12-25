@@ -18,6 +18,8 @@ import { createAdminPool, createRolePool } from "./db-privileges-helpers.js";
 const shouldRun = process.env.DEVMIRROR_RUN_DB_PRIVILEGES === "1";
 const summary = { files: 1, entries: 2 } as ScanSummary;
 const parse = emptyParseSummary();
+/** No references: none of these files is one with code. */
+const links = { packages: [], routes: [], relations: [], outcomes: [] };
 const file = (path: string): ScannedFile => ({
   path,
   language: null,
@@ -81,7 +83,7 @@ describe.skipIf(!shouldRun)("analysis service", { timeout: 30_000 }, () => {
     const run = (await store.claim(id))!;
     await confirm(run);
     if (!(await store.reuse(run)))
-      expect(await store.publish(run, { files, summary, parse })).toBe(true);
+      expect(await store.publish(run, { files, summary, parse, links })).toBe(true);
     return id;
   }
 

@@ -57,6 +57,11 @@ production_worker_runtime=(
   -e DEVMIRROR_SCAN_MAX_KILLED_FILES=
   -e DEVMIRROR_SCAN_MAX_SYMBOLS_PER_FILE=
   -e DEVMIRROR_SCAN_MAX_SYMBOLS=
+  -e DEVMIRROR_SCAN_MAX_CONFIG_FILE_BYTES=
+  -e DEVMIRROR_SCAN_MAX_CONFIG_BYTES=
+  -e DEVMIRROR_SCAN_MAX_RESOLVE_MS=
+  -e DEVMIRROR_SCAN_MAX_RELATIONS_PER_FILE=
+  -e DEVMIRROR_SCAN_MAX_RELATIONS=
   # MSGPACKR_NATIVE_ACCELERATION_DISABLED=true is not passed: the production
   # image sets it (apps/api/Dockerfile, prod stage), and R1, R5, R6 and R11a
   # prove it reaches the worker. A local run's DEVMIRROR_CI_PRODUCTION_IMAGE
