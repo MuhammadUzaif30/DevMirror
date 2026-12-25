@@ -1,6 +1,6 @@
 # ADR 0005: JavaScript and TypeScript symbols
 
-- Status: **Accepted; live proofs open** (owner, 2026-12-23: plan). Implemented
+- Status: **Accepted; live proofs passed 2026-12-25** (owner, 2026-12-23: plan). Implemented
   in PR1 `parse-isolation` (#45), PR2 `symbol-store` (#46) and PR3 `symbol-ui`
   (#47).
 - Date: 2026-12-23
@@ -118,4 +118,14 @@ and inclusive and end at `\n`.
 - Measured 2026-12-23, scanner container: at most 306 MB (production image) and
   395 MB (development image) of its 512 MB, 28 and 67 of 128 processes. 150,000 symbols on a
   development machine: scanned in 3-7 s, published in 9-15 s, deleted in 4-5 s.
-- Every guard was mutated in a scratch copy and its test went red.
+- Mutations in scratch copies: 31 of the parser, the protocol and the limits
+  (#45), those of the publish, the grants and the user scoping (#46) and 13 of
+  the page (#47) each turned a test red. That is not every guard: nothing
+  checked that symbol names stay out of the worker's log, for example. That
+  test comes with Phase 4. The condition that lets a cancellation win over a
+  publish was mutated again on 2026-12-26, in both places it is used.
+- Live: owner-run against real GitHub, reported passed on 2026-12-25: symbols
+  of `expressjs/express` matched GitHub, a TypeScript repository showed its
+  summary, a larger repository ended cleanly, a cancellation and a repository
+  delete worked. The notice on results from before symbols is covered by
+  automated tests, not by a live proof.

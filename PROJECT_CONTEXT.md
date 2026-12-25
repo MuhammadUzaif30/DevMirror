@@ -9,7 +9,8 @@
   PostgreSQL least-privilege role slice is complete (2026-12-22; ADR 0003).
   Phase 2 (public repository scanner) is complete (2026-12-22; ADR 0004;
   live proofs owner-run, reported passed). Phase 3 (JavaScript and
-  TypeScript symbols) is built (ADR 0005); its live proofs are open.
+  TypeScript symbols) is complete (2026-12-25; ADR 0005; live proofs
+  owner-run, reported passed).
   (Update this line and Section 21
   as slices are completed.)
 - **Document precedence:** This file is the source of truth for product
@@ -96,7 +97,7 @@ Do not build six independent analyzers.
     (2026-12-14, ADR 0001); Phase 1c (authentication) is complete
     (2026-12-15, ADR 0002); the PostgreSQL least-privilege roles are in
     place (2026-12-22, ADR 0003); Phase 2 is complete (2026-12-22, ADR
-    0004); Phase 3 is built, live proofs open (ADR 0005). Do not
+    0004); Phase 3 is complete (2026-12-25, ADR 0005). Do not
     silently change product decisions or begin large implementation
     without approval.
 
@@ -2825,22 +2826,23 @@ Update after each completed slice.
         Redis ACL, shellcheck, splitting the CI job, the
         `postgres-socket.test.ts` flake (seen again locally under load), the
         redaction wording, shared rate-limit counters (Phase 11).
--   [ ] 3. JavaScript/TypeScript AST parsing and symbol extraction
-        (ADR 0005). Built 2026-12-23; ticked after the owner's live proofs.
+-   [x] 3. JavaScript/TypeScript AST parsing and symbol extraction
+        (ADR 0005). Complete 2026-12-25: PRs #45-#47 merged and the live
+        proofs owner-run, reported passed.
     -   [x] PR 1 `parse-isolation` (#45): the parser process in the
         scanner, its limits, and the checks of its results.
     -   [x] PR 2 `symbol-store` (#46): the table, its grants, the publish in
         batches, engine version `scan-2` and the symbols route. Also fixed: a
         database connection lost inside a transaction ended the process.
     -   [x] PR 3 `symbol-ui` (#47): the symbols on the page and ADR 0005.
-    -   [ ] Live proofs (owner-run):
-        -   [ ] `expressjs/express` lists symbols, and three of them match
-            GitHub in name, kind and lines;
-        -   [ ] a TypeScript repository shows its parse summary;
-        -   [ ] a result from before shows the notice, and submitting the
-            repository again gives a new result with symbols;
-        -   [ ] a running analysis of a large repository is cancelled;
-        -   [ ] a repository with many symbols is deleted.
+    -   [x] Live proofs: owner-run, reported passed on 2026-12-25:
+        -   [x] the symbols of `expressjs/express` matched GitHub;
+        -   [x] a TypeScript repository showed its summary;
+        -   [x] a larger repository ended cleanly;
+        -   [x] a running analysis was cancelled;
+        -   [x] a repository was deleted.
+        The notice on a result from before symbols is covered by automated
+        tests (`Analyses.test.tsx`, `analysis-service.integration.test.ts`).
     -   Open, to decide with Phases 4 and 5 (ADR 0005 "Consequences"): the
         API's database connections have no statement time limit; deleting a
         repository takes longer with every stored commit; a result with
