@@ -789,7 +789,7 @@ function namespaceExports(file: ts.SourceFile): Map<string, Record<Space, Set<st
   const all = new Map<string, Record<Space, Set<string>>>();
   /** `isAmbient`: inside `declare`, where everything is exported. */
   const waiting: { statements: readonly ts.Statement[]; prefix: string; isAmbient: boolean }[] = [
-    { statements: file.statements, prefix: "", isAmbient: file.isDeclarationFile },
+    { statements: file.statements, prefix: "", isAmbient: false },
   ];
 
   for (let next = waiting.pop(); next; next = waiting.pop()) {
