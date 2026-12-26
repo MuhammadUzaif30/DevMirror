@@ -277,7 +277,6 @@ describe.skipIf(!shouldRun)("PostgreSQL least-privilege roles", { timeout: 30_00
       "repositories SELECT",
       "repositories UPDATE",
       "routes INSERT",
-      "routes SELECT",
       "symbols INSERT",
       "symbols SELECT",
       "usage_records INSERT",

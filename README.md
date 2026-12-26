@@ -528,7 +528,7 @@ Once, for a checkout that ran before the roles existed. Your data stays: the rol
 
 ## Database migrations
 
-Migrations are plain SQL files in `apps/api/src/db/migrations/`. They **never run automatically**: the API does not migrate on start. Run them as a one-off command after PostgreSQL is up.
+Migrations are plain SQL files in `apps/api/src/db/migrations/`. They **never run automatically**: the API does not migrate on start. Run them as a one-off command after PostgreSQL is up, and after every update that brings new ones: until then analyses fail.
 
 With Docker Compose (the `migrate` service: a temporary container that is removed afterwards; PostgreSQL is started if needed, and the role setup runs first):
 
@@ -648,7 +648,7 @@ Sign in, type `owner/name` on the home page and press **Analyze**. The page foll
 - The same commit is not downloaded twice: the earlier result is shown.
 - **Show files** lists the files of a result. Click a file to see the symbols detected in it, with their kinds and lines (JavaScript and TypeScript only). The summary of each analysis says how many files could not be parsed completely, and why. Time limits depend on the load of your computer, so two analyses can differ there. An earlier result is reused as it is; to analyze the same commit again, delete the repository first.
 - A result from before symbols were supported stays readable, with a notice. Submit the repository again to get its symbols.
-- **Cancel** stops a running analysis within a few seconds. **Delete repository** removes it from the page at once, with all its analyses; the worker then deletes the data in the background, which can take up to a minute for a very large one. Until that is done, submitting it again is refused with a message.
+- **Cancel** stops a running analysis within a few seconds. **Delete repository** removes it from the page at once, with all its analyses; the worker then deletes the data in the background, which can take some minutes for a very large one with several results. Until that is done, submitting it again is refused with a message.
 - Limits: 50 MB compressed, 200 MB uncompressed, 100,000 entries, 5,000 files, 1 MB per file, 5 minutes. A repository over a limit is refused as a whole; a file over 1 MB is skipped and counted.
 - Files marked `export-ignore` in the repository's `.gitattributes` are missing from GitHub's archives, so they are missing from the result too.
 - Without a GitHub App (above) the stack runs, and every analysis fails with "GitHub access is not configured on this server."
