@@ -116,6 +116,13 @@ const MAX_ENTRIES = 5_000;
 const MAX_PATTERNS = 1_000;
 const MAX_TARGETS = 20;
 const MAX_WORKSPACES = 200;
+/**
+ * Names, patterns and targets that are kept of all configurations together. In
+ * memory a short one takes far more than its few bytes of text.
+ */
+const MAX_KEPT = 100_000;
+const MAX_EXPORT_KEYS = 1_000;
+const MAX_EXPORT_DEPTH = 5;
 /** Longest pattern, path or target that is used; real ones are far shorter. */
 const MAX_TEXT = 1_024;
 
@@ -124,13 +131,62 @@ export interface PackageJson {
   name: string | undefined;
   /** Every kind of dependency, with what it asks for. */
   dependencies: ReadonlyMap<string, string>;
-  exports: unknown;
+  /**
+   * `exports`, with the targets of all conditions in order; none: not for others.
+   * Undefined if there is no such field.
+   */
+  exports: PathPattern[] | undefined;
   /** Where the package starts, without `exports`. */
   entries: string[];
   workspaces: string[];
 }
 
-function parsePackage(folder: string, contents: Buffer): PackageJson | undefined {
+/** What may still be kept; false when there is no more room. */
+type TakeRoom = () => boolean;
+
+/** The targets below one entry of `exports`, whatever the conditions are. */
+function exportTargets(value: unknown, takeRoom: TakeRoom): string[] {
+  const targets: string[] = [];
+  const collect = (from: unknown, depth: number): void => {
+    const target = text(from);
+
+    if (target !== undefined && targets.length < MAX_TARGETS && takeRoom()) {
+      targets.push(target);
+    } else if (typeof from === "object" && from !== null && depth < MAX_EXPORT_DEPTH) {
+      for (const item of Object.values(from).slice(0, MAX_TARGETS)) {
+        collect(item, depth + 1);
+      }
+    }
+  };
+  collect(value, 0);
+  return targets;
+}
+
+function parseExports(exports: unknown, takeRoom: TakeRoom): PathPattern[] | undefined {
+  if (exports === undefined) {
+    return undefined;
+  }
+
+  const isMap = isObject(exports) && Object.keys(exports).some((key) => key.startsWith("."));
+
+  if (!isMap) {
+    return [{ prefix: ".", suffix: undefined, targets: exportTargets(exports, takeRoom) }];
+  }
+
+  return Object.keys(exports)
+    .slice(0, MAX_EXPORT_KEYS)
+    .flatMap((key) =>
+      key.length <= MAX_TEXT && takeRoom()
+        ? (parsePattern(key, exportTargets(field(exports, key), takeRoom)) ?? [])
+        : [],
+    );
+}
+
+function parsePackage(
+  folder: string,
+  contents: Buffer,
+  takeRoom: TakeRoom,
+): PackageJson | undefined {
   const json = parseObject(contents);
 
   if (!json) {
@@ -148,7 +204,7 @@ function parsePackage(folder: string, contents: Buffer): PackageJson | undefined
     const wanted = field(json, kind);
 
     for (const name of isObject(wanted) ? Object.keys(wanted) : []) {
-      if (dependencies.size < MAX_ENTRIES && !dependencies.has(name)) {
+      if (dependencies.size < MAX_ENTRIES && !dependencies.has(name) && takeRoom()) {
         dependencies.set(name, String(text(wanted && field(wanted, name)) ?? "").slice(0, 100));
       }
     }
@@ -160,12 +216,14 @@ function parsePackage(folder: string, contents: Buffer): PackageJson | undefined
     folder,
     name: text(field(json, "name")),
     dependencies,
-    exports: field(json, "exports"),
+    exports: parseExports(field(json, "exports"), takeRoom),
     entries: ["source", "module", "main", "types", "typings"].flatMap(
       (key) => text(field(json, key)) ?? [],
     ),
     workspaces: Array.isArray(patterns)
-      ? patterns.slice(0, MAX_WORKSPACES).flatMap((pattern) => text(pattern) ?? [])
+      ? patterns
+          .slice(0, MAX_WORKSPACES)
+          .flatMap((pattern) => (takeRoom() ? (text(pattern) ?? []) : []))
       : [],
   };
 }
@@ -235,49 +293,91 @@ export interface ConfigReader {
   pathsFor(folder: string): CompilerPaths | undefined;
 }
 
+/** What is kept of a tsconfig.json: never the parsed file itself. */
+interface CompilerConfig {
+  extends: string[];
+  baseUrl: string | undefined;
+  paths: PathPattern[] | undefined;
+}
+
+function parseCompilerConfig(
+  contents: Buffer | undefined,
+  takeRoom: TakeRoom,
+): CompilerConfig | undefined {
+  const json = parseObject(contents);
+
+  if (!json) {
+    return undefined;
+  }
+
+  const extended = field(json, "extends");
+  const options = field(json, "compilerOptions");
+  const paths = field(options, "paths");
+  return {
+    extends: (Array.isArray(extended) ? extended.slice(0, MAX_TARGETS) : [extended]).flatMap(
+      (entry: unknown) => text(entry) ?? [],
+    ),
+    baseUrl: text(field(options, "baseUrl")),
+    paths: isObject(paths)
+      ? Object.entries(paths)
+          .slice(0, MAX_PATTERNS)
+          .flatMap(([key, targets]) =>
+            Array.isArray(targets) && key.length <= MAX_TEXT && takeRoom()
+              ? (parsePattern(
+                  key,
+                  targets
+                    .slice(0, MAX_TARGETS)
+                    .flatMap((target) => (takeRoom() ? (text(target) ?? []) : [])),
+                ) ?? [])
+              : [],
+          )
+      : undefined,
+  };
+}
+
 export function readConfigs(contents: ReadonlyMap<string, Buffer>): ConfigReader {
   const packages = new Map<string, PackageJson>();
-  const parsed = new Map<string, JsonObject | undefined>();
+  const parsed = new Map<string, CompilerConfig | undefined>();
   const effective = new Map<string, CompilerPaths | undefined>();
+  let kept = 0;
+  const takeRoom: TakeRoom = () => {
+    kept += 1;
+    return kept <= MAX_KEPT;
+  };
 
   for (const [path, bytes] of contents) {
     if (path === "package.json" || path.endsWith("/package.json")) {
-      const found = parsePackage(folderOf(path), bytes);
+      const found = parsePackage(folderOf(path), bytes, takeRoom);
       if (found) packages.set(found.folder, found);
     }
   }
 
-  function read(path: string): JsonObject | undefined {
+  function read(path: string): CompilerConfig | undefined {
     if (!parsed.has(path)) {
-      parsed.set(path, parseObject(contents.get(path)));
+      parsed.set(path, parseCompilerConfig(contents.get(path), takeRoom));
     }
 
     return parsed.get(path);
   }
 
   /** The configurations one extends: inside the repository, by relative path. */
-  function parents(path: string, config: JsonObject): string[] {
-    const extended = field(config, "extends");
-    return (Array.isArray(extended) ? extended.slice(0, MAX_TARGETS) : [extended]).flatMap(
-      (entry: unknown) => {
-        const name = text(entry);
-        const target = name?.startsWith(".") ? joinPath(folderOf(path), name) : undefined;
-        return target === undefined
-          ? []
-          : ([target, `${target}.json`].find((file) => contents.has(file)) ?? []);
-      },
-    );
+  function parents(path: string, config: CompilerConfig): string[] {
+    return config.extends.flatMap((name) => {
+      const target = name.startsWith(".") ? joinPath(folderOf(path), name) : undefined;
+      return target === undefined
+        ? []
+        : ([target, `${target}.json`].find((file) => contents.has(file)) ?? []);
+    });
   }
 
   /** The first configuration that sets an option: the file itself, then what it extends. */
-  function find(
+  function find<K extends "baseUrl" | "paths">(
     start: string,
-    key: string,
-    accepts: (value: unknown) => boolean,
-  ): { path: string; value: unknown } | undefined {
+    key: K,
+  ): { path: string; value: NonNullable<CompilerConfig[K]> } | undefined {
     const seen = new Set<string>();
 
-    const search = (path: string, level: number): ReturnType<typeof find> => {
+    const search = (path: string, level: number): ReturnType<typeof find<K>> => {
       const config = seen.has(path) || level > MAX_EXTENDS ? undefined : read(path);
       seen.add(path);
 
@@ -285,9 +385,9 @@ export function readConfigs(contents: ReadonlyMap<string, Buffer>): ConfigReader
         return undefined;
       }
 
-      const value = field(field(config, "compilerOptions"), key);
+      const value = config[key];
 
-      if (accepts(value)) {
+      if (value !== undefined) {
         return { path, value };
       }
 
@@ -304,20 +404,14 @@ export function readConfigs(contents: ReadonlyMap<string, Buffer>): ConfigReader
   }
 
   function compilerPaths(path: string): CompilerPaths {
-    const url = find(path, "baseUrl", (value) => text(value) !== undefined);
-    const baseUrl = url && joinPath(folderOf(url.path), url.value as string);
-    const paths = find(path, "paths", isObject);
-    const patterns = Object.entries((paths?.value ?? {}) as JsonObject)
-      .slice(0, MAX_PATTERNS)
-      .flatMap(([key, targets]) =>
-        Array.isArray(targets)
-          ? (parsePattern(
-              key,
-              targets.slice(0, MAX_TARGETS).flatMap((target) => text(target) ?? []),
-            ) ?? [])
-          : [],
-      );
-    return { baseUrl, patterns, base: url ? baseUrl : folderOf(paths?.path ?? path) };
+    const url = find(path, "baseUrl");
+    const baseUrl = url && joinPath(folderOf(url.path), url.value);
+    const paths = find(path, "paths");
+    return {
+      baseUrl,
+      patterns: paths?.value ?? [],
+      base: url ? baseUrl : folderOf(paths?.path ?? path),
+    };
   }
 
   return {

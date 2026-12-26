@@ -195,6 +195,89 @@ left(); right.x(); new other.Thing(); readFile();
     ]);
   });
 
+  it("a package reached in several ways is one relation: the worker accepts none twice", async () => {
+    expect(
+      await edges({
+        "package.json": '{ "dependencies": { "lib": "1" } }\n',
+        "again.ts": 'export { foo } from "lib";\n',
+        "main.ts": `import { bar, Pool } from "lib";
+import { foo } from "./again";
+bar();
+foo();
+function run() { const made = new Pool(); made.query(); made.end(); }
+class Mine extends Pool { m() { super.m(); Pool(); } }
+`,
+      }),
+    ).toEqual([
+      "CALLS main.ts -> <lib> [package detected] 3-3 x2",
+      "CALLS main.ts#Mine.m -> <lib> [package detected] 6-6 x2",
+      "CALLS main.ts#run -> <lib> [package detected] 5-5",
+      // What `made` is follows from a rule.
+      "CALLS main.ts#run -> <lib> [package inferred] 5-5 x2",
+      "EXTENDS main.ts#Mine -> <lib> [package detected] 6-6",
+      "IMPORTS main.ts -> <lib> [package detected] 1-1",
+      "IMPORTS main.ts -> again.ts [relative detected] 2-2",
+      "RE_EXPORTS again.ts -> <lib> [package detected] 1-1",
+    ]);
+    // Undeclared: everything about it is inferred, so the two ways meet.
+    expect(
+      await edges({
+        "main.ts": `import { Pool } from "lib";
+class Mine extends Pool { m() { super.m(); Pool(); } }
+`,
+      }),
+    ).toContain("CALLS main.ts#Mine.m -> <lib> [package inferred] 2-2 x2");
+  });
+
+  it("a path that names a folder never means the file next to it", async () => {
+    expect(
+      await edges({
+        "lib.ts": "\n",
+        "lib/index.ts": "\n",
+        "lib/a.ts": 'import ".";\nimport "./";\nimport "../lib";\n',
+        "lib/x/b.ts": 'import "..";\nimport "../";\n',
+        "main.ts": 'import "./lib/";\nimport "./lib";\nimport "./lib/.";\n',
+        "none/c.ts": 'import ".";\n',
+        "none.ts": "\n",
+      }),
+    ).toEqual([
+      "IMPORTS lib/a.ts -> lib.ts [relative detected] 3-3",
+      "IMPORTS lib/a.ts -> lib/index.ts [relative detected] 1-1 x2",
+      "IMPORTS lib/x/b.ts -> lib/index.ts [relative detected] 1-1 x2",
+      "IMPORTS main.ts -> lib.ts [relative detected] 2-2",
+      "IMPORTS main.ts -> lib/index.ts [relative detected] 1-1 x2",
+    ]);
+  });
+
+  it("an entry that a package keeps for itself is not found", async () => {
+    const { edges: found, counts } = await graph({
+      "package.json": '{ "workspaces": ["p"] }\n',
+      "p/package.json":
+        '{ "name": "p", "exports": { "./*": "./dist/*.js", "./internal/*": null } }\n',
+      "p/src/open.ts": "\n",
+      "p/src/internal/x.ts": "\n",
+      "main.ts": 'import "p/open";\nimport "p/internal/x";\n',
+    });
+    expect(found).toEqual(["IMPORTS main.ts -> p/src/open.ts [workspace_source inferred] 1-1"]);
+    expect(counts["main.ts"]).toEqual({ import_not_found: 1 });
+  });
+
+  it("pnpm: a version of the registry is not the package of the same name here", async () => {
+    const target = async (version: string) =>
+      (
+        await edges({
+          "pnpm-workspace.yaml": "packages: [x]\n",
+          "package.json": `{ "dependencies": { ${version} } }\n`,
+          "fixtures/react/package.json": '{ "name": "react" }\n',
+          "fixtures/react/index.js": "\n",
+          "main.ts": 'import "react";\n',
+        })
+      )[0];
+    expect(await target('"react": "18"')).toContain("<react> [package detected]");
+    expect(await target('"react": "workspace:*"')).toContain("fixtures/react/index.js [workspace");
+    expect(await target("")).toContain("fixtures/react/index.js [workspace");
+  });
+
   it("CommonJS", async () => {
     expect(
       await graph({
@@ -459,6 +542,17 @@ export const helper = 1;
         })
       ).routes,
     ).toEqual([]);
+  });
+
+  it("Next.js: what a star export passes on is only counted", async () => {
+    const { routes, counts } = await graph({
+      "package.json": '{ "dependencies": { "next": "15" } }\n',
+      "app/a/route.ts": "export function GET() {}\n",
+      "app/b/route.ts": 'export * from "../a/route";\n',
+      "app/c/page.tsx": 'export * from "../a/route";\n',
+    });
+    expect(routes).toEqual(["next GET /a app/a/route.ts:1"]);
+    expect(counts).toEqual({ "app/b/route.ts": { route_handler: 1 } });
   });
 
   it.each([

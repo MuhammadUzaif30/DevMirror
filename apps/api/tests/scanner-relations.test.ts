@@ -200,6 +200,7 @@ describe("links from an untrusted scanner", () => {
     ],
     ["candidates of different calls", [candidate(0), { ...candidate(1), symbol: 2 }]],
     ["candidates with different lines", [candidate(0), { ...candidate(1), endLine: 8 }]],
+    ["candidates that occur differently often", [candidate(0), { ...candidate(1), count: 1 }]],
     ["a group that starts at 1", [candidate(0, 1), candidate(1, 1)]],
     ["a group that comes back", [candidate(0), candidate(1), call, candidate(2)]],
   ])("refuses %s", (_name, relations) => {
