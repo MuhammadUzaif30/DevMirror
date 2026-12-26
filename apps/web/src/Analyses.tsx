@@ -1,20 +1,26 @@
 import type {
   AnalysisFile,
   AnalysisFilesResponse,
+  AnalysisRelationsResponse,
   AnalysisRun,
   AnalysisRunsResponse,
   AnalysisSymbolsResponse,
 } from "@devmirror/shared";
 import { type FormEvent, Fragment, useCallback, useEffect, useRef, useState } from "react";
 import {
+  BEFORE_RELATIONS,
   count,
   displayText,
   failureMessage,
+  lineRange,
   mayHaveSymbols,
   parseSummary,
   parseText,
+  relationNote,
+  relationSummary,
   requestErrorMessage,
   statusText,
+  unresolvedLines,
   warnings,
 } from "./analysis-text";
 import { apiFetch } from "./api";
@@ -179,11 +185,7 @@ function SymbolList({ run, file }: { run: AnalysisRun; file: AnalysisFile }) {
                   </td>
                   <td className="py-1 pr-4">{symbol.kind.replace("_", " ")}</td>
                   <td className="py-1 pr-4">{symbol.exported ? "yes" : "-"}</td>
-                  <td className="py-1 text-right whitespace-nowrap">
-                    {symbol.startLine === symbol.endLine
-                      ? symbol.startLine
-                      : `${symbol.startLine}-${symbol.endLine}`}
-                  </td>
+                  <td className="py-1 text-right whitespace-nowrap">{lineRange(symbol)}</td>
                 </tr>
               ))}
             </tbody>
@@ -195,11 +197,103 @@ function SymbolList({ run, file }: { run: AnalysisRun; file: AnalysisFile }) {
   );
 }
 
-function Symbols({ run, file }: { run: AnalysisRun; file: AnalysisFile }) {
+/** The files and packages that a file imports, or the files that import it. */
+function Imports({
+  run,
+  file,
+  direction,
+}: {
+  run: AnalysisRun;
+  file: AnalysisFile;
+  direction: "in" | "out";
+}) {
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const answer = usePage<AnalysisRelationsResponse>(
+    `/api/v1/analysis/${run.id}/relations?file=${file.id}&direction=${direction}&type=IMPORTS,RE_EXPORTS&`,
+    page,
+  );
+  const title = direction === "out" ? "Imports" : "Used by";
+  const titleId = `${file.id}-${direction}`;
+
+  if (answer !== undefined && answer !== "failed" && answer.total !== total) {
+    setTotal(answer.total);
+  }
+
+  return (
+    <section aria-labelledby={titleId} className="mt-4">
+      <h4 className="font-medium" id={titleId}>
+        {title}
+      </h4>
+      {answer === undefined ? (
+        <p className="mt-1 text-slate-400">Loading...</p>
+      ) : answer === "failed" ? (
+        <p className="mt-1 text-rose-300" role="alert">
+          {direction === "out"
+            ? "The imports could not be loaded."
+            : "The files that use this one could not be loaded."}
+        </p>
+      ) : answer.total === 0 ? (
+        <p className="mt-1 text-slate-400">
+          {direction === "out" ? "No imports detected" : "No imports of this file detected"}
+        </p>
+      ) : (
+        <ul className="mt-1">
+          {answer.relations.map((relation, index) => {
+            const { source, target, evidence } = relation;
+            const name =
+              direction === "in"
+                ? source.path
+                : target.kind === "package"
+                  ? target.name
+                  : target.path;
+            return (
+              <li className="border-t border-slate-800 py-1" key={index}>
+                <bdi className="font-mono break-all whitespace-pre-wrap">{displayText(name)}</bdi>{" "}
+                <span className="text-slate-400">
+                  {direction === "out" && target.kind === "package" && "external, "}
+                  {relationNote(relation)}, line {lineRange(evidence)}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <Pages
+        of={direction === "out" ? "imports" : "files that use this one"}
+        onPage={setPage}
+        page={page}
+        pages={Math.ceil(total / 100)}
+      />
+    </section>
+  );
+}
+
+function FileDetails({ run, file }: { run: AnalysisRun; file: AnalysisFile }) {
+  const unresolved = unresolvedLines(file.referenceCounts ?? {});
+
   return (
     <div className="border-l-2 border-cyan-400/50 py-2 pl-4">
       <p className="text-slate-400">{parseText(file, run)}</p>
       {mayHaveSymbols(file) && <SymbolList file={file} run={run} />}
+      {run.summary?.relations === undefined ? (
+        <p className="mt-2 text-slate-400">{BEFORE_RELATIONS}</p>
+      ) : (
+        <>
+          {file.referenceStatus !== null && <Imports direction="out" file={file} run={run} />}
+          <Imports direction="in" file={file} run={run} />
+          {unresolved.length > 0 && (
+            <>
+              <h4 className="mt-4 font-medium">Not resolved in this file</h4>
+              <ul className="mt-1 text-slate-400">
+                {unresolved.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+            </>
+          )}
+        </>
+      )}
     </div>
   );
 }
@@ -250,7 +344,7 @@ function Files({ run }: { run: AnalysisRun }) {
                 {openId === file.id && (
                   <tr>
                     <td className="pb-3" colSpan={4}>
-                      <Symbols file={file} run={run} />
+                      <FileDetails file={file} run={run} />
                     </td>
                   </tr>
                 )}
@@ -311,6 +405,17 @@ function Run({
               {open ? "Hide files" : "Show files"}
             </button>
           )}
+          {run.retryable && (
+            <button
+              className={buttonClass}
+              disabled={busy}
+              onClick={() => onAction("POST", `/api/v1/analysis/${run.id}/again`)}
+              title="Analyzes the same commit again. This result stays until the new one is complete."
+              type="button"
+            >
+              Analyze again
+            </button>
+          )}
           {!isActive(run) && repositoryId !== null && (
             <button
               className={buttonClass}
@@ -341,10 +446,16 @@ function Run({
             ))}
           </ul>
           <ul className="mt-3 text-sm text-slate-400">
-            {parseSummary(summary).map((line) => (
+            {[...parseSummary(summary), ...relationSummary(summary)].map((line) => (
               <li key={line}>{line}</li>
             ))}
           </ul>
+          {run.retryable && (
+            <p className="mt-2 text-sm text-slate-400">
+              A limit left something out. Analyzing the same commit again may find more, and counts
+              toward the 10 analyses in 24 hours. This result stays until the new one is complete.
+            </p>
+          )}
         </>
       )}
       {open && <Files run={run} />}

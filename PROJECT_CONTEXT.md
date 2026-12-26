@@ -906,6 +906,14 @@ Analysis:
 - `GET /analysis/:id/progress` (SSE, deferred; the page polls every 2 s)
 - `GET /analysis/:id/files` (Phase 2; pages of 100)
 - `GET /analysis/:id/symbols?file=<file ID>` (Phase 3; pages of 100)
+- `POST /analysis/:id/again` (Phase 5; the same commit once more, only for a
+  result that a limit cut; 202 with the run's ID)
+- `GET /analysis/:id/graph?level=folder|file&within=<path>` (Phase 5; at most
+  500 nodes and 2,000 edges)
+- `GET /analysis/:id/relations?file=|symbol=&direction=in|out&type=` (Phase 5;
+  pages of 100, with evidence)
+- `GET /analysis/:id/neighbors?file=&depth=1..5` (Phase 5)
+- `GET /analysis/:id/routes` (Phase 5; pages of 100)
 - `GET /analysis/:id/architecture`
 - `GET /analysis/:id/dependencies`
 - `GET /analysis/:id/impact`

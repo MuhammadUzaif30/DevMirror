@@ -101,6 +101,8 @@ export interface AnalysisRun {
   summary: AnalysisSummary | null;
   /** The result of an earlier analysis of the same commit. */
   reused: boolean;
+  /** Something was left out by a limit, so POST /api/v1/analysis/:id/again may find more. */
+  retryable: boolean;
   cancelRequested: boolean;
   createdAt: string;
   completedAt: string | null;
@@ -121,6 +123,10 @@ export interface AnalysisFile {
   generated: boolean;
   /** Null: a language that is not parsed, or a result from before symbols were supported. */
   parseStatus: ParseStatus | null;
+  /** Null: not parsed, or a result from before relationships were supported. */
+  referenceStatus: ReferenceStatus | null;
+  /** References of this file without a relationship, by reason. */
+  referenceCounts: Record<string, number> | null;
 }
 
 /** GET /api/v1/analysis/:id/files */
@@ -131,6 +137,7 @@ export interface AnalysisFilesResponse {
 }
 
 export interface AnalysisSymbol {
+  id: string;
   kind:
     | "function"
     | "class"
@@ -158,4 +165,114 @@ export interface AnalysisSymbolsResponse {
   /** Symbols of the whole file. */
   total: number;
   symbols: AnalysisSymbol[];
+}
+
+/** Where something stands. Together with the response's commit: a place on GitHub. */
+export interface Evidence {
+  /** Untrusted text from the repository: show it escaped only. */
+  path: string;
+  startLine: number;
+  endLine: number;
+}
+
+export interface RelationSymbol {
+  id: string;
+  kind: AnalysisSymbol["kind"];
+  /** Untrusted text from the repository: show it escaped only. */
+  qualifiedName: string;
+}
+
+/** One end of a relationship: a file, or a symbol in it. Paths are untrusted text. */
+export interface RelationEnd {
+  fileId: string;
+  path: string;
+  symbol: RelationSymbol | null;
+}
+
+export interface AnalysisRelation {
+  type: RelationType;
+  /** Which rule found the target. */
+  method: string;
+  confidence: Confidence;
+  /** The candidates of one uncertain relationship share this number. */
+  group: number | null;
+  /** An import of types only. */
+  typeOnly: boolean;
+  /** How often it is written in the source; the evidence is the first place. */
+  count: number;
+  source: RelationEnd;
+  target:
+    | ({ kind: "file" } & RelationEnd)
+    /** "node:" and a name: a module of Node.js. Untrusted text. */
+    | { kind: "package"; name: string }
+    | { kind: "route"; id: string; method: string; path: string; complete: boolean };
+  evidence: Evidence;
+}
+
+/** GET /api/v1/analysis/:id/relations?file=<ID> or symbol=<ID>, &direction=in|out&type=&page= */
+export interface AnalysisRelationsResponse {
+  commitSha: string;
+  page: number;
+  pageSize: number;
+  total: number;
+  relations: AnalysisRelation[];
+}
+
+/** All relationships of one type from one node to another. */
+export interface GraphEdge {
+  /** Positions in `nodes`. */
+  source: number;
+  target: number;
+  type: RelationType;
+  count: number;
+  /** The lowest of them. */
+  confidence: Confidence;
+}
+
+/** GET /api/v1/analysis/:id/graph?level=folder|file&within=<path> */
+export interface AnalysisGraphResponse {
+  commitSha: string;
+  level: "folder" | "file";
+  /** The folder that is shown; empty: the whole repository. */
+  within: string;
+  nodes: (
+    | { kind: "folder"; path: string; /** In it and below. */ files: number }
+    | { kind: "file"; path: string; id: string }
+  )[];
+  edges: GraphEdge[];
+  /** Nodes or edges were left out: there are more than can be shown. */
+  truncated: boolean;
+}
+
+/** GET /api/v1/analysis/:id/neighbors?file=<ID>&depth=1..5 */
+export interface AnalysisNeighborsResponse {
+  commitSha: string;
+  depth: number;
+  /** The file itself has depth 0. */
+  nodes: { id: string; path: string; depth: number }[];
+  edges: GraphEdge[];
+  truncated: boolean;
+}
+
+export interface AnalysisRoute {
+  id: string;
+  framework: "express" | "next";
+  method: string;
+  /** Untrusted text from the repository: show it escaped only. */
+  path: string;
+  /** False: the router is mounted at a place that is not known, so more may stand before the path. */
+  complete: boolean;
+  fileId: string;
+  evidence: Evidence;
+  /** Several: candidates. None: the handler was not found. */
+  handlers: (RelationEnd & { confidence: Confidence })[];
+}
+
+/** GET /api/v1/analysis/:id/routes?page= */
+export interface AnalysisRoutesResponse {
+  commitSha: string;
+  page: number;
+  pageSize: number;
+  total: number;
+  routes: AnalysisRoute[];
 }

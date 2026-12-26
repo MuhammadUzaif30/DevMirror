@@ -9,7 +9,7 @@ export interface DeleterOptions {
 }
 
 /**
- * Deletes in the background what the API only marked. The database holds all of
+ * Deletes in the background what the API only marked, and replaced results. The database holds all of
  * the progress: after a crash, the next round goes on with what is left.
  */
 export function createDeleter({
@@ -23,11 +23,13 @@ export function createDeleter({
     problem: "deleted repositories are not removed",
     log,
     async tick() {
-      for (let id = await store.nextDeletion(); id && !stopping; id = await store.nextDeletion()) {
+      let next = await store.nextDeletion();
+
+      while (next && !stopping) {
         let step: Awaited<ReturnType<typeof store.deleteStep>> = true;
 
         while (!stopping && step === true) {
-          step = await store.deleteStep(id);
+          step = await store.deleteStep(next);
         }
 
         if (step === "busy") {
@@ -36,7 +38,8 @@ export function createDeleter({
         }
 
         if (!stopping) {
-          log.info(`DevMirror worker: repository ${id}: deleted.`);
+          log.info(`DevMirror worker: ${next.kind} ${next.id}: deleted.`);
+          next = await store.nextDeletion();
         }
       }
     },

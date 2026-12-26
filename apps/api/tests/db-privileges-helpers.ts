@@ -49,6 +49,7 @@ export const EXPECTED_PRIVILEGES: Matrix = {
 /** Rights on single columns, as "table.column role privilege"; nothing else may exist. */
 export const EXPECTED_COLUMN_PRIVILEGES = [
   "analysis_runs.cancel_requested_at devmirror_api UPDATE",
+  "analysis_runs.replaces_run_id devmirror_api INSERT",
   "analysis_runs.requested_name devmirror_api INSERT",
   "analysis_runs.user_id devmirror_api INSERT",
   "repositories.delete_requested_at devmirror_api UPDATE",

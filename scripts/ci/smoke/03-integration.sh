@@ -9,7 +9,7 @@ expect_gated_tests "PostgreSQL connectivity" 2 \
 # The migration tests create and drop their own databases, which no runtime
 # role may do: they run in the db-roles container (superuser as the admin
 # path) and migrate as devmirror_migrator.
-expect_gated_tests "migrations" 8 \
+expect_gated_tests "migrations" 9 \
   "${compose[@]}" run --rm --no-deps -T -e NO_COLOR=1 -e XDG_DATA_HOME=/tmp/vitest-data -e DEVMIRROR_RUN_POSTGRES_INTEGRATION=1 \
   db-roles node_modules/.bin/vitest run --configLoader runner apps/api/tests/migrations.integration.test.ts
 "${compose[@]}" exec -T -e DEVMIRROR_RUN_REDIS_INTEGRATION=1 api npm test -- apps/api/tests/redis.integration.test.ts

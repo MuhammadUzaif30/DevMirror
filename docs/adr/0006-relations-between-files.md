@@ -110,6 +110,39 @@ network, nothing installed, nothing read but the archive.
    step in progress only. One worker deletes at a time. Usage records stay.
 3. All statements of the API end after 5 s.
 
+## Analyzing the same commit again
+
+1. Offered only for a result in which a file timed out, was not parsed or reached
+   a limit (`POST /analysis/:id/again`; otherwise 409 `ANALYSIS_COMPLETE`), and
+   not for results of an earlier engine version, which are not reused anyway. It
+   counts toward the 10 analyses in 24 hours like any other.
+2. The new run remembers which run it replaces and scans that commit, not the
+   latest one. If the name now leads to another repository, it fails.
+3. The old result is replaced in the transaction that completes the new one. A
+   failed or cancelled attempt changes nothing. Runs that only showed the old
+   result show the new one from then on.
+4. The replaced result is hidden at once and deleted like a repository, in steps.
+
+## How it is read
+
+1. **`/analysis/:id/graph`, `/relations`, `/neighbors` and `/routes`.** Every query
+   starts from one finished run of the signed-in user, and every table is joined
+   by that run. A file, symbol or folder of another run is a 404, like one that
+   does not exist.
+2. **Limits:** 500 nodes, 2,000 edges, 5 steps, pages of 100, 5 s. A cut answer
+   says `truncated`. Neighbors are looked for step by step and only until there
+   are more files than can be shown, so circles end.
+3. Edges between the same two nodes are combined by type, with their number and
+   the **lowest** confidence. A handler leads to the file that registers its
+   route. Packages are no nodes: they are among the relations of a file.
+4. Evidence is a commit, a path and lines. Nothing of the source is stored.
+5. Queries over a whole run read each table once and join by hashing
+   (`enable_nestloop=off` for that transaction). On a new database, or after a
+   large delete, PostgreSQL has no useful statistics and chose nested loops: 7 s
+   instead of 0.1 s.
+6. Results from before relationships were supported answer 409
+   `RELATIONS_NOT_SUPPORTED`, and the page says so.
+
 ## What is not found
 
 - **Routers handed over as parameters**: `register(router)` and
@@ -130,3 +163,7 @@ and 200,000 relations: 391 MB (production image) and 426 MB (development image),
 2026-12-26, PostgreSQL with 512 MB on a loaded development machine, the largest
 result (150,000 symbols, 1,000 routes, 199,000 relations): published in 29-53 s,
 marked as deleted in 20-160 ms, deleted in 12-18 s by 64 steps of at most 1.5 s.
+
+2026-12-26, the same PostgreSQL, 5,000 files with 150,000 symbols and 200,000
+relations, spread evenly or towards 40 files, with and without statistics: the
+slowest graph 420 ms, neighbors 85 ms, one page of relations 45 ms.

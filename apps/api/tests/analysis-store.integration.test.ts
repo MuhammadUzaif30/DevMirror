@@ -464,7 +464,7 @@ describe.skipIf(!shouldRun)("analysis store", { timeout: 90_000 }, () => {
     const steps: number[] = [];
     for (let more: boolean | "busy" = true; more;) {
       started = performance.now();
-      more = await store.deleteStep(repositoryId);
+      more = await store.deleteStep({ kind: "repository", id: repositoryId });
       steps.push(performance.now() - started);
     }
 
@@ -589,7 +589,7 @@ describe.skipIf(!shouldRun)("analysis store", { timeout: 90_000 }, () => {
       }
     });
 
-    /** Inserts one relation as the worker, rolled back; the error code, or "stored". */
+    /** Inserts one relation, rolled back; the error code, or "stored". */
     async function insert(columns: Record<string, string>): Promise<string> {
       const row = {
         analysis_id: "one.analysis_id",
@@ -846,7 +846,7 @@ describe.skipIf(!shouldRun)("analysis store", { timeout: 90_000 }, () => {
         // The first worker hangs in the middle of its step.
         await blocker.query("BEGIN");
         await blocker.query("SELECT 1 FROM relations WHERE analysis_id = $1 FOR UPDATE", [runId]);
-        const step = first.deleteStep(repositoryId);
+        const step = first.deleteStep({ kind: "repository", id: repositoryId });
         await expect
           .poll(
             async () =>
@@ -859,7 +859,7 @@ describe.skipIf(!shouldRun)("analysis store", { timeout: 90_000 }, () => {
             { timeout: 5_000 },
           )
           .toBe(1);
-        expect(await second.deleteStep(repositoryId)).toBe("busy");
+        expect(await second.deleteStep({ kind: "repository", id: repositoryId })).toBe("busy");
         await blocker.query("ROLLBACK");
         expect(await step).toBe(true);
         expect(await storedRelations(runId)).toBe(MEDIUM * 1_990 - 5_000);
@@ -889,19 +889,19 @@ describe.skipIf(!shouldRun)("analysis store", { timeout: 90_000 }, () => {
     it("needs the user's mark, for every single step", async () => {
       const { runId, repositoryId } = await published(small);
       expect(await store.nextDeletion()).toBeUndefined();
-      expect(await store.deleteStep(repositoryId)).toBe(false);
+      expect(await store.deleteStep({ kind: "repository", id: repositoryId })).toBe(false);
       expect([await storedFiles(runId), await storedRelations(runId)]).toEqual([2, 6]);
 
       await mark(repositoryId);
-      expect(await store.nextDeletion()).toBe(repositoryId);
+      expect(await store.nextDeletion()).toEqual({ kind: "repository", id: repositoryId });
       const left: unknown[] = [];
-      while (await store.deleteStep(repositoryId)) {
+      while (await store.deleteStep({ kind: "repository", id: repositoryId })) {
         left.push([await storedRelations(runId), await storedFiles(runId)]);
         // Taken back by hand: nothing may go on without the mark.
         await admin.query("UPDATE repositories SET delete_requested_at = NULL WHERE id = $1", [
           repositoryId,
         ]);
-        expect(await store.deleteStep(repositoryId)).toBe(false);
+        expect(await store.deleteStep({ kind: "repository", id: repositoryId })).toBe(false);
         await admin.query("UPDATE repositories SET delete_requested_at = now() WHERE id = $1", [
           repositoryId,
         ]);
@@ -948,7 +948,7 @@ describe.skipIf(!shouldRun)("analysis store", { timeout: 90_000 }, () => {
       expect(repository.rows).toEqual([{ last_commit_sha: SHA, marked: true }]);
       expect((await row(run.runId)).repository_id).toBeNull();
 
-      while (await store.deleteStep(repositoryId));
+      while (await store.deleteStep({ kind: "repository", id: repositoryId }));
       const again = await claimed(run.runId);
       expect(await confirm(again)).not.toBe(repositoryId);
     });

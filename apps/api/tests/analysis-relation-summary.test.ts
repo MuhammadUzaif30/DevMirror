@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { summarizeLinks } from "../src/analysis/relation-summary.js";
+import { OUTCOMES } from "../src/scanner/references.js";
 import { linkSources } from "./link-fixtures.js";
+import { unresolvedLines } from "../../web/src/analysis-text.js";
 
 describe("summarizeLinks", () => {
   it("counts calls as often as they are written, external ones apart from unresolved", async () => {
@@ -42,5 +44,10 @@ unknown(); here().then();
     const summary = summarizeLinks({ packages: [], routes: [], relations: [], outcomes: [null] });
     expect(summary.files).toEqual({ resolved: 0, limit_reached: 0, timed_out: 0 });
     expect(summary.unresolved).toEqual({});
+  });
+
+  it("the web page has a text for every reason that is unresolved, and only for those", () => {
+    const silent = OUTCOMES.filter((reason) => unresolvedLines({ [reason]: 1 }).length !== 1);
+    expect(silent).toEqual(["call_builtin", "heritage_builtin"]);
   });
 });

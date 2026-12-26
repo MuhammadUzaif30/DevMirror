@@ -146,7 +146,7 @@ describe.skipIf(!shouldRun)("analysis service", { timeout: 30_000 }, () => {
       expect(await service.deleteRepository(userId, repositoryId!)).toBe("deleting");
       expect(await service.get(userId, id)).toBeUndefined();
       // What the worker does in the background.
-      while (await store.deleteStep(repositoryId!));
+      while (await store.deleteStep({ kind: "repository", id: repositoryId! }));
     }
 
     expect(await service.list(userId)).toEqual([]);
@@ -186,7 +186,7 @@ describe.skipIf(!shouldRun)("analysis service", { timeout: 30_000 }, () => {
     const stranger = await newUser();
     expect((await service.submit(stranger, "fake/repository")).kind).toBe("created");
 
-    while (await store.deleteStep(repositoryId!));
+    while (await store.deleteStep({ kind: "repository", id: repositoryId! }));
     expect((await service.submit(userId, "fake/repository")).kind).toBe("created");
   });
 
@@ -340,9 +340,19 @@ describe.skipIf(!shouldRun)("analysis service", { timeout: 30_000 }, () => {
       expect(one).toMatchObject({ parseStatus: "parsed", total: 150, symbols: { length: 100 } });
       expect(two).toMatchObject({ total: 150, symbols: { length: 50 } });
       expect(three).toEqual({ parseStatus: "parsed", total: 150, symbols: [] });
+      const anyId = expect.stringMatching(/^[0-9a-f-]{36}$/) as string;
       expect(one!.symbols.slice(0, 2)).toEqual([
-        { kind: "class", name: "A", qualifiedName: "A", startLine: 1, endLine: 9, exported: true },
         {
+          id: anyId,
+          kind: "class",
+          name: "A",
+          qualifiedName: "A",
+          startLine: 1,
+          endLine: 9,
+          exported: true,
+        },
+        {
+          id: anyId,
           kind: "method",
           name: "m",
           qualifiedName: "A.m",
@@ -401,7 +411,17 @@ describe.skipIf(!shouldRun)("analysis service", { timeout: 30_000 }, () => {
       const id = await finished(scanned.files);
       const stored = await service.files(userId, id, 1);
       const symbols = await service.symbols(userId, id, stored[0]!.id, 1);
-      expect(a.symbols).toMatchObject(symbols!.symbols);
+      // Apart from its ID, exactly what the parser reported.
+      expect(symbols!.symbols).toMatchObject(
+        a.symbols.map(({ kind, name, qualifiedName, startLine, endLine, exported }) => ({
+          kind,
+          name,
+          qualifiedName,
+          startLine,
+          endLine,
+          exported,
+        })),
+      );
       expect(symbols!.total).toBe(a.symbols.length);
       expect(await service.symbols(userId, id, stored[2]!.id, 20)).toMatchObject({
         parseStatus: "limit_reached",

@@ -302,6 +302,44 @@ describe.skipIf(!shouldRun)("PostgreSQL migrations integration", { timeout: 30_0
     expect(await runs()).toEqual(kept);
   });
 
+  it("without analyze again: replaced results go, waiting runs end, one result per commit", async () => {
+    const target = await createTemporaryDatabase();
+    const directory = resolveMigrationsDir();
+    await runMigrations({ clientConfig: target, direction: "up", directory });
+    const superuser = { ...baseConfig, database: target.database as string };
+    const id = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
+    await query(
+      superuser,
+      `INSERT INTO users (id, display_name) VALUES ('${id(1)}', 'x');
+       INSERT INTO repositories (id, owner_user_id, github_repo_id, full_name, visibility,
+                                 default_branch, last_commit_sha)
+       VALUES ('${id(2)}', '${id(1)}', 1, 'a/r', 'public', 'main', repeat('a', 40));
+       INSERT INTO analysis_runs (id, user_id, requested_name, repository_id, status, engine_version,
+                                  commit_sha, summary, completed_at, superseded_at)
+       SELECT run::uuid, '${id(1)}', 'a/r', '${id(2)}', 'COMPLETED', 'scan-3', repeat('a', 40), '{}',
+              now(), gone FROM (VALUES ('${id(3)}', now()), ('${id(4)}', NULL)) AS v (run, gone);
+       INSERT INTO analysis_runs (id, user_id, requested_name, replaces_run_id)
+       VALUES ('${id(5)}', '${id(1)}', 'a/r', '${id(4)}');`,
+    );
+    await runMigrations({ clientConfig: target, direction: "down", directory });
+    expect(
+      await query(superuser, "SELECT id, status, error_code FROM analysis_runs ORDER BY id"),
+    ).toEqual([
+      { id: id(4), status: "COMPLETED", error_code: null },
+      { id: id(5), status: "FAILED", error_code: "INTERRUPTED" },
+    ]);
+    await runMigrations({ clientConfig: target, direction: "up", directory });
+    await expect(
+      query(
+        superuser,
+        `INSERT INTO analysis_runs (user_id, requested_name, repository_id, status, engine_version,
+                                    commit_sha, summary, completed_at)
+         SELECT user_id, requested_name, repository_id, status, engine_version, commit_sha, summary,
+                completed_at FROM analysis_runs WHERE id = '${id(4)}'`,
+      ),
+    ).rejects.toMatchObject({ code: "23505" });
+  });
+
   it("the command reports a fresh database as not up to date until migrated", async () => {
     const target = await createTemporaryDatabase();
     const baseDatabaseConfig = roleDatabaseConfig("migrator");

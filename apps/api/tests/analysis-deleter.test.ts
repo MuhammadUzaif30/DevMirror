@@ -1,13 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createDeleter } from "../src/analysis/deleter.js";
+import type { Deletion } from "../src/analysis/store.js";
 
 /** Repositories with the number of steps that each of them still takes. */
 function setup(waiting: Record<string, number>) {
   const steps: string[] = [];
   const lines: string[] = [];
   const store = {
-    nextDeletion: vi.fn(async () => Object.keys(waiting)[0]),
-    deleteStep: vi.fn(async (id: string): Promise<boolean | "busy"> => {
+    nextDeletion: vi.fn(async (): Promise<Deletion | undefined> => {
+      const id = Object.keys(waiting)[0];
+      return id === undefined ? undefined : { kind: id === "old" ? "analysis" : "repository", id };
+    }),
+    deleteStep: vi.fn(async ({ id }: Deletion): Promise<boolean | "busy"> => {
       const left = waiting[id] ?? 0;
       if (left === 0) {
         delete waiting[id];
@@ -25,12 +29,13 @@ function setup(waiting: Record<string, number>) {
 
 describe("createDeleter", () => {
   it("deletes one repository after the other, and logs their IDs", async () => {
-    const t = setup({ one: 2, two: 1 });
+    const t = setup({ one: 2, two: 1, old: 1 });
     await t.deleter.runOnce();
-    expect(t.steps).toEqual(["one", "one", "two"]);
+    expect(t.steps).toEqual(["one", "one", "two", "old"]);
     expect(t.lines).toEqual([
       "DevMirror worker: repository one: deleted.",
       "DevMirror worker: repository two: deleted.",
+      "DevMirror worker: analysis old: deleted.",
     ]);
   });
 

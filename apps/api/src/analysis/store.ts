@@ -27,7 +27,15 @@ export interface Claim {
 export interface ClaimedRun extends Claim {
   userId: string;
   requestedName: string;
+  /** Set for "Analyze again": the result to replace, of the same commit. */
+  replaces?: { commitSha: string; branch: string };
   starts: number;
+}
+
+/** What the worker deletes in the background. */
+export interface Deletion {
+  kind: "repository" | "analysis";
+  id: string;
 }
 
 export interface ConfirmedRepository {
@@ -212,6 +220,33 @@ async function insertLinks(
   }
 }
 
+/** Puts the run `runId` in the place of the earlier result that it names. */
+async function replaceEarlier(client: PoolClient, runId: string, summary: string): Promise<void> {
+  const replaced = await client.query<{ id: string }>(
+    `UPDATE analysis_runs AS earlier SET superseded_at = now(), updated_at = now()
+     FROM analysis_runs AS run
+     WHERE run.id = $1 AND earlier.id = run.replaces_run_id AND earlier.user_id = run.user_id
+       AND earlier.repository_id = run.repository_id AND earlier.commit_sha = run.commit_sha
+       AND earlier.status = 'COMPLETED' AND earlier.reused_run_id IS NULL
+       AND earlier.superseded_at IS NULL
+     RETURNING earlier.id`,
+    [runId],
+  );
+
+  if (replaced.rowCount !== 1) {
+    throw new NotPublishedError();
+  }
+
+  await client.query(
+    `UPDATE analysis_runs AS other
+     SET reused_run_id = run.id, engine_version = run.engine_version, summary = $3,
+         updated_at = now()
+     FROM analysis_runs AS run
+     WHERE run.id = $1 AND other.reused_run_id = $2 AND other.user_id = run.user_id`,
+    [runId, replaced.rows[0]?.id, summary],
+  );
+}
+
 /**
  * Serializes, per user, what must not overlap: the API's submit (quota, one
  * active run) and repository delete, and the worker tying a run to a
@@ -260,24 +295,34 @@ export function createAnalysisStore(pool: Pool) {
         starts: number;
         user_id: string;
         requested_name: string;
+        replaces_run_id: string | null;
       }>(
         `UPDATE analysis_runs
          SET status = 'RUNNING', stage = 'FETCHING', claims = claims + 1, starts = starts + 1,
              retry_at = NULL, started_at = COALESCE(started_at, now()), updated_at = now()
          WHERE id = $1 AND status IN ('PENDING', 'QUEUED', 'RUNNING')
            AND cancel_requested_at IS NULL AND starts < $2
-         RETURNING claims, starts, user_id, requested_name`,
+         RETURNING claims, starts, user_id, requested_name, replaces_run_id`,
         [runId, MAX_STARTS],
       );
       const row = result.rows[0];
 
       if (row) {
+        const replaced =
+          row.replaces_run_id === null
+            ? undefined
+            : await pool.query<{ commitSha: string; branch: string }>(
+                `SELECT commit_sha AS "commitSha", branch_name AS branch
+                 FROM analysis_runs WHERE id = $1 AND user_id = $2`,
+                [row.replaces_run_id, row.user_id],
+              );
         return {
           runId,
           claim: row.claims,
           starts: row.starts,
           userId: row.user_id,
           requestedName: row.requested_name,
+          ...(replaced?.rows[0] && { replaces: replaced.rows[0] }),
         };
       }
 
@@ -318,6 +363,7 @@ export function createAnalysisStore(pool: Pool) {
      * and ties the run to it. Under the user's lock, so a concurrent delete
      * either sees the active run or comes first. A repository that is being
      * deleted is never brought back: the run fails, and works once it is gone.
+     * A run that replaces a result must lead to the same repository again.
      */
     confirmRepository(
       run: ClaimedRun,
@@ -343,7 +389,9 @@ export function createAnalysisStore(pool: Pool) {
            VALUES ($1, $2, $3, 'public', $4, $5)
            ON CONFLICT (owner_user_id, github_repo_id) DO UPDATE
              SET full_name = EXCLUDED.full_name, default_branch = EXCLUDED.default_branch,
-                 last_commit_sha = EXCLUDED.last_commit_sha, updated_at = now()
+                 last_commit_sha = CASE WHEN $6 THEN repositories.last_commit_sha
+                                        ELSE EXCLUDED.last_commit_sha END,
+                 updated_at = now()
              WHERE repositories.delete_requested_at IS NULL
            RETURNING id`,
           [
@@ -352,12 +400,27 @@ export function createAnalysisStore(pool: Pool) {
             repository.fullName,
             repository.defaultBranch,
             repository.commitSha,
+            // The commit of an earlier result says nothing about the latest one.
+            run.replaces !== undefined,
           ],
         );
         const repositoryId = upserted.rows[0]?.id;
 
         if (repositoryId === undefined) {
           throw new AnalysisError("REPOSITORY_DELETING");
+        }
+
+        const same = await client.query(
+          `SELECT 1 FROM analysis_runs AS run
+           LEFT JOIN analysis_runs AS replaced
+             ON replaced.id = run.replaces_run_id AND replaced.user_id = run.user_id
+           WHERE run.id = $1 AND (run.replaces_run_id IS NULL OR replaced.repository_id = $2)`,
+          [run.runId, repositoryId],
+        );
+
+        if (same.rowCount !== 1) {
+          // Its name belongs to another repository by now.
+          throw new AnalysisError("REPOSITORY_MOVED");
         }
 
         await client.query(
@@ -370,7 +433,7 @@ export function createAnalysisStore(pool: Pool) {
             run.claim,
             repositoryId,
             repository.commitSha,
-            repository.defaultBranch,
+            run.replaces?.branch ?? repository.defaultBranch,
             engineVersion,
           ],
         );
@@ -394,7 +457,8 @@ export function createAnalysisStore(pool: Pool) {
            AND run.cancel_requested_at IS NULL
            AND earlier.user_id = run.user_id AND earlier.repository_id = run.repository_id
            AND earlier.commit_sha = run.commit_sha AND earlier.engine_version = run.engine_version
-           AND earlier.status = 'COMPLETED' AND earlier.reused_run_id IS NULL`,
+           AND earlier.status = 'COMPLETED' AND earlier.reused_run_id IS NULL
+           AND earlier.superseded_at IS NULL`,
         [runId, claim],
       );
     },
@@ -407,6 +471,10 @@ export function createAnalysisStore(pool: Pool) {
      * nothing and everything is rolled back; a cancel that comes later waits
      * for this commit and then finds a finished run. An abort of `signal`
      * (cancellation, shutdown, deadline) is noticed between two batches.
+     *
+     * "Analyze again": the earlier result gives way in the same transaction, and
+     * runs that show it show the new one. Until then, and if this fails, it stays
+     * as it is.
      */
     async publish(
       { runId, claim }: Claim,
@@ -418,10 +486,10 @@ export function createAnalysisStore(pool: Pool) {
       try {
         await transaction(async (client) => {
           // Not a lock, only an early answer: the last statement asks again.
-          const run = await client.query(`SELECT 1 FROM analysis_runs WHERE ${mine}`, [
-            runId,
-            claim,
-          ]);
+          const run = await client.query<{ replaces_run_id: string | null }>(
+            `SELECT replaces_run_id FROM analysis_runs WHERE ${mine}`,
+            [runId, claim],
+          );
 
           if (run.rowCount !== 1) {
             throw new NotPublishedError();
@@ -437,12 +505,18 @@ export function createAnalysisStore(pool: Pool) {
 
           await insertLinks(client, runId, links, fileIds, checkpoint);
           checkpoint();
+          const result = JSON.stringify({ ...summary, parse, relations: summarizeLinks(links) });
+
+          if (run.rows[0]?.replaces_run_id) {
+            await replaceEarlier(client, runId, result);
+          }
+
           const completed = await client.query(
             `UPDATE analysis_runs
              SET status = 'COMPLETED', stage = NULL, summary = $3, completed_at = now(),
                  updated_at = now()
              WHERE ${mine}`,
-            [runId, claim, JSON.stringify({ ...summary, parse, relations: summarizeLinks(links) })],
+            [runId, claim, result],
           );
 
           if (completed.rowCount !== 1) {
@@ -583,26 +657,30 @@ export function createAnalysisStore(pool: Pool) {
       return result.rowCount ?? 0;
     },
 
-    /** A repository the user deleted, the one that waits longest first. */
-    async nextDeletion(): Promise<string | undefined> {
-      const result = await pool.query<{ id: string }>(
-        `SELECT id FROM repositories WHERE delete_requested_at IS NOT NULL
-         ORDER BY delete_requested_at, id LIMIT 1`,
+    /** What the user deleted or replaced: repositories first, the oldest first. */
+    async nextDeletion(): Promise<Deletion | undefined> {
+      const result = await pool.query<Deletion>(
+        `(SELECT 'repository' AS kind, id FROM repositories
+          WHERE delete_requested_at IS NOT NULL ORDER BY delete_requested_at, id LIMIT 1)
+         UNION ALL
+         (SELECT 'analysis', id FROM analysis_runs
+          WHERE superseded_at IS NOT NULL ORDER BY superseded_at, id LIMIT 1)
+         LIMIT 1`,
       );
-      return result.rows[0]?.id;
+      return result.rows[0];
     },
 
     /**
-     * One bounded step of deleting a repository; false once it is gone, "busy"
-     * while another worker is at it. Each step is a transaction of its own and
+     * One bounded step of deleting a repository or a replaced result; false once
+     * it is gone, "busy" while another worker is at it. Each step is a transaction of its own and
      * starts from what is left, so it does not matter where the last one was
-     * interrupted. All of them ask for the user's delete mark, and usage records
+     * interrupted. All of them ask for the mark, and usage records
      * are not touched.
      *
      * One worker at a time: a statement that finds its rows deleted by somebody
      * else reports none, and the next one would delete all the rest at once.
      */
-    deleteStep(repositoryId: string): Promise<boolean | "busy"> {
+    deleteStep({ kind, id }: Deletion): Promise<boolean | "busy"> {
       return transaction(async (client) => {
         const lock = await client.query<{ mine: boolean }>(
           "SELECT pg_try_advisory_xact_lock(hashtextextended('devmirror:deleting', 0)) AS mine",
@@ -612,9 +690,12 @@ export function createAnalysisStore(pool: Pool) {
           return "busy";
         }
 
-        const runs = `SELECT run.id FROM analysis_runs AS run
-                      JOIN repositories AS repository ON repository.id = run.repository_id
-                      WHERE repository.id = $1 AND repository.delete_requested_at IS NOT NULL`;
+        const runs =
+          kind === "repository"
+            ? `SELECT run.id FROM analysis_runs AS run
+               JOIN repositories AS repository ON repository.id = run.repository_id
+               WHERE repository.id = $1 AND repository.delete_requested_at IS NOT NULL`
+            : "SELECT id FROM analysis_runs WHERE id = $1 AND superseded_at IS NOT NULL";
         const deleted = async (sql: string, values: unknown[]) =>
           ((await client.query(sql, values)).rowCount ?? 0) > 0;
 
@@ -622,27 +703,28 @@ export function createAnalysisStore(pool: Pool) {
           (await deleted(
             `DELETE FROM relations WHERE (analysis_id, position) IN (
                SELECT analysis_id, position FROM relations WHERE analysis_id IN (${runs}) LIMIT $2)`,
-            [repositoryId, DELETE_ROWS],
+            [id, DELETE_ROWS],
           )) ||
           (await deleted(
             `DELETE FROM external_packages WHERE id IN (
                SELECT id FROM external_packages WHERE analysis_id IN (${runs}) LIMIT $2)`,
-            [repositoryId, DELETE_ROWS],
+            [id, DELETE_ROWS],
           )) ||
           // Their symbols and routes go with them.
           (await deleted(
             `DELETE FROM analysis_files WHERE id IN (
                SELECT id FROM analysis_files WHERE analysis_id IN (${runs}) LIMIT $2)`,
-            [repositoryId, DELETE_FILES],
+            [id, DELETE_FILES],
           )) ||
           (await deleted(`DELETE FROM analysis_runs WHERE id IN (${runs} LIMIT $2)`, [
-            repositoryId,
+            id,
             DELETE_RUNS,
           ])) ||
-          (await deleted(
-            "DELETE FROM repositories WHERE id = $1 AND delete_requested_at IS NOT NULL",
-            [repositoryId],
-          ))
+          (kind === "repository" &&
+            (await deleted(
+              "DELETE FROM repositories WHERE id = $1 AND delete_requested_at IS NOT NULL",
+              [id],
+            )))
         );
       });
     },

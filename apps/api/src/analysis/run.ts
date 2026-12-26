@@ -116,10 +116,15 @@ export function createAnalysisRunner({
     }
 
     const [realOwner = "", realName = ""] = repository.fullName.split("/");
-    const { sha } = await untilAborted(
-      signal,
-      gitHub.getBranchHead(realOwner, realName, repository.defaultBranch, signal),
-    );
+    // "Analyze again" is about the commit of the result that it replaces.
+    const sha =
+      run.replaces?.commitSha ??
+      (
+        await untilAborted(
+          signal,
+          gitHub.getBranchHead(realOwner, realName, repository.defaultBranch, signal),
+        )
+      ).sha;
 
     if (
       !(await store.confirmRepository(
@@ -136,7 +141,7 @@ export function createAnalysisRunner({
       throw new StopError("lost");
     }
 
-    if (await store.reuse(run)) {
+    if (!run.replaces && (await store.reuse(run))) {
       return "completed (earlier result of the same commit)";
     }
 

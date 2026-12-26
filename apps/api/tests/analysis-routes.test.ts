@@ -1,6 +1,7 @@
 import request from "supertest";
 import { describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
+import type { GraphService } from "../src/analysis/graph.js";
 import type { AnalysisService } from "../src/analysis/service.js";
 import { loadAuthConfig } from "../src/auth/config.js";
 import { createSessionService } from "../src/auth/session-service.js";
@@ -18,7 +19,7 @@ import {
 const ID = "00000000-0000-4000-8000-0000000000aa";
 const FILE_ID = "00000000-0000-4000-8000-0000000000bb";
 const symbols = { parseStatus: "parsed", total: 1, symbols: [{ name: "a" }] };
-const run = { id: ID, status: "COMPLETED" };
+const run = { id: ID, status: "COMPLETED", summary: { relations: {} } as object };
 
 /** Every route, with a request the service would accept. */
 const ROUTES = [
@@ -29,6 +30,11 @@ const ROUTES = [
   ["get", `/api/v1/analysis/${ID}/files`, undefined],
   ["post", `/api/v1/analysis/${ID}/cancel`, {}],
   ["get", `/api/v1/analysis/${ID}/symbols?file=${FILE_ID}`, undefined],
+  ["post", `/api/v1/analysis/${ID}/again`, {}],
+  ["get", `/api/v1/analysis/${ID}/graph`, undefined],
+  ["get", `/api/v1/analysis/${ID}/relations?file=${FILE_ID}`, undefined],
+  ["get", `/api/v1/analysis/${ID}/neighbors?file=${FILE_ID}`, undefined],
+  ["get", `/api/v1/analysis/${ID}/routes`, undefined],
 ] as const;
 
 async function setup({ probeRedis = async () => undefined, configured = true } = {}) {
@@ -47,12 +53,24 @@ async function setup({ probeRedis = async () => undefined, configured = true } =
     symbols: vi.fn(async () => symbols as typeof symbols | undefined),
     cancel: vi.fn(async () => "requested"),
     deleteRepository: vi.fn(async () => "deleting"),
+    again: vi.fn(async () => ({ kind: "created", id: ID })),
   };
+  const found = { commitSha: "c", truncated: false };
+  const graph = {
+    graph: vi.fn(async () => found as typeof found | undefined),
+    relations: vi.fn(async () => found as typeof found | undefined),
+    neighbors: vi.fn(async () => found as typeof found | undefined),
+    routes: vi.fn(async () => found as typeof found | undefined),
+  };
+  const methods = { ...service, ...graph };
   const app = createApp({
     probePostgres: async () => undefined,
     probeRedis,
     auth: configured ? { config: FAKE_AUTH_CONFIG, sessions } : { config: loadAuthConfig({}) },
-    analysis: { service: service as unknown as AnalysisService },
+    analysis: {
+      service: service as unknown as AnalysisService,
+      graph: graph as unknown as GraphService,
+    },
   });
   const session = (await sessions.createSession(OWNER_USER_ID))!;
   const good: Record<string, string> = {
@@ -73,9 +91,9 @@ async function setup({ probeRedis = async () => undefined, configured = true } =
       ? pending
       : pending.send(typeof body === "string" ? body : JSON.stringify(body));
   };
-  const untouched = () => Object.values(service).every((method) => method.mock.calls.length === 0);
+  const untouched = () => Object.values(methods).every((method) => method.mock.calls.length === 0);
 
-  return { send, service, untouched };
+  return { send, service, graph, methods, untouched };
 }
 
 describe("every analysis route is behind the whole guard chain", () => {
@@ -119,7 +137,7 @@ describe("every analysis route is behind the whole guard chain", () => {
     // the session's user.
     const accepted = await t.send(route);
     expect(accepted.status).toBeLessThan(300);
-    const calls = Object.values(t.service).flatMap((mock) => mock.mock.calls as unknown[][]);
+    const calls = Object.values(t.methods).flatMap((mock) => mock.mock.calls as unknown[][]);
     expect(calls.length).toBeGreaterThan(0);
     expect(calls.every(([userId]) => userId === OWNER_USER_ID)).toBe(true);
   });
@@ -196,6 +214,7 @@ describe("IDs, pages and conflicts", () => {
     t.service.get.mockResolvedValue(undefined as never);
     t.service.cancel.mockResolvedValue("missing");
     t.service.deleteRepository.mockResolvedValue("missing");
+    t.service.again.mockResolvedValue({ kind: "missing" } as never);
 
     for (const [method, path, body] of ROUTES.filter(([, path]) => path.includes(ID))) {
       for (const id of [ID, "x", ID.toUpperCase(), ID + "0", "%27--"]) {
@@ -205,6 +224,7 @@ describe("IDs, pages and conflicts", () => {
     }
     expect(t.service.files).not.toHaveBeenCalled();
     expect(t.service.symbols).not.toHaveBeenCalled();
+    expect(Object.values(t.graph).every((method) => method.mock.calls.length === 0)).toBe(true);
   });
 
   it("symbols: one file by its ID, pages 1 to 20, 404 for a file of something else", async () => {
@@ -277,4 +297,114 @@ describe("IDs, pages and conflicts", () => {
     expect(await code(ROUTES[5])).toEqual([409, "ANALYSIS_FINISHED"]);
     expect(await code(ROUTES[1])).toEqual([409, "ANALYSIS_ACTIVE"]);
   });
+});
+
+describe("POST /api/v1/analysis/:id/again", () => {
+  const AGAIN = ["post", `/api/v1/analysis/${ID}/again`, {}] as const;
+
+  it.each([
+    [{ kind: "created", id: FILE_ID }, 202, { id: FILE_ID }],
+    [{ kind: "existing", id: FILE_ID }, 200, { id: FILE_ID }],
+    [{ kind: "busy" }, 409, { error: { code: "ANALYSIS_ACTIVE" } }],
+    [{ kind: "complete" }, 409, { error: { code: "ANALYSIS_COMPLETE" } }],
+    [{ kind: "missing" }, 404, { error: { code: "NOT_FOUND" } }],
+    [
+      { kind: "quota", retryAt: new Date(0) },
+      429,
+      { error: { code: "DAILY_LIMIT_REACHED", retryAt: "1970-01-01T00:00:00.000Z" } },
+    ],
+  ])("%o", async (result, status, body) => {
+    const t = await setup();
+    t.service.again.mockResolvedValue(result as never);
+    const response = await t.send(AGAIN);
+    expect([response.status, response.body]).toEqual([status, body]);
+    expect(t.service.again).toHaveBeenCalledWith(OWNER_USER_ID, ID);
+  });
+
+  it("starts nothing without Redis, and nothing for an impossible ID", async () => {
+    const down = await setup({ probeRedis: () => Promise.reject(new Error("down")) });
+    const response = await down.send(AGAIN);
+    expect([response.status, response.body.error.code]).toEqual([503, "QUEUE_UNAVAILABLE"]);
+    expect(down.service.again).not.toHaveBeenCalled();
+    const t = await setup();
+    expect((await t.send(["post", "/api/v1/analysis/x/again", {}])).status).toBe(404);
+    expect(t.service.again).not.toHaveBeenCalled();
+  });
+});
+
+describe("the graph's routes", () => {
+  const base = `/api/v1/analysis/${ID}`;
+  const get = (path: string) => ["get", `${base}/${path}`, undefined] as const;
+
+  it.each([
+    ["graph", "graph", ["folder", ""]],
+    ["graph?level=file&within=src%2Fa%20b", "graph", ["file", "src/a b"]],
+    [
+      `relations?file=${FILE_ID}`,
+      "relations",
+      [{ of: "file", id: FILE_ID, direction: "out", types: [], page: 1 }],
+    ],
+    [
+      `relations?symbol=${FILE_ID}&direction=in&type=CALLS,IMPORTS&page=2000`,
+      "relations",
+      [{ of: "symbol", id: FILE_ID, direction: "in", types: ["CALLS", "IMPORTS"], page: 2000 }],
+    ],
+    [`neighbors?file=${FILE_ID}`, "neighbors", [FILE_ID, 1]],
+    [`neighbors?file=${FILE_ID}&depth=5`, "neighbors", [FILE_ID, 5]],
+    ["routes?page=3", "routes", [3]],
+  ] as const)("%s", async (path, method, values) => {
+    const t = await setup();
+    const response = await t.send(get(path));
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({ commitSha: "c" });
+    expect(t.graph[method]).toHaveBeenCalledWith(OWNER_USER_ID, ID, ...values);
+
+    // Nothing there, for example a file of another run.
+    t.graph[method].mockResolvedValue(undefined);
+    expect((await t.send(get(path))).status).toBe(404);
+  });
+
+  it.each([
+    ["graph?level=symbol", "INVALID_GRAPH_QUERY"],
+    ["graph?level=file&level=file", "INVALID_GRAPH_QUERY"],
+    ["graph?within=%2Fetc", "INVALID_GRAPH_QUERY"],
+    ["graph?within=src%2F", "INVALID_GRAPH_QUERY"],
+    ["graph?within=a%00b", "INVALID_GRAPH_QUERY"],
+    ["graph?within=src&within=src", "INVALID_GRAPH_QUERY"],
+    [`graph?within=${"a".repeat(1_025)}`, "INVALID_GRAPH_QUERY"],
+    ["relations", "INVALID_RELATIONS_QUERY"],
+    [`relations?file=${FILE_ID}&symbol=${FILE_ID}`, "INVALID_RELATIONS_QUERY"],
+    ["relations?file=1", "INVALID_RELATIONS_QUERY"],
+    [`relations?file=${FILE_ID}&direction=both`, "INVALID_RELATIONS_QUERY"],
+    [`relations?file=${FILE_ID}&type=USES`, "INVALID_RELATIONS_QUERY"],
+    [`relations?file=${FILE_ID}&type=`, "INVALID_RELATIONS_QUERY"],
+    [`relations?file=${FILE_ID}&page=2001`, "INVALID_PAGE"],
+    ["neighbors", "INVALID_NEIGHBORS_QUERY"],
+    [`neighbors?file=${FILE_ID}&depth=0`, "INVALID_NEIGHBORS_QUERY"],
+    [`neighbors?file=${FILE_ID}&depth=6`, "INVALID_NEIGHBORS_QUERY"],
+    [`neighbors?file=${FILE_ID}&depth=1e1`, "INVALID_NEIGHBORS_QUERY"],
+    ["routes?page=0", "INVALID_PAGE"],
+    ["routes?page=2001", "INVALID_PAGE"],
+  ])("%s: %s", async (path, code) => {
+    const t = await setup();
+    const response = await t.send(get(path));
+    expect([response.status, response.body]).toEqual([400, { error: { code } }]);
+    expect(t.untouched()).toBe(true);
+  });
+
+  it.each(["graph", `relations?file=${FILE_ID}`, `neighbors?file=${FILE_ID}`, "routes"])(
+    "%s: only for a visible, finished run with relationships",
+    async (path) => {
+      const t = await setup();
+      const answers = async (value: unknown) => {
+        t.service.get.mockResolvedValueOnce(value as never);
+        const response = await t.send(get(path));
+        return [response.status, response.body.error.code];
+      };
+      expect(await answers(undefined)).toEqual([404, "NOT_FOUND"]);
+      expect(await answers({ ...run, status: "RUNNING" })).toEqual([409, "ANALYSIS_NOT_COMPLETED"]);
+      expect(await answers({ ...run, summary: {} })).toEqual([409, "RELATIONS_NOT_SUPPORTED"]);
+      expect(Object.values(t.graph).every((method) => method.mock.calls.length === 0)).toBe(true);
+    },
+  );
 });
