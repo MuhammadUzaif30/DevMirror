@@ -284,8 +284,18 @@ made.run();
           "d/two.ts": "export function twin() {}\n",
         }),
       );
-      const edges = drawn((await graph.graph(userId, runId, "folder", ""))!);
+      const root = (await graph.graph(userId, runId, "folder", ""))!;
+      const edges = drawn(root);
       expect(edges).toContain("a.ts -> b.ts CALLS x2 inferred");
+      expect(
+        root.edges
+          .filter(({ type }) => type === "CALLS")
+          .map(({ counts }) => counts)
+          .sort((a, b) => b.detected - a.detected),
+      ).toEqual([
+        { detected: 1, inferred: 1, uncertain: 0 },
+        { detected: 0, inferred: 0, uncertain: 2 },
+      ]);
       expect(edges).toContain("c.ts -> d CALLS x2 uncertain");
     });
 

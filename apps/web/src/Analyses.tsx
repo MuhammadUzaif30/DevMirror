@@ -24,6 +24,8 @@ import {
   warnings,
 } from "./analysis-text";
 import { apiFetch } from "./api";
+import { mapPath } from "./map/address";
+import { Link } from "./Link";
 
 export const POLL_INTERVAL_MS = 2_000;
 export const REQUEST_TIMEOUT_MS = 15_000;
@@ -32,7 +34,7 @@ const isActive = (run: AnalysisRun) =>
   run.status === "PENDING" || run.status === "QUEUED" || run.status === "RUNNING";
 
 const buttonClass =
-  "rounded-xl border border-slate-700 px-3 py-1.5 text-sm font-medium hover:border-cyan-400 disabled:opacity-50";
+  "rounded-xl border border-line-strong/60 px-3 py-1.5 text-sm font-medium hover:border-accent disabled:opacity-50";
 
 /** Sends a state-changing request; returns a message if it failed. */
 async function send(method: "POST" | "DELETE", path: string, body = {}): Promise<string | null> {
@@ -157,9 +159,9 @@ function SymbolList({ run, file }: { run: AnalysisRun; file: AnalysisFile }) {
   return (
     <>
       {answer === undefined ? (
-        <p className="mt-2 text-slate-400">Loading symbols...</p>
+        <p className="mt-2 text-muted">Loading symbols...</p>
       ) : answer === "failed" ? (
-        <p className="mt-2 text-rose-300" role="alert">
+        <p className="mt-2 text-danger" role="alert">
           The symbols could not be loaded.
         </p>
       ) : answer.total === 0 ? (
@@ -168,7 +170,7 @@ function SymbolList({ run, file }: { run: AnalysisRun; file: AnalysisFile }) {
         <>
           <p className="mt-2">{count(answer.total, "symbol")} detected</p>
           <table className="mt-2 w-full text-left">
-            <thead className="text-slate-400">
+            <thead className="text-muted">
               <tr>
                 <th className="py-1 pr-4 font-medium">Symbol</th>
                 <th className="py-1 pr-4 font-medium">Kind</th>
@@ -179,7 +181,7 @@ function SymbolList({ run, file }: { run: AnalysisRun; file: AnalysisFile }) {
             <tbody>
               {answer.symbols.map((symbol, index) => (
                 // Two symbols of a file may be equal in everything shown.
-                <tr className="border-t border-slate-800" key={index}>
+                <tr className="border-t border-line" key={index}>
                   <td className="py-1 pr-4 font-mono break-all">
                     <bdi>{displayText(symbol.qualifiedName)}</bdi>
                   </td>
@@ -226,15 +228,15 @@ function Imports({
         {title}
       </h4>
       {answer === undefined ? (
-        <p className="mt-1 text-slate-400">Loading...</p>
+        <p className="mt-1 text-muted">Loading...</p>
       ) : answer === "failed" ? (
-        <p className="mt-1 text-rose-300" role="alert">
+        <p className="mt-1 text-danger" role="alert">
           {direction === "out"
             ? "The imports could not be loaded."
             : "The files that use this one could not be loaded."}
         </p>
       ) : answer.total === 0 ? (
-        <p className="mt-1 text-slate-400">
+        <p className="mt-1 text-muted">
           {direction === "out" ? "No imports detected" : "No imports of this file detected"}
         </p>
       ) : (
@@ -248,9 +250,9 @@ function Imports({
                   ? target.name
                   : target.path;
             return (
-              <li className="border-t border-slate-800 py-1" key={index}>
+              <li className="border-t border-line py-1" key={index}>
                 <bdi className="font-mono break-all whitespace-pre-wrap">{displayText(name)}</bdi>{" "}
-                <span className="text-slate-400">
+                <span className="text-muted">
                   {direction === "out" && target.kind === "package" && "external, "}
                   {relationNote(relation)}, line {lineRange(evidence)}
                 </span>
@@ -273,11 +275,11 @@ function FileDetails({ run, file }: { run: AnalysisRun; file: AnalysisFile }) {
   const unresolved = unresolvedLines(file.referenceCounts ?? {});
 
   return (
-    <div className="border-l-2 border-cyan-400/50 py-2 pl-4">
-      <p className="text-slate-400">{parseText(file, run)}</p>
+    <div className="border-l-2 border-notice-line bg-notice py-2 pl-4">
+      <p className="text-muted">{parseText(file, run)}</p>
       {mayHaveSymbols(file) && <SymbolList file={file} run={run} />}
       {run.summary?.relations === undefined ? (
-        <p className="mt-2 text-slate-400">{BEFORE_RELATIONS}</p>
+        <p className="mt-2 text-muted">{BEFORE_RELATIONS}</p>
       ) : (
         <>
           {file.referenceStatus !== null && <Imports direction="out" file={file} run={run} />}
@@ -285,7 +287,7 @@ function FileDetails({ run, file }: { run: AnalysisRun; file: AnalysisFile }) {
           {unresolved.length > 0 && (
             <>
               <h4 className="mt-4 font-medium">Not resolved in this file</h4>
-              <ul className="mt-1 text-slate-400">
+              <ul className="mt-1 text-muted">
                 {unresolved.map((line) => (
                   <li key={line}>{line}</li>
                 ))}
@@ -307,14 +309,14 @@ function Files({ run }: { run: AnalysisRun }) {
   return (
     <div className="mt-4 overflow-x-auto">
       {answer === undefined ? (
-        <p className="text-sm text-slate-400">Loading files...</p>
+        <p className="text-sm text-muted">Loading files...</p>
       ) : answer === "failed" ? (
-        <p className="text-sm text-rose-300" role="alert">
+        <p className="text-sm text-danger" role="alert">
           The files could not be loaded.
         </p>
       ) : (
         <table className="w-full text-left text-sm">
-          <thead className="text-slate-400">
+          <thead className="text-muted">
             <tr>
               <th className="py-1 pr-4 font-medium">Path</th>
               <th className="py-1 pr-4 font-medium">Language</th>
@@ -325,17 +327,17 @@ function Files({ run }: { run: AnalysisRun }) {
           <tbody>
             {answer.files.map((file) => (
               <Fragment key={file.id}>
-                <tr className="border-t border-slate-800">
+                <tr className="border-t border-line">
                   <td className="py-1 pr-4 font-mono break-all">
                     <button
                       aria-expanded={openId === file.id}
-                      className="text-left underline decoration-slate-600 underline-offset-4 hover:decoration-cyan-400"
+                      className="text-left underline decoration-line-strong underline-offset-4 hover:decoration-accent"
                       onClick={() => setOpenId(openId === file.id ? undefined : file.id)}
                       type="button"
                     >
                       <bdi className="whitespace-pre-wrap">{displayText(file.path)}</bdi>
                     </button>
-                    {file.generated && <span className="ml-2 text-slate-400">(generated)</span>}
+                    {file.generated && <span className="ml-2 text-muted">(generated)</span>}
                   </td>
                   <td className="py-1 pr-4">{file.language ?? "-"}</td>
                   <td className="py-1 pr-4 text-right">{file.lineCount.toLocaleString()}</td>
@@ -375,11 +377,11 @@ function Run({
   const { summary, repositoryId } = run;
 
   return (
-    <li className="rounded-2xl border border-slate-700 bg-slate-950/80 p-5">
+    <li className="rounded-2xl border border-line-strong/60 bg-raised p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="font-medium break-all">{run.name}</p>
-          <p className="mt-1 text-sm text-slate-400">
+          <p className="mt-1 text-sm text-muted">
             {statusText(run)}
             {run.commitSha !== null && (
               <>
@@ -399,6 +401,15 @@ function Run({
             >
               Cancel
             </button>
+          )}
+          {run.status === "COMPLETED" && (
+            <Link
+              aria-label={`Open the map of ${run.name}`}
+              className="rounded-xl bg-accent px-3 py-1.5 text-sm font-medium text-on-accent hover:opacity-90"
+              to={mapPath(run.id)}
+            >
+              Open map
+            </Link>
           )}
           {run.status === "COMPLETED" && (
             <button aria-expanded={open} className={buttonClass} onClick={onToggle} type="button">
@@ -432,26 +443,24 @@ function Run({
           )}
         </div>
       </div>
-      {run.status === "FAILED" && (
-        <p className="mt-3 text-sm text-rose-300">{failureMessage(run)}</p>
-      )}
+      {run.status === "FAILED" && <p className="mt-3 text-sm text-danger">{failureMessage(run)}</p>}
       {summary !== null && (
         <>
           <p className="mt-3 text-sm">
             {summary.files.toLocaleString()} files, {summary.directories.toLocaleString()} folders
           </p>
-          <ul className="mt-1 text-sm text-slate-400">
+          <ul className="mt-1 text-sm text-muted">
             {warnings(summary).map((line) => (
               <li key={line}>{line}</li>
             ))}
           </ul>
-          <ul className="mt-3 text-sm text-slate-400">
+          <ul className="mt-3 text-sm text-muted">
             {[...parseSummary(summary), ...relationSummary(summary)].map((line) => (
               <li key={line}>{line}</li>
             ))}
           </ul>
           {run.retryable && (
-            <p className="mt-2 text-sm text-slate-400">
+            <p className="mt-2 text-sm text-muted">
               A limit left something out. Analyzing the same commit again may find more, and counts
               toward the 10 analyses in 24 hours. This result stays until the new one is complete.
             </p>
@@ -543,7 +552,7 @@ export function Analyses() {
         <input
           aria-label="Repository (owner/name)"
           autoComplete="off"
-          className="min-w-64 flex-1 rounded-xl border border-slate-700 bg-slate-950 px-4 py-2"
+          className="min-w-64 flex-1 rounded-xl border border-line-strong/60 bg-canvas px-4 py-2"
           maxLength={140}
           onChange={(event) => setName(event.target.value)}
           placeholder="owner/name"
@@ -551,7 +560,7 @@ export function Analyses() {
           value={name}
         />
         <button
-          className="rounded-xl bg-cyan-400 px-5 py-2 font-medium text-slate-950 disabled:opacity-50"
+          className="rounded-xl bg-accent px-5 py-2 font-medium text-on-accent disabled:opacity-50"
           disabled={sending || name.trim() === ""}
           type="submit"
         >
@@ -559,16 +568,16 @@ export function Analyses() {
         </button>
       </form>
       {problem !== null && (
-        <p className="mt-3 text-sm text-rose-300" role="alert">
+        <p className="mt-3 text-sm text-danger" role="alert">
           {problem}
         </p>
       )}
       {listFailed && (
-        <p className="mt-3 text-sm text-rose-300" role="alert">
+        <p className="mt-3 text-sm text-danger" role="alert">
           Your analyses could not be loaded. Trying again...
         </p>
       )}
-      {runs?.length === 0 && <p className="mt-5 text-slate-400">No analyses yet.</p>}
+      {runs?.length === 0 && <p className="mt-5 text-muted">No analyses yet.</p>}
       <ul className="mt-5 flex flex-col gap-4">
         {runs?.map((run) => (
           <Run

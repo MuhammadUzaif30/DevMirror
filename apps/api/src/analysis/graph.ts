@@ -57,6 +57,10 @@ const UNRESOLVED = `
   COALESCE((SELECT sum(value::int)::int FROM jsonb_each_text(file.reference_counts)
             WHERE key NOT IN ('call_builtin', 'heritage_builtin')), 0)`;
 
+/** How many of the combined relations have which confidence, for a filter that hides some. */
+const COUNTS = `json_build_object('detected', count(*) FILTER (WHERE rank = 1),
+  'inferred', count(*) FILTER (WHERE rank = 2), 'uncertain', count(*) FILTER (WHERE rank = 3))`;
+
 /**
  * Edges between nodes, combined by direction and type, as `edges`: the most
  * frequent first, one more than may be shown. `members` has the position of each
@@ -74,7 +78,8 @@ const EDGES = `
     WHERE a.position IS DISTINCT FROM b.position
   ),
   edges AS (
-    SELECT source, target, type, count(*)::int AS count, ${lowest("rank")} AS confidence
+    SELECT source, target, type, count(*)::int AS count, ${lowest("rank")} AS confidence,
+                  ${COUNTS} AS counts
     FROM ends WHERE source IS NOT NULL AND target IS NOT NULL
     GROUP BY source, target, type
     ORDER BY count DESC, source, target, type
@@ -83,7 +88,8 @@ const EDGES = `
 
 const EDGE_LIST = `
   COALESCE((SELECT json_agg(json_build_object('source', source, 'target', target, 'type', type,
-                                              'count', count, 'confidence', confidence)
+                                              'count', count, 'confidence', confidence,
+                                              'counts', counts)
                             ORDER BY count DESC, source, target, type) FROM edges), '[]')`;
 
 /**
@@ -229,7 +235,8 @@ export function createGraphService(pool: Pool) {
          outside AS (
            SELECT COALESCE(source, target) AS node, CASE WHEN to_outside THEN to_id ELSE from_id END AS id,
                   CASE WHEN to_outside THEN 'out' ELSE 'in' END AS direction, type,
-                  count(*)::int AS count, ${lowest("rank")} AS confidence
+                  count(*)::int AS count, ${lowest("rank")} AS confidence,
+                  ${COUNTS} AS counts
            FROM ends
            WHERE from_outside <> to_outside AND COALESCE(source, target) < ${MAX_NODES}
            GROUP BY 1, 2, 3, 4
@@ -253,7 +260,8 @@ export function createGraphService(pool: Pool) {
                   'total', (SELECT COALESCE(sum(count), 0)::int FROM outside),
                   'links', COALESCE((SELECT json_agg(json_build_object(
                       'node', node, 'fileId', id, 'path', path, 'direction', direction,
-                      'type', type, 'count', count, 'confidence', confidence)
+                      'type', type, 'count', count, 'confidence', confidence,
+                      'counts', counts)
                     ORDER BY count DESC, path, direction, type, node) FROM links), '[]')) AS outside
          FROM source`,
         [userId, runId, within === "" ? "" : `${within}/`, level],

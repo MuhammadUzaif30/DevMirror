@@ -1,8 +1,68 @@
 @import "tailwindcss";
 
+/*
+ * The colors by what they are for, in light and in dark; the system setting
+ * decides. Text on its background has a contrast of at least 4.5 : 1, lines of
+ * controls and arrows at least 3 : 1.
+ */
 :root {
-  color: #f8fafc;
-  background: #020617;
+  color-scheme: light;
+  --canvas: #f5f7fa;
+  --surface: #ffffff;
+  --raised: #eef2f6;
+  --line: #dce3ea;
+  --line-strong: #8593a5;
+  --ink: #15202e;
+  --muted: #566476;
+  --accent: #0b7285;
+  --accent-soft: #e0f3f6;
+  --on-accent: #ffffff;
+  --folder: #b45309;
+  --danger: #b4233a;
+  --notice: #fdf6e3;
+  --notice-line: #d9b85c;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --canvas: #0b1119;
+    --surface: #131b26;
+    --raised: #1b2532;
+    --line: #293546;
+    --line-strong: #6d7f95;
+    --ink: #e7edf4;
+    --muted: #a0aebf;
+    --accent: #4fd1e0;
+    --accent-soft: #12343d;
+    --on-accent: #062127;
+    --folder: #f0b562;
+    --danger: #ff9aa9;
+    --notice: #2a2412;
+    --notice-line: #8a7230;
+  }
+}
+
+@theme inline {
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-on-accent: var(--on-accent);
+  --color-folder: var(--folder);
+  --color-danger: var(--danger);
+  --color-notice: var(--notice);
+  --color-notice-line: var(--notice-line);
+}
+
+:root {
+  color: var(--ink);
+  background: var(--canvas);
   font-family:
     Inter,
     ui-sans-serif,

@@ -1,8 +1,12 @@
-import { useCallback, useEffect, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useState } from "react";
 import { type MeResult, UNAUTHENTICATED_EVENT, fetchMe, signOut } from "./api";
 import { Home } from "./Home";
 import { HOME_PATH, SIGN_IN_PATH, currentPathname, navigate, usePathname } from "./navigation";
+import { mapRunId } from "./map/address";
 import { AppHeader, LoadingPage, NotConfiguredPage, SignInPage, UnavailablePage } from "./pages";
+
+/** React Flow and the layout are loaded with the first map only. */
+const MapPage = lazy(() => import("./map/MapPage"));
 
 type AuthState = { kind: "loading" } | MeResult;
 
@@ -47,7 +51,7 @@ export function App() {
   useEffect(() => {
     if (auth.kind === "signed-out" && pathname !== SIGN_IN_PATH) {
       navigate(SIGN_IN_PATH, { replace: true });
-    } else if (auth.kind === "signed-in" && pathname !== HOME_PATH) {
+    } else if (auth.kind === "signed-in" && pathname !== HOME_PATH && !mapRunId(pathname)) {
       navigate(HOME_PATH, { replace: true });
     }
   }, [auth.kind, pathname]);
@@ -82,17 +86,21 @@ export function App() {
       );
     case "signed-out":
       return <SignInPage search={pathname === SIGN_IN_PATH ? window.location.search : ""} />;
-    case "signed-in":
-      return (
-        <Home
-          header={
-            <AppHeader
-              displayName={auth.user.displayName}
-              onSignOut={() => void handleSignOut()}
-              signOutFailed={signOutFailed}
-            />
-          }
-        />
+    case "signed-in": {
+      const account = {
+        displayName: auth.user.displayName,
+        onSignOut: () => void handleSignOut(),
+        signOutFailed,
+      };
+      const runId = mapRunId(pathname);
+
+      return runId === undefined ? (
+        <Home header={<AppHeader {...account} />} />
+      ) : (
+        <Suspense fallback={<LoadingPage text="Loading the map..." />}>
+          <MapPage account={<AppHeader {...account} compact />} key={runId} runId={runId} />
+        </Suspense>
       );
+    }
   }
 }

@@ -253,3 +253,32 @@ describe("a 401 from any later API call", () => {
     await waitFor(() => expect(address()).toBe("/sign-in"));
   });
 });
+
+describe("the address of a map", () => {
+  it("is kept, but no other unknown one", async () => {
+    const id = "00000000-0000-4000-8000-000000000001";
+    vi.stubGlobal("matchMedia", () => ({
+      matches: false,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+    stubApi({
+      "GET /api/v1/auth/me": signedIn(),
+      "GET /api/v1/health": health,
+      [`GET /api/v1/analysis/${id}`]: () => jsonResponse(404, { error: { code: "NOT_FOUND" } }),
+    });
+    goTo(`/map/${id}?in=src`);
+    render(<App />);
+    expect(await screen.findByText("Not found", {}, { timeout: 5000 })).toBeTruthy();
+    expect(address()).toBe(`/map/${id}?in=src`);
+    // Back to the analyses, without loading the page again.
+    fireEvent.click(screen.getByRole("link", { name: "Back to your analyses" }));
+    expect(await screen.findByText(/Understand how/)).toBeTruthy();
+    expect(address()).toBe("/");
+    cleanup();
+
+    goTo("/map/unknown");
+    render(<App />);
+    await waitFor(() => expect(address()).toBe("/"));
+  });
+});

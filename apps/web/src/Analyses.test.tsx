@@ -734,3 +734,18 @@ describe("texts", () => {
     expect(displayText("src/été/日本語 (1).ts")).toBe("src/été/日本語 (1).ts");
   });
 });
+
+describe("the way to the map", () => {
+  it("is offered for finished analyses only", async () => {
+    runs = [completed(1, parsed(), related())];
+    const { unmount } = render(<Analyses />);
+    const link = await screen.findByRole("link", { name: "Open the map of octo/hello" });
+    expect(link.getAttribute("href")).toBe(`/map/${RUN}`);
+    unmount();
+
+    runs = [run({ status: "FAILED", errorCode: "SCAN_FAILED" })];
+    render(<Analyses />);
+    await screen.findByText("octo/hello");
+    expect(screen.queryByRole("link", { name: /Open the map/ })).toBeNull();
+  });
+});
