@@ -129,6 +129,7 @@ const MAX_TEXT = 1_024;
 export interface PackageJson {
   folder: string;
   name: string | undefined;
+  version: string | undefined;
   /** Every kind of dependency, with what it asks for. */
   dependencies: ReadonlyMap<string, string>;
   /**
@@ -163,7 +164,8 @@ function exportTargets(value: unknown, takeRoom: TakeRoom): string[] {
 }
 
 function parseExports(exports: unknown, takeRoom: TakeRoom): PathPattern[] | undefined {
-  if (exports === undefined) {
+  // Node.js reads `null` like a field that is not there.
+  if (exports === undefined || exports === null) {
     return undefined;
   }
 
@@ -215,6 +217,7 @@ function parsePackage(
   return {
     folder,
     name: text(field(json, "name")),
+    version: text(field(json, "version")),
     dependencies,
     exports: parseExports(field(json, "exports"), takeRoom),
     entries: ["source", "module", "main", "types", "typings"].flatMap(

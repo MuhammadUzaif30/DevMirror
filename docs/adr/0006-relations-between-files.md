@@ -46,7 +46,10 @@ network, nothing installed, nothing read but the archive.
    levels of `extends` inside the repository; workspace packages by name, with
    `exports`, `main` or their index; Node.js modules; other packages. Of a
    package only its checked name is kept. If a workspace package points to output
-   that is not in the repository, `src/index` stands for it, as "inferred".
+   that is not in the repository, `src/index` stands for it, as "inferred". With a
+   `pnpm-workspace.yaml` (which is not read) a package of the repository is meant
+   if the version asked for is `workspace:`, `*` or missing, or has the same major
+   version; that is "inferred" as well. Otherwise it is the external one.
 2. **Names** are followed through imports, any chain of re-exports, classes and
    what they extend: at most 200 steps for one reference, circles end by
    themselves. A name not followed to its end gets no relation.
@@ -63,7 +66,8 @@ network, nothing installed, nothing read but the archive.
    incomplete. Next.js files count only if the nearest `package.json` lists `next`.
 6. **Configurations are untrusted**: 256 KB each and 8 MB together, comments and
    trailing commas allowed, patterns compared as text and never built into
-   regular expressions, and no path ever leaves the repository.
+   regular expressions, and no path ever leaves the repository. Of all of them
+   together at most 100,000 names, patterns and targets are kept.
 7. **Limits never fail a run**: 30 s, 2,000 relations and routes for one file,
    200,000 for a run. The rest is counted and the file marked. The answer may
    have 48 MB, of which relations take at most 13.5 MB.

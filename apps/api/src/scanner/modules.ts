@@ -152,10 +152,20 @@ export function matchesWorkspace(pattern: string, folder: string): boolean {
 
 /** Files that say that the packages of a repository belong together. */
 const WORKSPACE_FILES = ["lerna.json", "rush.json"];
-/** The same, but a package of the repository is asked for as "workspace:". */
+/**
+ * The same, but the version asked for decides: "react": "18" is not the package
+ * "react" of a test that has no version, "^1.2.0" is the one with version 1.4.0.
+ */
 const PNPM_WORKSPACE = "pnpm-workspace.yaml";
 const LOCAL_DEPENDENCY = /^(workspace|file|link|portal):/;
 const MAX_SAME_NAME = 5;
+
+const majorOf = (version: string) => /^[\s^~>=v]*(\d{1,9})(?!\d)/.exec(version)?.[1];
+
+/** Whether a range can mean a package of the repository, by the major version. */
+const mayMean = (range: string, version: string | undefined) =>
+  range === "*" ||
+  (version !== undefined && majorOf(range) === majorOf(version) && majorOf(version) !== undefined);
 
 export function createModuleResolver(
   paths: readonly string[],
@@ -319,7 +329,9 @@ export function createModuleResolver(
     );
     const isAskedFor =
       asked.some((version) => LOCAL_DEPENDENCY.test(version)) ||
-      (asked.length === 0 && files.has(PNPM_WORKSPACE));
+      (files.has(PNPM_WORKSPACE) &&
+        (asked.length === 0 ||
+          packages.some(({ json }) => asked.some((range) => mayMean(range, json.version)))));
     const own = [...foldersUp(folder)].find((at) => configs.packages.has(at));
     const declared = packages.filter((member) => member.declared || member.json.folder === own);
     const candidates = declared.length > 0 ? declared : isLoose || isAskedFor ? packages : [];
@@ -384,7 +396,8 @@ export function createModuleResolver(
     const types = `@types/${name.startsWith("@") ? name.slice(1).replace("/", "__") : name}`;
 
     if (above.some(({ dependencies }) => dependencies.has(name) || dependencies.has(types))) {
-      return { package: name, inferred: false };
+      // One of that name is here as well, but another version was asked for.
+      return { package: name, inferred: files.has(PNPM_WORKSPACE) && members.has(name) };
     }
 
     // "src/app" without a package of that name is a path that some tool knows.

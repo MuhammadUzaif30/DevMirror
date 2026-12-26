@@ -262,20 +262,66 @@ class Mine extends Pool { m() { super.m(); Pool(); } }
     expect(counts["main.ts"]).toEqual({ import_not_found: 1 });
   });
 
-  it("pnpm: a version of the registry is not the package of the same name here", async () => {
-    const target = async (version: string) =>
+  it("one function reached by two names stays two relations: each says how it was found", async () => {
+    expect(
+      await edges({
+        "a.ts": "export function go() {}\n",
+        "again.ts": 'export { go } from "./a";\n',
+        "main.ts":
+          'import { go } from "./a";\nimport { go as other } from "./again";\ngo(); other();\n',
+      }),
+    ).toEqual([
+      "CALLS main.ts -> a.ts#go [imported detected] 3-3",
+      "CALLS main.ts -> a.ts#go [reexport detected] 3-3",
+      "IMPORTS main.ts -> a.ts [relative detected] 1-1",
+      "IMPORTS main.ts -> again.ts [relative detected] 2-2",
+      "RE_EXPORTS again.ts -> a.ts [relative detected] 1-1",
+    ]);
+  });
+
+  it("the last of several configurations wins, and `exports: null` says nothing", async () => {
+    const paths = (folder: string) =>
+      `{ "compilerOptions": { "paths": { "@/*": ["./${folder}/*"] } } }\n`;
+    expect(
+      await edges({
+        "tsconfig.json": '{ "extends": ["./one.json", "./two.json"] }\n',
+        "one.json": paths("one"),
+        "two.json": paths("two"),
+        "one/x.ts": "\n",
+        "two/x.ts": "\n",
+        "package.json": '{ "workspaces": ["p"] }\n',
+        "p/package.json": '{ "name": "p", "exports": null, "main": "./lib/" }\n',
+        "p/lib.js": "\n",
+        "p/lib/index.js": "\n",
+        "main.ts": 'import "@/x";\nimport "p";\n',
+      }),
+    ).toEqual([
+      "IMPORTS main.ts -> p/lib/index.js [workspace detected] 2-2",
+      "IMPORTS main.ts -> two/x.ts [tsconfig_paths detected] 1-1",
+    ]);
+  });
+
+  it("pnpm: the version asked for decides whether the package of that name here is meant", async () => {
+    const target = async (version: string, own = "") =>
       (
         await edges({
           "pnpm-workspace.yaml": "packages: [x]\n",
           "package.json": `{ "dependencies": { ${version} } }\n`,
-          "fixtures/react/package.json": '{ "name": "react" }\n',
+          "fixtures/react/package.json": `{ "name": "react"${own} }\n`,
           "fixtures/react/index.js": "\n",
           "main.ts": 'import "react";\n',
         })
       )[0];
-    expect(await target('"react": "18"')).toContain("<react> [package detected]");
-    expect(await target('"react": "workspace:*"')).toContain("fixtures/react/index.js [workspace");
-    expect(await target("")).toContain("fixtures/react/index.js [workspace");
+    const here = "fixtures/react/index.js [workspace inferred]";
+    const outside = "<react> [package inferred]";
+    expect(await target('"react": "18"')).toContain(outside);
+    expect(await target('"react": "^1.2.0"', ', "version": "1.4.0"')).toContain(here);
+    expect(await target('"react": "^2.2.0"', ', "version": "1.4.0"')).toContain(outside);
+    expect(await target('"react": "^11"', ', "version": "1.1.0"')).toContain(outside);
+    expect(await target('"react": "*"')).toContain(here);
+    expect(await target('"react": "catalog:"', ', "version": "x"')).toContain(outside);
+    expect(await target('"react": "workspace:*"')).toContain(here);
+    expect(await target("")).toContain(here);
   });
 
   it("CommonJS", async () => {
