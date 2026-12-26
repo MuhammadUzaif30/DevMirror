@@ -767,13 +767,29 @@ const isLiteral = (node: ts.Node) =>
   ts.isRegularExpressionLiteral(node) ||
   ts.isNumericLiteral(node);
 
+/** The names that a declaration creates: one, or several when it destructures. */
+function* namesOf(pattern: ts.BindingName): Generator<ts.Identifier> {
+  const waiting = [pattern];
+
+  for (let name = waiting.pop(); name; name = waiting.pop()) {
+    if (ts.isIdentifier(name)) {
+      yield name;
+    } else {
+      waiting.push(
+        ...name.elements.flatMap((element) => (ts.isBindingElement(element) ? [element.name] : [])),
+      );
+    }
+  }
+}
+
 type Space = "values" | "types";
 
 /** What the blocks of each namespace, by its name and ".", export to one another. */
 function namespaceExports(file: ts.SourceFile): Map<string, Record<Space, Set<string>>> {
   const all = new Map<string, Record<Space, Set<string>>>();
-  const waiting: { statements: readonly ts.Statement[]; prefix: string }[] = [
-    { statements: file.statements, prefix: "" },
+  /** `isAmbient`: inside `declare`, where everything is exported. */
+  const waiting: { statements: readonly ts.Statement[]; prefix: string; isAmbient: boolean }[] = [
+    { statements: file.statements, prefix: "", isAmbient: file.isDeclarationFile },
   ];
 
   for (let next = waiting.pop(); next; next = waiting.pop()) {
@@ -782,11 +798,12 @@ function namespaceExports(file: ts.SourceFile): Map<string, Record<Space, Set<st
     all.set(prefix, names);
 
     for (const node of next.statements) {
-      const isExported = hasModifier(node, ts.SyntaxKind.ExportKeyword);
+      const isAmbient = next.isAmbient || hasModifier(node, ts.SyntaxKind.DeclareKeyword);
+      const isExported = next.isAmbient || hasModifier(node, ts.SyntaxKind.ExportKeyword);
 
       if (ts.isVariableStatement(node)) {
         for (const { name } of isExported ? node.declarationList.declarations : []) {
-          if (ts.isIdentifier(name)) names.values.add(name.text);
+          for (const { text } of namesOf(name)) names.values.add(text);
         }
       } else if (
         ts.isFunctionDeclaration(node) ||
@@ -814,7 +831,7 @@ function namespaceExports(file: ts.SourceFile): Map<string, Record<Space, Set<st
         at += `${inner.name.text}.`;
         const { body } = inner;
         if (body && ts.isModuleBlock(body)) {
-          waiting.push({ statements: body.statements, prefix: at });
+          waiting.push({ statements: body.statements, prefix: at, isAmbient });
         } else if (body && ts.isModuleDeclaration(body)) {
           // `namespace A.B {}` is a block of A that exports B.
           const above = all.get(at) ?? { values: new Set<string>(), types: new Set<string>() };
@@ -839,9 +856,9 @@ function changedNames(file: ts.SourceFile): Set<string> {
   const waiting: { node: ts.Node; vars: Set<string> }[] = [{ node: file, vars: new Set() }];
   const declare = (list: ts.VariableDeclarationList, vars: Set<string>, isLoop: boolean) => {
     for (const { name, initializer } of isVar(list) ? list.declarations : []) {
-      if (ts.isIdentifier(name) && (initializer || isLoop)) {
-        if (vars.has(name.text)) names.add(name.text);
-        vars.add(name.text);
+      for (const { text } of initializer || isLoop ? namesOf(name) : []) {
+        if (vars.has(text)) names.add(text);
+        vars.add(text);
       }
     }
   };
@@ -1664,7 +1681,8 @@ function extractReferences(file: ts.SourceFile, map: SymbolMap): FileReferences 
         }
 
         if (isExported) {
-          exportPattern(declaration.name);
+          for (const name of namesOf(declaration.name))
+            addExport(name.text, name, refTo(name, top));
         }
       }
 
@@ -1687,22 +1705,6 @@ function extractReferences(file: ts.SourceFile, map: SymbolMap): FileReferences 
       // The overloads of one function, and merged declarations, are one export.
       if (shown !== undefined && !exported.has(shown)) {
         addExport(shown, node, localName(name ?? "default"));
-      }
-    }
-  }
-
-  function exportPattern(pattern: ts.BindingName): void {
-    const waiting = [pattern];
-
-    for (let name = waiting.pop(); name; name = waiting.pop()) {
-      if (ts.isIdentifier(name)) {
-        addExport(name.text, name, refTo(name, top));
-      } else {
-        waiting.push(
-          ...name.elements.flatMap((element) =>
-            ts.isBindingElement(element) ? [element.name] : [],
-          ),
-        );
       }
     }
   }
@@ -1841,7 +1843,10 @@ function extractReferences(file: ts.SourceFile, map: SymbolMap): FileReferences 
       use(refTo(callee, scope));
     } else if (root.text === "exports" && members.length > 0) {
       // Whatever was assigned to that property.
-      use(validRef(null, "this_object", members));
+      const [name, ...rest] = members as [string, ...string[]];
+      const own = result.exports[exported.get(name) ?? -1]?.ref;
+      if (own) use(validRef(own.module, "name", [...own.path, ...rest]));
+      else count("call_member");
     } else if (GLOBAL_OBJECTS.has(root.text) && members.length > 0) {
       count(GLOBALS.has(members[0] as string) ? "call_builtin" : "call_undeclared");
     } else {
@@ -2031,9 +2036,12 @@ function extractReferences(file: ts.SourceFile, map: SymbolMap): FileReferences 
       for (const path of target === undefined ? [] : paths) {
         const fact: MountFact = { router, path, target: target as number | Ref };
 
-        if (fits(encodeFact.mounts(fact))) {
-          result.mounts.push(fact);
+        if (!fits(encodeFact.mounts(fact))) {
+          // Marked as incomplete; the rest would not fit either.
+          return;
         }
+
+        result.mounts.push(fact);
       }
     }
   }
@@ -2054,8 +2062,15 @@ function extractReferences(file: ts.SourceFile, map: SymbolMap): FileReferences 
       return first ? [...new Set(routePaths(node, scope))] : [null];
     }
 
-    // A name can hold a path or a function: that is known when all files are.
-    return isMiddleware(first, scope) ? [""] : [refTo(first, scope) ?? null];
+    if (isMiddleware(first, scope)) {
+      return [""];
+    }
+
+    // A name can hold a path or a function: that is known when all files are. With
+    // a text after it in the list, it can only be a path.
+    const others = listOf(node).length > 1 ? new Set(routePaths(node, scope)) : new Set<null>();
+    others.delete(null);
+    return [refTo(first, scope) ?? null, ...others];
   }
 
   /** A function, a router, or what a call returns: `app.use(auth(), users)`. */
