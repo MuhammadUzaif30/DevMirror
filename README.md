@@ -660,13 +660,15 @@ After pulling this version, rebuild and run the migrations once, in an Ubuntu (W
 
 ### The map
 
-Press **Open map** on a finished result. The first view shows the top folders, with an arrow from the code that uses something to the code it uses.
+Press **Open map** on a finished result. The first view shows the top folders as areas with their files in them, and a line from the code that uses something to the code it uses. If a file next to them connects them, it stands in the middle.
 
-- Click a folder to look inside, and a file to see what it imports, what uses it, its routes and symbols, and what could not be resolved. **Show neighbors** draws the files around it, 1 to 5 steps away.
+- Point at anything to see what it is connected with. Click a folder to look inside. Click a file to open it in its place: its functions stand around it, and a card says what it imports, what uses it, its routes and symbols, and what could not be resolved.
+- **See what a change reaches** (or press R) follows the imports backwards, step by step. **Show neighbors** draws the files around it, 1 to 5 steps away.
+- **Find a file** (Ctrl K) looks for a path. **Tree** and **About this folder** open the panels at the sides. With the keyboard, Tab goes to the map and the arrow keys go from box to box.
 - Click a line (for example "line 27") to see it marked in the source. **Open on GitHub** leads to the same commit and line. Escape closes what was opened last.
 - A solid arrow is _detected_, a dashed one _inferred_, a dotted one with "?" _uncertain_. The filters hide kinds of relationships, or how sure they are.
 - **List** shows the same as text. Narrow windows always show the list.
-- Not everything can be found without running the code: calls and routes can be missing. At most 120 boxes and 300 arrows are drawn; the page says when something is left out.
+- Not everything can be found without running the code: calls and routes can be missing. At most 120 boxes and 300 arrows are drawn; the page says when something is left out. Colors help to tell folders apart (with more than eight they repeat) and mean nothing else; a larger file is more connected.
 - The source comes from GitHub at the analyzed commit, through the worker, which keeps it in memory for at most 15 minutes. It is never written to the database or a disk. Each time you open a file, DevMirror checks that it is yours and that the repository is still public. "Source unavailable" means that the repository was renamed, deleted, replaced or made private. If the worker is restarting, try again after a moment; the map works without it.
 - Light and dark follow the setting of your system.
 
