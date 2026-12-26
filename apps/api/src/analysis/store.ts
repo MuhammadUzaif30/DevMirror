@@ -593,42 +593,58 @@ export function createAnalysisStore(pool: Pool) {
     },
 
     /**
-     * One bounded step of deleting a repository; false once it is gone. Each
-     * step is a transaction of its own and starts from what is left, so it does
-     * not matter where the last one was interrupted. All of them ask for the
-     * user's delete mark, and usage records are not touched.
+     * One bounded step of deleting a repository; false once it is gone, "busy"
+     * while another worker is at it. Each step is a transaction of its own and
+     * starts from what is left, so it does not matter where the last one was
+     * interrupted. All of them ask for the user's delete mark, and usage records
+     * are not touched.
+     *
+     * One worker at a time: a statement that finds its rows deleted by somebody
+     * else reports none, and the next one would delete all the rest at once.
      */
-    async deleteStep(repositoryId: string): Promise<boolean> {
-      const runs = `SELECT run.id FROM analysis_runs AS run
-                    JOIN repositories AS repository ON repository.id = run.repository_id
-                    WHERE repository.id = $1 AND repository.delete_requested_at IS NOT NULL`;
+    deleteStep(repositoryId: string): Promise<boolean | "busy"> {
+      return transaction(async (client) => {
+        const lock = await client.query<{ mine: boolean }>(
+          "SELECT pg_try_advisory_xact_lock(hashtextextended('devmirror:deleting', 0)) AS mine",
+        );
 
-      return (
-        (await changed(
-          `DELETE FROM relations WHERE (analysis_id, position) IN (
-             SELECT analysis_id, position FROM relations WHERE analysis_id IN (${runs}) LIMIT $2)`,
-          [repositoryId, DELETE_ROWS],
-        )) ||
-        (await changed(
-          `DELETE FROM external_packages WHERE id IN (
-             SELECT id FROM external_packages WHERE analysis_id IN (${runs}) LIMIT $2)`,
-          [repositoryId, DELETE_ROWS],
-        )) ||
-        // Their symbols and routes go with them.
-        (await changed(
-          `DELETE FROM analysis_files WHERE id IN (
-             SELECT id FROM analysis_files WHERE analysis_id IN (${runs}) LIMIT $2)`,
-          [repositoryId, DELETE_FILES],
-        )) ||
-        (await changed(`DELETE FROM analysis_runs WHERE id IN (${runs} LIMIT $2)`, [
-          repositoryId,
-          DELETE_RUNS,
-        ])) ||
-        (await changed(
-          "DELETE FROM repositories WHERE id = $1 AND delete_requested_at IS NOT NULL",
-          [repositoryId],
-        ))
-      );
+        if (!lock.rows[0]?.mine) {
+          return "busy";
+        }
+
+        const runs = `SELECT run.id FROM analysis_runs AS run
+                      JOIN repositories AS repository ON repository.id = run.repository_id
+                      WHERE repository.id = $1 AND repository.delete_requested_at IS NOT NULL`;
+        const deleted = async (sql: string, values: unknown[]) =>
+          ((await client.query(sql, values)).rowCount ?? 0) > 0;
+
+        return (
+          (await deleted(
+            `DELETE FROM relations WHERE (analysis_id, position) IN (
+               SELECT analysis_id, position FROM relations WHERE analysis_id IN (${runs}) LIMIT $2)`,
+            [repositoryId, DELETE_ROWS],
+          )) ||
+          (await deleted(
+            `DELETE FROM external_packages WHERE id IN (
+               SELECT id FROM external_packages WHERE analysis_id IN (${runs}) LIMIT $2)`,
+            [repositoryId, DELETE_ROWS],
+          )) ||
+          // Their symbols and routes go with them.
+          (await deleted(
+            `DELETE FROM analysis_files WHERE id IN (
+               SELECT id FROM analysis_files WHERE analysis_id IN (${runs}) LIMIT $2)`,
+            [repositoryId, DELETE_FILES],
+          )) ||
+          (await deleted(`DELETE FROM analysis_runs WHERE id IN (${runs} LIMIT $2)`, [
+            repositoryId,
+            DELETE_RUNS,
+          ])) ||
+          (await deleted(
+            "DELETE FROM repositories WHERE id = $1 AND delete_requested_at IS NOT NULL",
+            [repositoryId],
+          ))
+        );
+      });
     },
   };
 

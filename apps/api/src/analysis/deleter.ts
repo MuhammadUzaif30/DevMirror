@@ -24,7 +24,16 @@ export function createDeleter({
     log,
     async tick() {
       for (let id = await store.nextDeletion(); id && !stopping; id = await store.nextDeletion()) {
-        while (!stopping && (await store.deleteStep(id)));
+        let step: Awaited<ReturnType<typeof store.deleteStep>> = true;
+
+        while (!stopping && step === true) {
+          step = await store.deleteStep(id);
+        }
+
+        if (step === "busy") {
+          // Another worker deletes. The next round looks whether something is left.
+          return;
+        }
 
         if (!stopping) {
           log.info(`DevMirror worker: repository ${id}: deleted.`);

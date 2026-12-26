@@ -25,7 +25,7 @@ CREATE TABLE external_packages (
   analysis_id uuid NOT NULL REFERENCES analysis_runs (id) ON DELETE CASCADE,
   -- Untrusted text from the repository, but always a possible package name, or
   -- "node:" and a module of Node.js.
-  name text COLLATE "C" NOT NULL CHECK (name ~ '^(node:)?[A-Za-z0-9@~][A-Za-z0-9._~/-]{0,213}$'),
+  name text COLLATE "C" NOT NULL CHECK (name ~ '^(node:)?[A-Za-z0-9@~-][A-Za-z0-9._~/-]{0,213}$'),
   UNIQUE (analysis_id, name),
   UNIQUE (analysis_id, id)
 );
@@ -119,7 +119,7 @@ CREATE INDEX relations_target_route_idx ON relations (analysis_id, target_route_
 -- leaves: relations, packages, files (with their symbols and routes), runs and
 -- the repository. The API can only ask for that, and no longer delete anything.
 GRANT SELECT ON external_packages, routes, relations TO devmirror_api;
-GRANT SELECT, INSERT ON routes TO devmirror_worker;
+GRANT INSERT ON routes TO devmirror_worker;
 GRANT SELECT, INSERT, DELETE ON external_packages, relations TO devmirror_worker;
 GRANT DELETE ON analysis_files, repositories TO devmirror_worker;
 REVOKE DELETE ON repositories FROM devmirror_api;

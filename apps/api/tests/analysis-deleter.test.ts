@@ -7,7 +7,7 @@ function setup(waiting: Record<string, number>) {
   const lines: string[] = [];
   const store = {
     nextDeletion: vi.fn(async () => Object.keys(waiting)[0]),
-    deleteStep: vi.fn(async (id: string) => {
+    deleteStep: vi.fn(async (id: string): Promise<boolean | "busy"> => {
       const left = waiting[id] ?? 0;
       if (left === 0) {
         delete waiting[id];
@@ -46,6 +46,16 @@ describe("createDeleter", () => {
     await t.deleter.runOnce();
     expect(t.steps).toHaveLength(3);
     expect(t.lines[1]).toBe("DevMirror worker: repository one: deleted.");
+  });
+
+  it("leaves it to another worker that is at it, and says nothing", async () => {
+    const t = setup({ one: 3 });
+    t.store.deleteStep.mockResolvedValueOnce(true).mockResolvedValueOnce("busy");
+    await t.deleter.runOnce();
+    expect(t.store.deleteStep).toHaveBeenCalledTimes(2);
+    expect(t.lines).toEqual([]);
+    await t.deleter.runOnce();
+    expect(t.lines).toEqual(["DevMirror worker: repository one: deleted."]);
   });
 
   describe("timer", () => {

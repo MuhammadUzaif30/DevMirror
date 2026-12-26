@@ -88,6 +88,10 @@ psql_ci "DO \$\$ BEGIN FOR i IN 1..400 LOOP
   PERFORM pg_sleep(0.05); END LOOP; END \$\$;"
 docker kill --signal KILL "$worker_container" > /dev/null
 test "$(docker inspect --format '{{.State.Running}} {{.State.ExitCode}}' "$worker_container")" = "false 137"
+# PostgreSQL still ends the statement of a client that is gone.
+psql_ci "DO \$\$ BEGIN FOR i IN 1..400 LOOP
+  EXIT WHEN NOT EXISTS (SELECT 1 FROM pg_stat_activity WHERE usename = 'devmirror_worker');
+  PERFORM pg_sleep(0.05); PERFORM pg_stat_clear_snapshot(); END LOOP; END \$\$;"
 rows_left="$(deleted_rows)"
 if [ "$rows_left" -le 0 ] || [ "$rows_left" -ge 350000 ]; then
   echo "::error::Background delete: expected a part of the 350000 rows after the worker was killed; got ${rows_left}." >&2

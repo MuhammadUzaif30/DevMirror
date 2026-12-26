@@ -38,7 +38,7 @@ export const EXPECTED_PRIVILEGES: Matrix = {
     devmirror_api: ["SELECT"],
     devmirror_worker: ["DELETE", "INSERT", "SELECT", "UPDATE"],
   },
-  routes: { devmirror_api: ["SELECT"], devmirror_worker: ["INSERT", "SELECT"] },
+  routes: { devmirror_api: ["SELECT"], devmirror_worker: ["INSERT"] },
   sessions: { devmirror_api: ["DELETE", "INSERT", "SELECT", "UPDATE"], devmirror_worker: [] },
   symbols: { devmirror_api: ["SELECT"], devmirror_worker: ["INSERT", "SELECT"] },
   usage_records: { devmirror_api: ["INSERT", "SELECT"], devmirror_worker: ["INSERT"] },

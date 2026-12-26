@@ -18,6 +18,7 @@ import {
   RELATION_TYPES,
   type RelationFact,
 } from "../src/scanner/relations.js";
+import { isPackageName } from "../src/scanner/modules.js";
 import { HTTP_METHODS } from "../src/scanner/references.js";
 import { SCAN_LIMITS } from "../src/scanner/limits.js";
 import type { ScannedFile, ScanSummary } from "../src/scanner/scan.js";
@@ -27,6 +28,7 @@ import { summarizeLinks } from "../src/analysis/relation-summary.js";
 import { createAnalysisService } from "../src/analysis/service.js";
 import { createAnalysisRunner } from "../src/analysis/run.js";
 import { createAdminPool, createRolePool } from "./db-privileges-helpers.js";
+import { linkSources } from "./link-fixtures.js";
 
 const shouldRun = process.env.DEVMIRROR_RUN_DB_PRIVILEGES === "1";
 const SHA = "a".repeat(40);
@@ -460,7 +462,7 @@ describe.skipIf(!shouldRun)("analysis store", { timeout: 90_000 }, () => {
     expect(await service.get(userId, run.runId)).toBeUndefined();
 
     const steps: number[] = [];
-    for (let more = true; more;) {
+    for (let more: boolean | "busy" = true; more;) {
       started = performance.now();
       more = await store.deleteStep(repositoryId);
       steps.push(performance.now() - started);
@@ -476,8 +478,26 @@ describe.skipIf(!shouldRun)("analysis store", { timeout: 90_000 }, () => {
     expect([await storedSymbols(run.runId), await storedRelations(run.runId)]).toEqual([0, 0]);
     expect(markMs).toBeLessThan(1_000);
     // The worker has 5 s to end a step after SIGTERM.
-    expect(slowest).toBeLessThan(3_000);
+    expect(slowest).toBeLessThan(5_000);
     expect(publishMs).toBeLessThan(90_000);
+  });
+
+  it("takes every package name that the scanner takes", async () => {
+    const names = ["-", "-a", "~a", "_a", "@-a/b", "@a/-", "A.b", "a".repeat(214), "node:sqlite"];
+    const links = await linkSources({
+      "a.js": names.map((name) => `import "${name}";\n`).join(""),
+    });
+    const accepted = names.filter((name) => isPackageName(name));
+    expect(accepted).toHaveLength(names.length - 1);
+    expect(links.links.packages).toEqual(expect.arrayContaining(accepted));
+    const run = await claimed(await submit());
+    await confirm(run);
+    expect(await store.publish(run, links)).toBe(true);
+    const stored = await admin.query<{ name: string }>(
+      "SELECT name FROM external_packages WHERE analysis_id = $1",
+      [run.runId],
+    );
+    expect(stored.rows.map(({ name }) => name).sort()).toEqual([...accepted].sort());
   });
 
   it("stores every relation with both of its ends, and what has none", async () => {
@@ -584,7 +604,7 @@ describe.skipIf(!shouldRun)("analysis store", { timeout: 90_000 }, () => {
         occurrences: "1",
         ...columns,
       };
-      const client = await worker.connect();
+      const client = await admin.connect();
 
       try {
         await client.query("BEGIN");
@@ -608,7 +628,6 @@ describe.skipIf(!shouldRun)("analysis store", { timeout: 90_000 }, () => {
 
     const packageOf = (run: string) =>
       `(SELECT id FROM external_packages WHERE analysis_id = ${run}.analysis_id AND name = 'node:fs')`;
-    // The worker may read routes: publishing needs no more than INSERT, this test does.
     const routeOf = (run: string) =>
       `(SELECT id FROM routes WHERE analysis_id = ${run}.analysis_id)`;
     const toPackage = (run: string) => ({ target_package_id: packageOf(run), method: "'package'" });
@@ -772,10 +791,14 @@ describe.skipIf(!shouldRun)("analysis store", { timeout: 90_000 }, () => {
       await expect
         .poll(async () => await storedRelations(runId), { timeout: 10_000, interval: 5 })
         .toBeLessThan(MEDIUM * 1_990);
-      await admin.query(
-        `SELECT pg_terminate_backend(pid) FROM pg_stat_activity
-         WHERE pid <> pg_backend_pid() AND query LIKE 'DELETE FROM relations%'`,
-      );
+      const killed = () =>
+        admin.query(
+          `SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+           WHERE pid <> pg_backend_pid() AND state = 'active' AND query LIKE 'DELETE FROM relations%'`,
+        );
+      await expect
+        .poll(async () => (await killed()).rowCount, { timeout: 5_000, interval: 1 })
+        .toBe(1);
       await round;
       await dying.end();
       expect(errors).toHaveLength(1);
@@ -807,6 +830,60 @@ describe.skipIf(!shouldRun)("analysis store", { timeout: 90_000 }, () => {
       expect(await storedRelations(other.runId)).toBe(small.links.relations.length);
       expect(await storedFiles(other.runId)).toBe(2);
       expect(await store.nextDeletion()).toBeUndefined();
+    });
+
+    it("two workers: one deletes at a time, and no step grows", async () => {
+      const { runId, repositoryId } = await published(medium);
+      await mark(repositoryId);
+      const pools = [1, 2].map(() => createDatabasePool(WORKER_QUERY_LIMITS));
+      const [first, second] = pools.map((pool) => createAnalysisStore(pool)) as [
+        AnalysisStore,
+        AnalysisStore,
+      ];
+      const blocker = await admin.connect();
+
+      try {
+        // The first worker hangs in the middle of its step.
+        await blocker.query("BEGIN");
+        await blocker.query("SELECT 1 FROM relations WHERE analysis_id = $1 FOR UPDATE", [runId]);
+        const step = first.deleteStep(repositoryId);
+        await expect
+          .poll(
+            async () =>
+              (
+                await admin.query(
+                  `SELECT 1 FROM pg_stat_activity
+                   WHERE wait_event_type = 'Lock' AND query LIKE 'DELETE FROM relations%'`,
+                )
+              ).rowCount,
+            { timeout: 5_000 },
+          )
+          .toBe(1);
+        expect(await second.deleteStep(repositoryId)).toBe("busy");
+        await blocker.query("ROLLBACK");
+        expect(await step).toBe(true);
+        expect(await storedRelations(runId)).toBe(MEDIUM * 1_990 - 5_000);
+        expect(await storedFiles(runId)).toBe(MEDIUM);
+
+        const problems: string[] = [];
+        const log = { info: () => undefined, error: (line: string) => problems.push(line) };
+        const deleters = [first, second].map((own) => createDeleter({ store: own, log }));
+        await expect
+          .poll(
+            async () => {
+              await Promise.all(deleters.map((deleter) => deleter.runOnce()));
+              return store.nextDeletion();
+            },
+            { timeout: 30_000, interval: 10 },
+          )
+          .toBeUndefined();
+        expect(problems).toEqual([]);
+        expect(await storedFiles(runId)).toBe(0);
+      } finally {
+        await blocker.query("ROLLBACK");
+        blocker.release();
+        await Promise.all(pools.map((pool) => pool.end()));
+      }
     });
 
     it("needs the user's mark, for every single step", async () => {

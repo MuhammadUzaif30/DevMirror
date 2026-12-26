@@ -85,7 +85,8 @@ network, nothing installed, nothing read but the archive.
 2. **The database itself keeps both ends in one run.** Every edge carries its
    run, and its foreign keys to files, packages and routes include it. A symbol
    is referred to by its position in a file, so it is in that run as well.
-   `CHECK`s repeat which type, method, confidence and target go together.
+   `CHECK`s repeat the known words, which target belongs to which type, and what
+   an uncertain relation has. The worker checks more (type and method, group rules).
 3. **Published at once**, as before (ADR 0005): files, symbols, packages, routes
    and relations in batches of 5,000 and the run's `COMPLETED` are one
    transaction; a cancel committed before its last statement wins.
@@ -106,7 +107,7 @@ network, nothing installed, nothing read but the archive.
    5,000 relations or packages, 5 files with their symbols, 100 runs, then the
    repository. Each is a transaction that asks for the mark again and starts from
    what is left, so a crash or restart needs no repair. A shutdown waits for the
-   step in progress only. Usage records stay.
+   step in progress only. One worker deletes at a time. Usage records stay.
 3. All statements of the API end after 5 s.
 
 ## What is not found
