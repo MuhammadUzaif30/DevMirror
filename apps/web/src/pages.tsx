@@ -29,7 +29,7 @@ export function CenteredPage({ children }: { children: ReactNode }) {
 }
 
 const linkClass =
-  "block rounded-xl border border-line-strong/60 bg-canvas px-4 py-3 text-center font-medium hover:border-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent";
+  "block rounded-xl border border-line-strong bg-canvas px-4 py-3 text-center font-medium hover:border-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent";
 
 /**
  * Plain links: sign-in is a full-page navigation to the API, which answers
@@ -88,7 +88,7 @@ export function UnavailablePage({ onRetry }: { onRetry: () => void }) {
         Could not check your sign-in. Check that the API service is running.
       </p>
       <button
-        className="mt-6 rounded-xl border border-line-strong/60 px-4 py-2 font-medium hover:border-accent"
+        className="mt-6 rounded-xl border border-line-strong px-4 py-2 font-medium hover:border-accent"
         onClick={onRetry}
         type="button"
       >
@@ -125,7 +125,7 @@ export function AppHeader({
           {displayName}
         </span>
         <button
-          className="rounded-xl border border-line-strong/60 px-3 py-1.5 text-sm font-medium hover:border-accent"
+          className="rounded-xl border border-line-strong px-3 py-1.5 text-sm font-medium hover:border-accent"
           onClick={onSignOut}
           type="button"
         >

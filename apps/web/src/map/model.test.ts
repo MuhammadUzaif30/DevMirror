@@ -72,9 +72,9 @@ describe("boxes and arrows", () => {
 
   it("combines the same two boxes in one direction, with the lowest confidence", () => {
     expect(drawn(toArrows(nodes, result.edges, EVERYTHING))).toEqual([
-      "web -> api: 4 imports, 8 calls, uncertain",
+      "web -> api: up to 4 imports, 8 calls, uncertain",
       "api -> web: 4 calls, inferred",
-      "main.ts -> api: 1 base type, 1 route, uncertain",
+      "main.ts -> api: up to 1 base type, 1 handled route, uncertain",
     ]);
   });
 
@@ -82,11 +82,11 @@ describe("boxes and arrows", () => {
     const sure = only({ confidences: new Set(["detected"] as const) });
     expect(drawn(toArrows(nodes, result.edges, sure))).toEqual([
       "web -> api: 4 imports, 5 calls, detected",
-      "main.ts -> api: 1 route, detected",
+      "main.ts -> api: 1 handled route, detected",
     ]);
     const calls = only({ kinds: new Set(["calls"] as const) });
     expect(drawn(toArrows(nodes, result.edges, calls))).toEqual([
-      "web -> api: 8 calls, uncertain",
+      "web -> api: up to 8 calls, uncertain",
       "api -> web: 4 calls, inferred",
     ]);
     expect(toArrows(nodes, result.edges, only({ kinds: new Set() }))).toEqual([]);

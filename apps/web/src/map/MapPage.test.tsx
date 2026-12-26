@@ -187,7 +187,7 @@ describe("the list", () => {
     open("?in=&view=list");
     const list = await screen.findByRole("list", { name: /Folders and files/ });
     expect(within(list).getAllByText("4 imports, 5 calls, at least one inferred")).toHaveLength(2);
-    expect(within(list).getAllByText("2 calls, at least one uncertain")).toHaveLength(2);
+    expect(within(list).getAllByText("up to 2 calls, at least one uncertain")).toHaveLength(2);
     expect(within(list).getByText("3 files, 7 references not resolved")).toBeTruthy();
   });
 
@@ -208,7 +208,7 @@ describe("what is not on the map", () => {
     expect(
       await screen.findByText(/12 relationships with files outside of this folder/),
     ).toBeTruthy();
-    expect(screen.getByText("used from here 1x, partly uncertain")).toBeTruthy();
+    expect(screen.getByText("used from here 1x, uncertain")).toBeTruthy();
     const link = screen.getByRole("link", { name: "main.ts" });
     fireEvent.click(link);
     expect(await box(/^File main\.ts/)).toBeTruthy();
@@ -222,11 +222,110 @@ describe("what is not on the map", () => {
     serve(completedRun(), graph({ nodes: many, truncated: true }));
     const { container } = open();
     const note = await screen.findByRole("note");
-    expect(note.textContent).toContain("only the first 500 entries");
-    expect(note.textContent).toContain("leaves out the 5 least connected boxes. The list");
+    // Neither limit of the API is reached, so nothing is said about one here.
+    expect(note.textContent).not.toContain("were loaded");
+    expect(note.textContent).toContain(
+      "leaves out the 5 least connected boxes. The list has all that was loaded",
+    );
     fireEvent.click(within(note).getByRole("button"));
     expect(container.querySelectorAll("[data-list-node]")).toHaveLength(many.length);
     expect(screen.getByRole("note").textContent).not.toContain("leaves out");
+  });
+});
+
+describe("what the page claims", () => {
+  const many = (n: number, first = 0) =>
+    Array.from({ length: n }, (_, i) => file(`f${first + i}`, i));
+  const links = (n: number) =>
+    Array.from({ length: n }, (_, i) =>
+      edge(i % 40, (i + 1 + Math.floor(i / 40)) % 40, "CALLS", { detected: 1 }),
+    );
+
+  it("names the limit that was reached, and no other", async () => {
+    serve(completedRun(), graph({ nodes: many(500), truncated: true }));
+    open();
+    expect((await screen.findByRole("note")).textContent).toContain(
+      "the first 500 entries were loaded",
+    );
+    expect(screen.getByRole("note").textContent).not.toContain("links");
+    expect(screen.getByText(/^More than 500 files/)).toBeTruthy();
+    cleanup();
+
+    serve(completedRun(), graph({ nodes: many(100), edges: links(2_000), truncated: true }));
+    open();
+    expect((await screen.findByRole("note")).textContent).toContain(
+      "the 2,000 strongest were loaded",
+    );
+    expect(screen.getByRole("note").textContent).not.toContain("entries");
+    expect(screen.getByText(/^100 files/)).toBeTruthy();
+  });
+
+  it("says that the list has everything only if everything was loaded", async () => {
+    serve(completedRun(), graph({ nodes: many(MAX_DRAWN_NODES + 1) }));
+    open();
+    expect(await screen.findByRole("button", { name: "The list has everything" })).toBeTruthy();
+  });
+
+  it("always draws the selected file, and announces what is drawn", async () => {
+    const edges = links(100);
+    const nodes = many(MAX_DRAWN_NODES + 30);
+    const last = nodes.length - 1;
+    serve(
+      completedRun(),
+      graph({
+        nodes: nodes.map((one, i) => (i === last ? file("last.ts", 0) : { ...one, id: fileId(1) })),
+        edges,
+      }),
+    );
+    const { container } = open(`?in=&file=${fileId(0)}`);
+    expect((await box(/^File last\.ts/)).getAttribute("aria-pressed")).toBe("true");
+    expect(container.querySelectorAll(".dm-box")).toHaveLength(MAX_DRAWN_NODES);
+    expect(container.querySelector("p[aria-live]")?.textContent).toContain(
+      `${MAX_DRAWN_NODES} entries`,
+    );
+  });
+
+  it("is a group for screen readers, not an application", async () => {
+    serve(completedRun(), top);
+    const { container } = open();
+    await box(/^Folder api/);
+    expect(container.querySelector(".react-flow")?.getAttribute("role")).toBe("group");
+  });
+});
+
+describe("while the reader moves around", () => {
+  it("filters stay, and so does the place for announcements", async () => {
+    serve(completedRun(), top, api);
+    const { container } = open();
+    await box(/^Folder api/);
+    const live = container.querySelector("p[aria-live]");
+    expect(live?.textContent).toContain("octo/hello: 3 entries, 3 arrows");
+    fireEvent.click(screen.getByRole("checkbox", { name: /uncertain/ }));
+    fireEvent.click(await box(/^Folder api/));
+    await box(/^File a\.ts/);
+    expect(screen.getByRole<HTMLInputElement>("checkbox", { name: /uncertain/ }).checked).toBe(
+      false,
+    );
+    expect(container.querySelector("p[aria-live]")).toBe(live);
+    expect(live?.textContent).toContain("api: 3 entries, 1 arrow shown");
+  });
+
+  it("the keyboard is not lost with a button that goes away", async () => {
+    serve(completedRun(), top);
+    open();
+    await box(/^Folder api/);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Calls" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show all" }));
+    expect(document.activeElement?.getAttribute("role")).toBe("region");
+  });
+
+  it("the same place twice is one step back", async () => {
+    serve(completedRun(), top, api);
+    open("?in=api");
+    const before = window.history.length;
+    fireEvent.click(await box(/^File a\.ts/));
+    fireEvent.click(await box(/^File a\.ts/));
+    expect(window.history.length).toBe(before + 1);
   });
 });
 
@@ -269,9 +368,15 @@ describe("when there is no map", () => {
   });
 
   it("names a run that is not finished", async () => {
+    serve(completedRun({ status: "FAILED", summary: null }));
+    const { unmount } = open();
+    expect(await screen.findByText(/did not complete/)).toBeTruthy();
+    unmount();
+    calls = [];
     serve(completedRun({ status: "PENDING", summary: null }));
     open();
-    expect(await screen.findByText("This analysis is not finished")).toBeTruthy();
+    expect(await screen.findByText(/not finished yet/)).toBeTruthy();
+    expect(await screen.findByText("This analysis has no map")).toBeTruthy();
     expect(calls).toHaveLength(1);
   });
 

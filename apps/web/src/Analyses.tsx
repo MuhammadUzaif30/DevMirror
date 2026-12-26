@@ -12,6 +12,7 @@ import {
   count,
   displayText,
   failureMessage,
+  isActive,
   lineRange,
   mayHaveSymbols,
   parseSummary,
@@ -30,11 +31,8 @@ import { Link } from "./Link";
 export const POLL_INTERVAL_MS = 2_000;
 export const REQUEST_TIMEOUT_MS = 15_000;
 
-const isActive = (run: AnalysisRun) =>
-  run.status === "PENDING" || run.status === "QUEUED" || run.status === "RUNNING";
-
 const buttonClass =
-  "rounded-xl border border-line-strong/60 px-3 py-1.5 text-sm font-medium hover:border-accent disabled:opacity-50";
+  "rounded-xl border border-line-strong px-3 py-1.5 text-sm font-medium hover:border-accent disabled:opacity-50";
 
 /** Sends a state-changing request; returns a message if it failed. */
 async function send(method: "POST" | "DELETE", path: string, body = {}): Promise<string | null> {
@@ -377,7 +375,7 @@ function Run({
   const { summary, repositoryId } = run;
 
   return (
-    <li className="rounded-2xl border border-line-strong/60 bg-raised p-5">
+    <li className="rounded-2xl border border-line-strong bg-raised p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="font-medium break-all">{run.name}</p>
@@ -552,7 +550,7 @@ export function Analyses() {
         <input
           aria-label="Repository (owner/name)"
           autoComplete="off"
-          className="min-w-64 flex-1 rounded-xl border border-line-strong/60 bg-canvas px-4 py-2"
+          className="min-w-64 flex-1 rounded-xl border border-line-strong bg-canvas px-4 py-2"
           maxLength={140}
           onChange={(event) => setName(event.target.value)}
           placeholder="owner/name"

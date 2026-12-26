@@ -1,5 +1,5 @@
 import type { Confidence } from "@devmirror/shared";
-import { CONFIDENCE_ORDER, EVERYTHING, type Filter, KINDS, isEverything } from "./model";
+import { CONFIDENCE_ORDER, type Filter, KINDS, isEverything } from "./model";
 import { CONFIDENCE_WORDS, DASHES } from "./words";
 
 function toggled<T>(set: ReadonlySet<T>, value: T): ReadonlySet<T> {
@@ -31,15 +31,17 @@ function LineSample({ confidence }: { confidence: Confidence }) {
 }
 
 const chip =
-  "inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-line bg-surface px-2 py-1 has-checked:border-line-strong not-has-checked:text-muted not-has-checked:line-through has-focus-visible:ring-2 has-focus-visible:ring-accent";
+  "inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-2 py-1 not-has-checked:text-muted not-has-checked:line-through has-focus-visible:ring-2 has-focus-visible:ring-accent";
 
 /** Which relationships are shown; also the legend of the lines. */
 export function Filters({
   filter,
   onFilter,
+  onReset,
 }: {
   filter: Filter;
   onFilter: (filter: Filter) => void;
+  onReset: () => void;
 }) {
   return (
     <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">
@@ -77,7 +79,7 @@ export function Filters({
       {!isEverything(filter) && (
         <button
           className="rounded-lg px-2 py-1 font-medium text-accent underline underline-offset-4"
-          onClick={() => onFilter(EVERYTHING)}
+          onClick={onReset}
           type="button"
         >
           Show all

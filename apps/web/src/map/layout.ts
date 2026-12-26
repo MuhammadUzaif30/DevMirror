@@ -27,7 +27,7 @@ export interface Drawn extends MapModel {
 
 /**
  * More is neither quick nor readable: 500 boxes with 2,000 arrows take seconds to
- * arrange, and the result is 40,000 pixels high. See ADR 0007 for the numbers.
+ * arrange, and the result is 40,000 pixels high.
  */
 export const MAX_DRAWN_NODES = 120;
 export const MAX_DRAWN_ARROWS = 300;
@@ -38,8 +38,11 @@ const ALWAYS_DRAWN_ARROWS = 60;
 const arrowLimit = (boxes: number) =>
   Math.min(MAX_DRAWN_ARROWS, Math.max(ALWAYS_DRAWN_ARROWS, boxes * ARROWS_PER_BOX));
 
-/** The boxes with the most relationships, in their usual order, and the strongest arrows. */
-export function drawnPart({ nodes, arrows }: MapModel): Drawn {
+/**
+ * The boxes with the most relationships, in their usual order, and the strongest
+ * arrows. The box `keep`, if there is one, is never left out.
+ */
+export function drawnPart({ nodes, arrows }: MapModel, keep?: string): Drawn {
   let shown: readonly MapNode[] = nodes;
 
   if (nodes.length > MAX_DRAWN_NODES) {
@@ -49,6 +52,8 @@ export function drawnPart({ nodes, arrows }: MapModel): Drawn {
       weight.set(source, (weight.get(source) ?? 0) + count);
       weight.set(target, (weight.get(target) ?? 0) + count);
     }
+
+    if (keep !== undefined) weight.set(keep, Infinity);
 
     const kept = new Set(
       [...nodes]

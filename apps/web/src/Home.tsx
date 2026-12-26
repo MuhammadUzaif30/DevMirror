@@ -59,7 +59,7 @@ export function Home({ header }: { header: ReactNode }) {
             <Analyses />
           </div>
 
-          <div className="mt-10 rounded-2xl border border-line-strong/60 bg-raised p-5">
+          <div className="mt-10 rounded-2xl border border-line-strong bg-raised p-5">
             <p className="text-sm font-medium text-muted">Development connection</p>
             <p aria-live="polite" className="mt-2 font-medium" role="status">
               {statusMessage}
