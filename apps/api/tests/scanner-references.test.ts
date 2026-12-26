@@ -713,6 +713,23 @@ app.use([t ? "/a" : "/x", "/d"], r);
     ]);
   });
 
+  it("mounts end where the room of a file ends, not at the next short one", () => {
+    const paths = Array.from({ length: 100 }, (_, i) =>
+      i % 2 === 0 ? `/${i}` : `/${i}${"x".repeat(250)}`,
+    );
+    const targets = Array.from({ length: 90 }, (_, i) => `r${i}`);
+    const { references } = facts(
+      `import express from "express"; const app = express();
+${targets.map((name) => `const ${name} = express.Router();`).join("\n")}
+app.use(${JSON.stringify(paths)}, ${targets.join(", ")});`,
+    );
+    expect(references.complete).toBe(false);
+    expect(references.mounts.length).toBeGreaterThan(1_000);
+    expect(references.mounts.map(({ path }) => path)).toEqual(
+      references.mounts.map((_mount, index) => paths[index % 100]),
+    );
+  });
+
   it("blocks of one namespace see each other", () => {
     expect(uses("namespace N { export function f() {} } namespace N { f(); g(); }")).toEqual([
       "CALLS N -> N.f 1-1",
