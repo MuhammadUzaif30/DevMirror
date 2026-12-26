@@ -117,6 +117,22 @@ describe("one analysis", () => {
     expect(t.lines.join("\n")).not.toMatch(/real|name|Typed/i);
   });
 
+  it("again: the commit of the earlier result, never the latest one or a reused result", async () => {
+    const earlier = "b".repeat(40);
+    const t = setup({ store: { reuse: vi.fn(async () => true) } });
+    t.run.replaces = { commitSha: earlier, branch: "old" };
+    await t.runner.process(t.job, "token");
+    expect(t.gitHub.getBranchHead).not.toHaveBeenCalled();
+    expect(t.store.reuse).not.toHaveBeenCalled();
+    expect(t.store.confirmRepository).toHaveBeenCalledWith(
+      t.run,
+      expect.objectContaining({ commitSha: earlier }),
+      "scan-3",
+    );
+    expect(t.scan).toHaveBeenCalledWith(expect.objectContaining({ commitSha: earlier }));
+    expect(t.store.publish).toHaveBeenCalledTimes(1);
+  });
+
   it("never logs a name found in the code, whether it works or fails", async () => {
     const canary = "canarySymbol";
     const found: SymbolFact = {

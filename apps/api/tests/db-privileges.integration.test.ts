@@ -169,9 +169,13 @@ describe.skipIf(!shouldRun)("PostgreSQL least-privilege roles", { timeout: 30_00
       );
       await run(
         "analysis_runs.user_id devmirror_api INSERT",
-        `INSERT INTO analysis_runs (user_id, requested_name) VALUES (${id}, 'fake/repository')`,
+        `INSERT INTO analysis_runs (user_id, requested_name, replaces_run_id)
+         VALUES (${id}, 'fake/repository', NULL)`,
       );
-      used.push("analysis_runs.requested_name devmirror_api INSERT");
+      used.push(
+        "analysis_runs.requested_name devmirror_api INSERT",
+        "analysis_runs.replaces_run_id devmirror_api INSERT",
+      );
       await run(
         "analysis_runs.cancel_requested_at devmirror_api UPDATE",
         `UPDATE analysis_runs SET cancel_requested_at = now() WHERE user_id = ${id}`,

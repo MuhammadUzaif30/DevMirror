@@ -163,7 +163,7 @@ The volume names assume the default Compose project name `devmirror` (the reposi
 
 JavaScript and TypeScript files are also parsed there, to find their symbols (functions, classes and so on, with their lines). Parsing runs in one more process, which is killed if a file takes longer than 2 seconds or needs too much memory; that file is marked and the next one gets a new process. The code of a repository is never executed. ADR 0005 lists the limits and what counts as a symbol.
 
-At the end of a scan, the same process works out which file or symbol each import, call and route leads to, from the files and the `package.json` and `tsconfig.json` files of the repository only. These relations are checked by the worker but not stored yet. ADR 0006 explains the rules.
+At the end of a scan, the same process works out which file or symbol each import, call and route leads to, from the files and the `package.json` and `tsconfig.json` files of the repository only. The worker checks these relations again and stores them. ADR 0006 explains the rules.
 
 ### Restart policy
 
@@ -646,8 +646,10 @@ Sign in, type `owner/name` on the home page and press **Analyze**. The page foll
 
 - One analysis at a time per user, and at most 10 in 24 hours. Deleting a repository does not give an analysis back.
 - The same commit is not downloaded twice: the earlier result is shown.
-- **Show files** lists the files of a result. Click a file to see the symbols detected in it, with their kinds and lines (JavaScript and TypeScript only). The summary of each analysis says how many files could not be parsed completely, and why. Time limits depend on the load of your computer, so two analyses can differ there. An earlier result is reused as it is; to analyze the same commit again, delete the repository first.
-- A result from before symbols were supported stays readable, with a notice. Submit the repository again to get its symbols.
+- **Show files** lists the files of a result. Click a file to see the symbols detected in it, with their kinds and lines (JavaScript and TypeScript only). The summary of each analysis says how many files could not be parsed completely, and why. Time limits depend on the load of your computer, so two analyses can differ there. An earlier result is reused as it is.
+- A click on a file also shows what it imports, which files use it, and what could not be resolved. Every relationship is marked as _detected_ (the name leads to exactly one place), _inferred_ (a rule was needed) or _uncertain_ (one of several candidates). The summary counts calls as resolved, ambiguous, external or built-in, and unresolved.
+- **Analyze again** appears where a limit or time-out left something out. It scans the same commit again and counts toward the 10 analyses in 24 hours. The earlier result stays until the new one is complete.
+- A result from before symbols or relationships were supported stays readable, with a notice. Submit the repository again to get them.
 - **Cancel** stops a running analysis within a few seconds. **Delete repository** removes it from the page at once, with all its analyses; the worker then deletes the data in the background, which can take some minutes for a very large one with several results. Until that is done, submitting it again is refused with a message.
 - Limits: 50 MB compressed, 200 MB uncompressed, 100,000 entries, 5,000 files, 1 MB per file, 5 minutes. A repository over a limit is refused as a whole; a file over 1 MB is skipped and counted.
 - Files marked `export-ignore` in the repository's `.gitattributes` are missing from GitHub's archives, so they are missing from the result too.

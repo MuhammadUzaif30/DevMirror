@@ -1,4 +1,10 @@
-import type { AnalysisFile, AnalysisRun, ParseStatus } from "@devmirror/shared";
+import type {
+  AnalysisFile,
+  AnalysisRelation,
+  AnalysisRun,
+  Confidence,
+  ParseStatus,
+} from "@devmirror/shared";
 
 /** Fixed texts for the API's fixed codes; an unknown code is never shown as is. */
 const FAILURES: Readonly<Record<string, string>> = {
@@ -34,6 +40,8 @@ const REQUEST_ERRORS: Readonly<Record<string, string>> = {
   INVALID_REPOSITORY_NAME: "Enter a repository as owner/name, for example expressjs/express.",
   ANALYSIS_ACTIVE: "Another analysis is still running. Wait for it or cancel it first.",
   ANALYSIS_FINISHED: "The analysis had already finished.",
+  ANALYSIS_COMPLETE:
+    "Analyzing this result again would find nothing more. Submit the repository to analyze its latest commit.",
   REPOSITORY_DELETING:
     "The earlier results of this repository are still being deleted. Try again in a few minutes.",
   DAILY_LIMIT_REACHED: "You have reached the limit of 10 analyses in 24 hours.",
@@ -191,12 +199,102 @@ export function parseSummary({ parse }: NonNullable<AnalysisRun["summary"]>): st
   }
 
   if (parse.files.timed_out + parse.files.not_parsed > 0) {
-    lines.push(
-      "Time-outs can vary between runs. For a new run of the same commit, delete the repository first.",
-    );
+    lines.push("Time-outs can vary between runs.");
   }
 
   return lines;
+}
+
+export const BEFORE_RELATIONS = "This result was analyzed before relationships were supported.";
+
+/** Why references have no relationship. Several reasons may share a text. */
+const UNRESOLVED: readonly (readonly [string, readonly string[]])[] = [
+  ["with a computed module name", ["import_dynamic"]],
+  ["of something that is no file or package name", ["import_invalid"]],
+  ["of a file that was not found or not analyzed", ["import_not_found"]],
+  ["on a value of unknown type", ["call_member"]],
+  ["of a local function or parameter", ["call_local"]],
+  ["of a computed value", ["call_dynamic"]],
+  ["of an unknown name", ["call_undeclared", "call_not_found"]],
+  ["not resolved", ["heritage_unresolved"]],
+  ["with a path that is not plain text", ["route_path"]],
+  ["with an unknown handler", ["route_handler"]],
+  [
+    "not looked at: a limit was reached",
+    ["import_limit", "call_limit", "heritage_limit", "route_limit"],
+  ],
+  [
+    "not looked at: the time was over",
+    ["import_timeout", "call_timeout", "heritage_timeout", "route_timeout"],
+  ],
+];
+
+const NOUNS: Readonly<Record<string, string>> = {
+  import: "import",
+  call: "call",
+  heritage: "base type",
+  route: "route",
+};
+
+/** What has no relationship, in a fixed order. Known external calls are not among it. */
+export function unresolvedLines(counts: Readonly<Record<string, number>>): string[] {
+  return UNRESOLVED.flatMap(([text, reasons]) =>
+    Object.entries(NOUNS).flatMap(([kind, noun]) => {
+      const total = reasons
+        .filter((reason) => reason.startsWith(`${kind}_`))
+        .reduce((sum, reason) => sum + (counts[reason] ?? 0), 0);
+      return total > 0 ? [`${count(total, noun)} ${text}`] : [];
+    }),
+  );
+}
+
+/** The relationships of a whole run. Nothing for a run without files to look at. */
+export function relationSummary({ relations }: NonNullable<AnalysisRun["summary"]>): string[] {
+  if (relations === undefined) {
+    return [BEFORE_RELATIONS];
+  }
+
+  const { types, calls, files } = relations;
+
+  if (files.resolved + files.limit_reached + files.timed_out === 0) {
+    return [];
+  }
+
+  const all = Object.values(types).flatMap((byConfidence) => Object.entries(byConfidence));
+  const of = (confidence: Confidence) =>
+    all.reduce((sum, [key, value]) => sum + (key === confidence ? value : 0), 0).toLocaleString();
+  const lines = [
+    `${count(
+      all.reduce((sum, [, value]) => sum + value, 0),
+      "relationship",
+    )}: ${of("detected")} detected, ${of("inferred")} inferred, ${of("uncertain")} uncertain`,
+    `Calls: ${calls.resolved.toLocaleString()} resolved, ${calls.ambiguous.toLocaleString()} ambiguous, ${calls.external.toLocaleString()} external or built-in, ${calls.unresolved.toLocaleString()} unresolved`,
+    `${count(relations.packages, "external package")}, ${count(relations.routes, "route")}`,
+  ];
+
+  if (files.limit_reached > 0) {
+    lines.push(`${count(files.limit_reached, "file")} with more relationships than the limit`);
+  }
+
+  if (files.timed_out > 0) {
+    lines.push(`${count(files.timed_out, "file")} not completely resolved: the time was over`);
+  }
+
+  return lines;
+}
+
+/** How sure an import is, and what is special about it. */
+export function relationNote({ type, typeOnly, confidence, count }: AnalysisRelation): string {
+  return [
+    ...(type === "RE_EXPORTS" ? ["re-export"] : []),
+    ...(typeOnly ? ["types only"] : []),
+    ...(count > 1 ? [`${count.toLocaleString()} times`] : []),
+    confidence,
+  ].join(", ");
+}
+
+export function lineRange({ startLine, endLine }: { startLine: number; endLine: number }): string {
+  return startLine === endLine ? String(startLine) : `${startLine}-${endLine}`;
 }
 
 // Controls, invisible characters (zero-width, fillers, variation selectors),

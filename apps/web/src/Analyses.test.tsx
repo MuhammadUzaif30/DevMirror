@@ -1,11 +1,24 @@
 // @vitest-environment jsdom
 
-import type { AnalysisParseSummary, AnalysisRun, AnalysisSymbol } from "@devmirror/shared";
+import type {
+  AnalysisParseSummary,
+  AnalysisRelation,
+  AnalysisRelationSummary,
+  AnalysisRun,
+  AnalysisSymbol,
+} from "@devmirror/shared";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ANALYSIS_ERROR_CODES } from "../../api/src/analysis/errors";
 import { Analyses, POLL_INTERVAL_MS, REQUEST_TIMEOUT_MS } from "./Analyses";
-import { displayText, failureMessage, parseSummary, requestErrorMessage } from "./analysis-text";
+import {
+  displayText,
+  failureMessage,
+  parseSummary,
+  relationSummary,
+  requestErrorMessage,
+  unresolvedLines,
+} from "./analysis-text";
 import { CSRF_HEADER, setCsrfToken } from "./api";
 
 const TOKEN = "test-csrf-value-not-a-secret";
@@ -27,6 +40,7 @@ function run(overrides: Partial<AnalysisRun> = {}): AnalysisRun {
     retryAt: null,
     summary: null,
     reused: false,
+    retryable: false,
     cancelRequested: false,
     createdAt: "2026-12-22T00:00:00.000Z",
     completedAt: null,
@@ -51,7 +65,25 @@ const parsed = (overrides: Partial<AnalysisParseSummary["files"]> = {}): Analysi
   skippedNames: 0,
 });
 
-const completed = (files = 1, parse?: AnalysisParseSummary) =>
+const none = { detected: 0, inferred: 0, uncertain: 0 };
+const related = (overrides: Partial<AnalysisRelationSummary> = {}): AnalysisRelationSummary => ({
+  files: { resolved: 3, limit_reached: 0, timed_out: 0 },
+  types: {
+    IMPORTS: { detected: 1_000, inferred: 2, uncertain: 0 },
+    RE_EXPORTS: none,
+    CALLS: { detected: 234, inferred: 1, uncertain: 4 },
+    EXTENDS: none,
+    IMPLEMENTS: none,
+    HANDLES: none,
+  },
+  packages: 1,
+  routes: 2,
+  calls: { resolved: 300, ambiguous: 2, external: 1_500, unresolved: 70 },
+  unresolved: {},
+  ...overrides,
+});
+
+const completed = (files = 1, parse?: AnalysisParseSummary, relations?: AnalysisRelationSummary) =>
   run({
     status: "COMPLETED",
     repositoryId: REPOSITORY,
@@ -65,6 +97,7 @@ const completed = (files = 1, parse?: AnalysisParseSummary) =>
       commitVerified: true,
       skipped: { binary: 3, symlink: 0 },
       ...(parse && { parse }),
+      ...(relations && { relations }),
     },
   });
 
@@ -345,6 +378,7 @@ describe("Analyses", () => {
 
 describe("Symbols", () => {
   const symbol = (overrides: Partial<AnalysisSymbol> = {}): AnalysisSymbol => ({
+    id: FILE,
     kind: "function",
     name: "a",
     qualifiedName: "a",
@@ -448,7 +482,180 @@ describe("Symbols", () => {
   });
 });
 
+describe("Relationships", () => {
+  const listPath = (direction: "in" | "out", page = 1) =>
+    `GET /api/v1/analysis/${RUN}/relations?file=${FILE}&direction=${direction}&type=IMPORTS,RE_EXPORTS&page=${page}`;
+  const end = (path: string) => ({ fileId: FILE, path, symbol: null });
+  const relation = (overrides: Partial<AnalysisRelation> = {}): AnalysisRelation => ({
+    type: "IMPORTS",
+    method: "relative",
+    confidence: "detected",
+    group: null,
+    typeOnly: false,
+    count: 1,
+    source: end("src/a.ts"),
+    target: { kind: "file", ...end("src/b.ts") },
+    evidence: { path: "src/a.ts", startLine: 1, endLine: 1 },
+    ...overrides,
+  });
+  const list =
+    (relations: AnalysisRelation[], total = relations.length, page = 1) =>
+    () =>
+      json(200, { commitSha: "a".repeat(40), page, pageSize: 100, total, relations });
+
+  async function open(summary: AnalysisRun, overrides: object = {}) {
+    runs = [summary];
+    answers[`GET /api/v1/analysis/${RUN}/files?page=1`] = () =>
+      json(200, {
+        page: 1,
+        pageSize: 100,
+        files: [
+          {
+            ...file,
+            path: "src/a.ts",
+            parseStatus: "skipped",
+            referenceStatus: "resolved",
+            referenceCounts: {},
+            ...overrides,
+          },
+        ],
+      });
+    render(<Analyses />);
+    fireEvent.click(await screen.findByRole("button", { name: "Show files" }));
+    fireEvent.click(await screen.findByRole("button", { name: "src/a.ts" }));
+  }
+  const rows = async (name: string) =>
+    waitFor(() => {
+      const found = [...screen.getByRole("region", { name }).querySelectorAll("li")];
+      expect(found.length).toBeGreaterThan(0);
+      return found.map((row) => row.textContent);
+    });
+
+  it("lists what a file imports and which files use it, with how sure that is", async () => {
+    answers[listPath("out")] = list([
+      relation({ count: 2, evidence: { path: "src/a.ts", startLine: 3, endLine: 5 } }),
+      relation({ type: "RE_EXPORTS", confidence: "inferred" }),
+      relation({ typeOnly: true, target: { kind: "package", name: "@scope/kit" } }),
+      relation({ target: { kind: "file", ...end("<img src=x>/\u202egpj.ts") } }),
+    ]);
+    answers[listPath("in")] = list([relation({ source: end("src/user.ts") })]);
+    await open(completed(1, parsed(), related()), {
+      referenceCounts: {
+        import_not_found: 1,
+        call_undeclared: 2,
+        call_not_found: 1,
+        call_builtin: 9,
+      },
+    });
+    expect(await rows("Imports")).toEqual([
+      "src/b.ts 2 times, detected, line 3-5",
+      "src/b.ts re-export, inferred, line 1",
+      "@scope/kit external, types only, detected, line 1",
+      "<img src=x>/\\u{202e}gpj.ts detected, line 1",
+    ]);
+    expect(await rows("Used by")).toEqual(["src/user.ts detected, line 1"]);
+    expect(document.querySelector("img")).toBeNull();
+    // Built-in functions are known: they are not among what was not resolved.
+    const unresolved = screen.getByText("Not resolved in this file").nextElementSibling!;
+    expect([...unresolved.children].map((line) => line.textContent)).toEqual([
+      "1 import of a file that was not found or not analyzed",
+      "3 calls of an unknown name",
+    ]);
+  });
+
+  it("pages through both lists on their own", async () => {
+    answers[listPath("out")] = list([]);
+    answers[listPath("in")] = list([relation({ source: end("first.ts") })], 101);
+    answers[listPath("in", 2)] = list([relation({ source: end("last.ts") })], 101, 2);
+    await open(completed(1, parsed(), related()));
+    await screen.findByText("No imports detected");
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Next page of files that use this one" }),
+    );
+    expect(await screen.findByText("last.ts")).toBeTruthy();
+    expect(screen.queryByText("first.ts")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Next page of imports" })).toBeNull();
+  });
+
+  it("a file that was not looked at can still be used by others", async () => {
+    answers[listPath("in")] = list([relation({ source: end("src/user.ts") })]);
+    await open(completed(1, parsed(), related()), { referenceStatus: null, referenceCounts: null });
+    expect(await rows("Used by")).toHaveLength(1);
+    expect(screen.queryByText("Imports")).toBeNull();
+  });
+
+  it("says so if a list cannot be loaded", async () => {
+    answers[listPath("out")] = () => json(500, {});
+    answers[listPath("in")] = () => json(500, {});
+    await open(completed(1, parsed(), related()));
+    await waitFor(() =>
+      expect(screen.getAllByRole("alert").map((alert) => alert.textContent)).toEqual([
+        "The imports could not be loaded.",
+        "The files that use this one could not be loaded.",
+      ]),
+    );
+  });
+
+  it("an older result says that relationships were not supported yet, and asks for none", async () => {
+    await open(completed(1, parsed()), { referenceStatus: null, referenceCounts: null });
+    const text = "This result was analyzed before relationships were supported.";
+    // Once for the run and once for the file.
+    expect(screen.getAllByText(text)).toHaveLength(2);
+    expect(calls.some(({ path }) => path.includes("/relations"))).toBe(false);
+  });
+
+  it("offers to analyze again only where that may help, and shows a refusal", async () => {
+    runs = [
+      { ...completed(1, parsed({ timed_out: 1 }), related()), retryable: true },
+      { ...completed(1, parsed(), related()), id: REPOSITORY },
+    ];
+    render(<Analyses />);
+    const button = await screen.findByRole("button", { name: "Analyze again" });
+    expect(screen.getAllByText(/This result stays until the new one is complete/)).toHaveLength(1);
+    answers[`POST /api/v1/analysis/${RUN}/again`] = () =>
+      json(409, { error: { code: "ANALYSIS_COMPLETE" } });
+    fireEvent.click(button);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/would find nothing more/);
+    const post = calls.find(({ method }) => method === "POST")!;
+    expect(post.init.headers.get(CSRF_HEADER)).toBe(TOKEN);
+  });
+});
+
 describe("texts", () => {
+  it("sums up the relationships, and keeps external calls apart from unresolved ones", () => {
+    const lines = (relations?: AnalysisRelationSummary) =>
+      relationSummary(completed(1, parsed(), relations).summary!);
+    expect(lines()).toEqual(["This result was analyzed before relationships were supported."]);
+    expect(lines(related())).toEqual([
+      "1,241 relationships: 1,234 detected, 3 inferred, 4 uncertain",
+      "Calls: 300 resolved, 2 ambiguous, 1,500 external or built-in, 70 unresolved",
+      "1 external package, 2 routes",
+    ]);
+    expect(
+      lines(related({ files: { resolved: 0, limit_reached: 1, timed_out: 2 } })).slice(3),
+    ).toEqual([
+      "1 file with more relationships than the limit",
+      "2 files not completely resolved: the time was over",
+    ]);
+    expect(lines(related({ files: { resolved: 0, limit_reached: 0, timed_out: 0 } }))).toEqual([]);
+  });
+
+  it("adds up the reasons that share a text, and never shows unknown ones", () => {
+    expect(
+      unresolvedLines({
+        call_undeclared: 1,
+        call_not_found: 2,
+        import_limit: 1,
+        call_limit: 2,
+        x: 1,
+      }),
+    ).toEqual([
+      "3 calls of an unknown name",
+      "1 import not looked at: a limit was reached",
+      "2 calls not looked at: a limit was reached",
+    ]);
+  });
+
   const summaryLines = (parse?: AnalysisParseSummary) => parseSummary(completed(1, parse).summary!);
 
   it("sums up the parsing of a run, and never claims to have found everything", () => {
@@ -472,7 +679,7 @@ describe("texts", () => {
       "7 files only partly recorded: too many symbols",
       "4 files not parsed: a limit of the analysis was reached, or no usable answer",
       "5 declarations left out: a computed, quoted, numeric or too long name, or inside one of these",
-      "Time-outs can vary between runs. For a new run of the same commit, delete the repository first.",
+      "Time-outs can vary between runs.",
     ]);
   });
 

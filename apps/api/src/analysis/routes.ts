@@ -1,16 +1,30 @@
 import type {
   AnalysisFilesResponse,
+  AnalysisGraphResponse,
+  AnalysisNeighborsResponse,
+  AnalysisRelationsResponse,
+  AnalysisRoutesResponse,
   AnalysisRunsResponse,
   AnalysisSymbolsResponse,
+  RelationType,
 } from "@devmirror/shared";
 import type { Request, Response, Router } from "express";
 import { type GuardDependencies, activeSession, createGuardedRouter } from "../auth/guards.js";
 import { repositoryPath } from "../github/repository-name.js";
 import { SCAN_LIMITS } from "../scanner/limits.js";
-import { type AnalysisService, FILES_PER_PAGE, SYMBOLS_PER_PAGE } from "./service.js";
+import { RELATION_TYPES } from "../scanner/relations.js";
+import { type GraphService, MAX_DEPTH, RELATIONS_PER_PAGE, ROUTES_PER_PAGE } from "./graph.js";
+import {
+  type AgainResult,
+  type AnalysisService,
+  FILES_PER_PAGE,
+  type SubmitResult,
+  SYMBOLS_PER_PAGE,
+} from "./service.js";
 
 export interface AnalysisDependencies {
   service: AnalysisService;
+  graph: GraphService;
   /** The readiness probe: without Redis no worker could pick the run up. */
   probeRedis: () => Promise<void>;
 }
@@ -18,6 +32,10 @@ export interface AnalysisDependencies {
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const LAST_FILES_PAGE = SCAN_LIMITS.maxFiles / FILES_PER_PAGE;
 const LAST_SYMBOLS_PAGE = SCAN_LIMITS.maxSymbolsPerFile / SYMBOLS_PER_PAGE;
+const LAST_RELATIONS_PAGE = SCAN_LIMITS.maxRelations / RELATIONS_PER_PAGE;
+const LAST_ROUTES_PAGE = SCAN_LIMITS.maxRelations / ROUTES_PER_PAGE;
+/** The longest path that a file can have (ADR 0004). */
+const MAX_PATH_BYTES = 1_024;
 
 function sendError(response: Response, status: number, code: string, details: object = {}): void {
   response.status(status).json({ error: { code, ...details } });
@@ -62,9 +80,72 @@ function idOf(request: Request): string | undefined {
 function pageOf(request: Request, last: number): number | undefined {
   const { page = "1" } = request.query;
 
-  return typeof page === "string" && /^[1-9][0-9]?$/.test(page) && Number(page) <= last
+  return typeof page === "string" && /^[1-9][0-9]{0,3}$/.test(page) && Number(page) <= last
     ? Number(page)
     : undefined;
+}
+
+/** A folder of the repository; "" is all of it. Undefined if there cannot be one. */
+function folderOf(value: unknown): string | undefined {
+  const isFolder =
+    typeof value === "string" &&
+    Buffer.byteLength(value) <= MAX_PATH_BYTES &&
+    !value.includes("\0") &&
+    !value.startsWith("/") &&
+    !value.endsWith("/");
+  return isFolder ? value : undefined;
+}
+
+/** "IMPORTS,CALLS"; nothing means all types. Undefined if one is unknown. */
+function typesOf(value: unknown): RelationType[] | undefined {
+  if (value === undefined) {
+    return [];
+  }
+
+  const types = typeof value === "string" ? value.split(",") : [""];
+  return types.length <= RELATION_TYPES.length &&
+    types.every((type) => RELATION_TYPES.includes(type as RelationType))
+    ? (types as RelationType[])
+    : undefined;
+}
+
+/** Answers a request that starts an analysis; without Redis nobody would run it. */
+async function startRun(
+  response: Response,
+  probeRedis: () => Promise<void>,
+  start: () => Promise<SubmitResult | AgainResult>,
+): Promise<void> {
+  try {
+    await probeRedis();
+  } catch {
+    sendError(response, 503, "QUEUE_UNAVAILABLE");
+    return;
+  }
+
+  const result = await start();
+
+  switch (result.kind) {
+    case "created":
+      response.status(202).json({ id: result.id });
+      return;
+    case "existing":
+      response.status(200).json({ id: result.id });
+      return;
+    case "busy":
+      sendError(response, 409, "ANALYSIS_ACTIVE");
+      return;
+    case "deleting":
+      sendError(response, 409, "REPOSITORY_DELETING");
+      return;
+    case "complete":
+      sendError(response, 409, "ANALYSIS_COMPLETE");
+      return;
+    case "missing":
+      notFound(response);
+      return;
+    case "quota":
+      sendError(response, 429, "DAILY_LIMIT_REACHED", { retryAt: result.retryAt.toISOString() });
+  }
 }
 
 /** /api/v1/repositories */
@@ -81,33 +162,9 @@ export function createRepositoriesRouter(
         return;
       }
 
-      try {
-        await probeRedis();
-      } catch {
-        sendError(response, 503, "QUEUE_UNAVAILABLE");
-        return;
-      }
-
-      const result = await service.submit(activeSession(response).userId, name);
-
-      switch (result.kind) {
-        case "created":
-          response.status(202).json({ id: result.id });
-          return;
-        case "existing":
-          response.status(200).json({ id: result.id });
-          return;
-        case "busy":
-          sendError(response, 409, "ANALYSIS_ACTIVE");
-          return;
-        case "deleting":
-          sendError(response, 409, "REPOSITORY_DELETING");
-          return;
-        case "quota":
-          sendError(response, 429, "DAILY_LIMIT_REACHED", {
-            retryAt: result.retryAt.toISOString(),
-          });
-      }
+      await startRun(response, probeRedis, () =>
+        service.submit(activeSession(response).userId, name),
+      );
     });
 
     router.delete("/:id", async (request, response) => {
@@ -129,8 +186,32 @@ export function createRepositoriesRouter(
 /** /api/v1/analysis */
 export function createAnalysisRouter(
   auth: GuardDependencies | undefined,
-  { service }: AnalysisDependencies,
+  { service, graph, probeRedis }: AnalysisDependencies,
 ): Router {
+  /** The finished run of the path, for its user; otherwise answers and gives undefined. */
+  async function finishedRun(
+    request: Request,
+    response: Response,
+    { withRelations = false } = {},
+  ): Promise<{ userId: string; runId: string } | undefined> {
+    const id = idOf(request);
+    const { userId } = activeSession(response);
+    const run = id && (await service.get(userId, id));
+
+    if (!run) {
+      notFound(response);
+    } else if (run.status !== "COMPLETED") {
+      sendError(response, 409, "ANALYSIS_NOT_COMPLETED");
+    } else if (withRelations && run.summary?.relations === undefined) {
+      // From before relationships were supported: an empty answer would be wrong.
+      sendError(response, 409, "RELATIONS_NOT_SUPPORTED");
+    } else {
+      return { userId, runId: run.id };
+    }
+
+    return undefined;
+  }
+
   return createGuardedRouter(auth, "analysis", (router) => {
     router.get("/", async (_request, response) => {
       const payload: AnalysisRunsResponse = {
@@ -151,7 +232,6 @@ export function createAnalysisRouter(
     });
 
     router.get("/:id/files", async (request, response) => {
-      const id = idOf(request);
       const page = pageOf(request, LAST_FILES_PAGE);
 
       if (page === undefined) {
@@ -159,25 +239,19 @@ export function createAnalysisRouter(
         return;
       }
 
-      const { userId } = activeSession(response);
-      const run = id && (await service.get(userId, id));
+      const run = await finishedRun(request, response);
 
-      if (!run) {
-        notFound(response);
-      } else if (run.status !== "COMPLETED") {
-        sendError(response, 409, "ANALYSIS_NOT_COMPLETED");
-      } else {
+      if (run) {
         const payload: AnalysisFilesResponse = {
           page,
           pageSize: FILES_PER_PAGE,
-          files: await service.files(userId, run.id, page),
+          files: await service.files(run.userId, run.runId, page),
         };
         response.status(200).json(payload);
       }
     });
 
     router.get("/:id/symbols", async (request, response) => {
-      const id = idOf(request);
       const { file } = request.query;
       const page = pageOf(request, LAST_SYMBOLS_PAGE);
 
@@ -191,15 +265,13 @@ export function createAnalysisRouter(
         return;
       }
 
-      const { userId } = activeSession(response);
-      const run = id && (await service.get(userId, id));
+      const run = await finishedRun(request, response);
 
-      if (run && run.status !== "COMPLETED") {
-        sendError(response, 409, "ANALYSIS_NOT_COMPLETED");
+      if (!run) {
         return;
       }
 
-      const found = run && (await service.symbols(userId, run.id, file, page));
+      const found = await service.symbols(run.userId, run.runId, file, page);
 
       if (found) {
         const payload: AnalysisSymbolsResponse = { page, pageSize: SYMBOLS_PER_PAGE, ...found };
@@ -207,6 +279,116 @@ export function createAnalysisRouter(
       } else {
         notFound(response);
       }
+    });
+
+    router.get("/:id/graph", async (request, response) => {
+      const { level = "folder" } = request.query;
+      const within = folderOf(request.query.within ?? "");
+
+      if ((level !== "folder" && level !== "file") || within === undefined) {
+        sendError(response, 400, "INVALID_GRAPH_QUERY");
+        return;
+      }
+
+      const run = await finishedRun(request, response, { withRelations: true });
+      const found = run && (await graph.graph(run.userId, run.runId, level, within));
+
+      if (found) {
+        const payload: AnalysisGraphResponse = { level, within, ...found };
+        response.status(200).json(payload);
+      } else if (run) {
+        notFound(response);
+      }
+    });
+
+    router.get("/:id/relations", async (request, response) => {
+      const { file, symbol, direction = "out" } = request.query;
+      const page = pageOf(request, LAST_RELATIONS_PAGE);
+      const types = typesOf(request.query.type);
+      const id = file ?? symbol;
+
+      if (page === undefined) {
+        sendError(response, 400, "INVALID_PAGE");
+        return;
+      }
+
+      if (
+        (file === undefined) === (symbol === undefined) ||
+        typeof id !== "string" ||
+        !UUID.test(id) ||
+        (direction !== "in" && direction !== "out") ||
+        types === undefined
+      ) {
+        sendError(response, 400, "INVALID_RELATIONS_QUERY");
+        return;
+      }
+
+      const run = await finishedRun(request, response, { withRelations: true });
+      const of = file === undefined ? "symbol" : "file";
+      const found =
+        run && (await graph.relations(run.userId, run.runId, { of, id, direction, types, page }));
+
+      if (found) {
+        const payload: AnalysisRelationsResponse = { page, pageSize: RELATIONS_PER_PAGE, ...found };
+        response.status(200).json(payload);
+      } else if (run) {
+        notFound(response);
+      }
+    });
+
+    router.get("/:id/neighbors", async (request, response) => {
+      const { file, depth = "1" } = request.query;
+
+      if (
+        typeof file !== "string" ||
+        !UUID.test(file) ||
+        typeof depth !== "string" ||
+        !/^[1-9]$/.test(depth) ||
+        Number(depth) > MAX_DEPTH
+      ) {
+        sendError(response, 400, "INVALID_NEIGHBORS_QUERY");
+        return;
+      }
+
+      const run = await finishedRun(request, response, { withRelations: true });
+      const found = run && (await graph.neighbors(run.userId, run.runId, file, Number(depth)));
+
+      if (found) {
+        const payload: AnalysisNeighborsResponse = { depth: Number(depth), ...found };
+        response.status(200).json(payload);
+      } else if (run) {
+        notFound(response);
+      }
+    });
+
+    router.get("/:id/routes", async (request, response) => {
+      const page = pageOf(request, LAST_ROUTES_PAGE);
+
+      if (page === undefined) {
+        sendError(response, 400, "INVALID_PAGE");
+        return;
+      }
+
+      const run = await finishedRun(request, response, { withRelations: true });
+      const found = run && (await graph.routes(run.userId, run.runId, page));
+
+      if (found) {
+        const payload: AnalysisRoutesResponse = { page, pageSize: ROUTES_PER_PAGE, ...found };
+        response.status(200).json(payload);
+      } else if (run) {
+        notFound(response);
+      }
+    });
+
+    router.post("/:id/again", async (request, response) => {
+      const id = idOf(request);
+
+      if (id === undefined) {
+        notFound(response);
+        return;
+      }
+
+      await startRun(response, probeRedis, () => service.again(activeSession(response).userId, id));
     });
 
     router.post("/:id/cancel", async (request, response) => {

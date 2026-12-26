@@ -1,5 +1,6 @@
 import type { AnalysisFile, AnalysisRun, AnalysisSymbol } from "@devmirror/shared";
 import type { Pool, PoolClient } from "pg";
+import { ENGINE_VERSION } from "./config.js";
 import { lockUserAnalyses } from "./store.js";
 
 /** Analyses a user may submit in any 24 hours. */
@@ -24,6 +25,13 @@ export type SubmitResult =
   | { kind: "deleting" }
   | { kind: "quota"; retryAt: Date };
 
+export type AgainResult =
+  | Exclude<SubmitResult, { kind: "deleting" }>
+  /** No finished result of this user. */
+  | { kind: "missing" }
+  /** Nothing in it was left out by a limit, or it is from an earlier version. */
+  | { kind: "complete" };
+
 const ACTIVE = "('PENDING', 'QUEUED', 'RUNNING')";
 
 const RUN_COLUMNS = `
@@ -34,20 +42,25 @@ const RUN_COLUMNS = `
 
 /**
  * The runs a user may see, for $1 = the user. Every query starts from it: a run
- * of a repository that is being deleted no longer exists for anybody.
+ * of a repository that is being deleted no longer exists for anybody, and
+ * neither does a result that was replaced by a new one.
  */
 const VISIBLE_RUNS = `
   analysis_runs AS run
   LEFT JOIN repositories AS repository
     ON repository.id = run.repository_id AND repository.owner_user_id = run.user_id
-  WHERE run.user_id = $1
+  WHERE run.user_id = $1 AND run.superseded_at IS NULL
     AND (run.repository_id IS NULL
          OR (repository.id IS NOT NULL AND repository.delete_requested_at IS NULL))`;
 
-/** The run $2, if it is finished and visible, as `source`: the one that holds its result. */
-const RESULT = `
-  WITH source AS (
-    SELECT holder.id
+/**
+ * The run $2, if it is finished and visible, as `source`: the one that holds its
+ * result. Every query about a result reads through it, so none can leave the run
+ * or the user. For use after WITH.
+ */
+export const RESULT = `
+  source AS (
+    SELECT holder.id, holder.commit_sha
     FROM (SELECT run.id, run.reused_run_id, run.user_id
           FROM ${VISIBLE_RUNS} AND run.id = $2 AND run.status = 'COMPLETED') AS asked
     JOIN analysis_runs AS holder
@@ -88,10 +101,30 @@ function toRun(row: RunRow): AnalysisRun {
     retryAt: row.retry_at?.toISOString() ?? null,
     summary: row.summary,
     reused: row.reused,
+    retryable: row.status === "COMPLETED" && isRetryable(row.engine_version, row.summary),
     cancelRequested: row.cancel_requested,
     createdAt: row.created_at.toISOString(),
     completedAt: row.completed_at?.toISOString() ?? null,
   };
+}
+
+/**
+ * Whether analyzing the same commit again may find more: a file ran out of time,
+ * was not parsed any more, or reached a limit. Not for results of an earlier
+ * version: a newer result of that commit may exist already, and submitting the
+ * repository again does not reuse them.
+ */
+export function isRetryable(
+  engineVersion: string | null,
+  summary: AnalysisRun["summary"],
+): boolean {
+  const { parse, relations } = summary ?? {};
+  return (
+    engineVersion === ENGINE_VERSION &&
+    ((parse !== undefined &&
+      parse.files.timed_out + parse.files.not_parsed + parse.files.limit_reached > 0) ||
+      (relations !== undefined && relations.files.timed_out + relations.files.limit_reached > 0))
+  );
 }
 
 /**
@@ -121,24 +154,73 @@ export function createAnalysisService(pool: Pool) {
     }
   }
 
+  /** The user's active run, if there is one; asked under the user's lock. */
+  async function activeRun(client: PoolClient, userId: string) {
+    const active = await client.query<{
+      id: string;
+      name: string;
+      replaces: string | null;
+      cancelled: boolean;
+    }>(
+      `SELECT id, lower(requested_name) AS name, replaces_run_id AS replaces,
+              cancel_requested_at IS NOT NULL AS cancelled
+       FROM analysis_runs WHERE user_id = $1 AND status IN ${ACTIVE}`,
+      [userId],
+    );
+    return active.rows[0];
+  }
+
+  /**
+   * Stores a PENDING run and its usage record together, if the quota allows it.
+   * It counts usage records, which outlive runs and repositories.
+   */
+  async function start(
+    client: PoolClient,
+    userId: string,
+    name: string,
+    replaces: string | null = null,
+  ): Promise<{ kind: "created"; id: string } | { kind: "quota"; retryAt: Date }> {
+    const usage = await client.query<{ used: number; retry_at: Date | null }>(
+      `SELECT COALESCE(sum(units_consumed), 0)::int AS used,
+              min(created_at) + interval '24 hours' AS retry_at
+       FROM usage_records
+       WHERE user_id = $1 AND operation_type = 'analysis'
+         AND created_at > now() - interval '24 hours'`,
+      [userId],
+    );
+    const { used, retry_at: retryAt } = usage.rows[0]!;
+
+    if (used >= DAILY_ANALYSIS_LIMIT) {
+      return { kind: "quota", retryAt: retryAt ?? new Date() };
+    }
+
+    const created = await client.query<{ id: string }>(
+      `INSERT INTO analysis_runs (user_id, requested_name, replaces_run_id)
+       VALUES ($1, $2, $3) RETURNING id`,
+      [userId, name, replaces],
+    );
+    const id = created.rows[0]!.id;
+    await client.query(
+      `INSERT INTO usage_records (user_id, operation_type, analysis_id, units_consumed)
+       VALUES ($1, 'analysis', $2, 1)`,
+      [userId, id],
+    );
+    return { kind: "created", id };
+  }
+
   return {
     /**
-     * Stores a PENDING run and its usage record together. The user's lock
-     * makes the checks and the inserts one step, so concurrent submits can
-     * neither exceed the quota nor start two runs. The quota counts usage
-     * records, which outlive runs and repositories.
+     * Starts an analysis. The user's lock makes the checks and the inserts one
+     * step, so concurrent submits can neither exceed the quota nor start two runs.
      */
     submit(userId: string, name: string): Promise<SubmitResult> {
-      return underUserLock(userId, async (client) => {
-        const active = await client.query<{ id: string; same: boolean }>(
-          `SELECT id, lower(requested_name) = lower($2) AND cancel_requested_at IS NULL AS same
-           FROM analysis_runs WHERE user_id = $1 AND status IN ${ACTIVE}`,
-          [userId, name],
-        );
-        const running = active.rows[0];
+      return underUserLock(userId, async (client): Promise<SubmitResult> => {
+        const running = await activeRun(client, userId);
 
         if (running) {
-          return running.same ? { kind: "existing", id: running.id } : { kind: "busy" };
+          return running.name === name.toLowerCase() && !running.cancelled
+            ? { kind: "existing", id: running.id }
+            : { kind: "busy" };
         }
 
         const deleting = await client.query(
@@ -148,35 +230,46 @@ export function createAnalysisService(pool: Pool) {
           [userId, name],
         );
 
-        if (deleting.rowCount !== 0) {
-          return { kind: "deleting" };
+        return deleting.rowCount !== 0 ? { kind: "deleting" } : start(client, userId, name);
+      });
+    },
+
+    /**
+     * Analyzes the commit of a finished result again. That result stays until the
+     * new one is complete, and gives way to it at once.
+     */
+    again(userId: string, runId: string): Promise<AgainResult> {
+      return underUserLock(userId, async (client): Promise<AgainResult> => {
+        const result = await client.query<{
+          id: string;
+          name: string;
+          engine: string | null;
+          summary: AnalysisRun["summary"];
+        }>(
+          `WITH ${RESULT}
+           SELECT run.id, repository.full_name AS name, run.engine_version AS engine, run.summary
+           FROM source
+           JOIN analysis_runs AS run ON run.id = source.id
+           JOIN repositories AS repository ON repository.id = run.repository_id`,
+          [userId, runId],
+        );
+        const earlier = result.rows[0];
+
+        if (!earlier) {
+          return { kind: "missing" };
         }
 
-        const usage = await client.query<{ used: number; retry_at: Date | null }>(
-          `SELECT COALESCE(sum(units_consumed), 0)::int AS used,
-                  min(created_at) + interval '24 hours' AS retry_at
-           FROM usage_records
-           WHERE user_id = $1 AND operation_type = 'analysis'
-             AND created_at > now() - interval '24 hours'`,
-          [userId],
-        );
-        const { used, retry_at: retryAt } = usage.rows[0]!;
+        const running = await activeRun(client, userId);
 
-        if (used >= DAILY_ANALYSIS_LIMIT) {
-          return { kind: "quota", retryAt: retryAt ?? new Date() };
+        if (running) {
+          return running.replaces === earlier.id && !running.cancelled
+            ? { kind: "existing", id: running.id }
+            : { kind: "busy" };
         }
 
-        const created = await client.query<{ id: string }>(
-          "INSERT INTO analysis_runs (user_id, requested_name) VALUES ($1, $2) RETURNING id",
-          [userId, name],
-        );
-        const id = created.rows[0]!.id;
-        await client.query(
-          `INSERT INTO usage_records (user_id, operation_type, analysis_id, units_consumed)
-           VALUES ($1, 'analysis', $2, 1)`,
-          [userId, id],
-        );
-        return { kind: "created", id };
+        return isRetryable(earlier.engine, earlier.summary)
+          ? start(client, userId, earlier.name, earlier.id)
+          : { kind: "complete" };
       });
     },
 
@@ -200,10 +293,12 @@ export function createAnalysisService(pool: Pool) {
     /** One page of a finished run's files (of the earlier run it reuses, if any). */
     async files(userId: string, runId: string, page: number): Promise<AnalysisFile[]> {
       const result = await pool.query<AnalysisFile>(
-        `${RESULT}
+        `WITH ${RESULT}
          SELECT file.id, file.path, file.language, file.size_bytes AS "sizeBytes",
                 file.line_count AS "lineCount", file.is_generated AS "generated",
-                file.parse_status AS "parseStatus"
+                file.parse_status AS "parseStatus",
+                file.reference_status AS "referenceStatus",
+                file.reference_counts AS "referenceCounts"
          FROM source JOIN analysis_files AS file ON file.analysis_id = source.id
          ORDER BY file.path LIMIT ${FILES_PER_PAGE} OFFSET $3::int`,
         [userId, runId, (page - 1) * FILES_PER_PAGE],
@@ -228,10 +323,10 @@ export function createAnalysisService(pool: Pool) {
         position: number | null;
       };
       const result = await pool.query<Row>(
-        `${RESULT}
+        `WITH ${RESULT}
          SELECT file.parse_status,
                 (SELECT count(*)::int FROM symbols WHERE symbols.file_id = file.id) AS total,
-                symbol.position, symbol.kind, symbol.name,
+                symbol.position, symbol.id, symbol.kind, symbol.name,
                 symbol.qualified_name AS "qualifiedName", symbol.start_line AS "startLine",
                 symbol.end_line AS "endLine", symbol.is_exported AS "exported"
          FROM source
@@ -252,7 +347,8 @@ export function createAnalysisService(pool: Pool) {
           symbols: result.rows
             // The one row of a file without symbols (on this page).
             .filter((row) => row.position !== null)
-            .map(({ kind, name, qualifiedName, startLine, endLine, exported }) => ({
+            .map(({ id, kind, name, qualifiedName, startLine, endLine, exported }) => ({
+              id,
               kind,
               name,
               qualifiedName,

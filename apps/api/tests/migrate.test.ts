@@ -116,6 +116,7 @@ describe("migration file selection", () => {
       "1797954000000_create_analysis_tables",
       "1798023515127_create_symbols",
       "1798243200000_create_relations",
+      "1798329600000_analyze_again",
     ]);
   });
 });
