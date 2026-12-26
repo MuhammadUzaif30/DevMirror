@@ -106,7 +106,7 @@ describe("one analysis", () => {
     expect(t.store.confirmRepository).toHaveBeenCalledWith(
       t.run,
       { gitHubId: 7, fullName: "real/name", defaultBranch: "main", commitSha: SHA },
-      "scan-3-pre",
+      "scan-3",
     );
     expect(t.scan).toHaveBeenCalledWith(
       expect.objectContaining({ source: "body", commitSha: SHA, timeoutMs: 200_000 }),

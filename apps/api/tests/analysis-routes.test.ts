@@ -130,6 +130,7 @@ describe("POST /api/v1/repositories", () => {
     [{ kind: "created", id: ID }, 202, { id: ID }],
     [{ kind: "existing", id: ID }, 200, { id: ID }],
     [{ kind: "busy" }, 409, { error: { code: "ANALYSIS_ACTIVE" } }],
+    [{ kind: "deleting" }, 409, { error: { code: "REPOSITORY_DELETING" } }],
     [
       { kind: "quota", retryAt: new Date(0) },
       429,
