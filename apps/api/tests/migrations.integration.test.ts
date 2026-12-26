@@ -258,6 +258,50 @@ describe.skipIf(!shouldRun)("PostgreSQL migrations integration", { timeout: 30_0
     expect(await probeTable()).toBe("worker_probe_results");
   });
 
+  it("without relations: marked repositories do not come back, results stay but are not reused", async () => {
+    const target = await createTemporaryDatabase();
+    const directory = resolveMigrationsDir();
+    const last = "1798243200000_create_relations";
+    await runMigrations({ clientConfig: target, direction: "up", directory });
+    const superuser = { ...baseConfig, database: target.database as string };
+    await query(
+      superuser,
+      `INSERT INTO users (id, display_name) VALUES ('00000000-0000-4000-8000-000000000001', 'x');
+       INSERT INTO repositories (owner_user_id, github_repo_id, full_name, visibility, default_branch,
+                                 last_commit_sha, delete_requested_at)
+       SELECT '00000000-0000-4000-8000-000000000001', n, 'a/r' || n, 'public', 'main',
+              repeat('a', 40), CASE WHEN n = 1 THEN now() END
+       FROM generate_series(1, 2) n;
+       INSERT INTO analysis_runs (user_id, requested_name, repository_id, status, engine_version,
+                                  commit_sha, summary, completed_at)
+       SELECT owner_user_id, full_name, r.id, 'COMPLETED', engine, repeat('a', 40),
+              '{"files": 1, "relations": {}}', now()
+       FROM repositories r, unnest(ARRAY['scan-2', 'scan-3']) engine;`,
+    );
+    const runs = () =>
+      query<{ name: string; engine: string; summary: object }>(
+        superuser,
+        `SELECT requested_name AS name, regexp_replace(engine_version, id::text, '<id>') AS engine,
+                summary FROM analysis_runs ORDER BY engine_version`,
+      );
+    expect(await runs()).toHaveLength(4);
+
+    while ((await readMigrationStatus(target, directory)).applied.includes(last)) {
+      await runMigrations({ clientConfig: target, direction: "down", directory });
+    }
+
+    expect(await query(superuser, "SELECT full_name FROM repositories")).toEqual([
+      { full_name: "a/r2" },
+    ]);
+    const kept = [
+      { name: "a/r2", engine: "scan-2", summary: { files: 1, relations: {} } },
+      { name: "a/r2", engine: "scan-3-without-relations-<id>", summary: { files: 1 } },
+    ];
+    expect(await runs()).toEqual(kept);
+    await runMigrations({ clientConfig: target, direction: "up", directory });
+    expect(await runs()).toEqual(kept);
+  });
+
   it("the command reports a fresh database as not up to date until migrated", async () => {
     const target = await createTemporaryDatabase();
     const baseDatabaseConfig = roleDatabaseConfig("migrator");

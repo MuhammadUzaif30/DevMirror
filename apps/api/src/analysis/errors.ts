@@ -19,6 +19,8 @@ export const ANALYSIS_ERROR_CODES = [
   "REPOSITORY_MOVED",
   "REPOSITORY_EMPTY",
   "REPOSITORY_BLOCKED",
+  // Submitted under a former name while it is being deleted.
+  "REPOSITORY_DELETING",
   "BRANCH_UNSUPPORTED",
   // The run itself.
   "TIMED_OUT",

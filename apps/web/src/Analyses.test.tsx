@@ -306,7 +306,7 @@ describe("Analyses", () => {
     vi.stubGlobal("confirm", confirm);
     answers[`DELETE /api/v1/repositories/${REPOSITORY}`] = () => {
       runs = [];
-      return new Response(null, { status: 204 });
+      return json(202, { id: REPOSITORY });
     };
     const button = await screen.findByRole("button", { name: "Delete repository" });
     fireEvent.click(button);

@@ -28,6 +28,7 @@ const STATEMENTS: Record<string, (table: string, column: string) => string> = {
 };
 const FIRST_COLUMN: Record<string, string> = {
   oauth_transactions: "id_hash",
+  relations: "position",
   sessions: "id_hash",
   worker_probe_results: "probe_id",
 };
@@ -84,6 +85,12 @@ describe.skipIf(!shouldRun)("PostgreSQL least-privilege roles", { timeout: 30_00
       "GRANT SELECT (email) ON users TO devmirror_worker",
       "GRANT UPDATE (status) ON analysis_runs TO devmirror_api",
       "GRANT INSERT ON symbols TO devmirror_api",
+      "GRANT DELETE ON repositories TO devmirror_api",
+      "GRANT UPDATE (full_name) ON repositories TO devmirror_api",
+      "GRANT DELETE ON relations TO devmirror_api",
+      "GRANT UPDATE ON relations TO devmirror_worker",
+      "GRANT DELETE ON routes TO devmirror_worker",
+      "REVOKE SELECT ON relations FROM devmirror_api",
       "GRANT UPDATE ON symbols TO devmirror_worker",
       "REVOKE SELECT ON symbols FROM devmirror_api",
       "GRANT INSERT (commit_sha) ON analysis_runs TO devmirror_api",
@@ -178,7 +185,14 @@ describe.skipIf(!shouldRun)("PostgreSQL least-privilege roles", { timeout: 30_00
       await run("analysis_files SELECT", `SELECT * FROM analysis_files WHERE path = 'none'`, 0);
       await run("symbols SELECT", `SELECT * FROM symbols WHERE name = 'none'`, 0);
       await run("repositories SELECT", `SELECT * FROM repositories WHERE id = ${id}`, 0);
-      await run("repositories DELETE", `DELETE FROM repositories WHERE id = ${id}`, 0);
+      await run(
+        "repositories.delete_requested_at devmirror_api UPDATE",
+        `UPDATE repositories SET delete_requested_at = now() WHERE id = ${id}`,
+        0,
+      );
+      await run("relations SELECT", `SELECT * FROM relations WHERE analysis_id = ${id}`, 0);
+      await run("routes SELECT", `SELECT * FROM routes WHERE id = ${id}`, 0);
+      await run("external_packages SELECT", "SELECT * FROM external_packages WHERE name = '-'", 0);
       await api.query("SELECT * FROM access_allowlist");
       used.push("access_allowlist SELECT");
     } finally {
@@ -190,26 +204,26 @@ describe.skipIf(!shouldRun)("PostgreSQL least-privilege roles", { timeout: 30_00
     );
   });
 
-  it("api: every column of analysis_runs it was not given is refused (42501)", async () => {
-    const columns = await clients.admin.query<{ name: string }>(
-      `SELECT attname::text AS name FROM pg_attribute
-       WHERE attrelid = 'analysis_runs'::regclass AND attnum > 0 AND NOT attisdropped`,
+  it("api: every column of runs and repositories it was not given is refused (42501)", async () => {
+    const columns = await clients.admin.query<{ table: string; name: string }>(
+      `SELECT attrelid::regclass::text AS table, attname::text AS name FROM pg_attribute
+       WHERE attrelid IN ('analysis_runs'::regclass, 'repositories'::regclass)
+         AND attnum > 0 AND NOT attisdropped`,
     );
-    const names = columns.rows.map((row) => row.name);
     const allowed: string[] = [];
 
-    for (const name of names) {
+    for (const { table, name } of columns.rows) {
       for (const [privilege, sql] of [
-        ["INSERT", `INSERT INTO analysis_runs (${name}) VALUES (DEFAULT)`],
-        ["UPDATE", `UPDATE analysis_runs SET ${name} = DEFAULT WHERE false`],
+        ["INSERT", `INSERT INTO ${table} (${name}) VALUES (DEFAULT)`],
+        ["UPDATE", `UPDATE ${table} SET ${name} = DEFAULT WHERE false`],
       ] as const) {
         if ((await outcome(clients.api, sql)) !== DENIED) {
-          allowed.push(`analysis_runs.${name} devmirror_api ${privilege}`);
+          allowed.push(`${table}.${name} devmirror_api ${privilege}`);
         }
       }
     }
 
-    expect(names.length).toBeGreaterThan(20);
+    expect(columns.rows.length).toBeGreaterThan(30);
     expect(allowed.sort()).toEqual(EXPECTED_COLUMN_PRIVILEGES);
   });
 
@@ -246,14 +260,24 @@ describe.skipIf(!shouldRun)("PostgreSQL least-privilege roles", { timeout: 30_00
     }
 
     expect(granted("devmirror_worker")).toEqual([
+      "analysis_files DELETE",
       "analysis_files INSERT",
       "analysis_files SELECT",
       "analysis_runs DELETE",
       "analysis_runs SELECT",
       "analysis_runs UPDATE",
+      "external_packages DELETE",
+      "external_packages INSERT",
+      "external_packages SELECT",
+      "relations DELETE",
+      "relations INSERT",
+      "relations SELECT",
+      "repositories DELETE",
       "repositories INSERT",
       "repositories SELECT",
       "repositories UPDATE",
+      "routes INSERT",
+      "routes SELECT",
       "symbols INSERT",
       "symbols SELECT",
       "usage_records INSERT",

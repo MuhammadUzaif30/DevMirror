@@ -23,6 +23,8 @@ const FAILURES: Readonly<Record<string, string>> = {
   REPOSITORY_MOVED: "The repository has moved. Submit its current name.",
   REPOSITORY_EMPTY: "The repository is empty.",
   REPOSITORY_BLOCKED: "GitHub has blocked access to this repository.",
+  REPOSITORY_DELETING:
+    "Earlier results of this repository were still being deleted. Try again in a few minutes.",
   BRANCH_UNSUPPORTED: "The name of the default branch is not supported.",
   TIMED_OUT: "The analysis took longer than 5 minutes.",
   INTERRUPTED: "The analysis was interrupted. Please try again.",
@@ -32,6 +34,8 @@ const REQUEST_ERRORS: Readonly<Record<string, string>> = {
   INVALID_REPOSITORY_NAME: "Enter a repository as owner/name, for example expressjs/express.",
   ANALYSIS_ACTIVE: "Another analysis is still running. Wait for it or cancel it first.",
   ANALYSIS_FINISHED: "The analysis had already finished.",
+  REPOSITORY_DELETING:
+    "The earlier results of this repository are still being deleted. Try again in a few minutes.",
   DAILY_LIMIT_REACHED: "You have reached the limit of 10 analyses in 24 hours.",
   QUEUE_UNAVAILABLE: "Analyses cannot start right now. Please try again later.",
   NOT_FOUND: "This entry no longer exists.",

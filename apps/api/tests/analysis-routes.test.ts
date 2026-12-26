@@ -46,7 +46,7 @@ async function setup({ probeRedis = async () => undefined, configured = true } =
     files: vi.fn(async () => [{ path: "a.ts" }]),
     symbols: vi.fn(async () => symbols as typeof symbols | undefined),
     cancel: vi.fn(async () => "requested"),
-    deleteRepository: vi.fn(async () => "deleted"),
+    deleteRepository: vi.fn(async () => "deleting"),
   };
   const app = createApp({
     probePostgres: async () => undefined,

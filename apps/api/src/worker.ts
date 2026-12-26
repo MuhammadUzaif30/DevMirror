@@ -10,6 +10,7 @@
 import "./config/msgpackr-guard-run.js";
 import { Queue, Worker } from "bullmq";
 import { Redis } from "ioredis";
+import { createDeleter } from "./analysis/deleter.js";
 import { createDispatcher } from "./analysis/dispatcher.js";
 import { createAnalysisRunner } from "./analysis/run.js";
 import { createAnalysisStore } from "./analysis/store.js";
@@ -97,6 +98,7 @@ const analysisQueue = new Queue(QUEUE_NAMES.analysis, {
   defaultJobOptions: DEFAULT_JOB_OPTIONS,
 });
 const dispatcher = createDispatcher({ store, queue: analysisQueue });
+const deleter = createDeleter({ store });
 
 const workerOptions = {
   connection: toWorkerConnectionOptions(redisConfig),
@@ -132,6 +134,7 @@ for (const pool of [probePool, analysisPool]) {
 
 heartbeat.start();
 dispatcher.start();
+deleter.start();
 console.info(
   "DevMirror worker started (queues: " +
     Object.values(QUEUE_NAMES).join(", ") +
@@ -145,9 +148,9 @@ const shutdown = createSignalShutdownHandler({
   shutdown: createWorkerShutdown({
     workers,
     stopHeartbeat: () => heartbeat.stop(),
-    interruptWork: () => {
+    interruptWork: async () => {
       analyses.stop();
-      return dispatcher.stop();
+      await Promise.all([dispatcher.stop(), deleter.stop()]);
     },
     closeResources: () =>
       closeResourcesInParallel([

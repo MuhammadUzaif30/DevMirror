@@ -20,6 +20,8 @@ export type SubmitResult =
   | { kind: "created" | "existing"; id: string }
   /** Another repository of this user is being analyzed. */
   | { kind: "busy" }
+  /** The worker is still deleting the earlier results of this repository. */
+  | { kind: "deleting" }
   | { kind: "quota"; retryAt: Date };
 
 const ACTIVE = "('PENDING', 'QUEUED', 'RUNNING')";
@@ -29,6 +31,28 @@ const RUN_COLUMNS = `
   run.status, run.stage, run.commit_sha, run.branch_name, run.engine_version, run.starts,
   run.error_code, run.retry_at, run.summary, run.reused_run_id IS NOT NULL AS reused,
   run.cancel_requested_at IS NOT NULL AS cancel_requested, run.created_at, run.completed_at`;
+
+/**
+ * The runs a user may see, for $1 = the user. Every query starts from it: a run
+ * of a repository that is being deleted no longer exists for anybody.
+ */
+const VISIBLE_RUNS = `
+  analysis_runs AS run
+  LEFT JOIN repositories AS repository
+    ON repository.id = run.repository_id AND repository.owner_user_id = run.user_id
+  WHERE run.user_id = $1
+    AND (run.repository_id IS NULL
+         OR (repository.id IS NOT NULL AND repository.delete_requested_at IS NULL))`;
+
+/** The run $2, if it is finished and visible, as `source`: the one that holds its result. */
+const RESULT = `
+  WITH source AS (
+    SELECT holder.id
+    FROM (SELECT run.id, run.reused_run_id, run.user_id
+          FROM ${VISIBLE_RUNS} AND run.id = $2 AND run.status = 'COMPLETED') AS asked
+    JOIN analysis_runs AS holder
+      ON holder.id = COALESCE(asked.reused_run_id, asked.id) AND holder.user_id = asked.user_id
+  )`;
 
 interface RunRow {
   id: string;
@@ -117,6 +141,17 @@ export function createAnalysisService(pool: Pool) {
           return running.same ? { kind: "existing", id: running.id } : { kind: "busy" };
         }
 
+        const deleting = await client.query(
+          `SELECT 1 FROM repositories
+           WHERE owner_user_id = $1 AND lower(full_name) = lower($2)
+             AND delete_requested_at IS NOT NULL`,
+          [userId, name],
+        );
+
+        if (deleting.rowCount !== 0) {
+          return { kind: "deleting" };
+        }
+
         const usage = await client.query<{ used: number; retry_at: Date | null }>(
           `SELECT COALESCE(sum(units_consumed), 0)::int AS used,
                   min(created_at) + interval '24 hours' AS retry_at
@@ -147,11 +182,7 @@ export function createAnalysisService(pool: Pool) {
 
     async list(userId: string): Promise<AnalysisRun[]> {
       const result = await pool.query<RunRow>(
-        `SELECT ${RUN_COLUMNS}
-         FROM analysis_runs AS run
-         LEFT JOIN repositories AS repository
-           ON repository.id = run.repository_id AND repository.owner_user_id = run.user_id
-         WHERE run.user_id = $1
+        `SELECT ${RUN_COLUMNS} FROM ${VISIBLE_RUNS}
          ORDER BY run.created_at DESC, run.id LIMIT ${RUN_LIST_LIMIT}`,
         [userId],
       );
@@ -160,11 +191,7 @@ export function createAnalysisService(pool: Pool) {
 
     async get(userId: string, runId: string): Promise<AnalysisRun | undefined> {
       const result = await pool.query<RunRow>(
-        `SELECT ${RUN_COLUMNS}
-         FROM analysis_runs AS run
-         LEFT JOIN repositories AS repository
-           ON repository.id = run.repository_id AND repository.owner_user_id = run.user_id
-         WHERE run.id = $2 AND run.user_id = $1`,
+        `SELECT ${RUN_COLUMNS} FROM ${VISIBLE_RUNS} AND run.id = $2`,
         [userId, runId],
       );
       return result.rows[0] && toRun(result.rows[0]);
@@ -173,14 +200,11 @@ export function createAnalysisService(pool: Pool) {
     /** One page of a finished run's files (of the earlier run it reuses, if any). */
     async files(userId: string, runId: string, page: number): Promise<AnalysisFile[]> {
       const result = await pool.query<AnalysisFile>(
-        `SELECT file.id, file.path, file.language, file.size_bytes AS "sizeBytes",
+        `${RESULT}
+         SELECT file.id, file.path, file.language, file.size_bytes AS "sizeBytes",
                 file.line_count AS "lineCount", file.is_generated AS "generated",
                 file.parse_status AS "parseStatus"
-         FROM analysis_runs AS run
-         JOIN analysis_runs AS source
-           ON source.id = COALESCE(run.reused_run_id, run.id) AND source.user_id = run.user_id
-         JOIN analysis_files AS file ON file.analysis_id = source.id
-         WHERE run.id = $2 AND run.user_id = $1 AND run.status = 'COMPLETED'
+         FROM source JOIN analysis_files AS file ON file.analysis_id = source.id
          ORDER BY file.path LIMIT ${FILES_PER_PAGE} OFFSET $3::int`,
         [userId, runId, (page - 1) * FILES_PER_PAGE],
       );
@@ -204,20 +228,18 @@ export function createAnalysisService(pool: Pool) {
         position: number | null;
       };
       const result = await pool.query<Row>(
-        `SELECT file.parse_status,
+        `${RESULT}
+         SELECT file.parse_status,
                 (SELECT count(*)::int FROM symbols WHERE symbols.file_id = file.id) AS total,
                 symbol.position, symbol.kind, symbol.name,
                 symbol.qualified_name AS "qualifiedName", symbol.start_line AS "startLine",
                 symbol.end_line AS "endLine", symbol.is_exported AS "exported"
-         FROM analysis_runs AS run
-         JOIN analysis_runs AS source
-           ON source.id = COALESCE(run.reused_run_id, run.id) AND source.user_id = run.user_id
+         FROM source
          JOIN analysis_files AS file ON file.analysis_id = source.id AND file.id = $3
          LEFT JOIN LATERAL (
            SELECT * FROM symbols WHERE symbols.file_id = file.id
            ORDER BY symbols.position LIMIT ${SYMBOLS_PER_PAGE} OFFSET $4::int
          ) AS symbol ON true
-         WHERE run.id = $2 AND run.user_id = $1 AND run.status = 'COMPLETED'
          ORDER BY symbol.position`,
         [userId, runId, fileId, (page - 1) * SYMBOLS_PER_PAGE],
       );
@@ -258,25 +280,27 @@ export function createAnalysisService(pool: Pool) {
         return "requested";
       }
 
-      const exists = await pool.query(
-        "SELECT 1 FROM analysis_runs WHERE id = $2 AND user_id = $1",
-        [userId, runId],
-      );
+      const exists = await pool.query(`SELECT 1 FROM ${VISIBLE_RUNS} AND run.id = $2`, [
+        userId,
+        runId,
+      ]);
       return exists.rowCount === 1 ? "finished" : "missing";
     },
 
     /**
-     * Deletes a repository with its runs, files and symbols, unless one of its runs is
-     * active (or an active run names it but is not tied to it yet).
+     * Marks a repository as being deleted, unless one of its runs is active (or
+     * an active run names it but is not tied to it yet). Nothing shows it from
+     * then on; the worker deletes its runs, files, symbols and relations.
      */
     deleteRepository(
       userId: string,
       repositoryId: string,
-    ): Promise<"deleted" | "active" | "missing"> {
+    ): Promise<"deleting" | "active" | "missing"> {
       return underUserLock(userId, async (client) => {
-        const deleted = await client.query(
-          `DELETE FROM repositories AS repository
+        const marked = await client.query(
+          `UPDATE repositories AS repository SET delete_requested_at = now()
            WHERE repository.id = $2 AND repository.owner_user_id = $1
+             AND repository.delete_requested_at IS NULL
              AND NOT EXISTS (
                SELECT 1 FROM analysis_runs AS run
                WHERE run.user_id = $1 AND run.status IN ${ACTIVE}
@@ -285,12 +309,13 @@ export function createAnalysisService(pool: Pool) {
           [userId, repositoryId],
         );
 
-        if (deleted.rowCount === 1) {
-          return "deleted";
+        if (marked.rowCount === 1) {
+          return "deleting";
         }
 
         const exists = await client.query(
-          "SELECT 1 FROM repositories WHERE id = $2 AND owner_user_id = $1",
+          `SELECT 1 FROM repositories
+           WHERE id = $2 AND owner_user_id = $1 AND delete_requested_at IS NULL`,
           [userId, repositoryId],
         );
         return exists.rowCount === 1 ? "active" : "missing";

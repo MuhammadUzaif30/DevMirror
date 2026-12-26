@@ -8,6 +8,8 @@ export interface QueryLimits {
   idle_in_transaction_session_timeout: number;
   lock_timeout: number;
   query_timeout: number;
+  /** Further settings of the session. */
+  options?: string;
 }
 
 export function createDatabasePool(limits?: QueryLimits): Pool {

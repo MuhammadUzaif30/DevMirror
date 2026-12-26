@@ -3,6 +3,7 @@
 import { Pool, type ClientBase, type ClientConfig } from "pg";
 import { loadDatabaseConfig, type DatabaseConfig } from "../src/config/database.js";
 import { toClientConfig } from "../src/db/migrate.js";
+import type { QueryLimits } from "../src/db/pool.js";
 import { createPostgresSocketFactory } from "../src/db/socket.js";
 import { DATABASE_ROLES, ROLE_PASSWORD_VARIABLES, type DatabaseRoleKey } from "../src/db/roles.js";
 
@@ -15,19 +16,29 @@ type Matrix = Record<string, Record<"devmirror_api" | "devmirror_worker", string
  */
 export const EXPECTED_PRIVILEGES: Matrix = {
   access_allowlist: { devmirror_api: ["SELECT"], devmirror_worker: [] },
-  analysis_files: { devmirror_api: ["SELECT"], devmirror_worker: ["INSERT", "SELECT"] },
+  analysis_files: {
+    devmirror_api: ["SELECT"],
+    devmirror_worker: ["DELETE", "INSERT", "SELECT"],
+  },
   // The API's INSERT and UPDATE are limited to single columns (below).
   analysis_runs: {
     devmirror_api: ["SELECT"],
     devmirror_worker: ["DELETE", "SELECT", "UPDATE"],
   },
   auth_identities: { devmirror_api: ["INSERT", "SELECT", "UPDATE"], devmirror_worker: [] },
+  external_packages: {
+    devmirror_api: ["SELECT"],
+    devmirror_worker: ["DELETE", "INSERT", "SELECT"],
+  },
   oauth_transactions: { devmirror_api: ["DELETE", "INSERT", "SELECT"], devmirror_worker: [] },
   pgmigrations: { devmirror_api: [], devmirror_worker: [] },
+  relations: { devmirror_api: ["SELECT"], devmirror_worker: ["DELETE", "INSERT", "SELECT"] },
+  // The API may only mark a repository as deleted (below).
   repositories: {
-    devmirror_api: ["DELETE", "SELECT"],
-    devmirror_worker: ["INSERT", "SELECT", "UPDATE"],
+    devmirror_api: ["SELECT"],
+    devmirror_worker: ["DELETE", "INSERT", "SELECT", "UPDATE"],
   },
+  routes: { devmirror_api: ["SELECT"], devmirror_worker: ["INSERT", "SELECT"] },
   sessions: { devmirror_api: ["DELETE", "INSERT", "SELECT", "UPDATE"], devmirror_worker: [] },
   symbols: { devmirror_api: ["SELECT"], devmirror_worker: ["INSERT", "SELECT"] },
   usage_records: { devmirror_api: ["INSERT", "SELECT"], devmirror_worker: ["INSERT"] },
@@ -40,6 +51,7 @@ export const EXPECTED_COLUMN_PRIVILEGES = [
   "analysis_runs.cancel_requested_at devmirror_api UPDATE",
   "analysis_runs.requested_name devmirror_api INSERT",
   "analysis_runs.user_id devmirror_api INSERT",
+  "repositories.delete_requested_at devmirror_api UPDATE",
 ];
 /** The only sequence (pgmigrations.id); no runtime role may use it. */
 export const EXPECTED_SEQUENCES = ["pgmigrations_id_seq"];
@@ -224,7 +236,7 @@ export function roleClientConfig(key: DatabaseRoleKey): ClientConfig {
   return toClientConfig(roleDatabaseConfig(key));
 }
 
-/** A pool built like the API's own (src/db/pool.ts), as the given role. */
-export function createRolePool(key: DatabaseRoleKey): Pool {
-  return new Pool({ ...roleDatabaseConfig(key), stream: createPostgresSocketFactory() });
+/** A pool built like the API's and the worker's own (src/db/pool.ts), as the given role. */
+export function createRolePool(key: DatabaseRoleKey, limits?: QueryLimits): Pool {
+  return new Pool({ ...roleDatabaseConfig(key), ...limits, stream: createPostgresSocketFactory() });
 }

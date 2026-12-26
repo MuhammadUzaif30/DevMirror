@@ -35,6 +35,39 @@ export interface AnalysisParseSummary {
   skippedNames: number;
 }
 
+/** What became of the imports, calls and routes of one file. */
+export type ReferenceStatus =
+  | "resolved"
+  /** A limit was reached: the rest is only counted. */
+  | "limit_reached"
+  /** The time for the whole run was over: the rest is only counted. */
+  | "timed_out";
+
+export type RelationType =
+  "IMPORTS" | "RE_EXPORTS" | "CALLS" | "EXTENDS" | "IMPLEMENTS" | "HANDLES";
+
+export type Confidence =
+  /** The name leads to exactly one declaration. */
+  | "detected"
+  /** A rule was needed. */
+  | "inferred"
+  /** One of several candidates. */
+  | "uncertain";
+
+export interface AnalysisRelationSummary {
+  /** Parsed files by status. */
+  files: Record<ReferenceStatus, number>;
+  /** Stored relations. */
+  types: Record<RelationType, Record<Confidence, number>>;
+  /** External packages and modules of Node.js that are used. */
+  packages: number;
+  routes: number;
+  /** Calls as often as they are written. External ones are known, not unresolved. */
+  calls: Record<"resolved" | "ambiguous" | "external" | "unresolved", number>;
+  /** References without a relation, by reason. */
+  unresolved: Record<string, number>;
+}
+
 export interface AnalysisSummary {
   entries: number;
   directories: number;
@@ -48,6 +81,8 @@ export interface AnalysisSummary {
   skipped: Record<string, number>;
   /** Missing in results from before symbols were supported. */
   parse?: AnalysisParseSummary;
+  /** Missing in results from before relations were supported. */
+  relations?: AnalysisRelationSummary;
 }
 
 export interface AnalysisRun {

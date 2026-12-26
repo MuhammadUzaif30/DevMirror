@@ -5,7 +5,9 @@ import { randomBytes, randomUUID } from "node:crypto";
 import type { AnalysisFile } from "@devmirror/shared";
 import type { Pool } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { API_QUERY_LIMITS, WORKER_QUERY_LIMITS } from "../src/config/timeouts.js";
 import { ENGINE_VERSION } from "../src/analysis/config.js";
+import { createDatabasePool } from "../src/db/pool.js";
 import { type AnalysisService, createAnalysisService } from "../src/analysis/service.js";
 import { type AnalysisStore, type ClaimedRun, createAnalysisStore } from "../src/analysis/store.js";
 import type { ScannedFile, ScanSummary } from "../src/scanner/scan.js";
@@ -42,8 +44,8 @@ describe.skipIf(!shouldRun)("analysis service", { timeout: 30_000 }, () => {
 
   beforeAll(() => {
     admin = createAdminPool();
-    api = createRolePool("api");
-    worker = createRolePool("worker");
+    api = createRolePool("api", API_QUERY_LIMITS);
+    worker = createRolePool("worker", WORKER_QUERY_LIMITS);
     service = createAnalysisService(api);
     store = createAnalysisStore(worker);
   });
@@ -141,13 +143,67 @@ describe.skipIf(!shouldRun)("analysis service", { timeout: 30_000 }, () => {
     for (let count = 0; count < 10; count += 1) {
       const id = await finished();
       const { repositoryId } = (await service.get(userId, id))!;
-      expect(await service.deleteRepository(userId, repositoryId!)).toBe("deleted");
+      expect(await service.deleteRepository(userId, repositoryId!)).toBe("deleting");
       expect(await service.get(userId, id)).toBeUndefined();
+      // What the worker does in the background.
+      while (await store.deleteStep(repositoryId!));
     }
 
     expect(await service.list(userId)).toEqual([]);
     expect(await usage()).toBe(10);
     expect((await service.submit(userId, "fake/repository")).kind).toBe("quota");
+  });
+
+  it("while it is being deleted, a repository is gone for every query and cannot be submitted", async () => {
+    const id = await finished();
+    const reused = await finished();
+    const kept = await submitted("fake/other");
+    await store.fail((await store.claim(kept))!, "REPOSITORY_NOT_FOUND");
+    const { repositoryId } = (await service.get(userId, reused))!;
+    const fileId = (await service.files(userId, reused, 1))[0]!.id;
+    expect(await service.symbols(userId, reused, fileId, 1)).toBeDefined();
+    const used = await usage();
+    expect(await service.deleteRepository(userId, repositoryId!)).toBe("deleting");
+
+    // Nothing has been deleted yet, and nothing of it can be seen.
+    expect(
+      (await admin.query("SELECT 1 FROM analysis_runs WHERE id = ANY($1::uuid[])", [[id, reused]]))
+        .rowCount,
+    ).toBe(2);
+    expect((await service.list(userId)).map((run) => run.id)).toEqual([kept]);
+
+    for (const run of [id, reused]) {
+      expect(await service.get(userId, run)).toBeUndefined();
+      expect(await service.files(userId, run, 1)).toEqual([]);
+      expect(await service.symbols(userId, run, fileId, 1)).toBeUndefined();
+      expect(await service.cancel(userId, run)).toBe("missing");
+    }
+
+    expect(await service.deleteRepository(userId, repositoryId!)).toBe("missing");
+    expect(await service.submit(userId, "FAKE/repository")).toEqual({ kind: "deleting" });
+    expect(await usage()).toBe(used);
+    // Another repository and another user are not held up.
+    const stranger = await newUser();
+    expect((await service.submit(stranger, "fake/repository")).kind).toBe("created");
+
+    while (await store.deleteStep(repositoryId!));
+    expect((await service.submit(userId, "fake/repository")).kind).toBe("created");
+  });
+
+  it("a statement of the API ends after 5 s", async () => {
+    const limited = createDatabasePool(API_QUERY_LIMITS);
+
+    try {
+      const started = performance.now();
+      await expect(limited.query("SELECT pg_sleep(20)")).rejects.toMatchObject({ code: "57014" });
+      const seconds = (performance.now() - started) / 1_000;
+      expect(seconds).toBeGreaterThan(4.5);
+      expect(seconds).toBeLessThan(6.5);
+      // The connection is still good, and the limit applies to transactions as well.
+      expect((await limited.query("SHOW lock_timeout")).rows).toEqual([{ lock_timeout: "3s" }]);
+    } finally {
+      await limited.end();
+    }
   });
 
   it("a repository with an active run cannot be deleted, tied to it or not", async () => {
@@ -162,7 +218,7 @@ describe.skipIf(!shouldRun)("analysis service", { timeout: 30_000 }, () => {
     await confirm(renamed);
     expect(await service.deleteRepository(userId, repositoryId!)).toBe("active");
     await store.fail(renamed, "INTERRUPTED");
-    expect(await service.deleteRepository(userId, repositoryId!)).toBe("deleted");
+    expect(await service.deleteRepository(userId, repositoryId!)).toBe("deleting");
   });
 
   it("a delete waits for a run being tied to the repository, and then refuses", async () => {
