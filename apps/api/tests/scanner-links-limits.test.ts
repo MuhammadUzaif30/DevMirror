@@ -135,6 +135,25 @@ describe("what is kept in memory", () => {
     expect(all).toBeLessThanOrEqual(100_000);
   });
 
+  it("the same bound for dependencies and for `paths`", () => {
+    const names = Object.fromEntries(Array.from({ length: 2_000 }, (_, i) => [`d${i}`, "1"]));
+    const paths = Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`p${i}`, ["./x"]]));
+    const count = 600;
+    const found = readConfigs(
+      new Map(
+        Array.from({ length: count }, (_, i): [string, Buffer][] => [
+          [`p${i}/package.json`, Buffer.from(JSON.stringify({ name: "p", dependencies: names }))],
+          [`p${i}/tsconfig.json`, Buffer.from(JSON.stringify({ compilerOptions: { paths } }))],
+        ]).flat(),
+      ),
+    );
+    const dependencies = [...found.packages.values()].map((json) => json.dependencies.size);
+    expect(dependencies[0]).toBeGreaterThan(100);
+    expect(dependencies.reduce((sum, size) => sum + size, 0)).toBeLessThanOrEqual(100_000);
+    // Nothing is left for the others.
+    expect(found.pathsFor("p0")?.patterns).toEqual([]);
+  });
+
   const scanned = (path: string, size = 900_000): ScannedFile => ({
     path,
     language: null,
