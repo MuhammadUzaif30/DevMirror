@@ -293,9 +293,10 @@ class Mine extends Pool { m() { super.m(); Pool(); } }
         "p/package.json": '{ "name": "p", "exports": null, "main": "./lib/" }\n',
         "p/lib.js": "\n",
         "p/lib/index.js": "\n",
-        "main.ts": 'import "@/x";\nimport "p";\n',
+        "main.ts": 'import "@/x";\nimport "p";\nimport "./p";\n',
       }),
     ).toEqual([
+      "IMPORTS main.ts -> p/lib/index.js [relative detected] 3-3",
       "IMPORTS main.ts -> p/lib/index.js [workspace detected] 2-2",
       "IMPORTS main.ts -> two/x.ts [tsconfig_paths detected] 1-1",
     ]);
