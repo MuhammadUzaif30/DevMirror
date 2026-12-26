@@ -714,9 +714,8 @@ app.use([t ? "/a" : "/x", "/d"], r);
   });
 
   it("mounts end where the room of a file ends, not at the next short one", () => {
-    const paths = Array.from({ length: 100 }, (_, i) =>
-      i % 2 === 0 ? `/${i}` : `/${i}${"x".repeat(250)}`,
-    );
+    // One short path among long ones: 1 MB is reached before the number of facts.
+    const paths = Array.from({ length: 100 }, (_, i) => (i === 0 ? "/" : `/${i}`.padEnd(256, "x")));
     const targets = Array.from({ length: 90 }, (_, i) => `r${i}`);
     const { references } = facts(
       `import express from "express"; const app = express();
