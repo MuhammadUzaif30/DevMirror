@@ -9,7 +9,7 @@ import { parsableExtension } from "./symbols.js";
 /**
  * V8 heap of the parser process; above it V8 aborts the process. The whole
  * process was measured at up to about 280 MB, and the whole scanner container
- * at up to 372 MB of its 512 MB (ADR 0005).
+ * at up to 426 MB of its 768 MB (ADR 0006).
  */
 export const PARSER_HEAP_MB = 192;
 /** Starting Node and loading TypeScript; it also counts as parsing time. */

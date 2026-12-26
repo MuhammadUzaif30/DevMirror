@@ -4,8 +4,8 @@
 - Phases: 4 and 5
 - Builds on ADR 0004 (scanner) and ADR 0005 (symbols).
 
-This part covers what the parser reports about one file. Resolving it across
-files, storing it and showing it follow with their pull requests.
+This part covers what the parser reports about one file, and how that is
+resolved across files. Storing and showing it follow with their pull requests.
 
 ## What a file says about other code
 
@@ -34,3 +34,56 @@ files, storing it and showing it follow with their pull requests.
 8. **Checked again by the receiver**, like symbols: exact shapes, positions that
    exist, lines inside the file, known reasons, all caps. Names, route paths and
    package names are in no log or error.
+
+## How it is resolved
+
+Once all files are known, the scan process itself follows the references: no
+network, nothing installed, nothing read but the archive.
+
+1. **Imports, in this order**: relative paths (the exact file, known extensions,
+   `.js` to `.ts`, a folder's `package.json` entry or index); `paths` and
+   `baseUrl` of the nearest `tsconfig.json` or `jsconfig.json`, through at most 5
+   levels of `extends` inside the repository; workspace packages by name, with
+   `exports`, `main` or their index; Node.js modules; other packages. Of a
+   package only its checked name is kept. If a workspace package points to output
+   that is not in the repository, `src/index` stands for it, as "inferred".
+2. **Names** are followed through imports, any chain of re-exports, classes and
+   what they extend: at most 200 steps for one reference, circles end by
+   themselves. A name not followed to its end gets no relation.
+3. **Confidence.** "detected": the name leads to exactly one declaration.
+   "inferred": a rule was needed (an instance, an inherited member, an unbuilt
+   package, a Next.js file name, a package that no `package.json` lists).
+   "uncertain": several candidates, at most 5, stored as one group. Unknown has
+   no relation, only a count for its file and reason.
+4. **Packages are an answer of their own**: a call into a package or into Node.js
+   leads to that package and is never counted as unresolved. Calls of built-in
+   globals (`parseInt()`) are counted as such.
+5. **Routes** of Express get the prefixes of the places where their router is
+   mounted, at most 5. If a place is not known, the route is marked as
+   incomplete. Next.js files count only if the nearest `package.json` lists `next`.
+6. **Configurations are untrusted**: 256 KB each and 8 MB together, comments and
+   trailing commas allowed, patterns compared as text and never built into
+   regular expressions, and no path ever leaves the repository.
+7. **Limits never fail a run**: 30 s, 2,000 relations and routes for one file,
+   200,000 for a run. The rest is counted and the file marked. The answer may
+   have 48 MB, of which relations take at most 13.5 MB.
+8. **The worker checks it all again**: types, methods, confidences and targets
+   that go together, both ends exist, lines inside the file, groups of 2 to 5, no
+   relation twice, all limits. A violation fails the run.
+
+## What is not found
+
+- **Routers handed over as parameters**: `register(router)` and
+  `app.use("/x", createRouter(service))` need the flow of values. This repository
+  registers its own routes that way, so most of them are not found.
+- `x.save()` with an unknown `x` (parameters, results of calls, properties): the
+  largest group of unresolved calls in most repositories.
+- Only the nearest `tsconfig.json` is used, not `references`. Vite, webpack and
+  Babel aliases and `imports` in `package.json` are not read.
+
+## Measured
+
+2026-12-26, scanner container with 1 CPU, 54.6 MB of source with 150,000 symbols
+and 200,000 relations: 391 MB (production image) and 426 MB (development image),
+30 and 38 s. The container had 512 MB; because a peak is above 400 MB it now has
+768 MB, as planned.

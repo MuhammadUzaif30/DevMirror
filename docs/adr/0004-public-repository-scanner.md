@@ -21,7 +21,7 @@ the GitHub App key and the database password.
 
 1. **A separate `scanner` container parses archives.** Same image, no network,
    no secrets, no database, no Redis; read-only root and source, no
-   capabilities, 512 MB, 1 CPU, 64 processes. The worker streams the archive to
+   capabilities, 512 MB (768 MB since ADR 0006), 1 CPU, 64 processes. The worker streams the archive to
    it through a Unix socket on a tmpfs volume that is read-only for the worker.
    Each scan runs in a fresh child process that is killed at its deadline.
 2. **A hand-written reader for the tar subset `git archive` writes**, with no
