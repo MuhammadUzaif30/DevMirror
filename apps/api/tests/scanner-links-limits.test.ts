@@ -126,6 +126,8 @@ describe("what is kept in memory", () => {
       Object.fromEntries(Array.from({ length: count }, (_, i) => [`./e${i}`, target]));
     expect(kept(configs(1, entries(3_000, "./x.js")))).toBe(2_000);
     expect(kept(configs(1, { ".": Array(500).fill("./x.js") }))).toBeLessThan(100);
+    // Lists of lists would multiply.
+    expect(kept(configs(1, { ".": Array(60).fill(Array(60).fill("./x.js")) }))).toBeLessThan(100);
     expect(kept(configs(1, { ".": { a: { b: { c: { d: "./x.js" } } } } }))).toBe(2);
     expect(kept(configs(1, { ".": { a: { b: { c: { d: { e: { f: "./x.js" } } } } } } }))).toBe(1);
     const all = kept(configs(80, entries(1_000, "./x.js")));
