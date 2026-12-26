@@ -448,6 +448,43 @@ app.get("/list", list);
     expect((await answers(stranger, theirs, foreign[0]!, foreign[1]!)).every(Boolean)).toBe(true);
   });
 
+  it("routes are in byte order, not in the order of a language", async () => {
+    // The latter took seconds for 40,000 long paths that start the same.
+    const paths = ["/B", "/a", "/a-b", "/aa", "/items", "/items"];
+    const runId = await published();
+    await admin.query(
+      `INSERT INTO routes (analysis_id, file_id, framework, method, path, is_complete, start_line, end_line)
+       SELECT $1, $2, 'express', 'GET', path, true, 1, 1 FROM unnest($3::text[]) AS path`,
+      [runId, await fileId(runId, "src/store.ts"), paths.slice(0, 4).reverse()],
+    );
+    const found = (await graph.routes(userId, runId, 1))!;
+    expect(found.routes.map(({ path }) => path)).toEqual(paths);
+  });
+
+  it("the settings of a graph query stay in its transaction", async () => {
+    const runId = await published();
+    const own = createRolePool("api", API_QUERY_LIMITS);
+    const settings = async () =>
+      (
+        await own.query(
+          `SELECT current_setting('enable_nestloop') AS nested, current_setting('enable_seqscan') AS whole,
+                  pg_backend_pid() AS connection`,
+        )
+      ).rows[0] as { connection: number };
+
+    try {
+      const before = await settings();
+      expect(before).toMatchObject({ nested: "on", whole: "on" });
+      const single = createGraphService(own);
+      expect(await single.graph(userId, runId, "file", "")).toBeDefined();
+      expect(await settings()).toEqual(before);
+      await expect(single.neighbors(userId, runId, "no ID", 1)).rejects.toThrow();
+      expect(await settings()).toEqual(before);
+    } finally {
+      await own.end();
+    }
+  });
+
   it("a reused run shows the graph of the run it reuses", async () => {
     const runId = await published();
     const again = await confirmed(userId);
@@ -503,6 +540,8 @@ app.get("/list", list);
 
       const run = await confirmed(userId, again);
       expect(run.replaces).toEqual({ commitSha: SHA, branch: "main" });
+      // Nothing of a run that is not finished.
+      expect(await graph.graph(userId, again, "file", "")).toBeUndefined();
       // Until the very end, the old result is there.
       expect((await service.get(userId, old))!.retryable).toBe(true);
       expect(await graph.graph(userId, old, "file", "")).toBeDefined();
@@ -515,7 +554,7 @@ app.get("/list", list);
         [again, reusing.runId].sort(),
       );
       const shown = (await service.get(userId, reusing.runId))!;
-      expect(shown).toMatchObject({ reused: true, retryable: false });
+      expect(shown).toMatchObject({ reused: true, resultId: again, retryable: false });
       expect(await graph.graph(userId, reusing.runId, "file", "")).toEqual(
         await graph.graph(userId, again, "file", ""),
       );
@@ -572,6 +611,52 @@ app.get("/list", list);
       },
     );
 
+    it("a submit for the latest commit is not answered with it, nor is a cancelled one", async () => {
+      const old = await published(limited());
+      const again = await started(old);
+      expect(await service.submit(userId, "fake/repository")).toEqual({ kind: "busy" });
+      await confirmed(userId, again);
+      expect(await service.cancel(userId, again)).toBe("requested");
+      expect(await service.again(userId, old)).toEqual({ kind: "busy" });
+    });
+
+    it.each([1, 2])(
+      "asked once more while it is published (after statement %i): no second one",
+      async (statement) => {
+        const old = await published(limited());
+        const run = await confirmed(userId, await started(old));
+        let asked = 0;
+        const hooked = {
+          async connect() {
+            const client = await api.connect();
+            const query = async (sql: string, values?: unknown[]) => {
+              const answer = await client.query(sql, values);
+              // Between two statements, which see the database at different times.
+              if (/^\s*(SELECT id|WITH)/.test(sql) && (asked += 1) === statement) {
+                expect(await store.publish(run, result)).toBe(true);
+              }
+              return answer;
+            };
+            return { query, release: (error?: Error) => client.release(error) };
+          },
+        } as unknown as Pool;
+        const answer = await createAnalysisService(hooked).again(userId, old);
+        expect(asked).toBe(2);
+        expect(answer).toEqual(
+          statement === 1 ? { kind: "missing" } : { kind: "existing", id: run.runId },
+        );
+        expect(await service.list(userId)).toHaveLength(1);
+      },
+    );
+
+    it("a run with nothing left to replace ends, and does not stay active", async () => {
+      const old = await published(limited());
+      const run = await confirmed(userId, await started(old));
+      await admin.query("UPDATE analysis_runs SET superseded_at = now() WHERE id = $1", [old]);
+      await expect(store.publish(run, result)).rejects.toMatchObject({ code: "INTERRUPTED" });
+      expect((await stored(run.runId)).files).toBe(0);
+    });
+
     it("does not end in another repository, and does not move the latest commit back", async () => {
       const old = await published(limited());
       const newest = "e".repeat(40);
@@ -585,7 +670,14 @@ app.get("/list", list);
       ]);
       expect(strange.rowCount).toBe(0);
       gitHubId = own;
-      await confirmed(userId, again);
+      const run = (await store.claim(again))!;
+      await store.confirmRepository(
+        run,
+        { gitHubId, fullName: "Fake/Repository", defaultBranch: "next", commitSha: SHA },
+        ENGINE_VERSION,
+      );
+      // The branch on which that commit was found, not today's default one.
+      expect((await service.get(userId, again))!.branch).toBe("main");
       const repository = await admin.query(
         "SELECT last_commit_sha FROM repositories WHERE github_repo_id = $1",
         [own],

@@ -458,7 +458,7 @@ function Run({
           )}
         </>
       )}
-      {open && <Files run={run} />}
+      {open && <Files key={run.resultId} run={run} />}
     </li>
   );
 }

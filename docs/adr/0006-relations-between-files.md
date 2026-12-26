@@ -134,7 +134,8 @@ network, nothing installed, nothing read but the archive.
    are more files than can be shown, so circles end.
 3. Edges between the same two nodes are combined by type, with their number and
    the **lowest** confidence. A handler leads to the file that registers its
-   route. Packages are no nodes: they are among the relations of a file.
+   route. Packages are no nodes: they are among the relations of a file. The
+   relations _to_ a file do not list handlers; `/routes` does.
 4. Evidence is a commit, a path and lines. Nothing of the source is stored.
 5. Queries over a whole run read each table once and join by hashing
    (`enable_nestloop=off` for that transaction). On a new database, or after a
@@ -166,4 +167,5 @@ marked as deleted in 20-160 ms, deleted in 12-18 s by 64 steps of at most 1.5 s.
 
 2026-12-26, the same PostgreSQL, 5,000 files with 150,000 symbols and 200,000
 relations, spread evenly or towards 40 files, with and without statistics: the
-slowest graph 420 ms, neighbors 85 ms, one page of relations 45 ms.
+slowest graph 420 ms, neighbors 85 ms, one page of relations 45 ms. Of 43,700
+routes with long paths, a page takes 0.1 s (2.8 s before they were sorted by byte).

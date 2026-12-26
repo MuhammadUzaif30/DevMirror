@@ -38,6 +38,7 @@ const RUN_COLUMNS = `
   run.id, run.repository_id, COALESCE(repository.full_name, run.requested_name) AS name,
   run.status, run.stage, run.commit_sha, run.branch_name, run.engine_version, run.starts,
   run.error_code, run.retry_at, run.summary, run.reused_run_id IS NOT NULL AS reused,
+  COALESCE(run.reused_run_id, run.id) AS result_id,
   run.cancel_requested_at IS NOT NULL AS cancel_requested, run.created_at, run.completed_at`;
 
 /**
@@ -81,6 +82,7 @@ interface RunRow {
   retry_at: Date | null;
   summary: AnalysisRun["summary"];
   reused: boolean;
+  result_id: string;
   cancel_requested: boolean;
   created_at: Date;
   completed_at: Date | null;
@@ -101,6 +103,7 @@ function toRun(row: RunRow): AnalysisRun {
     retryAt: row.retry_at?.toISOString() ?? null,
     summary: row.summary,
     reused: row.reused,
+    resultId: row.result_id,
     retryable: row.status === "COMPLETED" && isRetryable(row.engine_version, row.summary),
     cancelRequested: row.cancel_requested,
     createdAt: row.created_at.toISOString(),
@@ -218,7 +221,10 @@ export function createAnalysisService(pool: Pool) {
         const running = await activeRun(client, userId);
 
         if (running) {
-          return running.name === name.toLowerCase() && !running.cancelled
+          // "Analyze again" is about an earlier commit, a submit about the latest one.
+          return running.name === name.toLowerCase() &&
+            running.replaces === null &&
+            !running.cancelled
             ? { kind: "existing", id: running.id }
             : { kind: "busy" };
         }
@@ -240,6 +246,9 @@ export function createAnalysisService(pool: Pool) {
      */
     again(userId: string, runId: string): Promise<AgainResult> {
       return underUserLock(userId, async (client): Promise<AgainResult> => {
+        // Asked first: publishing does not wait for the lock. If the active run
+        // takes this result's place meanwhile, the result is gone below.
+        const running = await activeRun(client, userId);
         const result = await client.query<{
           id: string;
           name: string;
@@ -258,8 +267,6 @@ export function createAnalysisService(pool: Pool) {
         if (!earlier) {
           return { kind: "missing" };
         }
-
-        const running = await activeRun(client, userId);
 
         if (running) {
           return running.replaces === earlier.id && !running.cancelled

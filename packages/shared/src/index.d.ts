@@ -101,6 +101,8 @@ export interface AnalysisRun {
   summary: AnalysisSummary | null;
   /** The result of an earlier analysis of the same commit. */
   reused: boolean;
+  /** The analysis that holds the result: another one after "Analyze again", with other file IDs. */
+  resultId: string;
   /** Something was left out by a limit, so POST /api/v1/analysis/:id/again may find more. */
   retryable: boolean;
   cancelRequested: boolean;
