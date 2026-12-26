@@ -11,13 +11,13 @@ export function ViewSwitch({
   return (
     <div
       aria-label="View"
-      className="flex rounded-lg border border-line bg-raised p-0.5"
+      className="flex h-9 rounded-full border border-line-strong/60 bg-surface p-[3px]"
       role="group"
     >
       {(["map", "list"] as const).map((one) => (
         <button
           aria-pressed={view === one}
-          className={`rounded-md px-3 py-1 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-accent ${view === one ? "bg-surface text-ink shadow-sm" : "text-muted hover:text-ink"}`}
+          className={`rounded-full px-3.5 text-[13px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-accent ${view === one ? "bg-accent text-on-accent" : "text-muted hover:text-ink"}`}
           key={one}
           onClick={() => onView(one)}
           type="button"

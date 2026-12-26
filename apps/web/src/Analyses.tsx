@@ -32,7 +32,7 @@ export const POLL_INTERVAL_MS = 2_000;
 export const REQUEST_TIMEOUT_MS = 15_000;
 
 const buttonClass =
-  "rounded-xl border border-line-strong px-3 py-1.5 text-sm font-medium hover:border-accent disabled:opacity-50";
+  "rounded-full border border-line-strong px-4 py-1.5 text-sm font-medium outline-none hover:border-accent focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50";
 
 /** Sends a state-changing request; returns a message if it failed. */
 async function send(method: "POST" | "DELETE", path: string, body = {}): Promise<string | null> {
@@ -375,10 +375,10 @@ function Run({
   const { summary, repositoryId } = run;
 
   return (
-    <li className="rounded-2xl border border-line-strong bg-raised p-5">
+    <li className="border-t border-line py-7">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <p className="font-medium break-all">{run.name}</p>
+          <p className="text-xl font-semibold tracking-[-0.01em] break-all">{run.name}</p>
           <p className="mt-1 text-sm text-muted">
             {statusText(run)}
             {run.commitSha !== null && (
@@ -389,7 +389,7 @@ function Run({
             )}
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           {isActive(run) && (
             <button
               className={buttonClass}
@@ -403,7 +403,7 @@ function Run({
           {run.status === "COMPLETED" && (
             <Link
               aria-label={`Open map of ${run.name}`}
-              className="rounded-xl bg-accent px-3 py-1.5 text-sm font-medium text-on-accent hover:opacity-90"
+              className="rounded-full bg-accent px-4 py-1.5 text-sm font-medium text-on-accent outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
               to={mapPath(run.id)}
             >
               Open map
@@ -452,7 +452,7 @@ function Run({
               <li key={line}>{line}</li>
             ))}
           </ul>
-          <ul className="mt-3 text-sm text-muted">
+          <ul className="mt-3 gap-x-10 text-sm leading-6 text-muted sm:columns-2">
             {[...parseSummary(summary), ...relationSummary(summary)].map((line) => (
               <li key={line}>{line}</li>
             ))}
@@ -542,15 +542,18 @@ export function Analyses() {
   }
 
   return (
-    <section aria-labelledby="analyses-title">
-      <h2 className="text-2xl font-semibold" id="analyses-title">
+    <section aria-labelledby="analyses-title" className="mt-12">
+      <h2 className="text-lg font-semibold" id="analyses-title">
         Analyze a public GitHub repository
       </h2>
-      <form className="mt-5 flex flex-wrap gap-3" onSubmit={submit}>
+      <form
+        className="mt-4 flex max-w-xl items-center gap-2 rounded-full border border-line-strong bg-surface p-1.5 shadow-float focus-within:border-accent"
+        onSubmit={submit}
+      >
         <input
           aria-label="Repository (owner/name)"
           autoComplete="off"
-          className="min-w-64 flex-1 rounded-xl border border-line-strong bg-canvas px-4 py-2"
+          className="min-w-0 flex-1 bg-transparent px-4 py-2 outline-none placeholder:text-muted"
           maxLength={140}
           onChange={(event) => setName(event.target.value)}
           placeholder="owner/name"
@@ -558,7 +561,7 @@ export function Analyses() {
           value={name}
         />
         <button
-          className="rounded-xl bg-accent px-5 py-2 font-medium text-on-accent disabled:opacity-50"
+          className="rounded-full bg-accent px-5 py-2 font-medium text-on-accent outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:opacity-50"
           disabled={sending || name.trim() === ""}
           type="submit"
         >
@@ -576,7 +579,7 @@ export function Analyses() {
         </p>
       )}
       {runs?.length === 0 && <p className="mt-5 text-muted">No analyses yet.</p>}
-      <ul className="mt-5 flex flex-col gap-4">
+      <ul className="mt-12">
         {runs?.map((run) => (
           <Run
             busy={sending}

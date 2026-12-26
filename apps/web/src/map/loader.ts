@@ -59,6 +59,31 @@ export function createLoader(keep = Infinity) {
 
 export type Loader = ReturnType<typeof createLoader>;
 
+const quiet = new WeakMap<Loader, Map<string, Promise<unknown>>>();
+
+/**
+ * For what the page can do without: undefined if it could not be loaded, and then it
+ * is not asked for again.
+ */
+export function quietly<T>(loader: Loader, url: string): Promise<T | undefined> {
+  const answers = quiet.get(loader) ?? new Map<string, Promise<unknown>>();
+  quiet.set(loader, answers);
+  const known = answers.get(url) as Promise<T | undefined> | undefined;
+
+  if (known) {
+    return known;
+  }
+
+  const answer = loader<T>(url).then((loaded) => (loaded.kind === "ok" ? loaded.value : undefined));
+  answers.set(url, answer);
+  return answer;
+}
+
+/** Lets `quietly` ask once more for what could not be loaded. */
+export function forget(loader: Loader, url: string): void {
+  quiet.get(loader)?.delete(url);
+}
+
 /** The answer for `url`, undefined while it is on its way. Nothing is loaded without a `url`. */
 export function useLoaded<T>(
   loader: Loader,

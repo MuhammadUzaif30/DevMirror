@@ -7,39 +7,87 @@
  */
 :root {
   color-scheme: light;
-  --canvas: #f5f7fa;
+  --canvas: #f7f4ee;
   --surface: #ffffff;
-  --raised: #eef2f6;
-  --line: #dce3ea;
-  --line-strong: #7b899b;
-  --ink: #15202e;
-  --muted: #566476;
-  --accent: #0b7285;
-  --accent-soft: #e0f3f6;
-  --on-accent: #ffffff;
-  --folder: #b45309;
+  --raised: #efebe2;
+  --line: #ddd7cb;
+  --line-strong: #87817a;
+  --ink: #1c1a17;
+  --muted: #5f5b54;
+  --accent: #2b2822;
+  --accent-soft: #ece4d3;
+  --on-accent: #fbf9f4;
+  --folder: #8a5a00;
   --danger: #b4233a;
-  --notice: #fdf6e3;
-  --notice-line: #d9b85c;
+  --notice: #fbf3dc;
+  --notice-line: #c9a94f;
+  --shadow: 0 1px 2px rgb(60 50 30 / 0.06), 0 12px 32px rgb(60 50 30 / 0.12);
+
+  /* One color for each large folder: of its files, and of its name. */
+  --blue: #5b78d0;
+  --blue-ink: #3f58a8;
+  --gold: #c08a1e;
+  --gold-ink: #7f5800;
+  --coral: #db5f3c;
+  --coral-ink: #a83e1f;
+  --teal: #1f9a86;
+  --teal-ink: #0f6b5c;
+  --orchid: #a35bc4;
+  --orchid-ink: #7d3c9c;
+  --lime: #7c9a2c;
+  --lime-ink: #55700f;
+  --sky: #2e8dc0;
+  --sky-ink: #1b6389;
+  --rose: #cf5486;
+  --rose-ink: #a1325f;
+  --plain: #7d7871;
+  --plain-ink: #5f5b54;
+  --hub: #2b2822;
+  --hub-ink: #1c1a17;
+  --on-disc: #1a1512;
+  --on-hub: #fbf9f4;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
-    --canvas: #0b1119;
-    --surface: #131b26;
-    --raised: #1b2532;
-    --line: #293546;
-    --line-strong: #6d7f95;
-    --ink: #e7edf4;
-    --muted: #a0aebf;
-    --accent: #4fd1e0;
-    --accent-soft: #12343d;
-    --on-accent: #062127;
-    --folder: #f0b562;
-    --danger: #ff9aa9;
-    --notice: #2a2412;
-    --notice-line: #8a7230;
+    --canvas: #141416;
+    --surface: #1e1e22;
+    --raised: #28282d;
+    --line: #3a3a40;
+    --line-strong: #7a7983;
+    --ink: #f0ede6;
+    --muted: #a09fa7;
+    --accent: #f5efe2;
+    --accent-soft: #38342c;
+    --on-accent: #1a1512;
+    --folder: #e0b567;
+    --danger: #ff9aa0;
+    --notice: #2a2516;
+    --notice-line: #7d6a34;
+    --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 16px 40px rgb(0 0 0 / 0.4);
+
+    --blue: #8ea6e6;
+    --blue-ink: #8ea6e6;
+    --gold: #e0b567;
+    --gold-ink: #e0b567;
+    --coral: #f4896b;
+    --coral-ink: #f4896b;
+    --teal: #6cc5b1;
+    --teal-ink: #6cc5b1;
+    --orchid: #c79be3;
+    --orchid-ink: #c79be3;
+    --lime: #a8c46a;
+    --lime-ink: #a8c46a;
+    --sky: #7cc0e6;
+    --sky-ink: #7cc0e6;
+    --rose: #e990b2;
+    --rose-ink: #e990b2;
+    --plain: #a3a2aa;
+    --plain-ink: #a3a2aa;
+    --hub: #f5efe2;
+    --hub-ink: #f0ede6;
+    --on-hub: #1a1512;
   }
 }
 
@@ -58,6 +106,7 @@
   --color-danger: var(--danger);
   --color-notice: var(--notice);
   --color-notice-line: var(--notice-line);
+  --shadow-float: var(--shadow);
 }
 
 :root {
@@ -81,4 +130,109 @@ body {
   min-width: 320px;
   min-height: 100vh;
   margin: 0;
+}
+
+/* What the colors of a folder are called, for everything that belongs to it. */
+.hue-blue {
+  --hue: var(--blue);
+  --hue-ink: var(--blue-ink);
+}
+.hue-gold {
+  --hue: var(--gold);
+  --hue-ink: var(--gold-ink);
+}
+.hue-coral {
+  --hue: var(--coral);
+  --hue-ink: var(--coral-ink);
+}
+.hue-teal {
+  --hue: var(--teal);
+  --hue-ink: var(--teal-ink);
+}
+.hue-orchid {
+  --hue: var(--orchid);
+  --hue-ink: var(--orchid-ink);
+}
+.hue-lime {
+  --hue: var(--lime);
+  --hue-ink: var(--lime-ink);
+}
+.hue-sky {
+  --hue: var(--sky);
+  --hue-ink: var(--sky-ink);
+}
+.hue-rose {
+  --hue: var(--rose);
+  --hue-ink: var(--rose-ink);
+}
+.hue-plain {
+  --hue: var(--plain);
+  --hue-ink: var(--plain-ink);
+}
+.hue-hub {
+  --hue: var(--hub);
+  --hue-ink: var(--hub-ink);
+  --on-disc: var(--on-hub);
+}
+
+/* The drawing of the pages without a map (Constellation.tsx). */
+.constellation {
+  --glow: 0.14;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.constellation-ground {
+  fill: var(--hue);
+  fill-opacity: 0.13;
+  stroke: var(--hue);
+  stroke-opacity: 0.6;
+  stroke-width: 1.5;
+}
+
+.constellation-contour {
+  fill: none;
+  stroke: var(--hue);
+}
+
+.constellation-ring {
+  fill: var(--canvas);
+  fill-opacity: 0.75;
+  stroke: var(--hue);
+  stroke-opacity: 0.7;
+}
+
+.constellation-lines path {
+  fill: none;
+  stroke: var(--hue);
+  stroke-opacity: 0.45;
+  stroke-width: 1.3;
+}
+
+/* Like the map: first the folders, then what connects them. */
+.constellation-area,
+.constellation-lines {
+  animation: appear 120ms ease-out backwards;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .constellation-area {
+    animation-duration: 700ms;
+  }
+
+  .constellation-lines {
+    animation: appear 500ms 500ms ease-out backwards;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  .constellation {
+    --glow: 0.28;
+  }
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
 }

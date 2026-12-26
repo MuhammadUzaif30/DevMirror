@@ -21,6 +21,8 @@ export interface MapNode {
   steps?: number;
   /** In a folder and below. */
   files: number;
+  /** A folder of which only the name is known: `files` says nothing then. */
+  isUncounted?: boolean;
   unresolved: number;
 }
 
@@ -113,20 +115,21 @@ export function toNeighbors({ nodes }: AnalysisNeighborsResponse): MapNode[] {
   }));
 }
 
+/** Relationships of one type between two paths, as one answer of the API has them. */
+export interface Link extends Pick<GraphEdge, "type" | "counts"> {
+  source: string;
+  target: string;
+}
+
 /** One arrow for each direction between two boxes, the strongest first. */
-export function toArrows(
-  nodes: readonly MapNode[],
-  edges: readonly GraphEdge[],
-  filter: Filter,
-): MapArrow[] {
+export function combine(links: readonly Link[], filter: Filter): MapArrow[] {
   const arrows = new Map<string, MapArrow>();
 
-  for (const edge of edges) {
-    const source = nodes[edge.source]?.key;
-    const target = nodes[edge.target]?.key;
-    const left = filtered(edge, filter);
+  for (const link of links) {
+    const { source, target } = link;
+    const left = filtered(link, filter);
 
-    if (source === undefined || target === undefined || !left) continue;
+    if (!left) continue;
 
     // No path holds this character: the scanner refuses such names.
     const key = `${source}\0${target}`;
@@ -161,6 +164,22 @@ export function toArrows(
     (a, b) => b.count - a.count || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0),
   );
 }
+
+export const toArrows = (
+  nodes: readonly MapNode[],
+  edges: readonly GraphEdge[],
+  filter: Filter,
+): MapArrow[] =>
+  combine(
+    edges.flatMap(({ source, target, type, counts }) => {
+      const from = nodes[source]?.key;
+      const to = nodes[target]?.key;
+      return from === undefined || to === undefined
+        ? []
+        : [{ source: from, target: to, type, counts }];
+    }),
+    filter,
+  );
 
 export const graphUrl = (runId: string, within: string) =>
   `/api/v1/analysis/${runId}/graph?${new URLSearchParams({ level: "folder", within })}`;

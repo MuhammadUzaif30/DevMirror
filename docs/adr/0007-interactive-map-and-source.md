@@ -48,24 +48,58 @@
 ## The map
 
 1. **React Flow and dagre** (`@xyflow/react`, `@dagrejs/dagre`; MIT, exact versions,
-   no install scripts). They are loaded with the first map only. React Flow's
+   no install scripts). Dagre only orders the files within an area; the page places
+   everything else itself. They are loaded with the first map only. React Flow's
    attribution link stays.
 2. **It starts at the top folders**, or further down while there is nothing but one
    folder to choose.
 3. **At most one arrow in each direction between two boxes**, with a count and the
    lowest confidence of its parts: solid is detected, dashed inferred, dotted with
-   "?" uncertain. Text stands only on the arrows of the box that is pointed at, or
-   else of the selected one.
+   "?" uncertain. An arrow between two areas is drawn as one thread for each of its
+   parts if these start or end at one box, or are three at most, and only if they are
+   known completely.
+   Text stands only at the arrows of the box that is pointed at, or else of the
+   selected one.
 4. **At most 120 boxes and 300 arrows are drawn**, those with the most connections;
-   the page says what is left out. The list shows all that was loaded (500 and
+   the page says what is left out, also of what lies outside of the folder. The list shows all that was loaded (500 and
    2,000), and says so if even that is not everything.
-5. **The list is a full alternative**: the same boxes and relationships, from the
-   same model. Windows narrower than 900 pixels have the list only.
-6. What is not known is never an arrow: the number of unresolved references is on
-   the box and in the details, by reason.
-7. **The address holds folder, file, neighborhood, source file and lines.** Closing
+5. **The list is a full alternative**: the same boxes and relationships of the
+   folder, from the same model. What the map draws within its areas is in the list
+   of that folder. Windows narrower than 900 pixels have the list only.
+6. What is not known is never an arrow: the number of unresolved references is under
+   the name of an area, on the card next to a box that is pointed at, in the list, and
+   in the details by reason. Where an answer is cut off, the page says so, and its
+   numbers say "at least".
+7. **The address holds folder, file, neighborhood, source file, lines and whether
+   the reach of a change is shown.** Closing
    the source goes back in the history, so that Back does not open it again.
 8. Light and dark follow the system, on all pages.
+
+## The look of the map
+
+Added 2026-12-26 ("Constellation", chosen by the owner from drafts in Figma). The
+answers of the API are the same as before; there is no new dependency.
+
+1. **A folder is an area with its files in it**, if the result has at most 500 files or
+   for the up to six most connected folders. This takes `/graph?level=file` or
+   `/graph?within=` for them; without these answers the map is drawn without contents.
+2. **A color stands for a folder at the top**, the same everywhere, and means nothing
+   else. There are eight; with more folders they repeat, and the names tell. A larger
+   file has more relationships. Filled is code that DevMirror looks into, an open ring
+   is any other file.
+3. **A selected file opens in its place**: a ring of what it defines, longer for more
+   lines, and the calls within the file. For screen readers the ring is a picture, its
+   contents are in the details.
+4. **"See what a change reaches" follows imports backwards**, nothing else, from
+   `/graph?level=file` of the whole repository. Above 500 files it is made of the
+   neighbors up to 5 steps away and says "at least".
+5. **The places depend on the contents only**: the same result always looks the same,
+   and a filter moves nothing.
+6. Motion shows what belongs together: the map comes in once, a file opens in half a
+   second, a reach goes from step to step (at most 80 lines). With "reduce motion"
+   nothing travels; things only fade.
+7. Panels for the tree and the folder are closed at first, next to the map; the list
+   has them open.
 
 ## API additions
 
@@ -78,8 +112,8 @@
 
 ## What is left out
 
-- Private repositories, syntax highlighting, search, and choosing another commit or
-  branch.
+- Private repositories, syntax highlighting, search in the source, and choosing another
+  commit or branch. A file is found by its path, among the files that the page loads.
 - Browser tests in the repository or CI. The page was tried by hand with a
   headless browser; its behavior is covered by tests without one.
 - Routes of routers that are handed over as parameters are still missed (ADR 0006).
@@ -98,3 +132,22 @@
 - JavaScript: 246 kB before (77 kB compressed), now 251 kB (79 kB), and 350 kB
   (118 kB) with the first map.
 - Worker while serving source: 72 MB, 115 MB at most, of 1 GB.
+
+2026-12-26, after the map was drawn again. The same machine for both versions, Chrome
+with a graphics card, production build, answers from a stand-in for the API; 120 boxes
+and 300 arrows, made up. Frames of 16.7 ms are smooth.
+
+| At the limit                       | Before           | Now              |
+| ---------------------------------- | ---------------- | ---------------- |
+| First box                          | 1.2 s            | 0.7 s            |
+| Pointing at boxes, median and 95 % | 33 ms, 233 ms    | 17 ms, 50 ms     |
+| Moving the map                     | 17 ms, 33 ms     | 17 ms, 50 ms     |
+| Selecting a file, longest frame    | 633 ms, then 433 | 233 ms, then 167 |
+| Reach of a change, longest frame   | did not exist    | 700 ms, once     |
+
+- `expressjs/express` had 14 boxes and 6 arrows at the top and now has 120 and 155: it
+  appears after 0.5 s and moves at 17 ms for each frame. The first time that something
+  is pointed at, the graphics card needs up to 0.4 s.
+- With the laptop on battery, the same steps take 33 ms for each frame, up to 67 ms at
+  the limit while the map is moved (before: 17 and 33 ms).
+- JavaScript: 256 kB (81 kB compressed), and 422 kB (143 kB) more with the first map.
