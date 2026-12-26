@@ -450,15 +450,18 @@ app.get("/list", list);
 
   it("routes are in byte order, not in the order of a language", async () => {
     // The latter took seconds for 40,000 long paths that start the same.
-    const paths = ["/B", "/a", "/a-b", "/aa", "/items", "/items"];
+    const paths = Array.from({ length: 100 }, (_, i) => `/a${String(i).padStart(2, "0")}`);
     const runId = await published();
     await admin.query(
       `INSERT INTO routes (analysis_id, file_id, framework, method, path, is_complete, start_line, end_line)
        SELECT $1, $2, 'express', 'GET', path, true, 1, 1 FROM unnest($3::text[]) AS path`,
-      [runId, await fileId(runId, "src/store.ts"), paths.slice(0, 4).reverse()],
+      [runId, await fileId(runId, "src/store.ts"), [...paths, "/B"]],
     );
-    const found = (await graph.routes(userId, runId, 1))!;
-    expect(found.routes.map(({ path }) => path)).toEqual(paths);
+    // In a dictionary "/B" follows them, on the next page.
+    const page = async (number: number) =>
+      (await graph.routes(userId, runId, number))!.routes.map(({ path }) => path);
+    expect(await page(1)).toEqual(["/B", ...paths.slice(0, 99)]);
+    expect(await page(2)).toEqual(["/a99", "/items", "/items"]);
   });
 
   it("the settings of a graph query stay in its transaction", async () => {
