@@ -10,6 +10,8 @@ export interface MapAddress {
   view: "map" | "list";
   /** The selected file. */
   file: string | undefined;
+  /** What a change to the selected file can reach is shown. */
+  reach: boolean;
   /** Instead of the folder: the files around this one, up to so many steps away. */
   around: { file: string; steps: number } | undefined;
   /** The file whose source is open, and the lines to mark. */
@@ -53,6 +55,7 @@ export function parseAddress(search: string): MapAddress {
     within: query.get("in") ?? undefined,
     view: query.get("view") === "list" ? "list" : "map",
     file: id("file"),
+    reach: id("file") !== undefined && query.get("reach") === "1",
     around:
       around === undefined
         ? undefined
@@ -69,13 +72,14 @@ export function parseAddress(search: string): MapAddress {
 
 export function formatAddress(
   runId: string,
-  { within, view, file, around, source }: MapAddress,
+  { within, view, file, reach, around, source }: MapAddress,
 ): string {
   const query = new URLSearchParams();
 
   if (within !== undefined) query.set("in", within);
   if (view === "list") query.set("view", view);
   if (file !== undefined) query.set("file", file);
+  if (file !== undefined && reach) query.set("reach", "1");
   if (around) {
     query.set("around", around.file);
     query.set("steps", String(around.steps));

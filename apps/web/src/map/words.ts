@@ -41,9 +41,25 @@ export const confidenceText = ({ confidence, count: n }: Pick<MapArrow, "confide
 
 export const unresolvedText = (n: number) => `${count(n, "reference")} not resolved`;
 
-export const contentText = ({ kind, files, steps }: Pick<MapNode, "kind" | "files" | "steps">) =>
+/** Under the name of an area. */
+export const areaText = ({ files, unresolved }: Pick<MapNode, "files" | "unresolved">) =>
+  files === 0
+    ? ""
+    : `${count(files, "file")}${unresolved > 0 ? `, ${unresolved.toLocaleString()} unresolved` : ""}`;
+
+/** Next to what nothing on the map is connected with. */
+export const asideText = (n: number) => `${n.toLocaleString()} without links to the rest`;
+
+export const contentText = ({
+  kind,
+  files,
+  steps,
+  isUncounted,
+}: Pick<MapNode, "kind" | "files" | "steps" | "isUncounted">) =>
   kind === "folder"
-    ? count(files, "file")
+    ? isUncounted
+      ? "number of files not loaded"
+      : count(files, "file")
     : steps === undefined
       ? "File"
       : steps === 0
