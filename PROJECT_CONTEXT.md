@@ -10,7 +10,10 @@
   Phase 2 (public repository scanner) is complete (2026-12-22; ADR 0004;
   live proofs owner-run, reported passed). Phase 3 (JavaScript and
   TypeScript symbols) is complete (2026-12-25; ADR 0005; live proofs
-  owner-run, reported passed).
+  owner-run, reported passed). Phases 4 and 5 (relationships, and the graph
+  with its queries) are complete (2026-12-26; ADR 0006; live proofs
+  owner-run, reported passed). Phase 6 (interactive graph with clickable
+  source, Milestone 1) is being built.
   (Update this line and Section 21
   as slices are completed.)
 - **Document precedence:** This file is the source of truth for product
@@ -509,30 +512,26 @@ in the planning task.
     with evidence locations, architecture components, findings, and
     generated documentation. An evidence location is
     (path, start_line, end_line) at the recorded commit SHA.
--   **Source viewer:** the API fetches file content from GitHub on demand
-    at the analysis's commit SHA. The backend first checks that the requesting user is
-    authorized for that repository (public repository, or a recent
-    `verified_at` in `repository_access` for a private one), then
-    fetches with a GitHub App installation token held in memory. It never
-    uses a user-level token, because none is stored (Section 6B). If the commit or file is
-    no longer available (force-push, deletion, revoked access), show
+-   **Source viewer** (owner decision, 2026-12-26): the worker, the only
+    process with the GitHub App key, fetches one file from GitHub on demand
+    at the analysis's commit SHA. The API asks it over a Unix socket that
+    only the two share, and sends IDs only. Both check that the file
+    belongs to a finished analysis of the requesting user (and, for a private
+    repository later, a recent `verified_at` in `repository_access`). The
+    worker then asks GitHub whether the repository is still the same one
+    and public, and fetches with a GitHub App installation token held in
+    memory. It never uses a user-level token, because none is stored
+    (Section 6B). If the repository, commit or file is no longer
+    available (force-push, deletion, rename, revoked access), show
     "source unavailable" and keep the graph and metadata.
--   **Short-lived source cache:** expected, because every uncached file
-    view costs a GitHub API request (see Section 6B). Key by repository
-    + commit SHA + path, check authorization on every read, and expire
-    entries (proposed TTL: 24 hours). Store `created_at` and
-    `expires_at` explicitly. The read path must reject an entry when
-    `expires_at <= now()` even if the cleanup worker has not deleted it.
-    The `cleanup` queue periodically deletes expired rows in bounded
-    batches; deletion is idempotent and safe to retry. Run cleanup on
-    startup and periodically so expiration does not depend on one worker
-    staying alive. Add an index on `expires_at`. Cache deletion must also
-    occur on repository/account deletion and applicable revocation
-    workflows. Store it in PostgreSQL initially if caching is required;
-    use object storage only after a demonstrated need and owner approval.
-    Do not put large source blobs in Redis, which is reserved for queues
-    and coordination and runs with `noeviction`. Never serve
-    private-repository cache entries without an authorization check.
+-   **Short-lived source cache** (owner decision, 2026-12-26): in the
+    worker's memory only, at most 20 MB and 15 minutes, keyed by
+    repository + commit SHA + path. Every read checks authorization and
+    asks GitHub about the repository first; a cache hit saves only the
+    request for the file. Source is never written to PostgreSQL, Redis,
+    disk or logs. A shared or longer cache needs a demonstrated need and
+    owner approval. Never serve private-repository cache entries without an
+    authorization check.
 -   **AI context:** extract snippets at question time, redact secrets,
     keep them minimal, and send them only with consent for private
     repositories. Persist citations (path, line range, symbol ID) and the
@@ -749,8 +748,10 @@ rely on unauthenticated access.
     enough. Shared cross-worker counters and the shared backoff deadline
     are completed in slice 12, and must exist before running more than
     one worker.
--   **Source viewer:** served from the short-lived source cache (Section
-    6A), so repeated views do not repeat GitHub requests.
+-   **Source viewer:** a view costs two GitHub requests, one of them again
+    for a repeated view from the short-lived source cache (Section 6A). At
+    most 60 views per minute and user, four at a time, and none while fewer
+    than 500 requests of the hour are left for analyses.
 
 ## 7. Knowledge graph
 
@@ -914,6 +915,8 @@ Analysis:
   pages of 100, with evidence)
 - `GET /analysis/:id/neighbors?file=&depth=1..5` (Phase 5)
 - `GET /analysis/:id/routes` (Phase 5; pages of 100)
+- `GET /analysis/:id/source?file=<file ID>` (Phase 6; the text of one file at
+  the analyzed commit, never stored)
 - `GET /analysis/:id/architecture`
 - `GET /analysis/:id/dependencies`
 - `GET /analysis/:id/impact`
@@ -2865,8 +2868,25 @@ Update after each completed slice.
         API's database connections have no statement time limit; deleting a
         repository takes longer with every stored commit; a result with
         files left unparsed by a busy server is reused.
--   [ ] 4. Relationship extraction
--   [ ] 5. Knowledge graph storage and queries
+-   [x] 4. Relationship extraction (complete, 2026-12-26; ADR 0006; PRs
+        #49 `reference-extract` and #50 `resolve`)
+-   [x] 5. Knowledge graph storage and queries (complete, 2026-12-26; ADR
+        0006; PRs #51 `graph-store` and #52 `graph-api`)
+    -   [x] Live proofs of both phases: owner-run, reported passed on
+        2026-12-26:
+        -   [x] a result from before relationships showed its notice;
+        -   [x] the imports and "used by" of `expressjs/express`;
+        -   [x] calls counted separately as resolved, ambiguous, external
+            and unresolved;
+        -   [x] internal imports of `vitejs/vite` led to files;
+        -   [x] a repository was deleted while the worker restarted.
+    -   Covered by automated tests only, not proven live: "Analyze again", and
+        the 409 for a repository that is still being deleted
+        (`analysis-graph.integration.test.ts`, `analysis-routes.test.ts`,
+        `Analyses.test.tsx`).
+    -   [ ] Tracked: routes are missed when a router is passed as a parameter
+        (`register(router)`, `app.use("/x", createRouter(service))`; ADR 0006
+        "What is not found").
 -   [ ] 6. Architecture graph UI and clickable source (Milestone 1)
 -   [ ] 7. Private repository authorization and revocation handling
 -   [ ] 8. Ask DevMirror with source validation and private-data controls
