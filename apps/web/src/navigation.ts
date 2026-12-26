@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 
 /**
- * Hand-rolled client-side paths (no router dependency). The app knows two
- * paths, "/" and "/sign-in"; navigation uses the History API and a custom
- * event so every usePathname() hook re-renders.
+ * Hand-rolled client-side paths (no router dependency). The app knows "/",
+ * "/sign-in" and "/map/<analysis ID>"; navigation uses the History API and a
+ * custom event so every hook here re-renders.
  */
 
 export const SIGN_IN_PATH = "/sign-in";
@@ -26,11 +26,12 @@ export function navigate(path: string, options: { replace?: boolean } = {}): voi
   window.dispatchEvent(new Event(NAVIGATION_EVENT));
 }
 
-export function usePathname(): string {
-  const [pathname, setPathname] = useState(currentPathname);
+/** Follows a part of the address through every navigation, Back and Forward. */
+function useAddress(read: () => string): string {
+  const [value, setValue] = useState(read);
 
   useEffect(() => {
-    const update = () => setPathname(currentPathname());
+    const update = () => setValue(read());
 
     window.addEventListener("popstate", update);
     window.addEventListener(NAVIGATION_EVENT, update);
@@ -39,7 +40,12 @@ export function usePathname(): string {
       window.removeEventListener("popstate", update);
       window.removeEventListener(NAVIGATION_EVENT, update);
     };
-  }, []);
+  }, [read]);
 
-  return pathname;
+  return value;
 }
+
+const currentSearch = () => window.location.search;
+
+export const usePathname = () => useAddress(currentPathname);
+export const useSearch = () => useAddress(currentSearch);

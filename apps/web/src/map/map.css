@@ -1,0 +1,64 @@
+/* The map itself; everything around it uses utility classes. */
+.dm-map {
+  --xy-background-color: transparent;
+  --xy-attribution-background-color: var(--surface);
+  --xy-controls-button-background-color: var(--surface);
+  --xy-controls-button-background-color-hover: var(--raised);
+  --xy-controls-button-color: var(--ink);
+  --xy-controls-button-color-hover: var(--ink);
+  --xy-controls-button-border-color: var(--line);
+}
+
+.dm-map .react-flow__attribution {
+  background: var(--surface);
+  color: var(--muted);
+}
+
+.dm-map .react-flow__attribution a {
+  color: inherit;
+}
+
+/* React Flow turns the mouse off for boxes that it does not move or select. */
+.dm-box {
+  pointer-events: all;
+}
+
+.dm-handle {
+  visibility: hidden;
+}
+
+.dm-arrow {
+  fill: none;
+  stroke: var(--line-strong);
+}
+
+.dm-arrow-sign circle {
+  fill: var(--canvas);
+  stroke: var(--line-strong);
+}
+
+.dm-arrow-sign text {
+  fill: var(--ink);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.is-near .dm-arrow {
+  stroke: var(--accent);
+}
+
+/* One box is looked at: everything that has nothing to do with it steps back. */
+.dm-map.has-active .react-flow__edge:not(.is-near) {
+  opacity: 0.15;
+}
+
+.dm-map.has-active .dm-box:not(.is-near) {
+  opacity: 0.4;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dm-map .react-flow__edge,
+  .dm-box {
+    transition: opacity 120ms ease-out;
+  }
+}

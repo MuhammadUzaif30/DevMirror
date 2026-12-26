@@ -229,6 +229,8 @@ export interface GraphEdge {
   count: number;
   /** The lowest of them. */
   confidence: Confidence;
+  /** The same relationships by their confidence. */
+  counts: Record<Confidence, number>;
 }
 
 /** Relationships between a node and one file outside of the folder. */
@@ -244,6 +246,7 @@ export interface OutsideLink {
   count: number;
   /** The lowest of them. */
   confidence: Confidence;
+  counts: Record<Confidence, number>;
 }
 
 /** GET /api/v1/analysis/:id/graph?level=folder|file&within=<path> */
