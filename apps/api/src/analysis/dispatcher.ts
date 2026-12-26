@@ -4,6 +4,7 @@ import {
   VANISHED_AFTER_MS,
   VANISHED_CHECK_INTERVAL_MS,
 } from "./config.js";
+import { createPoller } from "./poller.js";
 import { ANALYSIS_JOB_NAME } from "./run.js";
 import type { AnalysisStore } from "./store.js";
 
@@ -64,10 +65,6 @@ export function createDispatcher({
   now = Date.now,
   log = console,
 }: DispatcherOptions) {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let running: Promise<void> | undefined;
-  let stopped = false;
-  let lastProblem: string | undefined;
   let nextVanishedCheck = 0;
   let nextRetention = 0;
 
@@ -107,46 +104,5 @@ export function createDispatcher({
     }
   }
 
-  /** One round; never rejects. A repeated problem is logged once. */
-  async function runOnce(): Promise<void> {
-    try {
-      await tick();
-      lastProblem = undefined;
-    } catch (error) {
-      const code = (error as { code?: unknown }).code;
-      // 42P01: the tables do not exist yet, before the first migration.
-      const problem =
-        code === "42P01"
-          ? "the analysis tables do not exist yet; run the migrations"
-          : `PostgreSQL or Redis is unavailable (${typeof code === "string" && /^[A-Z0-9_]{1,32}$/.test(code) ? code : "no code"})`;
-
-      if (problem !== lastProblem) {
-        log.error(`DevMirror worker: new analyses are not started: ${problem}.`);
-        lastProblem = problem;
-      }
-    }
-  }
-
-  function schedule(): void {
-    timer = setTimeout(() => {
-      running = runOnce().finally(() => {
-        running = undefined;
-
-        if (!stopped) {
-          schedule();
-        }
-      });
-    }, intervalMs);
-  }
-
-  return {
-    runOnce,
-    start: schedule,
-    /** Resolves once a round in progress has ended. */
-    async stop(): Promise<void> {
-      stopped = true;
-      clearTimeout(timer);
-      await running;
-    },
-  };
+  return createPoller({ tick, intervalMs, problem: "new analyses are not started", log });
 }

@@ -1,15 +1,21 @@
+import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import type { ScanResult } from "../scanner/client.js";
 import type { ScannedFile } from "../scanner/scan.js";
+import type { Links, RelationFact, TargetKind } from "../scanner/relations.js";
 import type { SymbolFact } from "../scanner/symbols.js";
 import {
+  BATCH_SIZE,
+  DELETE_FILES,
+  DELETE_ROWS,
+  DELETE_RUNS,
   FAILED_RUN_RETENTION_DAYS,
   MAX_CLEAN_REQUEUES,
   MAX_RATE_LIMIT_WAIT_MS,
   MAX_STARTS,
-  SYMBOL_BATCH_SIZE,
 } from "./config.js";
-import type { AnalysisErrorCode } from "./errors.js";
+import { AnalysisError, type AnalysisErrorCode } from "./errors.js";
+import { summarizeLinks } from "./relation-summary.js";
 
 /** The right to work on a run: valid until another worker claims it. */
 export interface Claim {
@@ -41,23 +47,16 @@ const MINE = "id = $1 AND claims = $2 AND status = 'RUNNING'";
 /** Rolls a publish back: the run was cancelled or belongs to another worker. */
 class NotPublishedError extends Error {}
 
-/** Every symbol of a result with its file's ID, in batches of bounded size. */
-function* symbolBatches(
-  files: readonly ScannedFile[],
-  fileIds: ReadonlyMap<string, string>,
-): Generator<{ fileId: string; position: number; symbol: SymbolFact }[]> {
-  let batch: { fileId: string; position: number; symbol: SymbolFact }[] = [];
+/** Rows in groups of a bounded size. */
+function* inBatches<T>(rows: Iterable<T>): Generator<T[]> {
+  let batch: T[] = [];
 
-  for (const file of files) {
-    const fileId = fileIds.get(file.path) as string;
+  for (const row of rows) {
+    batch.push(row);
 
-    for (const [position, symbol] of file.symbols.entries()) {
-      batch.push({ fileId, position, symbol });
-
-      if (batch.length === SYMBOL_BATCH_SIZE) {
-        yield batch;
-        batch = [];
-      }
+    if (batch.length === BATCH_SIZE) {
+      yield batch;
+      batch = [];
     }
   }
 
@@ -66,17 +65,28 @@ function* symbolBatches(
   }
 }
 
+/** Every symbol of a result with its file's ID. */
+function* symbolRows(files: readonly ScannedFile[], fileIds: readonly string[]) {
+  for (const [index, file] of files.entries()) {
+    for (const [position, symbol] of file.symbols.entries()) {
+      yield { fileId: fileIds[index] as string, position, symbol };
+    }
+  }
+}
+
+/** The IDs of the files, in their order. */
 async function insertFiles(
   client: PoolClient,
   runId: string,
   files: readonly ScannedFile[],
-): Promise<Map<string, string>> {
+  outcomes: Links["outcomes"],
+): Promise<string[]> {
   const inserted = await client.query<{ id: string; path: string }>(
     `INSERT INTO analysis_files
        (analysis_id, path, language, content_hash, size_bytes, line_count, is_generated,
-        parse_status)
+        parse_status, reference_status, reference_counts)
      SELECT $1, * FROM unnest($2::text[], $3::text[], $4::text[], $5::int[], $6::int[],
-                              $7::boolean[], $8::text[])
+                              $7::boolean[], $8::text[], $9::text[], $10::jsonb[])
      RETURNING id, path`,
     [
       runId,
@@ -87,10 +97,119 @@ async function insertFiles(
       files.map((file) => file.lines),
       files.map((file) => file.generated),
       files.map((file) => file.parse),
+      files.map((_file, index) => outcomes[index]?.status ?? null),
+      files.map((_file, index) => {
+        const counts = outcomes[index]?.counts;
+        return counts ? JSON.stringify(counts) : null;
+      }),
     ],
   );
+  const ids = new Map(inserted.rows.map((row) => [row.path, row.id]));
+  return files.map((file) => ids.get(file.path) as string);
+}
 
-  return new Map(inserted.rows.map((row) => [row.path, row.id]));
+async function insertSymbols(
+  client: PoolClient,
+  batch: readonly { fileId: string; position: number; symbol: SymbolFact }[],
+): Promise<void> {
+  await client.query(
+    `INSERT INTO symbols
+       (file_id, position, parent_position, kind, name, qualified_name, start_line,
+        end_line, is_exported)
+     SELECT * FROM unnest($1::uuid[], $2::int[], $3::int[], $4::text[], $5::text[],
+                          $6::text[], $7::int[], $8::int[], $9::boolean[])`,
+    [
+      batch.map((row) => row.fileId),
+      batch.map((row) => row.position),
+      batch.map((row) => row.symbol.parent),
+      batch.map((row) => row.symbol.kind),
+      batch.map((row) => row.symbol.name),
+      batch.map((row) => row.symbol.qualifiedName),
+      batch.map((row) => row.symbol.startLine),
+      batch.map((row) => row.symbol.endLine),
+      batch.map((row) => row.symbol.exported),
+    ],
+  );
+}
+
+/**
+ * Packages, routes and relations, a batch at a time. The positions in `links`
+ * were checked against these files when the scanner's answer arrived; the
+ * foreign keys check them once more.
+ */
+async function insertLinks(
+  client: PoolClient,
+  runId: string,
+  { packages, routes, relations }: Links,
+  fileIds: readonly string[],
+  checkpoint: () => void,
+): Promise<void> {
+  const packageIds = packages.map(() => randomUUID() as string);
+  const routeIds = routes.map(() => randomUUID() as string);
+
+  for (const batch of inBatches(packages.entries())) {
+    checkpoint();
+    await client.query(
+      `INSERT INTO external_packages (analysis_id, id, name)
+       SELECT $1, * FROM unnest($2::uuid[], $3::text[])`,
+      [runId, batch.map(([index]) => packageIds[index]), batch.map(([, name]) => name)],
+    );
+  }
+
+  for (const batch of inBatches(routes.entries())) {
+    checkpoint();
+    await client.query(
+      `INSERT INTO routes
+         (analysis_id, id, file_id, framework, method, path, is_complete, start_line, end_line)
+       SELECT $1, * FROM unnest($2::uuid[], $3::uuid[], $4::text[], $5::text[], $6::text[],
+                                $7::boolean[], $8::int[], $9::int[])`,
+      [
+        runId,
+        batch.map(([index]) => routeIds[index]),
+        batch.map(([, route]) => fileIds[route.file]),
+        batch.map(([, route]) => route.framework),
+        batch.map(([, route]) => route.method),
+        batch.map(([, route]) => route.path),
+        batch.map(([, route]) => route.complete),
+        batch.map(([, route]) => route.startLine),
+        batch.map(([, route]) => route.endLine),
+      ],
+    );
+  }
+
+  const idFor = ({ target }: RelationFact, kinds: readonly TargetKind[], ids: readonly string[]) =>
+    kinds.includes(target.kind) ? ids[target.index] : null;
+
+  for (const batch of inBatches(relations.entries())) {
+    checkpoint();
+    await client.query(
+      `INSERT INTO relations
+         (analysis_id, position, type, source_file_id, source_position, target_file_id,
+          target_position, target_package_id, target_route_id, method, confidence,
+          candidate_group, is_type_only, start_line, end_line, occurrences)
+       SELECT $1, * FROM unnest($2::int[], $3::text[], $4::uuid[], $5::int[], $6::uuid[],
+                                $7::int[], $8::uuid[], $9::uuid[], $10::text[], $11::text[],
+                                $12::int[], $13::boolean[], $14::int[], $15::int[], $16::int[])`,
+      [
+        runId,
+        batch.map(([position]) => position),
+        batch.map(([, row]) => row.type),
+        batch.map(([, row]) => fileIds[row.file]),
+        batch.map(([, row]) => row.symbol),
+        batch.map(([, row]) => idFor(row, ["file", "symbol"], fileIds)),
+        batch.map(([, row]) => row.target.symbol),
+        batch.map(([, row]) => idFor(row, ["package"], packageIds)),
+        batch.map(([, row]) => idFor(row, ["route"], routeIds)),
+        batch.map(([, row]) => row.method),
+        batch.map(([, row]) => row.confidence),
+        batch.map(([, row]) => row.group),
+        batch.map(([, row]) => row.typeOnly),
+        batch.map(([, row]) => row.startLine),
+        batch.map(([, row]) => row.endLine),
+        batch.map(([, row]) => row.count),
+      ],
+    );
+  }
 }
 
 /**
@@ -197,8 +316,8 @@ export function createAnalysisStore(pool: Pool) {
     /**
      * Records what GitHub confirmed: creates or updates the user's repository
      * and ties the run to it. Under the user's lock, so a concurrent delete
-     * either sees the active run or comes first, and the repository is then
-     * simply created again.
+     * either sees the active run or comes first. A repository that is being
+     * deleted is never brought back: the run fails, and works once it is gone.
      */
     confirmRepository(
       run: ClaimedRun,
@@ -225,6 +344,7 @@ export function createAnalysisStore(pool: Pool) {
            ON CONFLICT (owner_user_id, github_repo_id) DO UPDATE
              SET full_name = EXCLUDED.full_name, default_branch = EXCLUDED.default_branch,
                  last_commit_sha = EXCLUDED.last_commit_sha, updated_at = now()
+             WHERE repositories.delete_requested_at IS NULL
            RETURNING id`,
           [
             run.userId,
@@ -234,7 +354,12 @@ export function createAnalysisStore(pool: Pool) {
             repository.commitSha,
           ],
         );
-        const repositoryId = upserted.rows[0]!.id;
+        const repositoryId = upserted.rows[0]?.id;
+
+        if (repositoryId === undefined) {
+          throw new AnalysisError("REPOSITORY_DELETING");
+        }
+
         await client.query(
           `UPDATE analysis_runs
            SET repository_id = $3, commit_sha = $4, branch_name = $5, engine_version = $6,
@@ -275,9 +400,9 @@ export function createAnalysisStore(pool: Pool) {
     },
 
     /**
-     * Publishes the result: COMPLETED, every file and every symbol in one
+     * Publishes the result: COMPLETED, every file, symbol and relation in one
      * transaction, or nothing. The run is completed last, so the row stays
-     * free for a cancellation while the symbols are written, and that last
+     * free for a cancellation while the rows are written, and that last
      * statement decides the race: if a cancel was committed first it matches
      * nothing and everything is rolled back; a cancel that comes later waits
      * for this commit and then finds a finished run. An abort of `signal`
@@ -285,7 +410,7 @@ export function createAnalysisStore(pool: Pool) {
      */
     async publish(
       { runId, claim }: Claim,
-      { files, summary, parse }: ScanResult,
+      { files, summary, parse, links }: ScanResult,
       signal?: AbortSignal,
     ): Promise<boolean> {
       const mine = `${MINE} AND cancel_requested_at IS NULL`;
@@ -302,37 +427,22 @@ export function createAnalysisStore(pool: Pool) {
             throw new NotPublishedError();
           }
 
-          const fileIds = await insertFiles(client, runId, files);
+          const checkpoint = () => signal?.throwIfAborted();
+          const fileIds = await insertFiles(client, runId, files, links.outcomes);
 
-          for (const batch of symbolBatches(files, fileIds)) {
-            signal?.throwIfAborted();
-            await client.query(
-              `INSERT INTO symbols
-                 (file_id, position, parent_position, kind, name, qualified_name, start_line,
-                  end_line, is_exported)
-               SELECT * FROM unnest($1::uuid[], $2::int[], $3::int[], $4::text[], $5::text[],
-                                    $6::text[], $7::int[], $8::int[], $9::boolean[])`,
-              [
-                batch.map((row) => row.fileId),
-                batch.map((row) => row.position),
-                batch.map((row) => row.symbol.parent),
-                batch.map((row) => row.symbol.kind),
-                batch.map((row) => row.symbol.name),
-                batch.map((row) => row.symbol.qualifiedName),
-                batch.map((row) => row.symbol.startLine),
-                batch.map((row) => row.symbol.endLine),
-                batch.map((row) => row.symbol.exported),
-              ],
-            );
+          for (const batch of inBatches(symbolRows(files, fileIds))) {
+            checkpoint();
+            await insertSymbols(client, batch);
           }
 
-          signal?.throwIfAborted();
+          await insertLinks(client, runId, links, fileIds, checkpoint);
+          checkpoint();
           const completed = await client.query(
             `UPDATE analysis_runs
              SET status = 'COMPLETED', stage = NULL, summary = $3, completed_at = now(),
                  updated_at = now()
              WHERE ${mine}`,
-            [runId, claim, JSON.stringify({ ...summary, parse })],
+            [runId, claim, JSON.stringify({ ...summary, parse, relations: summarizeLinks(links) })],
           );
 
           if (completed.rowCount !== 1) {
@@ -471,6 +581,54 @@ export function createAnalysisStore(pool: Pool) {
         [FAILED_RUN_RETENTION_DAYS],
       );
       return result.rowCount ?? 0;
+    },
+
+    /** A repository the user deleted, the one that waits longest first. */
+    async nextDeletion(): Promise<string | undefined> {
+      const result = await pool.query<{ id: string }>(
+        `SELECT id FROM repositories WHERE delete_requested_at IS NOT NULL
+         ORDER BY delete_requested_at, id LIMIT 1`,
+      );
+      return result.rows[0]?.id;
+    },
+
+    /**
+     * One bounded step of deleting a repository; false once it is gone. Each
+     * step is a transaction of its own and starts from what is left, so it does
+     * not matter where the last one was interrupted. All of them ask for the
+     * user's delete mark, and usage records are not touched.
+     */
+    async deleteStep(repositoryId: string): Promise<boolean> {
+      const runs = `SELECT run.id FROM analysis_runs AS run
+                    JOIN repositories AS repository ON repository.id = run.repository_id
+                    WHERE repository.id = $1 AND repository.delete_requested_at IS NOT NULL`;
+
+      return (
+        (await changed(
+          `DELETE FROM relations WHERE (analysis_id, position) IN (
+             SELECT analysis_id, position FROM relations WHERE analysis_id IN (${runs}) LIMIT $2)`,
+          [repositoryId, DELETE_ROWS],
+        )) ||
+        (await changed(
+          `DELETE FROM external_packages WHERE id IN (
+             SELECT id FROM external_packages WHERE analysis_id IN (${runs}) LIMIT $2)`,
+          [repositoryId, DELETE_ROWS],
+        )) ||
+        // Their symbols and routes go with them.
+        (await changed(
+          `DELETE FROM analysis_files WHERE id IN (
+             SELECT id FROM analysis_files WHERE analysis_id IN (${runs}) LIMIT $2)`,
+          [repositoryId, DELETE_FILES],
+        )) ||
+        (await changed(`DELETE FROM analysis_runs WHERE id IN (${runs} LIMIT $2)`, [
+          repositoryId,
+          DELETE_RUNS,
+        ])) ||
+        (await changed(
+          "DELETE FROM repositories WHERE id = $1 AND delete_requested_at IS NOT NULL",
+          [repositoryId],
+        ))
+      );
     },
   };
 

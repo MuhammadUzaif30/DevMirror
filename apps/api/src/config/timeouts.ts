@@ -21,6 +21,19 @@ export const WORKER_QUERY_LIMITS = {
   // the next worker's lock_timeout does, so the run is not failed for it.
   idle_in_transaction_session_timeout: 5_000,
   query_timeout: 20_000,
+  // Every statement of the worker finds its rows by a key. After a large delete
+  // PostgreSQL takes the tables for empty and would check each foreign key of
+  // the next result by reading the whole table: minutes instead of seconds.
+  options: "-c enable_seqscan=off",
+};
+
+// The API's PostgreSQL statements, all of them: a request must not hold a
+// connection of the small pool for long, whatever it asks for.
+export const API_QUERY_LIMITS = {
+  lock_timeout: 3_000,
+  statement_timeout: 5_000,
+  idle_in_transaction_session_timeout: 5_000,
+  query_timeout: 7_000,
 };
 
 // Shutdown budget. The total must stay below the Compose stop_grace_period

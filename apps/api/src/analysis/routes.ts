@@ -100,6 +100,9 @@ export function createRepositoriesRouter(
         case "busy":
           sendError(response, 409, "ANALYSIS_ACTIVE");
           return;
+        case "deleting":
+          sendError(response, 409, "REPOSITORY_DELETING");
+          return;
         case "quota":
           sendError(response, 429, "DAILY_LIMIT_REACHED", {
             retryAt: result.retryAt.toISOString(),
@@ -111,8 +114,9 @@ export function createRepositoriesRouter(
       const id = idOf(request);
       const result = id && (await service.deleteRepository(activeSession(response).userId, id));
 
-      if (result === "deleted") {
-        response.status(204).end();
+      if (result === "deleting") {
+        // Gone for every request from now on; the worker deletes it.
+        response.status(202).json({ id });
       } else if (result === "active") {
         sendError(response, 409, "ANALYSIS_ACTIVE");
       } else {

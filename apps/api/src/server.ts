@@ -13,6 +13,7 @@ import {
 } from "./auth/provider-config.js";
 import { createSessionService } from "./auth/session-service.js";
 import { createPostgresSessionStore } from "./auth/session-store.js";
+import { API_QUERY_LIMITS } from "./config/timeouts.js";
 import { createDatabasePool } from "./db/pool.js";
 import { createPostgresProbe } from "./db/readiness.js";
 import { closeRedisClient, createRedisClient } from "./redis/client.js";
@@ -38,7 +39,7 @@ console.info(describeProviderConfig("Google", googleSignIn));
 console.info(describeProviderConfig("GitHub", gitHubSignIn));
 const authHttp = createAuthHttp();
 
-const pool = createDatabasePool();
+const pool = createDatabasePool(API_QUERY_LIMITS);
 // Connects in the background: the API starts even while Redis is down and
 // reports itself not ready until the connection succeeds.
 const redis = createRedisClient();
