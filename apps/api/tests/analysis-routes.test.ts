@@ -5,6 +5,7 @@ import type { GraphService } from "../src/analysis/graph.js";
 import type { AnalysisService } from "../src/analysis/service.js";
 import { loadAuthConfig } from "../src/auth/config.js";
 import { createSessionService } from "../src/auth/session-service.js";
+import type { SourceRequest, SourceResult } from "../src/source/protocol.js";
 import {
   FAKE_AUTH_CONFIG,
   FAKE_OWNER,
@@ -19,6 +20,7 @@ import {
 const ID = "00000000-0000-4000-8000-0000000000aa";
 const FILE_ID = "00000000-0000-4000-8000-0000000000bb";
 const symbols = { parseStatus: "parsed", total: 1, symbols: [{ name: "a" }] };
+const FILE = { path: "src/<b>.ts", commitSha: "c".repeat(40), repository: "octo/hello" };
 const run = { id: ID, status: "COMPLETED", summary: { relations: {} } as object };
 
 /** Every route, with a request the service would accept. */
@@ -35,6 +37,7 @@ const ROUTES = [
   ["get", `/api/v1/analysis/${ID}/relations?file=${FILE_ID}`, undefined],
   ["get", `/api/v1/analysis/${ID}/neighbors?file=${FILE_ID}`, undefined],
   ["get", `/api/v1/analysis/${ID}/routes`, undefined],
+  ["get", `/api/v1/analysis/${ID}/source?file=${FILE_ID}`, undefined],
 ] as const;
 
 async function setup({ probeRedis = async () => undefined, configured = true } = {}) {
@@ -54,6 +57,7 @@ async function setup({ probeRedis = async () => undefined, configured = true } =
     cancel: vi.fn(async () => "requested"),
     deleteRepository: vi.fn(async () => "deleting"),
     again: vi.fn(async () => ({ kind: "created", id: ID })),
+    file: vi.fn(async () => FILE as typeof FILE | undefined),
   };
   const found = { commitSha: "c", truncated: false };
   const graph = {
@@ -63,6 +67,9 @@ async function setup({ probeRedis = async () => undefined, configured = true } =
     routes: vi.fn(async () => found as typeof found | undefined),
   };
   const methods = { ...service, ...graph };
+  const source = vi.fn<(request: SourceRequest, signal: AbortSignal) => Promise<SourceResult>>(
+    async () => ({ kind: "ok", bytes: Buffer.from("ü <script>\n"), matches: true }),
+  );
   const app = createApp({
     probePostgres: async () => undefined,
     probeRedis,
@@ -70,6 +77,7 @@ async function setup({ probeRedis = async () => undefined, configured = true } =
     analysis: {
       service: service as unknown as AnalysisService,
       graph: graph as unknown as GraphService,
+      source,
     },
   });
   const session = (await sessions.createSession(OWNER_USER_ID))!;
@@ -91,9 +99,10 @@ async function setup({ probeRedis = async () => undefined, configured = true } =
       ? pending
       : pending.send(typeof body === "string" ? body : JSON.stringify(body));
   };
-  const untouched = () => Object.values(methods).every((method) => method.mock.calls.length === 0);
+  const untouched = () =>
+    [...Object.values(methods), source].every((method) => method.mock.calls.length === 0);
 
-  return { send, service, graph, methods, untouched };
+  return { send, service, graph, source, methods, untouched };
 }
 
 describe("every analysis route is behind the whole guard chain", () => {
@@ -224,6 +233,8 @@ describe("IDs, pages and conflicts", () => {
     }
     expect(t.service.files).not.toHaveBeenCalled();
     expect(t.service.symbols).not.toHaveBeenCalled();
+    expect(t.service.file).not.toHaveBeenCalled();
+    expect(t.source).not.toHaveBeenCalled();
     expect(Object.values(t.graph).every((method) => method.mock.calls.length === 0)).toBe(true);
   });
 
@@ -405,6 +416,71 @@ describe("the graph's routes", () => {
       expect(await answers({ ...run, status: "RUNNING" })).toEqual([409, "ANALYSIS_NOT_COMPLETED"]);
       expect(await answers({ ...run, summary: {} })).toEqual([409, "RELATIONS_NOT_SUPPORTED"]);
       expect(Object.values(t.graph).every((method) => method.mock.calls.length === 0)).toBe(true);
+    },
+  );
+});
+
+describe("GET /api/v1/analysis/:id/source", () => {
+  const get = (t: Awaited<ReturnType<typeof setup>>, query = `?file=${FILE_ID}`) =>
+    t.send(["get", `/api/v1/analysis/${ID}/source${query}`, undefined]);
+
+  it("the text as data, never as a page, and stored by nobody", async () => {
+    const t = await setup();
+    const response = await get(t);
+    expect([response.status, response.body]).toEqual([
+      200,
+      { ...FILE, text: "ü <script>\n", matches: true },
+    ]);
+    expect(response.headers["content-type"]).toMatch(/^application\/json/);
+    expect(response.headers["x-content-type-options"]).toBe("nosniff");
+    expect(response.headers["cache-control"]).toBe("no-store");
+    expect(t.service.file).toHaveBeenCalledWith(OWNER_USER_ID, ID, FILE_ID);
+    // The worker gets IDs only: the session's user, the run, the file.
+    expect(t.source).toHaveBeenCalledWith(
+      { userId: OWNER_USER_ID, runId: ID, fileId: FILE_ID },
+      expect.any(AbortSignal),
+    );
+  });
+
+  it("400 for anything that is not one file ID, 409 for an unfinished run", async () => {
+    const t = await setup();
+    for (const query of ["", "?file=", "?file=a.ts", `?file=${FILE_ID}&file=${FILE_ID}`]) {
+      const response = await get(t, query);
+      expect([response.status, response.body.error?.code], query).toEqual([400, "INVALID_FILE"]);
+    }
+    t.service.get.mockResolvedValue({ ...run, status: "RUNNING" });
+    const response = await get(t);
+    expect([response.status, response.body.error.code]).toEqual([409, "ANALYSIS_NOT_COMPLETED"]);
+    expect(t.source).not.toHaveBeenCalled();
+  });
+
+  it("404 for a file of something else, without asking the worker", async () => {
+    const t = await setup();
+    t.service.file.mockResolvedValue(undefined);
+    const response = await get(t);
+    expect([response.status, response.body]).toEqual([404, { error: { code: "NOT_FOUND" } }]);
+    expect(t.source).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["NOT_FOUND", 404],
+    ["SOURCE_UNAVAILABLE", 410],
+    ["SOURCE_NOT_TEXT", 422],
+    ["SOURCE_TOO_LARGE", 422],
+    ["SOURCE_LIMIT_REACHED", 429],
+    ["SOURCE_BUSY", 503],
+    ["GITHUB_RATE_LIMITED", 503],
+    ["SOURCE_OFFLINE", 503],
+  ] as const)(
+    "the worker's %s is a %i, with a time to come back if there is one",
+    async (code, status) => {
+      const t = await setup();
+      t.source.mockResolvedValue({ kind: "error", code });
+      const response = await get(t);
+      expect([response.status, response.body]).toEqual([status, { error: { code } }]);
+      t.source.mockResolvedValue({ kind: "error", code, retryAfterMs: 60_000 });
+      const { retryAt } = (await get(t)).body.error;
+      expect(Date.parse(retryAt) - Date.now()).toBeGreaterThan(50_000);
     },
   );
 });

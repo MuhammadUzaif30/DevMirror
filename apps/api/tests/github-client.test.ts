@@ -338,3 +338,67 @@ describe("streamArchive", () => {
     expect(state.reads).toBe(0);
   });
 });
+
+describe("createGitHubAppClient.getFile", () => {
+  const SHA = "a".repeat(40);
+  const RAW = { "content-type": "application/vnd.github.raw+json; charset=utf-8" };
+  const read = (fetch: FetchLike, path = "src/a.ts", maxBytes = 100) =>
+    client(fetch).getFile("octo", "hello", SHA, path, {
+      maxBytes,
+      signal: new AbortController().signal,
+    });
+  const answering = (body: Buffer | string, headers: Record<string, string> = RAW, status = 200) =>
+    withToken(CANARIES[0] as string, () => new Response(body, { status, headers }));
+
+  it("the bytes of one file at one commit, with the installation token, without redirects", async () => {
+    const bytes = Buffer.from([0x00, 0xff, 0x0a, 0x7b]);
+    const { fetch, calls } = answering(bytes);
+    expect(await read(fetch)).toEqual(bytes);
+    expect(calls[1]?.url).toBe(
+      `https://api.github.com/repos/octo/hello/contents/src/a.ts?ref=${SHA}`,
+    );
+    expect(calls[1]?.headers).toMatchObject({
+      Accept: "application/vnd.github.raw+json",
+      Authorization: `Bearer ${CANARIES[0]}`,
+    });
+    expect(calls[1]?.init.redirect).toBe("manual");
+  });
+
+  it("no name can leave its place in the URL", async () => {
+    const { fetch, calls } = answering("x");
+    const names = ["a b?ref=x#y", "100%/..x/%2e%2e", "[id]/(group)/it's*!.ts", "ü/\n\\/\u202e.ts"];
+    for (const name of names) await read(fetch, name);
+    const urls = calls
+      .filter(({ url }) => url.includes("/contents/"))
+      .map(({ url }) => new URL(url));
+    expect(urls).toHaveLength(names.length);
+    urls.forEach((url, i) => {
+      expect(url.search).toBe(`?ref=${SHA}`);
+      expect(url.hash).toBe("");
+      const segments = url.pathname.replace("/repos/octo/hello/contents/", "").split("/");
+      expect(segments.map(decodeURIComponent).join("/")).toBe(names[i]);
+      expect(url.pathname).toMatch(/^[A-Za-z0-9._~%/-]+$/);
+    });
+  });
+
+  it.each(["..", "a/../b", "./a", "a//b", "/a", "a/", "", "a".repeat(1_025)])(
+    "refuses the path %j before any request",
+    async (path) => {
+      const { fetch, calls } = answering("x");
+      expect(await rejectionOf(read(fetch, path))).toMatchObject({ code: "INVALID_REQUEST" });
+      expect(calls).toEqual([]);
+    },
+  );
+
+  it("refuses a folder's list, a redirect and more than the given size", async () => {
+    const list = answering("[]", { "content-type": "application/json; charset=utf-8" });
+    expect(await rejectionOf(read(list.fetch))).toMatchObject({ code: "INVALID_RESPONSE" });
+    const moved = answering("x", { ...RAW, location: "https://attacker.example.test/" }, 302);
+    expect(await rejectionOf(read(moved.fetch))).toMatchObject({ code: "REDIRECT_REFUSED" });
+    expect(moved.calls).toHaveLength(2);
+    expect(await read(answering("a".repeat(100)).fetch)).toHaveLength(100);
+    expect(await rejectionOf(read(answering("a".repeat(101)).fetch))).toMatchObject({
+      code: "RESPONSE_TOO_LARGE",
+    });
+  });
+});

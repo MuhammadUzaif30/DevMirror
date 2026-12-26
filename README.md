@@ -150,6 +150,7 @@ The development containers see only source folders of your checkout, **read-only
 | `devmirror_postgres_data`  | **the local PostgreSQL database**                                        | **No**, unless you intend to delete all local data |
 | `devmirror_redis_data`     | **Redis data (AOF files)**                                               | **No**, unless you intend to delete all Redis data |
 | `devmirror_scanner_socket` | the Unix socket between `worker` and `scanner`, in memory (tmpfs), 64 KB | Yes, while the stack is down                       |
+| `devmirror_source_socket`  | the Unix socket between `api` and `worker`, in memory (tmpfs), 64 KB     | Yes, while the stack is down                       |
 
 `node scripts/dev-compose.mjs down --volumes` removes **every** volume of the project and therefore deletes the local database and all Redis data.
 
@@ -619,7 +620,7 @@ node scripts/dev-compose.mjs exec -T postgres psql -U devmirror -d devmirror -c 
 
 ## GitHub App (optional)
 
-DevMirror reads GitHub only through a GitHub App (read-only Contents and Metadata, webhooks off), never with a personal token and never without authentication. GitHub is optional: with nothing configured the stack starts as usual and the worker logs `DevMirror worker: GitHub App not configured; analyses will fail with GITHUB_NOT_CONFIGURED.` Only the `worker` has the key and calls GitHub (ADR 0004): it runs the repository scans. `github:resolve` (below) is a hand-run check.
+DevMirror reads GitHub only through a GitHub App (read-only Contents and Metadata, webhooks off), never with a personal token and never without authentication. GitHub is optional: with nothing configured the stack starts as usual and the worker logs `DevMirror worker: GitHub App not configured; analyses will fail with GITHUB_NOT_CONFIGURED.` Only the `worker` has the key and calls GitHub (ADR 0004): it runs the repository scans and reads single files for the source view, which the `api` asks for over a Unix socket (`/run/devmirror-source`, shared by these two only; the `api` sends IDs, never gets the key or a token, and cannot write to the folder). `github:resolve` (below) is a hand-run check.
 
 To connect your own development App, you need three things from GitHub: the **App ID** (the App's settings page), the **installation ID** (the number at the end of the installation's settings URL, `.../installations/<ID>`), and a **private key** file (`.pem`, generated on the App's settings page). Store the key outside the repository, readable only by you (mode 600 works because the worker container runs as uid 1000, the default WSL user; check with `id -u`), and never paste it anywhere:
 

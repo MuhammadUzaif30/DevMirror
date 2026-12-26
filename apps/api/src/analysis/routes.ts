@@ -5,6 +5,7 @@ import type {
   AnalysisRelationsResponse,
   AnalysisRoutesResponse,
   AnalysisRunsResponse,
+  AnalysisSourceResponse,
   AnalysisSymbolsResponse,
   RelationType,
 } from "@devmirror/shared";
@@ -13,6 +14,8 @@ import { type GuardDependencies, activeSession, createGuardedRouter } from "../a
 import { repositoryPath } from "../github/repository-name.js";
 import { SCAN_LIMITS } from "../scanner/limits.js";
 import { RELATION_TYPES } from "../scanner/relations.js";
+import type { requestSource } from "../source/client.js";
+import type { SourceErrorCode } from "../source/protocol.js";
 import { type GraphService, MAX_DEPTH, RELATIONS_PER_PAGE, ROUTES_PER_PAGE } from "./graph.js";
 import {
   type AgainResult,
@@ -27,7 +30,23 @@ export interface AnalysisDependencies {
   graph: GraphService;
   /** The readiness probe: without Redis no worker could pick the run up. */
   probeRedis: () => Promise<void>;
+  /** Asks the worker, the only one that can read from GitHub, for a file. */
+  source: typeof requestSource;
 }
+
+const SOURCE_ERROR_STATUS: Readonly<Record<SourceErrorCode, number>> = {
+  NOT_FOUND: 404,
+  SOURCE_UNAVAILABLE: 410,
+  SOURCE_NOT_TEXT: 422,
+  SOURCE_TOO_LARGE: 422,
+  SOURCE_LIMIT_REACHED: 429,
+  SOURCE_BUSY: 503,
+  GITHUB_NOT_CONFIGURED: 503,
+  GITHUB_AUTH_FAILED: 503,
+  GITHUB_RATE_LIMITED: 503,
+  GITHUB_UNAVAILABLE: 503,
+  SOURCE_OFFLINE: 503,
+};
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const LAST_FILES_PAGE = SCAN_LIMITS.maxFiles / FILES_PER_PAGE;
@@ -186,7 +205,7 @@ export function createRepositoriesRouter(
 /** /api/v1/analysis */
 export function createAnalysisRouter(
   auth: GuardDependencies | undefined,
-  { service, graph, probeRedis }: AnalysisDependencies,
+  { service, graph, probeRedis, source }: AnalysisDependencies,
 ): Router {
   /** The finished run of the path, for its user; otherwise answers and gives undefined. */
   async function finishedRun(
@@ -279,6 +298,52 @@ export function createAnalysisRouter(
       } else {
         notFound(response);
       }
+    });
+
+    router.get("/:id/source", async (request, response) => {
+      const { file: fileId } = request.query;
+
+      if (typeof fileId !== "string" || !UUID.test(fileId)) {
+        sendError(response, 400, "INVALID_FILE");
+        return;
+      }
+
+      const run = await finishedRun(request, response);
+
+      if (!run) {
+        return;
+      }
+
+      const file = await service.file(run.userId, run.runId, fileId);
+
+      if (!file) {
+        notFound(response);
+        return;
+      }
+
+      const gone = new AbortController();
+      response.once("close", () => gone.abort());
+      const answer = await source({ ...run, fileId }, gone.signal);
+
+      if (answer.kind === "ok") {
+        const payload: AnalysisSourceResponse = {
+          ...file,
+          text: answer.bytes.toString("utf8"),
+          matches: answer.matches,
+        };
+        response.status(200).set("X-Content-Type-Options", "nosniff").json(payload);
+        return;
+      }
+
+      const { code, retryAfterMs } = answer;
+      sendError(
+        response,
+        SOURCE_ERROR_STATUS[code],
+        code,
+        retryAfterMs === undefined
+          ? {}
+          : { retryAt: new Date(Date.now() + retryAfterMs).toISOString() },
+      );
     });
 
     router.get("/:id/graph", async (request, response) => {

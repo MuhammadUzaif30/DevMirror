@@ -14,8 +14,9 @@ export const ROUTES_PER_PAGE = 100;
 export const MAX_NODES = 500;
 export const MAX_EDGES = 2_000;
 export const MAX_DEPTH = 5;
+export const MAX_OUTSIDE_LINKS = 100;
 
-type Graph = Pick<AnalysisGraphResponse, "commitSha" | "nodes" | "edges" | "truncated">;
+type Graph = Pick<AnalysisGraphResponse, "commitSha" | "nodes" | "edges" | "outside" | "truncated">;
 type Neighbors = Pick<AnalysisNeighborsResponse, "commitSha" | "nodes" | "edges" | "truncated">;
 
 /** Where to look for relations: all of one file, or those of one symbol itself. */
@@ -47,6 +48,15 @@ const fileRelations = (from?: string) => `
       ${from === undefined ? "" : `AND relation.source_file_id = ANY (${from})`}
   )`;
 
+const RANK = `CASE relation.confidence WHEN 'uncertain' THEN 3 WHEN 'inferred' THEN 2 ELSE 1 END`;
+const lowest = (rank: string) =>
+  `CASE max(${rank}) WHEN 3 THEN 'uncertain' WHEN 2 THEN 'inferred' ELSE 'detected' END`;
+
+/** What leads to no relation in a file. Functions of the platform are known, not missing. */
+const UNRESOLVED = `
+  COALESCE((SELECT sum(value::int)::int FROM jsonb_each_text(file.reference_counts)
+            WHERE key NOT IN ('call_builtin', 'heritage_builtin')), 0)`;
+
 /**
  * Edges between nodes, combined by direction and type, as `edges`: the most
  * frequent first, one more than may be shown. `kept` has the nodes with their
@@ -55,8 +65,7 @@ const fileRelations = (from?: string) => `
 const EDGES = `
   edges AS (
     SELECT a.position AS source, b.position AS target, relation.type, count(*)::int AS count,
-           CASE max(CASE relation.confidence WHEN 'uncertain' THEN 3 WHEN 'inferred' THEN 2 ELSE 1 END)
-             WHEN 3 THEN 'uncertain' WHEN 2 THEN 'inferred' ELSE 'detected' END AS confidence
+           ${lowest(RANK)} AS confidence
     FROM file_relations AS relation
     JOIN members AS from_member ON from_member.id = relation.from_id
     JOIN members AS to_member ON to_member.id = relation.to_id
@@ -139,6 +148,12 @@ function limited<N>({
   };
 }
 
+/** The query keeps one node more than is shown. */
+const withoutCut = ({ total, links }: Graph["outside"]): Graph["outside"] => ({
+  total,
+  links: links.filter(({ node }) => node < MAX_NODES),
+});
+
 const SYMBOL = (alias: string) => `
   CASE WHEN ${alias}.id IS NOT NULL THEN
     json_build_object('id', ${alias}.id, 'kind', ${alias}.kind, 'qualifiedName', ${alias}.qualified_name)
@@ -192,34 +207,64 @@ export function createGraphService(pool: Pool) {
       const row = await overTheRun<Omit<Graph, "truncated">>(
         `WITH ${RESULT},
          inside AS (
-           SELECT file.id, file.path,
+           SELECT file.id, file.path, ${UNRESOLVED} AS unresolved,
                   strpos(substr(file.path, length($3::text) + 1), '/') AS slash
            FROM analysis_files AS file
            WHERE file.analysis_id = ${RUN} AND starts_with(file.path, $3::text)
          ),
          members AS MATERIALIZED (
-           SELECT id, $4::text = 'folder' AND slash > 0 AS is_folder,
+           SELECT id, unresolved, $4::text = 'folder' AND slash > 0 AS is_folder,
                   CASE WHEN $4::text = 'folder' AND slash > 0
                        THEN left(path, length($3::text) + slash - 1) ELSE path END AS node
            FROM inside
          ),
          kept AS MATERIALIZED (
            SELECT node, is_folder, count(*)::int AS files, min(id::text) AS id,
+                  sum(unresolved)::int AS unresolved,
                   (row_number() OVER (ORDER BY node))::int - 1 AS position
            FROM members GROUP BY node, is_folder ORDER BY node LIMIT ${MAX_NODES + 1}
          ),
-         ${fileRelations()}, ${EDGES}
+         ${fileRelations()}, ${EDGES},
+         outside AS (
+           SELECT kept.position AS node, file.id, file.path, relation.direction, relation.type,
+                  count(*)::int AS count, ${lowest("relation.rank")} AS confidence
+           FROM (SELECT relation.from_id AS inner_id, relation.to_id AS outer_id, 'out' AS direction,
+                        relation.type, ${RANK} AS rank FROM file_relations AS relation
+                 UNION ALL
+                 SELECT relation.to_id, relation.from_id, 'in', relation.type, ${RANK}
+                 FROM file_relations AS relation) AS relation
+           JOIN members ON members.id = relation.inner_id
+           JOIN kept ON kept.node = members.node
+           JOIN analysis_files AS file ON file.id = relation.outer_id
+           WHERE $3::text <> '' AND file.analysis_id = ${RUN}
+             AND NOT starts_with(file.path, $3::text)
+           GROUP BY kept.position, file.id, file.path, relation.direction, relation.type
+         ),
+         links AS (
+           SELECT * FROM outside ORDER BY count DESC, path, direction, type, node
+           LIMIT ${MAX_OUTSIDE_LINKS}
+         )
          SELECT source.commit_sha AS "commitSha",
                 COALESCE((SELECT json_agg(
                             CASE WHEN is_folder
-                              THEN json_build_object('kind', 'folder', 'path', node, 'files', files)
-                              ELSE json_build_object('kind', 'file', 'path', node, 'id', id) END
+                              THEN json_build_object('kind', 'folder', 'path', node, 'files', files,
+                                                     'unresolved', unresolved)
+                              ELSE json_build_object('kind', 'file', 'path', node, 'id', id,
+                                                     'unresolved', unresolved) END
                             ORDER BY position) FROM kept), '[]') AS nodes,
-                ${EDGE_LIST} AS edges
+                ${EDGE_LIST} AS edges,
+                json_build_object(
+                  'total', (SELECT COALESCE(sum(count), 0)::int FROM outside),
+                  'links', COALESCE((SELECT json_agg(json_build_object(
+                      'node', node, 'fileId', id, 'path', path, 'direction', direction,
+                      'type', type, 'count', count, 'confidence', confidence)
+                    ORDER BY count DESC, path, direction, type, node) FROM links), '[]')) AS outside
          FROM source`,
         [userId, runId, within === "" ? "" : `${within}/`, level],
       );
-      return row && (row.nodes.length > 0 || within === "") ? limited(row) : undefined;
+      return row && (row.nodes.length > 0 || within === "")
+        ? { ...limited(row), outside: withoutCut(row.outside) }
+        : undefined;
     },
 
     /** One page of the relations of a file or symbol, in the order of the analysis. */
@@ -302,15 +347,19 @@ export function createGraphService(pool: Pool) {
         `WITH ${RESULT},
          ${walk(depth)},
          kept AS MATERIALIZED (
-           SELECT id AS node, depth, path,
-                  (row_number() OVER (ORDER BY depth, path))::int - 1 AS position
-           FROM walk ORDER BY depth, path LIMIT ${MAX_NODES + 1}
+           SELECT walk.id AS node, walk.depth, walk.path, ${UNRESOLVED} AS unresolved,
+                  (row_number() OVER (ORDER BY walk.depth, walk.path))::int - 1 AS position
+           FROM walk
+           JOIN analysis_files AS file ON file.id = walk.id
+           WHERE file.analysis_id = ${RUN}
+           ORDER BY walk.depth, walk.path LIMIT ${MAX_NODES + 1}
          ),
          members AS (SELECT node AS id, node FROM kept),
          ${fileRelations("ARRAY(SELECT node FROM kept)")},
          ${EDGES}
          SELECT source.commit_sha AS "commitSha",
-                COALESCE((SELECT json_agg(json_build_object('id', node, 'path', path, 'depth', depth)
+                COALESCE((SELECT json_agg(json_build_object('id', node, 'path', path, 'depth', depth,
+                                                            'unresolved', unresolved)
                                           ORDER BY position) FROM kept), '[]') AS nodes,
                 ${EDGE_LIST} AS edges
          FROM source`,

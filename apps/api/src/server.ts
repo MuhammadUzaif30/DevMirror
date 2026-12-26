@@ -20,6 +20,7 @@ import { createPostgresProbe } from "./db/readiness.js";
 import { closeRedisClient, createRedisClient } from "./redis/client.js";
 import { createRedisProbe } from "./redis/readiness.js";
 import { closeResourcesInParallel, createShutdownHandler } from "./server-lifecycle.js";
+import { requestSource } from "./source/client.js";
 
 const port = Number(process.env.API_PORT ?? "4000");
 
@@ -47,7 +48,11 @@ const redis = createRedisClient();
 const app = createApp({
   probePostgres: createPostgresProbe(pool),
   probeRedis: createRedisProbe(redis),
-  analysis: { service: createAnalysisService(pool), graph: createGraphService(pool) },
+  analysis: {
+    service: createAnalysisService(pool),
+    graph: createGraphService(pool),
+    source: requestSource,
+  },
   auth: {
     config: authConfig,
     sessions: authConfig.ok

@@ -40,6 +40,11 @@ import { closeRedisClient, createRedisErrorLogger } from "./redis/client.js";
 import { scanWithScanner } from "./scanner/client.js";
 import { loadScanLimits } from "./scanner/limits.js";
 import { closeResourcesInParallel, createSignalShutdownHandler } from "./server-lifecycle.js";
+import { createSourceCache } from "./source/cache.js";
+import { SOURCE_SOCKET_PATH } from "./source/protocol.js";
+import { createSourceServer, listenForSource } from "./source/server.js";
+import { createSourceService } from "./source/service.js";
+import { createSourceStore } from "./source/store.js";
 
 let redisConfig;
 let gitHubApp;
@@ -98,6 +103,18 @@ const analysisQueue = new Queue(QUEUE_NAMES.analysis, {
   defaultJobOptions: DEFAULT_JOB_OPTIONS,
 });
 const dispatcher = createDispatcher({ store, queue: analysisQueue });
+// Files for the API's source viewer (ADR 0007). A GitHub client of its own, so
+// that its requests are not counted as those of the analysis in progress.
+const source = createSourceServer(
+  createSourceService({
+    store: createSourceStore(analysisPool),
+    cache: createSourceCache(),
+    gitHub: gitHubApp.configured
+      ? createGitHubAppClient(gitHubApp, { rateLimitMaxWaitMs: -1 })
+      : undefined,
+    record: (request, requests) => store.recordGitHubRequests(request, requests),
+  }),
+);
 const deleter = createDeleter({ store });
 
 const workerOptions = {
@@ -135,6 +152,7 @@ for (const pool of [probePool, analysisPool]) {
 heartbeat.start();
 dispatcher.start();
 deleter.start();
+listenForSource(source.server, SOURCE_SOCKET_PATH);
 console.info(
   "DevMirror worker started (queues: " +
     Object.values(QUEUE_NAMES).join(", ") +
@@ -150,7 +168,7 @@ const shutdown = createSignalShutdownHandler({
     stopHeartbeat: () => heartbeat.stop(),
     interruptWork: async () => {
       analyses.stop();
-      await Promise.all([dispatcher.stop(), deleter.stop()]);
+      await Promise.all([dispatcher.stop(), deleter.stop(), source.close()]);
     },
     closeResources: () =>
       closeResourcesInParallel([

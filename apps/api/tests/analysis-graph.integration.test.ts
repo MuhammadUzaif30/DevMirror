@@ -12,6 +12,7 @@ import { type AnalysisService, createAnalysisService } from "../src/analysis/ser
 import { type AnalysisStore, type ClaimedRun, createAnalysisStore } from "../src/analysis/store.js";
 import { API_QUERY_LIMITS, WORKER_QUERY_LIMITS } from "../src/config/timeouts.js";
 import type { ScanResult } from "../src/scanner/client.js";
+import { createSourceStore } from "../src/source/store.js";
 import { createAdminPool, createRolePool } from "./db-privileges-helpers.js";
 import { type Sources, linkSources } from "./link-fixtures.js";
 
@@ -140,12 +141,19 @@ describe.skipIf(!shouldRun)("analysis graph", { timeout: 60_000 }, () => {
       const root = (await graph.graph(userId, runId, "folder", ""))!;
       expect(root).toMatchObject({ commitSha: SHA, truncated: false });
       expect(root.nodes).toEqual([
-        { kind: "file", path: "alone.ts", id: await fileId(runId, "alone.ts") },
-        { kind: "file", path: "main.ts", id: await fileId(runId, "main.ts") },
-        { kind: "file", path: "package.json", id: await fileId(runId, "package.json") },
-        { kind: "folder", path: "src", files: 2 },
-        { kind: "folder", path: "src2", files: 1 },
+        { kind: "file", path: "alone.ts", id: await fileId(runId, "alone.ts"), unresolved: 0 },
+        { kind: "file", path: "main.ts", id: await fileId(runId, "main.ts"), unresolved: 0 },
+        {
+          kind: "file",
+          path: "package.json",
+          id: await fileId(runId, "package.json"),
+          unresolved: 0,
+        },
+        // The handler of "POST /items" is the result of wrap(), which nothing declares.
+        { kind: "folder", path: "src", files: 2, unresolved: 2 },
+        { kind: "folder", path: "src2", files: 1, unresolved: 0 },
       ]);
+      expect(root.outside).toEqual({ total: 0, links: [] });
       expect(drawn(root)).toEqual([
         "main.ts -> src CALLS x2 detected",
         "main.ts -> src IMPORTS x2 detected",
@@ -161,6 +169,73 @@ describe.skipIf(!shouldRun)("analysis graph", { timeout: 60_000 }, () => {
         "src/util -> src/store.ts CALLS x1 detected",
         "src/util -> src/store.ts IMPORTS x1 detected",
       ]);
+    });
+
+    it("what a folder has to do with files outside of it, and no other folder's", async () => {
+      const runId = await published();
+      const outside = async (level: "folder" | "file", within: string) => {
+        const { nodes, outside } = (await graph.graph(userId, runId, level, within))!;
+        const ids = await Promise.all(outside.links.map(({ path }) => fileId(runId, path)));
+        expect(outside.links.map((link) => link.fileId)).toEqual(ids);
+        return [
+          outside.total,
+          ...outside.links.map(
+            ({ node, path, direction, type, count, confidence }) =>
+              `${nodes[node]?.path} ${direction} ${path} ${type} x${count} ${confidence}`,
+          ),
+        ];
+      };
+      const fromMain = (helper: string) => [
+        4,
+        "src/store.ts in main.ts CALLS x1 detected",
+        `${helper} in main.ts CALLS x1 detected`,
+        "src/store.ts in main.ts IMPORTS x1 detected",
+        `${helper} in main.ts IMPORTS x1 detected`,
+      ];
+      expect(await outside("file", "src")).toEqual(fromMain("src/util/helper.ts"));
+      expect(await outside("folder", "src")).toEqual(fromMain("src/util"));
+      // Both directions; what is in "src" but not in "src/util" is outside of it.
+      expect(await outside("file", "src/util")).toEqual([
+        7,
+        "src/util/helper.ts in src/store.ts IMPORTS x2 detected",
+        "src/util/helper.ts in main.ts CALLS x1 detected",
+        "src/util/helper.ts in main.ts IMPORTS x1 detected",
+        "src/util/helper.ts in src/store.ts CALLS x1 detected",
+        "src/util/helper.ts out src/store.ts CALLS x1 detected",
+        "src/util/helper.ts out src/store.ts IMPORTS x1 detected",
+      ]);
+    });
+
+    it("lists at most 100 links that lead outside, but counts all", async () => {
+      const runId = await published(
+        await linkSources({
+          "in/all.ts": Array.from({ length: 101 }, (_, i) => `import "../x/${i}";\n`).join(""),
+          ...Object.fromEntries(Array.from({ length: 101 }, (_, i) => [`x/${i}.ts`, "\n"])),
+        }),
+      );
+      const { outside } = (await graph.graph(userId, runId, "folder", "in"))!;
+      expect([outside.total, outside.links.length]).toEqual([101, 100]);
+    });
+
+    it("counts what was not resolved, without the functions of the platform", async () => {
+      const runId = await published();
+      const set = (path: string, counts: object) =>
+        admin.query(
+          "UPDATE analysis_files SET reference_counts = $3 WHERE analysis_id = $1 AND path = $2",
+          [runId, path, counts],
+        );
+      await set("src/store.ts", { call_member: 3, import_not_found: 1, call_builtin: 50 });
+      await set("src/util/helper.ts", { route_path: 2, heritage_builtin: 9 });
+      const unresolved = ({ nodes }: { nodes: { path: string; unresolved: number }[] }) =>
+        nodes.filter((node) => node.unresolved > 0).map((node) => [node.path, node.unresolved]);
+      expect(unresolved((await graph.graph(userId, runId, "folder", ""))!)).toEqual([["src", 6]]);
+      const files = [
+        ["src/store.ts", 4],
+        ["src/util/helper.ts", 2],
+      ];
+      expect(unresolved((await graph.graph(userId, runId, "file", ""))!)).toEqual(files);
+      const near = await graph.neighbors(userId, runId, await fileId(runId, "src/store.ts"), 1);
+      expect(unresolved(near!)).toEqual(files);
     });
 
     it("files: all of them below a folder; an unknown folder is not empty but missing", async () => {
@@ -446,6 +521,60 @@ app.get("/list", list);
     expect(await service.deleteRepository(userId, repositoryId)).toBe("deleting");
     expect(await answers(userId, runId, file, symbol)).toEqual(none);
     expect((await answers(stranger, theirs, foreign[0]!, foreign[1]!)).every(Boolean)).toBe(true);
+  });
+
+  it("a source file: only of a visible result of its user, for the API and for the worker", async () => {
+    const source = createSourceStore(worker);
+    /** What the API and the worker find, each by its own query and database role. */
+    const both = (user: string, run: string, file: string) =>
+      Promise.all([
+        service.file(user, run, file),
+        source.file({ userId: user, runId: run, fileId: file }),
+      ]);
+    const none = [undefined, undefined];
+    const runId = await published();
+    const theirs = await published(result, await newUser());
+    const other = await published(result, userId, "b".repeat(40));
+    const file = await fileId(runId, "src/store.ts");
+    const hash = result.files.find(({ path }) => path === "src/store.ts")!.sha256;
+
+    const found = [
+      { path: "src/store.ts", commitSha: SHA, repository: "Fake/Repository" },
+      {
+        repositoryId: (await service.get(userId, runId))!.repositoryId,
+        gitHubId: String(gitHubId),
+        fullName: "Fake/Repository",
+        commitSha: SHA,
+        path: "src/store.ts",
+        contentHash: hash,
+      },
+    ];
+    expect(await both(userId, runId, file)).toEqual(found);
+    // A run that only shows another one's result leads to the same file.
+    const reusing = await confirmed(userId);
+    expect(await store.reuse(reusing)).toBe(true);
+    expect(await both(userId, reusing.runId, file)).toEqual(found);
+
+    const [stranger] = users.slice(-1);
+    expect(await both(stranger!, runId, file)).toEqual(none);
+    expect(await both(userId, theirs, file)).toEqual(none);
+    expect(await both(userId, NOBODY, file)).toEqual(none);
+    expect(await both(userId, runId, NOBODY)).toEqual(none);
+    // A file of the same user's other run, and of the same path in somebody else's.
+    expect(await both(userId, runId, await fileId(other, "src/store.ts"))).toEqual(none);
+    const foreign = await fileId(theirs, "src/store.ts", stranger);
+    expect(await both(userId, runId, foreign)).toEqual(none);
+    expect((await both(stranger!, theirs, foreign)).every(Boolean)).toBe(true);
+    // Not finished.
+    const running = await confirmed(userId, undefined, "c".repeat(40));
+    expect(await both(userId, running.runId, file)).toEqual(none);
+    await store.fail(running, "INTERNAL_ERROR");
+
+    const { repositoryId } = (await service.get(userId, runId))!;
+    expect(await service.deleteRepository(userId, repositoryId!)).toBe("deleting");
+    expect(await both(userId, runId, file)).toEqual(none);
+    expect(await both(userId, reusing.runId, file)).toEqual(none);
+    expect((await both(stranger!, theirs, foreign)).every(Boolean)).toBe(true);
   });
 
   it("routes are in byte order, not in the order of a language", async () => {

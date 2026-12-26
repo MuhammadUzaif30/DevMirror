@@ -80,3 +80,30 @@ export function commitShaSegment(sha: string): string {
 
   return sha;
 }
+
+/**
+ * The path of a file in a repository as URL-encoded path segments, for
+ * /contents/{path}. Any name is possible, but nothing in it can become a
+ * separator, a dot segment, a query or an escape of the URL. The message never
+ * repeats the path.
+ */
+export function contentPathSegments(path: string): string {
+  const segments = path.split("/");
+
+  if (
+    path.length > 1_024 ||
+    segments.some((segment) => segment === "" || segment === "." || segment === "..")
+  ) {
+    throw new GitHubError("INVALID_REQUEST", "The file path was refused.");
+  }
+
+  return segments
+    .map((segment) =>
+      // encodeURIComponent leaves these five as they are.
+      encodeURIComponent(segment).replace(
+        /[!'()*]/g,
+        (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
+      ),
+    )
+    .join("/");
+}
