@@ -1,5 +1,6 @@
 import type {
   AnalysisGraphResponse,
+  AnalysisNeighborsResponse,
   Confidence,
   GraphEdge,
   OutsideLink,
@@ -16,6 +17,8 @@ export interface MapNode {
   name: string;
   /** Files only. */
   id: string | undefined;
+  /** Around a file: how many steps away this one is. */
+  steps?: number;
   /** In a folder and below. */
   files: number;
   unresolved: number;
@@ -96,6 +99,20 @@ export function toNodes({ nodes, within }: AnalysisGraphResponse): MapNode[] {
   }));
 }
 
+/** The files around one file, which has 0 steps. */
+export function toNeighbors({ nodes }: AnalysisNeighborsResponse): MapNode[] {
+  return nodes.map(({ id, path, depth, unresolved }) => ({
+    key: path,
+    kind: "file",
+    path,
+    name: path,
+    id,
+    steps: depth,
+    files: 1,
+    unresolved,
+  }));
+}
+
 /** One arrow for each direction between two boxes, the strongest first. */
 export function toArrows(
   nodes: readonly MapNode[],
@@ -145,6 +162,9 @@ export function toArrows(
   );
 }
 
+export const graphUrl = (runId: string, within: string) =>
+  `/api/v1/analysis/${runId}/graph?${new URLSearchParams({ level: "folder", within })}`;
+
 /** The API's limits for one answer: what `truncated` can be about. */
 export const LOADED_NODES = 500;
 export const LOADED_EDGES = 2_000;
@@ -153,7 +173,11 @@ export const wasCut = ({
   truncated,
   nodes,
   edges,
-}: Pick<AnalysisGraphResponse, "truncated" | "nodes" | "edges">) => ({
+}: {
+  truncated: boolean;
+  nodes: readonly unknown[];
+  edges: readonly unknown[];
+}) => ({
   nodes: truncated && nodes.length >= LOADED_NODES,
   edges: truncated && edges.length >= LOADED_EDGES,
 });
@@ -192,6 +216,7 @@ export function outsideFiles(links: readonly OutsideLink[], filter: Filter): Out
   );
 }
 
+export const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 export const folderOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
 
 /**

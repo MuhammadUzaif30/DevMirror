@@ -503,6 +503,14 @@ app.get("/list", list);
       { method: "POST", path: "/items", handlers: [] },
     ]);
     expect((await graph.routes(userId, runId, 2))!.routes).toEqual([]);
+
+    // Of one file: its own only, and nothing for a file of another run.
+    const registers = await fileId(runId, "src/store.ts");
+    expect(await graph.routes(userId, runId, 1, registers)).toEqual(found);
+    const silent = (await service.files(userId, runId, 1)).find(({ id }) => id !== registers)!;
+    expect(await graph.routes(userId, runId, 1, silent.id)).toMatchObject({ total: 0, routes: [] });
+    const other = await published(result, userId, "b".repeat(40));
+    expect(await graph.routes(userId, other, 1, registers)).toMatchObject({ total: 0, routes: [] });
   });
 
   it("every query is for one user and one run, and ends with a delete", async () => {

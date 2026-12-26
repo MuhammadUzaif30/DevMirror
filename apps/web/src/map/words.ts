@@ -1,5 +1,5 @@
-import type { Confidence } from "@devmirror/shared";
-import { count } from "../analysis-text";
+import type { AnalysisRelation, Confidence } from "@devmirror/shared";
+import { count, displayText, relationNote } from "../analysis-text";
 import type { MapArrow, MapNode } from "./model";
 
 /** What the page says about boxes and arrows, the same on the map and in the list. */
@@ -41,8 +41,40 @@ export const confidenceText = ({ confidence, count: n }: Pick<MapArrow, "confide
 
 export const unresolvedText = (n: number) => `${count(n, "reference")} not resolved`;
 
-export const contentText = ({ kind, files }: Pick<MapNode, "kind" | "files">) =>
-  kind === "folder" ? count(files, "file") : "File";
+export const contentText = ({ kind, files, steps }: Pick<MapNode, "kind" | "files" | "steps">) =>
+  kind === "folder"
+    ? count(files, "file")
+    : steps === undefined
+      ? "File"
+      : steps === 0
+        ? "Start"
+        : `${count(steps, "step")} away`;
+
+/** What one relationship is, and how sure it is. */
+export function relationText(relation: AnalysisRelation): string {
+  const { type, target, group } = relation;
+  const symbol =
+    target.kind === "file" && target.symbol ? displayText(target.symbol.qualifiedName) : "";
+  const what =
+    target.kind === "route"
+      ? `handles ${target.method} ${displayText(target.path)}`
+      : type === "CALLS"
+        ? `calls ${symbol}`.trim()
+        : type === "EXTENDS"
+          ? `extends ${symbol}`.trim()
+          : type === "IMPLEMENTS"
+            ? `implements ${symbol}`.trim()
+            : type === "IMPORTS"
+              ? "import"
+              : "";
+  return [what, relationNote(relation), group === null ? "" : "one of several candidates"]
+    .filter(Boolean)
+    .join(", ");
+}
+
+/** The one thing to do next. */
+export const actionClass =
+  "mt-4 inline-block rounded-lg bg-accent px-4 py-2 text-sm font-medium text-on-accent outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas";
 
 /** Fixed texts for the API's fixed codes. */
 export function loadErrorText(code: string | undefined): string {
@@ -53,5 +85,102 @@ export function loadErrorText(code: string | undefined): string {
       return "This analysis is not finished yet.";
     default:
       return "This could not be loaded. Check your connection and try again.";
+  }
+}
+
+export interface SourceProblem {
+  title: string;
+  text: string;
+  /** Trying again may help. */
+  retry: boolean;
+  /** The same file on GitHub may still be of use. */
+  onGitHub: boolean;
+}
+
+const at = (retryAt: string | undefined) => {
+  const time = new Date(retryAt ?? "");
+  return Number.isNaN(time.getTime()) ? "in a moment" : `after ${time.toLocaleTimeString()}`;
+};
+
+/** Why there is no source, in fixed texts for the API's fixed codes. */
+export function sourceProblem({
+  code,
+  retryAt,
+}: {
+  code: string | undefined;
+  retryAt: string | undefined;
+}): SourceProblem {
+  switch (code) {
+    case "NOT_FOUND":
+      return {
+        title: "Not found",
+        text: "This file is not part of this analysis, or the analysis was deleted.",
+        retry: false,
+        onGitHub: false,
+      };
+    case "SOURCE_UNAVAILABLE":
+      return {
+        title: "Source unavailable",
+        text: "The repository was renamed, deleted, replaced or made private, or GitHub does not have this file any more. The map stays as it was analyzed.",
+        retry: false,
+        onGitHub: false,
+      };
+    case "SOURCE_NOT_TEXT":
+      return {
+        title: "Not shown as text",
+        text: "This file is not UTF-8 text.",
+        retry: false,
+        onGitHub: true,
+      };
+    case "SOURCE_TOO_LARGE":
+      return {
+        title: "Too large to show",
+        text: "DevMirror shows files of up to 1 MB.",
+        retry: false,
+        onGitHub: true,
+      };
+    case "SOURCE_LIMIT_REACHED":
+      return {
+        title: "Too many files in a short time",
+        text: `You can open 60 files in a minute. Try again ${at(retryAt)}.`,
+        retry: true,
+        onGitHub: true,
+      };
+    case "SOURCE_BUSY":
+      return {
+        title: "Busy",
+        text: "Other files are being loaded. Try again in a moment.",
+        retry: true,
+        onGitHub: true,
+      };
+    case "GITHUB_NOT_CONFIGURED":
+    case "GITHUB_AUTH_FAILED":
+      return {
+        title: "No connection to GitHub",
+        text: "This DevMirror instance cannot sign in to GitHub at the moment. Its administrator has to look at the GitHub App.",
+        retry: true,
+        onGitHub: true,
+      };
+    case "GITHUB_RATE_LIMITED":
+      return {
+        title: "GitHub's limit is reached",
+        text: `Try again ${at(retryAt)}. The map does not need GitHub and works as before.`,
+        retry: true,
+        onGitHub: true,
+      };
+    case "GITHUB_UNAVAILABLE":
+      return {
+        title: "GitHub did not answer",
+        text: "Try again in a moment. The map does not need GitHub and works as before.",
+        retry: true,
+        onGitHub: true,
+      };
+    default:
+      return {
+        title: "The source could not be loaded",
+        text: "The part of DevMirror that reads files may be starting again. Try again in a moment. The map works as before.",
+        retry: true,
+        onGitHub: true,
+      };
   }
 }

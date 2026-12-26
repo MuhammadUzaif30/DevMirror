@@ -62,3 +62,66 @@
     transition: opacity 120ms ease-out;
   }
 }
+
+/* Source: every line has the height that SourceView.tsx counts with, and never wraps. */
+.dm-code pre {
+  margin: 0;
+  padding: 0 1rem 0 0.75rem;
+  font:
+    13px/20px ui-monospace,
+    "SF Mono",
+    Menlo,
+    Consolas,
+    "Liberation Mono",
+    monospace;
+  white-space: pre;
+  tab-size: 4;
+}
+
+.dm-gutter {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  border-right: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.dm-code .dm-numbers {
+  position: relative;
+  padding: 0 0.75rem 0 1rem;
+  color: var(--muted);
+  text-align: right;
+  user-select: none;
+}
+
+.dm-code .dm-text {
+  position: relative;
+}
+
+.dm-marked {
+  position: absolute;
+  right: 0;
+  left: 0;
+  background: var(--accent-soft);
+}
+
+.dm-gutter .dm-marked {
+  border-left: 4px solid var(--accent);
+}
+
+/* The bar shows the lines in full width; the element says it to everyone else. */
+.dm-code mark {
+  background: none;
+  color: inherit;
+}
+
+.dm-unseen {
+  margin: 0 1px;
+  padding: 0 3px;
+  border: 1px solid var(--danger);
+  border-radius: 3px;
+  color: var(--danger);
+  font-size: 10px;
+  line-height: 1;
+  unicode-bidi: isolate;
+}

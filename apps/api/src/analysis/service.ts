@@ -315,8 +315,16 @@ export function createAnalysisService(pool: Pool) {
       return result.rows[0] && toRun(result.rows[0]);
     },
 
-    /** One page of a finished run's files (of the earlier run it reuses, if any). */
-    async files(userId: string, runId: string, page: number): Promise<AnalysisFile[]> {
+    /**
+     * One page of a finished run's files (of the earlier run it reuses, if any),
+     * or with `fileId` only that file, if it is one of them.
+     */
+    async files(
+      userId: string,
+      runId: string,
+      page: number,
+      fileId?: string,
+    ): Promise<AnalysisFile[]> {
       const result = await pool.query<AnalysisFile>(
         `WITH ${RESULT}
          SELECT file.id, file.path, file.language, file.size_bytes AS "sizeBytes",
@@ -325,8 +333,9 @@ export function createAnalysisService(pool: Pool) {
                 file.reference_status AS "referenceStatus",
                 file.reference_counts AS "referenceCounts"
          FROM source JOIN analysis_files AS file ON file.analysis_id = source.id
+         WHERE $4::uuid IS NULL OR file.id = $4::uuid
          ORDER BY file.path LIMIT ${FILES_PER_PAGE} OFFSET $3::int`,
-        [userId, runId, (page - 1) * FILES_PER_PAGE],
+        [userId, runId, (page - 1) * FILES_PER_PAGE, fileId ?? null],
       );
       return result.rows;
     },
