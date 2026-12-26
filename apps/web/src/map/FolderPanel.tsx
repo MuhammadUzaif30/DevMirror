@@ -2,8 +2,8 @@ import type { AnalysisGraphResponse } from "@devmirror/shared";
 import { useMemo } from "react";
 import { count, displayText } from "../analysis-text";
 import { Link } from "../Link";
-import { type Filter, type MapNode, folderOf, outsideFiles } from "./model";
-import { unresolvedText } from "./words";
+import { type Filter, type MapNode, folderOf, outsideFiles, wasCut } from "./model";
+import { confidenceText, unresolvedText } from "./words";
 
 /** What is known about the folder as a whole, and the way to what lies outside of it. */
 export function FolderPanel({
@@ -18,7 +18,8 @@ export function FolderPanel({
   /** The address of a file on the map of its own folder. */
   hrefOf: (folder: string, fileId: string) => string;
 }) {
-  const { outside, within, truncated } = graph;
+  const { outside, within } = graph;
+  const cut = wasCut(graph).nodes;
   const files = useMemo(() => outsideFiles(outside.links, filter), [outside, filter]);
   const total = nodes.reduce((sum, node) => sum + node.files, 0);
   const unresolved = nodes.reduce((sum, node) => sum + node.unresolved, 0);
@@ -31,13 +32,11 @@ export function FolderPanel({
           <bdi>{within === "" ? "The whole repository" : displayText(within)}</bdi>
         </h2>
         <p className="mt-1 text-muted">
-          {truncated ? "More than " : ""}
+          {cut ? "More than " : ""}
           {count(total, "file")}
           {unresolved > 0 && `, ${unresolvedText(unresolved)}`}
         </p>
-        <p className="mt-2 text-muted">
-          Select a file to see it here. Open a folder to look inside.
-        </p>
+        <p className="mt-2 text-muted">Open a folder to look inside.</p>
       </div>
       {within !== "" && (
         <section aria-labelledby="outside-title">
@@ -54,7 +53,7 @@ export function FolderPanel({
                 to its folder.
               </p>
               {files.length === 0 && (
-                <p className="mt-2 text-muted">The filters hide all of them.</p>
+                <p className="mt-2 text-muted">The filters hide all that are listed here.</p>
               )}
               <ul className="mt-2 space-y-2">
                 {files.map((file) => (
@@ -73,7 +72,14 @@ export function FolderPanel({
                         ...(file.uses > 0
                           ? [`uses this folder ${file.uses.toLocaleString()}x`]
                           : []),
-                        ...(file.confidence === "detected" ? [] : [`partly ${file.confidence}`]),
+                        ...(file.confidence === "detected"
+                          ? []
+                          : [
+                              confidenceText({
+                                confidence: file.confidence,
+                                count: file.uses + file.usedBy,
+                              }),
+                            ]),
                       ].join(", ")}
                     </span>
                   </li>

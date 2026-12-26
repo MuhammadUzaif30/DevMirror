@@ -60,7 +60,7 @@ const Box = memo(function Box({ data }: NodeProps<BoxNode>) {
           ...(node.unresolved > 0 ? [unresolvedText(node.unresolved)] : []),
         ].join(", ")}
         aria-pressed={node.kind === "file" ? selected : undefined}
-        className={`dm-box nopan flex size-full items-center gap-2.5 rounded-xl border bg-surface px-3 text-left text-sm shadow-sm outline-none hover:border-accent focus-visible:ring-2 focus-visible:ring-accent ${near ? "is-near" : ""} ${selected ? "border-accent ring-2 ring-accent" : "border-line-strong/60"}`}
+        className={`dm-box nopan flex size-full items-center gap-2.5 rounded-xl border bg-surface px-3 text-left text-sm shadow-sm outline-none hover:border-accent focus-visible:ring-2 focus-visible:ring-accent ${near ? "is-near" : ""} ${selected ? "border-accent ring-2 ring-accent" : "border-line-strong"}`}
         data-node={node.key}
         onBlur={() => onActive(undefined)}
         onClick={() => onOpen(node)}
@@ -298,7 +298,10 @@ export function GraphView({
           flow.current = instance;
         }}
         panActivationKeyCode={null}
-        role="group"
+        ref={(element) => {
+          // React Flow says "application", for which screen readers stop reading text.
+          element?.setAttribute("role", "group");
+        }}
         selectionKeyCode={null}
         zoomActivationKeyCode={null}
       >

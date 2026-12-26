@@ -177,6 +177,9 @@ describe.skipIf(!shouldRun)("analysis graph", { timeout: 60_000 }, () => {
         const { nodes, outside } = (await graph.graph(userId, runId, level, within))!;
         const ids = await Promise.all(outside.links.map(({ path }) => fileId(runId, path)));
         expect(outside.links.map((link) => link.fileId)).toEqual(ids);
+        for (const { counts, count, confidence } of outside.links) {
+          expect(counts).toEqual({ detected: 0, inferred: 0, uncertain: 0, [confidence]: count });
+        }
         return [
           outside.total,
           ...outside.links.map(

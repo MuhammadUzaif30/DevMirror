@@ -293,6 +293,9 @@ export function relationNote({ type, typeOnly, confidence, count }: AnalysisRela
   ].join(", ");
 }
 
+export const isActive = (run: AnalysisRun) =>
+  run.status === "PENDING" || run.status === "QUEUED" || run.status === "RUNNING";
+
 export function lineRange({ startLine, endLine }: { startLine: number; endLine: number }): string {
   return startLine === endLine ? String(startLine) : `${startLine}-${endLine}`;
 }

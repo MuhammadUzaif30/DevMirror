@@ -17,6 +17,11 @@ export function currentPathname(): string {
 
 /** Changes the address bar without a page load. */
 export function navigate(path: string, options: { replace?: boolean } = {}): void {
+  if (path === window.location.pathname + window.location.search) {
+    // Already there: another entry would only make Back seem to do nothing.
+    return;
+  }
+
   if (options.replace) {
     window.history.replaceState(null, "", path);
   } else {

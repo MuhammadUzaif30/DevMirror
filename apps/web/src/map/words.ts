@@ -7,14 +7,17 @@ const KIND_WORDS = {
   imports: ["import", "imports"],
   calls: ["call", "calls"],
   extends: ["base type", "base types"],
-  handles: ["route", "routes"],
+  handles: ["handled route", "handled routes"],
 } as const;
 
-/** "3 imports, 12 calls" */
-export function arrowText({ kinds }: Pick<MapArrow, "kinds">): string {
-  return kinds
-    .map(({ kind, count: n }) => `${n.toLocaleString()} ${KIND_WORDS[kind][n === 1 ? 0 : 1]}`)
-    .join(", ");
+/** "3 imports, 12 calls". Several candidates for one reference are counted one by one. */
+export function arrowText({ kinds, confidence }: Pick<MapArrow, "kinds" | "confidence">): string {
+  return (
+    (confidence === "uncertain" ? "up to " : "") +
+    kinds
+      .map(({ kind, count: n }) => `${n.toLocaleString()} ${KIND_WORDS[kind][n === 1 ? 0 : 1]}`)
+      .join(", ")
+  );
 }
 
 export const CONFIDENCE_WORDS: Readonly<Record<Confidence, string>> = {

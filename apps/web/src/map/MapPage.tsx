@@ -8,7 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { count, displayText } from "../analysis-text";
+import { count, displayText, isActive } from "../analysis-text";
 import { Link } from "../Link";
 import { HOME_PATH, navigate, useSearch } from "../navigation";
 import { type MapAddress, formatAddress, parseAddress } from "./address";
@@ -19,7 +19,17 @@ import { Icon } from "./icons";
 import { drawnPart } from "./layout";
 import { ListView } from "./ListView";
 import { type Loaded, type Loader, createLoader, useLoaded } from "./loader";
-import { EVERYTHING, type MapNode, onlyFolder, toArrows, toNodes } from "./model";
+import {
+  EVERYTHING,
+  type Filter,
+  LOADED_EDGES,
+  LOADED_NODES,
+  type MapNode,
+  wasCut,
+  onlyFolder,
+  toArrows,
+  toNodes,
+} from "./model";
 import { loadErrorText } from "./words";
 
 /** Below this width there is no room for boxes and arrows: the list takes their place. */
@@ -192,6 +202,9 @@ function Folder({
   address,
   wide,
   region,
+  filter,
+  onFilter,
+  onShown,
   go,
 }: {
   run: AnalysisRun;
@@ -199,14 +212,17 @@ function Folder({
   address: MapAddress;
   wide: boolean;
   region: RefObject<HTMLDivElement | null>;
+  filter: Filter;
+  onFilter: (filter: Filter) => void;
+  /** Told what is shown now, to be announced. */
+  onShown: (text: string) => void;
   go: (change: Partial<MapAddress>) => void;
 }) {
-  const [filter, setFilter] = useState(EVERYTHING);
   const nodes = useMemo(() => toNodes(graph), [graph]);
   const arrows = useMemo(() => toArrows(nodes, graph.edges, filter), [nodes, graph, filter]);
-  const drawn = useMemo(() => drawnPart({ nodes, arrows }), [nodes, arrows]);
   const isMap = wide && address.view === "map";
   const selected = nodes.find(({ id }) => id !== undefined && id === address.file)?.key;
+  const drawn = useMemo(() => drawnPart({ nodes, arrows }, selected), [nodes, arrows, selected]);
   const place = graph.within === "" ? run.name : displayText(graph.within);
   const label = `${isMap ? "Map" : "List"} of ${place}`;
 
@@ -216,12 +232,27 @@ function Folder({
     [go],
   );
 
+  const shown = isMap ? drawn : { nodes, arrows };
+  const entries = shown.nodes.length;
+  const announcement = `${place}: ${entries === 1 ? "1 entry" : `${entries.toLocaleString()} entries`}, ${count(shown.arrows.length, "arrow")} shown.`;
+
+  useEffect(() => onShown(announcement), [onShown, announcement]);
+
+  const cut = wasCut(graph);
   const isCut = isMap && drawn.nodesLeftOut + drawn.arrowsLeftOut > 0;
 
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b border-line px-4 py-2">
-        <Filters filter={filter} onFilter={setFilter} />
+        <Filters
+          filter={filter}
+          onFilter={onFilter}
+          onReset={() => {
+            onFilter(EVERYTHING);
+            // The button is gone then: the keyboard goes on at what changed.
+            region.current?.focus();
+          }}
+        />
         {wide && <ViewSwitch onView={(view) => go({ view })} view={address.view} />}
       </div>
       <p className="border-b border-line px-4 py-2 text-xs text-muted">
@@ -230,8 +261,10 @@ function Folder({
       </p>
       {(graph.truncated || isCut) && (
         <p className="border-b border-notice-line bg-notice px-4 py-2 text-xs" role="note">
-          {graph.truncated &&
-            "This folder has more than can be shown: only the first 500 entries and the 2,000 strongest links were loaded. Open a folder to see all of it. "}
+          {cut.nodes &&
+            `This folder has more than can be shown here: the first ${LOADED_NODES} entries were loaded. All files are under "Show files" in your analyses. `}
+          {cut.edges &&
+            `There are more links than can be shown here: the ${LOADED_EDGES.toLocaleString()} strongest were loaded. Open a folder to see more of its own. `}
           {isCut && (
             <>
               To stay readable, the map leaves out{" "}
@@ -246,10 +279,13 @@ function Folder({
               {". "}
               <button
                 className="font-medium text-accent underline underline-offset-4"
-                onClick={() => go({ view: "list" })}
+                onClick={() => {
+                  go({ view: "list" });
+                  region.current?.focus();
+                }}
                 type="button"
               >
-                The list has everything
+                {graph.truncated ? "The list has all that was loaded" : "The list has everything"}
               </button>
             </>
           )}
@@ -292,9 +328,6 @@ function Folder({
           />
         </aside>
       </div>
-      <p aria-live="polite" className="sr-only">
-        {`${place}: ${nodes.length === 1 ? "1 entry" : `${nodes.length.toLocaleString()} entries`}, ${count(arrows.length, "arrow")} shown.`}
-      </p>
     </>
   );
 }
@@ -304,6 +337,9 @@ export default function MapPage({ runId, account }: { runId: string; account: Re
   const [loader] = useState(createLoader);
   const address = parseAddress(useSearch());
   const wide = useMedia(MAP_MIN_WIDTH);
+  // Both outlive the change to another folder.
+  const [filter, setFilter] = useState(EVERYTHING);
+  const [announcement, setAnnouncement] = useState("");
   const [answer, retryRun] = useLoaded<AnalysisRun>(loader, `/api/v1/analysis/${runId}`);
   const run = answer?.kind === "ok" ? answer.value : undefined;
   const readable = run?.status === "COMPLETED" && run.summary?.relations !== undefined;
@@ -384,8 +420,12 @@ export default function MapPage({ runId, account }: { runId: string; account: Re
 
     if (run.status !== "COMPLETED") {
       return (
-        <Message title="This analysis is not finished">
-          <p>The map appears once the analysis is complete.</p>
+        <Message title="This analysis has no map">
+          <p>
+            {isActive(run)
+              ? "It is not finished yet. Come back once it is complete."
+              : "It did not complete. Your analyses say why."}
+          </p>
           <Link className={actionClass} to={HOME_PATH}>
             Back to your analyses
           </Link>
@@ -436,7 +476,17 @@ export default function MapPage({ runId, account }: { runId: string; account: Re
     }
 
     return (
-      <Folder address={address} go={go} graph={graph.value} region={region} run={run} wide={wide} />
+      <Folder
+        address={address}
+        filter={filter}
+        go={go}
+        graph={graph.value}
+        onFilter={setFilter}
+        onShown={setAnnouncement}
+        region={region}
+        run={run}
+        wide={wide}
+      />
     );
   }
 
@@ -474,6 +524,9 @@ export default function MapPage({ runId, account }: { runId: string; account: Re
         {account}
       </header>
       <div className="flex min-h-0 flex-1 flex-col">{content()}</div>
+      <p aria-live="polite" className="sr-only">
+        {announcement}
+      </p>
     </main>
   );
 }

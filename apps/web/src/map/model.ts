@@ -145,6 +145,19 @@ export function toArrows(
   );
 }
 
+/** The API's limits for one answer: what `truncated` can be about. */
+export const LOADED_NODES = 500;
+export const LOADED_EDGES = 2_000;
+
+export const wasCut = ({
+  truncated,
+  nodes,
+  edges,
+}: Pick<AnalysisGraphResponse, "truncated" | "nodes" | "edges">) => ({
+  nodes: truncated && nodes.length >= LOADED_NODES,
+  edges: truncated && edges.length >= LOADED_EDGES,
+});
+
 /** Files outside of the folder, each with what connects it to the boxes. */
 export interface OutsideFile {
   fileId: string;
