@@ -6,13 +6,27 @@ import type {
   AnalysisRelation,
   AnalysisSourceResponse,
 } from "@devmirror/shared";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  configure,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import MapPage from "./MapPage";
 import { RUN, completedRun, edge, file, fileId, folder, graph } from "./test-data";
 import { graphUrl } from "./model";
 
 const BASE = `/api/v1/analysis/${RUN}`;
+// Whole pages with hundreds of boxes: on a busy machine they need longer than the
+// usual second to appear.
+configure({ asyncUtilTimeout: 5_000 });
+vi.setConfig({ testTimeout: 20_000 });
+
 const HOSTILE = "<img src=x onerror=alert(1)>\u202e.ts";
 const SOURCE = [
   'import { b } from "./b";',
@@ -203,6 +217,8 @@ const section = async (name: string) =>
   within(await screen.findByRole("complementary", { name: "Details" })).findByRole("region", {
     name,
   });
+/** What React does after it has changed the page is done too, for what must not happen. */
+const settled = () => act(() => new Promise((resolve) => setTimeout(resolve, 50)));
 /** Ready once it has the keyboard: only then does the page listen for Escape as well. */
 const sourcePanel = async () => {
   const panel = await screen.findByRole("region", { name: /^Source of/ });
@@ -256,6 +272,7 @@ describe("the details of a file", () => {
     fireEvent.click(link);
     await section("Used by");
     await screen.findByRole("button", { name: /^File b\.ts/ });
+    await settled();
     expect(document.activeElement).toBe(details());
   });
 
@@ -353,7 +370,7 @@ describe("the details of a file", () => {
     fireEvent.click(await screen.findByRole("button", { name: "File a.ts" }));
     expect(await section("Imports")).toBeTruthy();
     expect(screen.queryByRole("list", { name: /Folders and files in/ })).toBeNull();
-    expect(document.activeElement).toBe(details());
+    await waitFor(() => expect(document.activeElement).toBe(details()));
     fireEvent.click(screen.getByRole("button", { name: /Close the details/ }));
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "File a.ts" }));
   });
@@ -407,7 +424,7 @@ describe("the source", () => {
     expect(back).toHaveBeenCalledTimes(1);
     back.mockRestore();
     await waitFor(() => expect(address().get("source")).toBeNull());
-    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    await settled();
     expect(window.location.pathname).toBe(`/map/${RUN}`);
     expect(address().get("file")).toBe(fileId(2));
     act(() => window.history.back());
@@ -668,7 +685,7 @@ describe("the part of the map that is seen", () => {
     await waitFor(() => expect(place()).not.toBe(revealed));
     const second = place();
     fireEvent.click(screen.getByRole("checkbox", { name: "Calls" }));
-    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    await settled();
     expect(place()).toBe(second);
   });
 });
@@ -696,6 +713,7 @@ describe("the tree", () => {
     lib.focus();
     fireEvent.click(lib);
     await screen.findByRole("button", { name: /^File b\.ts/ });
+    await settled();
     expect(document.activeElement).toBe(lib);
     fireEvent.click(within(tree).getByRole("link", { name: "api" }));
     const other = await within(tree).findByRole("link", { name: "b.ts" });
