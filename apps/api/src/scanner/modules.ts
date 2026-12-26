@@ -2,13 +2,12 @@ import {
   type CompilerPaths,
   type ConfigReader,
   type PackageJson,
-  field,
+  type PathPattern,
   fillPattern,
   folderOf,
   foldersUp,
   joinPath,
   matchPattern,
-  parsePattern,
 } from "./configs.js";
 
 /**
@@ -74,47 +73,20 @@ const SOURCES: Readonly<Record<string, readonly string[]>> = {
   ".cjs": [".cts", ".d.cts"],
 };
 
-/** Conditions and lists in `exports` that are looked at. */
-const MAX_EXPORT_TARGETS = 20;
-const MAX_EXPORT_DEPTH = 5;
-
-/** The files that `exports` names for one entry ("." or "./sub"), in order. */
-function exportTargets(exports: unknown, entry: string): string[] {
-  const isMap =
-    typeof exports === "object" &&
-    exports !== null &&
-    !Array.isArray(exports) &&
-    Object.keys(exports).some((key) => key.startsWith("."));
-  let value = entry === "." || isMap ? exports : undefined;
-  let star = "";
-
-  if (isMap) {
-    const patterns = Object.keys(exports)
-      .slice(0, 1_000)
-      .flatMap((key) => parsePattern(key, [key]) ?? []);
-    const match = matchPattern(patterns, entry);
-    value = match && field(exports, match.pattern.targets[0] as string);
-    star = match?.star ?? "";
-  }
-
-  const targets: string[] = [];
-  const collect = (from: unknown, depth: number): void => {
-    if (targets.length >= MAX_EXPORT_TARGETS || depth > MAX_EXPORT_DEPTH) {
-      return;
-    }
-
-    if (typeof from === "string") {
-      const target = from.length > 0 ? fillPattern(from, star) : undefined;
-      if (target !== undefined) targets.push(target);
-    } else if (typeof from === "object" && from !== null) {
-      for (const item of Object.values(from).slice(0, MAX_EXPORT_TARGETS)) {
-        collect(item, depth + 1);
-      }
-    }
-  };
-  collect(value, 0);
-  return targets;
+/**
+ * The files that `exports` names for one entry ("." or "./sub"), in order. An
+ * empty list: the package keeps it for itself, or does not have it.
+ */
+function exportTargets(patterns: readonly PathPattern[], entry: string): string[] {
+  const match = matchPattern(patterns, entry);
+  return (match?.pattern.targets ?? []).flatMap((target) => {
+    const filled = fillPattern(target, match?.star ?? "");
+    return filled === undefined ? [] : [filled];
+  });
 }
+
+/** "./lib/", "." and "..": the folder, never a file that has its name. */
+const isFolderPath = (path: string) => /(^|\/)\.{0,2}$/.test(path);
 
 /** One folder name against one part of a workspace pattern: "*" stands for any text. */
 function matchesPart(pattern: string, name: string): boolean {
@@ -179,7 +151,9 @@ export function matchesWorkspace(pattern: string, folder: string): boolean {
 }
 
 /** Files that say that the packages of a repository belong together. */
-const WORKSPACE_FILES = ["pnpm-workspace.yaml", "lerna.json", "rush.json"];
+const WORKSPACE_FILES = ["lerna.json", "rush.json"];
+/** The same, but a package of the repository is asked for as "workspace:". */
+const PNPM_WORKSPACE = "pnpm-workspace.yaml";
 const LOCAL_DEPENDENCY = /^(workspace|file|link|portal):/;
 const MAX_SAME_NAME = 5;
 
@@ -242,22 +216,29 @@ export function createModuleResolver(
         ]);
   }
 
-  /** A file, or for a folder what its package.json names, else its index. */
-  function fileAt(path: string | undefined): number | undefined {
+  const indexOf = (folder: string) => fileNamed(folder === "" ? "index" : `${folder}/index`);
+
+  /** What is written, seen from a folder: a file, or for a folder what stands for it. */
+  function fileAt(from: string, written: string): number | undefined {
+    const path = joinPath(from, written);
+
     if (path === undefined) {
       return undefined;
     }
 
-    const indexOf = (folder: string) => fileNamed(folder === "" ? "index" : `${folder}/index`);
-    const file = fileNamed(path);
+    const file = isFolderPath(written) ? undefined : fileNamed(path);
 
     if (file !== undefined || !folders.has(path)) {
       return file;
     }
 
+    // What its package.json names, else its index.
     for (const entry of configs.packages.get(path)?.entries ?? []) {
       const target = joinPath(path, entry);
-      const found = target === undefined ? undefined : (fileNamed(target) ?? indexOf(target));
+      const found =
+        target === undefined
+          ? undefined
+          : ((isFolderPath(entry) ? undefined : fileNamed(target)) ?? indexOf(target));
       if (found !== undefined) return found;
     }
 
@@ -273,15 +254,14 @@ export function createModuleResolver(
 
     for (const target of config.base === undefined ? [] : (match?.pattern.targets ?? [])) {
       const filled = fillPattern(target, match?.star ?? "");
-      const file =
-        filled === undefined ? undefined : fileAt(joinPath(config.base as string, filled));
+      const file = filled === undefined ? undefined : fileAt(config.base as string, filled);
 
       if (file !== undefined) {
         return { files: [file], method: "tsconfig_paths", inferred: false };
       }
     }
 
-    const file = config.baseUrl === undefined ? undefined : fileAt(joinPath(config.baseUrl, name));
+    const file = config.baseUrl === undefined ? undefined : fileAt(config.baseUrl, name);
     return file === undefined ? undefined : { files: [file], method: "base_url", inferred: false };
   }
 
@@ -294,7 +274,7 @@ export function createModuleResolver(
       const path = joinPath(json.folder, target);
       // Never outside the package itself.
       return path !== undefined && (json.folder === "" || path.startsWith(`${json.folder}/`))
-        ? fileAt(path)
+        ? fileAt(json.folder, target)
         : undefined;
     };
     const first = (targets: string[]) => {
@@ -305,15 +285,21 @@ export function createModuleResolver(
 
       return undefined;
     };
+    const entry = part === "" ? "." : `./${part}`;
     const named =
       json.exports !== undefined
-        ? first(exportTargets(json.exports, part === "" ? "." : `./${part}`))
+        ? first(exportTargets(json.exports, entry))
         : part === ""
           ? (first(json.entries) ?? first(["index"]))
           : first([part]);
 
     if (named !== undefined) {
       return { file: named, built: true };
+    }
+
+    if (json.exports && matchPattern(json.exports, entry)?.pattern.targets.length === 0) {
+      // Written as `null`: the package does not give it away.
+      return undefined;
     }
 
     // The entry is written by a build that nobody ran.
@@ -328,9 +314,12 @@ export function createModuleResolver(
       return undefined;
     }
 
-    const isAskedFor = [...foldersUp(folder)].some((at) =>
-      LOCAL_DEPENDENCY.test(configs.packages.get(at)?.dependencies.get(name) ?? ""),
+    const asked = [...foldersUp(folder)].flatMap(
+      (at) => configs.packages.get(at)?.dependencies.get(name) ?? [],
     );
+    const isAskedFor =
+      asked.some((version) => LOCAL_DEPENDENCY.test(version)) ||
+      (asked.length === 0 && files.has(PNPM_WORKSPACE));
     const own = [...foldersUp(folder)].find((at) => configs.packages.has(at));
     const declared = packages.filter((member) => member.declared || member.json.folder === own);
     const candidates = declared.length > 0 ? declared : isLoose || isAskedFor ? packages : [];
@@ -357,7 +346,7 @@ export function createModuleResolver(
 
   function resolve(folder: string, specifier: string): ModuleTarget {
     if (/^\.\.?(\/|$)/.test(specifier)) {
-      const file = fileAt(joinPath(folder, specifier));
+      const file = fileAt(folder, specifier);
       return file === undefined
         ? { reason: "import_not_found" }
         : { files: [file], method: "relative", inferred: false };

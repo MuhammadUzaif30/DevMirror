@@ -91,6 +91,16 @@ const stronger = (one: RelationMethod, other: RelationMethod) =>
 const placeKey = (place: Place) =>
   "package" in place ? `p${place.package}` : `${place.file} ${place.symbol}`;
 
+/**
+ * When resolving ends at the latest, counted from the start of the scan process:
+ * the worker waits 200 s for the whole scan, and the answer still has to be sent.
+ */
+const LATEST_LINK_MS = 180_000;
+
+/** The time at which resolving ends, for `now` in ms since the process started. */
+export const linkDeadline = (now: number, maxResolveMs: number): number =>
+  Math.min(now + maxResolveMs, LATEST_LINK_MS);
+
 /** Collects what the scan finds, file by file, and links it at the end. */
 export class Linker {
   readonly #limits: ScanLimits;
@@ -221,10 +231,19 @@ function linkFiles(
   ): boolean {
     const isGroup = places.length > 1;
     const confidence: Confidence = isGroup ? "uncertain" : inferred ? "inferred" : "detected";
-    // The same relation written in another way is one more occurrence.
-    const key = [type, file, symbol, method, confidence, typeOnly, ...places.map(placeKey)].join(
-      "|",
-    );
+    /** How a package was reached does not matter: `new Pool()` and `pool.query()` both lead to it. */
+    const methodOf = (place: Place): RelationMethod =>
+      "package" in place ? (place.package.startsWith("node:") ? "builtin" : "package") : method;
+    // The same relation written in another way is one more occurrence. The key has
+    // to say all that the rows will say: the worker accepts no relation twice.
+    const key = [
+      type,
+      file,
+      symbol,
+      confidence,
+      typeOnly,
+      ...places.map((place) => `${placeKey(place)} ${methodOf(place)}`),
+    ].join("|");
     const known = byKey.get(key);
 
     if (known) {
@@ -250,7 +269,7 @@ function linkFiles(
           : place.symbol === null
             ? { kind: "file", index: place.file, symbol: null }
             : { kind: "symbol", index: place.file, symbol: place.symbol },
-        method: isPackage ? (place.package.startsWith("node:") ? "builtin" : "package") : method,
+        method: methodOf(place),
         confidence,
         group: isGroup ? groups : null,
         typeOnly,
@@ -999,7 +1018,7 @@ function linkFiles(
   }
 
   // --- Next.js ------------------------------------------------------------------------
-  function linkNextFile(file: number, { exports }: FileReferences): void {
+  function linkNextFile(file: number, { exports, stars }: FileReferences): void {
     const { path } = files[file] as ScannedFile;
     const folder = [...foldersUp(folderOf(path))].find((at) => configs.packages.has(at));
 
@@ -1014,9 +1033,9 @@ function linkFiles(
       return;
     }
 
-    if (isLate()) {
-      count(file, "route_timeout");
-      return;
+    if (route.isHandlers && stars.length > 0) {
+      // A star export: which methods it passes on is not written in this file.
+      count(file, "route_handler", stars.length);
     }
 
     for (const { name, line, ref } of exports) {
@@ -1031,6 +1050,11 @@ function linkFiles(
           : undefined;
 
       if (!method) {
+        continue;
+      }
+
+      if (isLate()) {
+        count(file, "route_timeout");
         continue;
       }
 
