@@ -40,6 +40,7 @@ function run(overrides: Partial<AnalysisRun> = {}): AnalysisRun {
     retryAt: null,
     summary: null,
     reused: false,
+    resultId: RUN,
     retryable: false,
     cancelRequested: false,
     createdAt: "2026-12-22T00:00:00.000Z",
@@ -602,6 +603,27 @@ describe("Relationships", () => {
     // Once for the run and once for the file.
     expect(screen.getAllByText(text)).toHaveLength(2);
     expect(calls.some(({ path }) => path.includes("/relations"))).toBe(false);
+  });
+
+  it("loads the files again when another result takes the place of the shown one", async () => {
+    answers[listPath("out")] = list([]);
+    answers[listPath("in")] = list([]);
+    await open({ ...completed(1, parsed(), related()), reused: true });
+    await screen.findByText("No imports detected");
+    const files = () => calls.filter(({ path }) => path.includes("/files")).length;
+    expect(files()).toBe(1);
+    runs = [
+      { ...runs[0]!, resultId: REPOSITORY },
+      { ...run(), id: REPOSITORY, name: "octo/other" },
+    ];
+    answers["POST /api/v1/repositories"] = () => json(202, { id: REPOSITORY });
+    fireEvent.change(screen.getByLabelText("Repository (owner/name)"), {
+      target: { value: "octo/other" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Analyze" }));
+    await waitFor(() => expect(files()).toBe(2));
+    // The IDs of the old files lead nowhere any more, so none stays open.
+    expect(screen.queryByText("No imports detected")).toBeNull();
   });
 
   it("offers to analyze again only where that may help, and shows a refusal", async () => {

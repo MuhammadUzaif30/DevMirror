@@ -234,7 +234,8 @@ async function replaceEarlier(client: PoolClient, runId: string, summary: string
   );
 
   if (replaced.rowCount !== 1) {
-    throw new NotPublishedError();
+    // There is nothing to replace any more. The run ends, instead of staying active.
+    throw new AnalysisError("INTERRUPTED");
   }
 
   await client.query(

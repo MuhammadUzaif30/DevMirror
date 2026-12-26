@@ -25,7 +25,7 @@ const FAILURES: Readonly<Record<string, string>> = {
   GITHUB_UNAVAILABLE: "GitHub is unavailable right now. Please try again later.",
   GITHUB_BAD_ANSWER: "GitHub gave an unexpected answer.",
   GITHUB_RATE_LIMITED: "GitHub's request limit is reached.",
-  REPOSITORY_NOT_FOUND: "Repository not found, or it is not public.",
+  REPOSITORY_NOT_FOUND: "The repository or its analyzed commit was not found, or it is not public.",
   REPOSITORY_MOVED: "The repository has moved. Submit its current name.",
   REPOSITORY_EMPTY: "The repository is empty.",
   REPOSITORY_BLOCKED: "GitHub has blocked access to this repository.",

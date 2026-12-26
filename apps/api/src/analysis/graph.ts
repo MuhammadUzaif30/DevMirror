@@ -319,7 +319,10 @@ export function createGraphService(pool: Pool) {
       return row && row.nodes.length > 0 ? limited(row) : undefined;
     },
 
-    /** One page of the routes, by path, and who answers to each. */
+    /**
+     * One page of the routes, by path, and who answers to each. In byte order: a
+     * language's order takes seconds for many long paths that start the same.
+     */
     async routes(
       userId: string,
       runId: string,
@@ -336,7 +339,7 @@ export function createGraphService(pool: Pool) {
            FROM source
            JOIN routes AS route ON route.analysis_id = source.id
            JOIN analysis_files AS file ON file.analysis_id = source.id AND file.id = route.file_id
-           ORDER BY route.path, route.method, file.path, route.start_line, route.id
+           ORDER BY route.path COLLATE "C", route.method, file.path, route.start_line, route.id
            LIMIT ${ROUTES_PER_PAGE} OFFSET $3::int
          )
          SELECT source.commit_sha AS "commitSha",
@@ -359,7 +362,7 @@ export function createGraphService(pool: Pool) {
                 AND symbol.position = relation.source_position
                WHERE relation.analysis_id = found.analysis_id AND relation.target_route_id = found.id
              ), '[]')
-           ) ORDER BY found.path, found.method, found.file_path, found.start_line, found.id)
+           ) ORDER BY found.path COLLATE "C", found.method, found.file_path, found.start_line, found.id)
            FROM found
          ), '[]') AS routes
          FROM source`,
