@@ -50,26 +50,38 @@ export const contentText = ({ kind, files, steps }: Pick<MapNode, "kind" | "file
         ? "Start"
         : `${count(steps, "step")} away`;
 
-/** What one relationship is, and how sure it is. */
-export function relationText(relation: AnalysisRelation): string {
+const VERBS: Readonly<Record<AnalysisRelation["type"], string>> = {
+  IMPORTS: "import",
+  RE_EXPORTS: "",
+  CALLS: "calls",
+  EXTENDS: "extends",
+  IMPLEMENTS: "implements",
+  HANDLES: "handles",
+};
+
+/**
+ * What one relationship is, and how sure it is. The name of the symbol or route is
+ * separate: it needs a <bdi> of its own, or a right-to-left name would turn around
+ * the words after it.
+ */
+export function relationWords(relation: AnalysisRelation): {
+  verb: string;
+  name: string;
+  note: string;
+} {
   const { type, target, group } = relation;
-  const symbol =
-    target.kind === "file" && target.symbol ? displayText(target.symbol.qualifiedName) : "";
-  const what =
-    target.kind === "route"
-      ? `handles ${target.method} ${displayText(target.path)}`
-      : type === "CALLS"
-        ? `calls ${symbol}`.trim()
-        : type === "EXTENDS"
-          ? `extends ${symbol}`.trim()
-          : type === "IMPLEMENTS"
-            ? `implements ${symbol}`.trim()
-            : type === "IMPORTS"
-              ? "import"
-              : "";
-  return [what, relationNote(relation), group === null ? "" : "one of several candidates"]
-    .filter(Boolean)
-    .join(", ");
+  return {
+    verb: VERBS[type],
+    name:
+      target.kind === "route"
+        ? `${displayText(target.method)} ${target.complete ? "" : "..."}${displayText(target.path)}`
+        : target.kind === "file" && target.symbol && type !== "IMPORTS" && type !== "RE_EXPORTS"
+          ? displayText(target.symbol.qualifiedName)
+          : "",
+    note: [relationNote(relation), group === null ? "" : "one of several candidates"]
+      .filter(Boolean)
+      .join(", "),
+  };
 }
 
 /** The one thing to do next. */
@@ -100,6 +112,14 @@ export interface SourceProblem {
 const at = (retryAt: string | undefined) => {
   const time = new Date(retryAt ?? "");
   return Number.isNaN(time.getTime()) ? "in a moment" : `after ${time.toLocaleTimeString()}`;
+};
+
+/** A file that would make the page stand still. */
+export const TOO_MANY_LINES: SourceProblem = {
+  title: "Too many lines to show",
+  text: "DevMirror shows files of up to 100,000 lines.",
+  retry: false,
+  onGitHub: true,
 };
 
 /** Why there is no source, in fixed texts for the API's fixed codes. */

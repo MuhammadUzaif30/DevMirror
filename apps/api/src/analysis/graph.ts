@@ -315,7 +315,8 @@ export function createGraphService(pool: Pool) {
                                         'path', route.path, 'complete', route.is_complete)
                ELSE json_build_object('kind', 'file', 'fileId', to_file.id, 'path', to_file.path,
                                       'symbol', ${SYMBOL("to_symbol")}) END,
-             'evidence', json_build_object('path', COALESCE(route_file.path, from_file.path),
+             'evidence', json_build_object('fileId', COALESCE(route_file.id, from_file.id),
+                                           'path', COALESCE(route_file.path, from_file.path),
                                            'startLine', found.start_line, 'endLine', found.end_line)
            ) ORDER BY found.position)
            FROM found

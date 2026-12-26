@@ -907,7 +907,7 @@ Analysis:
 - `GET /analysis/:id` (Phase 2)
 - `POST /analysis/:id/cancel` (Phase 2)
 - `GET /analysis/:id/progress` (SSE, deferred; the page polls every 2 s)
-- `GET /analysis/:id/files` (Phase 2; pages of 100)
+- `GET /analysis/:id/files` (Phase 2; pages of 100; `?file=<file ID>` for one)
 - `GET /analysis/:id/symbols?file=<file ID>` (Phase 3; pages of 100)
 - `POST /analysis/:id/again` (Phase 5; the same commit once more, only for a
   result that a limit cut; 202 with the run's ID)
@@ -916,7 +916,8 @@ Analysis:
 - `GET /analysis/:id/relations?file=|symbol=&direction=in|out&type=` (Phase 5;
   pages of 100, with evidence)
 - `GET /analysis/:id/neighbors?file=&depth=1..5` (Phase 5)
-- `GET /analysis/:id/routes` (Phase 5; pages of 100)
+- `GET /analysis/:id/routes` (Phase 5; pages of 100; `?file=<file ID>` for one
+  file)
 - `GET /analysis/:id/source?file=<file ID>` (Phase 6; the text of one file at
   the analyzed commit, never stored)
 - `GET /analysis/:id/architecture`

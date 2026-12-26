@@ -10,16 +10,15 @@ import type {
 import { type ReactNode, useState } from "react";
 import { count, displayText, mayHaveSymbols, parseText, unresolvedLines } from "../analysis-text";
 import { Link } from "../Link";
-import { type MapAddress, formatLines } from "./address";
+import type { NavigateOptions } from "../navigation";
+import { type MapAddress, formatLines, parseAddress } from "./address";
 import { Icon } from "./icons";
 import { type Loader, useLoaded } from "./loader";
 import { folderOf, nameOf } from "./model";
 import type { Lines } from "./source-text";
-import { loadErrorText, relationText } from "./words";
+import { loadErrorText, relationWords } from "./words";
 
 const PER_PAGE = 100;
-/** What needs no words next to a package. */
-const PLAIN_IMPORT = "import, detected";
 const linkClass =
   "rounded text-accent underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent";
 const buttonClass =
@@ -33,13 +32,17 @@ function Section<T extends { total: number }>({
   url,
   loader,
   empty,
+  unit,
   children,
 }: {
   title: string;
+  /** What is counted, if it is not what the title says. */
+  unit?: string;
   /** Without a page. */
   url: string;
   loader: Loader;
-  empty: string;
+  /** Undefined: the section is there only if it has something. */
+  empty: string | undefined;
   children: (answer: T) => ReactNode;
 }) {
   const [page, setPage] = useState(1);
@@ -52,12 +55,18 @@ function Section<T extends { total: number }>({
     setTotal(answer.value.total);
   }
 
+  if (empty === undefined && answer?.kind !== "error" && !total) {
+    return null;
+  }
+
   return (
     <section aria-label={title}>
       <h3 className="font-medium">
         {title}
         {total !== undefined && total > 0 && (
-          <span className="ml-1.5 font-normal text-muted">{total.toLocaleString()}</span>
+          <span className="ml-1.5 font-normal text-muted">
+            {unit === undefined ? total.toLocaleString() : count(total, unit)}
+          </span>
         )}
       </h3>
       {answer === undefined ? (
@@ -103,9 +112,19 @@ function Section<T extends { total: number }>({
   );
 }
 
+/** Another reference takes the place of the open one: Back then closes the source. */
+const overTheMap = (): NavigateOptions => ({
+  overlay: true,
+  replace: parseAddress(window.location.search).source !== undefined,
+});
+
 function SourceLink({ file, lines, hrefOf }: { file: string; lines: Lines; hrefOf: HrefOf }) {
   return (
-    <Link className={`${linkClass} whitespace-nowrap`} to={hrefOf({ source: { file, lines } })}>
+    <Link
+      className={`${linkClass} whitespace-nowrap`}
+      how={overTheMap}
+      to={hrefOf({ source: { file, lines } })}
+    >
       {lines.startLine === lines.endLine ? "line" : "lines"} {formatLines(lines)}
     </Link>
   );
@@ -133,9 +152,7 @@ function grouped(
   for (const relation of relations) {
     const { source, target } = relation;
     const end = direction === "in" ? source : target.kind === "file" ? target : undefined;
-    const name =
-      end?.path ??
-      (target.kind === "package" ? target.name : target.kind === "route" ? target.path : "");
+    const name = end?.path ?? (target.kind === "package" ? target.name : "");
     const key = `${end ? "file" : target.kind} ${name}`;
     const group = groups.get(key) ?? {
       key,
@@ -150,6 +167,24 @@ function grouped(
   const all = [...groups.values()];
   const isSelf = ({ file }: Group) => file?.id === fileId;
   return [...all.filter((group) => !isSelf(group)), ...all.filter(isSelf)];
+}
+
+/** "calls save, 3 times, inferred" */
+function RelationText({ relation }: { relation: AnalysisRelation }) {
+  const { verb, name, note } = relationWords(relation);
+  return (
+    <>
+      {verb}
+      {name !== "" && (
+        <>
+          {" "}
+          <bdi>{name}</bdi>
+        </>
+      )}
+      {verb !== "" && ", "}
+      {note}
+    </>
+  );
 }
 
 function Groups({
@@ -187,12 +222,12 @@ function Groups({
             {relations.map((relation, index) => (
               <li className="break-words" key={index}>
                 <SourceLink
-                  file={relation.source.fileId}
+                  file={relation.evidence.fileId}
                   hrefOf={hrefOf}
                   lines={relation.evidence}
                 />
                 {": "}
-                {relationText(relation)}
+                <RelationText relation={relation} />
               </li>
             ))}
           </ul>
@@ -211,16 +246,17 @@ function Packages({ groups, hrefOf }: { groups: readonly Group[]; hrefOf: HrefOf
           <bdi className="min-w-0 break-all">{displayText(name)}</bdi>
           <span className="shrink-0 text-xs text-muted">
             {relations.map((relation, index) => {
-              const note = relationText(relation);
+              const { verb, note } = relationWords(relation);
               return (
                 <span key={index}>
                   {index > 0 && ", "}
                   <SourceLink
-                    file={relation.source.fileId}
+                    file={relation.evidence.fileId}
                     hrefOf={hrefOf}
                     lines={relation.evidence}
                   />
-                  {note !== PLAIN_IMPORT && ` (${note})`}
+                  {(verb !== "import" || note !== "detected") &&
+                    ` (${[verb, note].filter(Boolean).join(", ")})`}
                 </span>
               );
             })}
@@ -255,15 +291,21 @@ function Relations({
       empty={empty}
       loader={loader}
       title={title}
+      unit="relationship"
       url={`${url}&direction=${direction}${types && `&type=${types}`}`}
     >
-      {({ relations }) => {
+      {({ relations, total }) => {
         const groups = grouped(relations, direction, fileId);
         const files = groups.filter(({ file }) => file !== undefined);
         const packages = groups.filter(({ file }) => file === undefined);
 
         return (
           <>
+            {direction === "in" &&
+              total <= PER_PAGE &&
+              files.every(({ file }) => file?.id === fileId) && (
+                <p className="mt-1 text-muted">Nothing found in other files</p>
+              )}
             {files.length > 0 && <Groups fileId={fileId} groups={files} hrefOf={hrefOf} />}
             {packages.length > 0 && (
               <>
@@ -321,6 +363,45 @@ function Contents({
             title="Calls and base types"
             types="CALLS,EXTENDS,IMPLEMENTS"
           />
+          <Section<AnalysisRelationsResponse>
+            empty={undefined}
+            loader={loader}
+            title="Handles routes"
+            url={`${relations}&direction=out&type=HANDLES`}
+          >
+            {(handled) => (
+              <ul className="mt-1 space-y-1.5">
+                {handled.relations.map((relation, index) => {
+                  const { name, note } = relationWords(relation);
+                  return (
+                    <li key={index}>
+                      <bdi className="font-mono text-xs break-all">{name}</bdi>
+                      <span className="block text-xs text-muted">
+                        <SourceLink
+                          file={relation.evidence.fileId}
+                          hrefOf={hrefOf}
+                          lines={relation.evidence}
+                        />
+                        {relation.evidence.fileId !== file.id && (
+                          <>
+                            {" of "}
+                            <bdi className="break-all">{displayText(relation.evidence.path)}</bdi>
+                          </>
+                        )}
+                        {relation.source.symbol && (
+                          <>
+                            {", by "}
+                            <bdi>{displayText(relation.source.symbol.qualifiedName)}</bdi>
+                          </>
+                        )}
+                        {`, ${note}`}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </Section>
           <Section<AnalysisRoutesResponse>
             empty="No routes detected in this file"
             loader={loader}
@@ -477,6 +558,7 @@ export function FileDetails({
             <div className="mt-3 flex flex-wrap gap-2">
               <Link
                 className={buttonClass}
+                how={overTheMap}
                 to={hrefOf({ source: { file: fileId, lines: undefined } })}
               >
                 Show source

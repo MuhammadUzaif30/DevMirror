@@ -72,6 +72,14 @@ describe("characters that cannot be seen", () => {
     ["a line separator", "\u2028", "U+2028"],
     ["a variation selector", "\ufe0f", "U+FE0F"],
     ["an annotation mark", "\ufff9", "U+FFF9"],
+    ["a private character", "\ue000", "U+E000"],
+    ["an unassigned character", "\u0378", "U+0378"],
+    ["a noncharacter", "\uffff", "U+FFFF"],
+    ["a blank braille pattern", "\u2800", "U+2800"],
+    ["a joiner without a shape", "\u2d7f", "U+2D7F"],
+    ["a blank hieroglyph", "\u{13441}", "U+13441"],
+    ["a null notehead", "\u{1d159}", "U+1D159"],
+    ["half of a pair", "\ud800", "U+D800"],
     ["a tag character", "\u{e0041}", "U+E0041"],
   ])("names %s", (_name, character, code) => {
     expect(shown(`a${character}b`)).toBe(`a{${code}}b`);
@@ -103,9 +111,25 @@ describe("the link to GitHub", () => {
     );
   });
 
+  it.each(["a/../../../../evil/x", "..", "./a", "a//b", "", "/a", "a/", "a\ud800"])(
+    "is not made for %j",
+    (path) => {
+      expect(gitHubUrl({ ...file, path })).toBeUndefined();
+    },
+  );
+
   it("stays on that file, whatever it is called", () => {
-    for (const path of ["a?b#c", "100%/%2e%2e", "\u202e.ts", 'x" onclick="y', "a\\b", "a b/@x:1"]) {
-      const url = new URL(gitHubUrl({ ...file, path }));
+    for (const path of [
+      "a?b#c",
+      "100%/%2e%2e",
+      "\u202e.ts",
+      'x" onclick="y',
+      "a\\b",
+      "a b/@x:1",
+      "%2e%2e/a",
+      "...",
+    ]) {
+      const url = new URL(gitHubUrl({ ...file, path }) ?? "");
       expect(url.origin).toBe("https://github.com");
       expect(url.search).toBe("?plain=1");
       expect(url.hash).toBe("");

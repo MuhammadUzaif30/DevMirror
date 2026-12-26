@@ -14,7 +14,8 @@ import {
 } from "react";
 import { count, displayText } from "../analysis-text";
 import { Link } from "../Link";
-import { MAX_STEPS, type MapAddress, formatAddress } from "./address";
+import { closeOverlay } from "../navigation";
+import { MAX_STEPS, type MapAddress, formatAddress, parseAddress } from "./address";
 import { FileDetails } from "./FileDetails";
 import { Filters } from "./Filters";
 import { FolderPanel } from "./FolderPanel";
@@ -49,13 +50,16 @@ type Content =
   | { kind: "folder"; graph: AnalysisGraphResponse }
   | { kind: "around"; graph: AnalysisNeighborsResponse };
 
+/** What had the keyboard is gone, so it would start at the top of the page again. */
+const hasLostFocus = () =>
+  document.activeElement === null || document.activeElement === document.body;
+
 /** The boxes and arrows of one folder or neighborhood, as a map or a list. */
 function Board({
   content,
   place,
   isMap,
   file,
-  covered,
   region,
   filter,
   onShown,
@@ -66,8 +70,6 @@ function Board({
   isMap: boolean;
   /** The selected file. */
   file: string | undefined;
-  /** The source is over it. */
-  covered: boolean;
   region: RefObject<HTMLDivElement | null>;
   filter: Filter;
   /** Told what is shown now, to be announced. */
@@ -106,11 +108,7 @@ function Board({
   return (
     <>
       {(graph.truncated || isCut) && (
-        <p
-          className="border-b border-notice-line bg-notice px-4 py-2 text-xs"
-          inert={covered}
-          role="note"
-        >
+        <p className="border-b border-notice-line bg-notice px-4 py-2 text-xs" role="note">
           {content.kind === "around"
             ? graph.truncated &&
               "There are more neighbors than can be shown here: the nearest were loaded. "
@@ -148,7 +146,6 @@ function Board({
       <div
         aria-label={label}
         className={`min-h-0 min-w-0 flex-1 outline-none ${isMap ? "" : "overflow-y-auto"}`}
-        inert={covered}
         ref={region}
         role="region"
         tabIndex={-1}
@@ -205,7 +202,7 @@ function Steps({
         className="rounded text-accent underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent"
         to={hrefOf({ around: undefined })}
       >
-        Back to {folder}
+        Back to <bdi>{folder}</bdi>
       </Link>
     </div>
   );
@@ -250,16 +247,41 @@ export function Workspace({
   const panel = useRef<HTMLDivElement>(null);
   /** Where the keyboard was before the source was opened. */
   const before = useRef<HTMLElement>(undefined);
-  const lastFile = useRef<string>(undefined);
+  const lastFile = useRef(file);
+
+  // On a narrow screen the details take the place of the list, and give it back.
+  const onlyDetails = !wide && file !== undefined;
+  const wasOnlyDetails = useRef(onlyDetails);
+
+  const focusEntry = useCallback((id: string | undefined) => {
+    const entry = [...document.querySelectorAll<HTMLElement>("[data-file]")].find(
+      (one) => one.dataset.file === id,
+    );
+    (entry ?? region.current)?.focus();
+  }, []);
+
+  useEffect(() => {
+    if (onlyDetails && !wasOnlyDetails.current) {
+      details.current?.focus();
+    } else if (!onlyDetails && wasOnlyDetails.current) {
+      focusEntry(lastFile.current);
+    } else if (file !== lastFile.current && hasLostFocus()) {
+      // The link to this file was in the details of another one.
+      (file === undefined ? region : details).current?.focus();
+    }
+
+    wasOnlyDetails.current = onlyDetails;
+    lastFile.current = file;
+  }, [onlyDetails, file, focusEntry]);
 
   // Once something else is on the map, the box that was opened is gone: the
-  // keyboard goes on at the map.
+  // keyboard goes on at the map. A link that is still there keeps it.
   const placeKey = around ? `around ${around.file}` : `folder ${within}`;
   const shownPlace = useRef<string>(undefined);
 
   useEffect(() => {
     if (answer?.kind === "ok") {
-      if (shownPlace.current !== undefined && shownPlace.current !== placeKey) {
+      if (shownPlace.current !== undefined && shownPlace.current !== placeKey && hasLostFocus()) {
         region.current?.focus();
       }
 
@@ -279,47 +301,35 @@ export function Workspace({
     wasOpen.current = isOpen;
   }, [isOpen]);
 
-  // On a narrow screen the details take the place of the list, and give it back.
-  const onlyDetails = !wide && file !== undefined;
-  const wasOnlyDetails = useRef(onlyDetails);
-
-  const focusEntry = useCallback((id: string | undefined) => {
-    const entry = [...document.querySelectorAll<HTMLElement>("[data-file]")].find(
-      (one) => one.dataset.file === id,
-    );
-    (entry ?? region.current)?.focus();
-  }, []);
-
-  useEffect(() => {
-    if (onlyDetails && !wasOnlyDetails.current) {
-      details.current?.focus();
-    } else if (!onlyDetails && wasOnlyDetails.current) {
-      focusEntry(lastFile.current);
-    }
-
-    wasOnlyDetails.current = onlyDetails;
-    lastFile.current = file;
-  }, [onlyDetails, file, focusEntry]);
-
   const closeDetails = useCallback(() => {
     const id = file;
     go({ file: undefined });
-    // The list of a narrow screen comes back first; see above.
-    if (wide) focusEntry(id);
-  }, [file, go, wide, focusEntry]);
+    // The map cannot have the keyboard while the source is over it. The list of a
+    // narrow screen comes back first; see above.
+    if (isOpen) panel.current?.querySelector("section")?.focus();
+    else if (wide) focusEntry(id);
+  }, [file, go, wide, isOpen, focusEntry]);
+
+  const closeSource = useCallback(
+    () =>
+      closeOverlay(
+        formatAddress(run.id, { ...parseAddress(window.location.search), source: undefined }),
+      ),
+    [run.id],
+  );
 
   // Escape closes what was opened last.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
 
-      if (isOpen) go({ source: undefined });
+      if (isOpen) closeSource();
       else if (file !== undefined) closeDetails();
     };
 
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [isOpen, file, go, closeDetails]);
+  }, [isOpen, file, closeSource, closeDetails]);
 
   function board(): ReactNode {
     if (answer?.kind === "error") {
@@ -345,7 +355,6 @@ export function Workspace({
             ? { kind: "folder", graph: answer.value }
             : { kind: "around", graph: answer.value }
         }
-        covered={isOpen}
         file={file}
         filter={filter}
         go={go}
@@ -399,20 +408,19 @@ export function Workspace({
         )}
         <div className="relative flex min-w-0 flex-1 flex-col" data-board="">
           {!onlyDetails && (
-            <>
+            // Out of reach, whatever it shows, while the source is over it.
+            <div className="flex min-h-0 flex-1 flex-col" data-under="" inert={isOpen}>
               {around && (
-                <div inert={isOpen}>
-                  <Steps
-                    folder={folderName}
-                    hrefOf={hrefOf}
-                    name={startName}
-                    onSteps={(steps) => go({ around: { ...around, steps } })}
-                    steps={around.steps}
-                  />
-                </div>
+                <Steps
+                  folder={folderName}
+                  hrefOf={hrefOf}
+                  name={startName}
+                  onSteps={(steps) => go({ around: { ...around, steps } })}
+                  steps={around.steps}
+                />
               )}
               {board()}
-            </>
+            </div>
           )}
           <div className="contents" ref={panel}>
             {source && run.commitSha && (
@@ -421,7 +429,7 @@ export function Workspace({
                 fileId={source.file}
                 loader={loader}
                 marked={source.lines}
-                onClose={() => go({ source: undefined })}
+                onClose={closeSource}
                 repository={run.name}
                 runId={run.id}
                 sources={sources}
