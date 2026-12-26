@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import type { HealthResponse } from "@devmirror/shared";
 import { Analyses } from "./Analyses";
 import { apiFetch } from "./api";
+import { Constellation } from "./Constellation";
 
 type ApiStatus =
   { kind: "loading" } | { kind: "connected"; health: HealthResponse } | { kind: "unavailable" };
@@ -39,39 +40,32 @@ export function Home({ header }: { header: ReactNode }) {
         : "API unavailable. Check that the API service is running.";
 
   return (
-    <main className="min-h-screen bg-canvas px-6 py-16 text-ink sm:px-10">
-      <section className="mx-auto flex max-w-4xl flex-col gap-12">
-        {header}
+    <main className="relative min-h-screen overflow-hidden bg-canvas px-6 py-6 text-ink sm:px-8">
+      <Constellation className="absolute top-20 left-[56%] hidden h-[470px] w-[560px] lg:block" />
+      {header}
+      <div className="relative mx-auto max-w-5xl pt-16 pb-10 sm:pt-24">
+        <h1 className="max-w-xl text-4xl leading-[1.1] font-semibold tracking-[-0.025em] text-balance sm:text-5xl">
+          Understand how a codebase fits together.
+        </h1>
+        <p className="mt-5 max-w-lg text-lg leading-8 text-muted">
+          DevMirror reads a public repository at one commit, without running it, and shows how its
+          folders and files use each other.
+        </p>
 
-        <div className="rounded-3xl border border-line bg-surface p-8 shadow-sm sm:p-12">
-          <p className="mb-4 text-sm font-semibold uppercase tracking-[0.2em] text-accent">
-            Code intelligence
+        <Analyses />
+
+        <footer className="mt-16 flex flex-wrap items-baseline gap-x-3 gap-y-1 border-t border-line pt-5 text-sm text-muted">
+          <p>Development connection</p>
+          <p aria-live="polite" className="font-medium text-ink" role="status">
+            {statusMessage}
           </p>
-          <h1 className="max-w-2xl text-4xl font-semibold leading-tight sm:text-5xl">
-            Understand how a codebase fits together.
-          </h1>
-          <p className="mt-5 max-w-2xl text-lg leading-8 text-muted">
-            DevMirror reads a public repository at one commit, without running it, and shows how its
-            folders and files use each other.
-          </p>
-
-          <div className="mt-10">
-            <Analyses />
-          </div>
-
-          <div className="mt-10 rounded-2xl border border-line-strong bg-raised p-5">
-            <p className="text-sm font-medium text-muted">Development connection</p>
-            <p aria-live="polite" className="mt-2 font-medium" role="status">
-              {statusMessage}
+          {apiStatus.kind === "connected" && (
+            <p>
+              Health check: {apiStatus.health.status} ({apiStatus.health.service})
             </p>
-            {apiStatus.kind === "connected" && (
-              <p className="mt-1 text-sm text-muted">
-                Health check: {apiStatus.health.status} ({apiStatus.health.service})
-              </p>
-            )}
-          </div>
-        </div>
-      </section>
+          )}
+        </footer>
+      </div>
     </main>
   );
 }

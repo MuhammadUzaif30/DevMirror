@@ -50,7 +50,13 @@ function FolderRow({ path, ...props }: { path: string } & TreeProps) {
           aria-current={file === undefined && path === within ? "true" : undefined}
           className={`${row} ${path === within ? "font-semibold" : ""}`}
           title={name}
-          to={hrefOf({ within: path, file: undefined, around: undefined, source: undefined })}
+          to={hrefOf({
+            within: path,
+            file: undefined,
+            reach: false,
+            around: undefined,
+            source: undefined,
+          })}
         >
           <Icon className="text-folder" name="folder" />
           <bdi className="truncate">{name}</bdi>
@@ -97,7 +103,13 @@ function Children({ path, ...props }: { path: string } & TreeProps) {
                 aria-current={node.id === file ? "true" : undefined}
                 className={`${row} ${node.id === file ? "bg-accent-soft font-semibold" : ""}`}
                 title={displayText(nameOf(node.path))}
-                to={hrefOf({ within: path, file: node.id, around: undefined, source: undefined })}
+                to={hrefOf({
+                  within: path,
+                  file: node.id,
+                  reach: false,
+                  around: undefined,
+                  source: undefined,
+                })}
               >
                 <Icon className="text-muted" name="file" />
                 <bdi className="truncate">{displayText(nameOf(node.path))}</bdi>

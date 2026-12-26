@@ -412,7 +412,7 @@ describe("the source", () => {
     window.history.pushState(null, "", "/");
     open(`?in=api&file=${fileId(2)}`);
     // A second reference takes the place of the first.
-    fireEvent.click(await screen.findByRole("link", { name: "Show source" }));
+    fireEvent.click(await screen.findByRole("link", { name: "Read the source" }));
     await sourcePanel();
     fireEvent.click(
       await within(await section("Symbols")).findByRole("link", { name: "lines 2-4" }),
@@ -478,7 +478,7 @@ describe("the source", () => {
 
   it("closes with Back too", async () => {
     open(`?in=api&file=${fileId(2)}`);
-    fireEvent.click(await screen.findByRole("link", { name: "Show source" }));
+    fireEvent.click(await screen.findByRole("link", { name: "Read the source" }));
     await sourcePanel();
     act(() => window.history.back());
     await waitFor(() => expect(screen.queryByRole("region", { name: /^Source of/ })).toBeNull());
@@ -497,12 +497,12 @@ describe("the source", () => {
 
   it("is asked for again once it was closed: the repository may be private by now", async () => {
     open(`?in=api&file=${fileId(2)}`);
-    fireEvent.click(await screen.findByRole("link", { name: "Show source" }));
+    fireEvent.click(await screen.findByRole("link", { name: "Read the source" }));
     await within(await sourcePanel()).findByText("4 lines");
     fireEvent.keyDown(window, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("region", { name: /^Source of/ })).toBeNull());
     answers[sourceUrl(2)] = () => json(410, { error: { code: "SOURCE_UNAVAILABLE" } });
-    fireEvent.click(screen.getByRole("link", { name: "Show source" }));
+    fireEvent.click(screen.getByRole("link", { name: "Read the source" }));
     expect(await within(await sourcePanel()).findByText("Source unavailable")).toBeTruthy();
     expect(document.querySelector(".dm-text")).toBeNull();
   });
@@ -670,6 +670,7 @@ describe("the part of the map that is seen", () => {
   it("follows a selection that is far away, but no filter", async () => {
     open(`?in=api&file=${fileId(20)}`);
     await screen.findByRole("button", { name: /^File 39\.ts/ });
+    fireEvent.click(screen.getByRole("button", { name: "Tree" }));
     const first = place();
     const tree = await screen.findByRole("navigation", { name: "Folders and files" });
     fireEvent.click(await within(tree).findByRole("link", { name: "39.ts" }));
@@ -694,12 +695,14 @@ describe("the tree", () => {
   it("can be skipped with the keyboard", async () => {
     open("?in=api");
     await screen.findByRole("button", { name: /^File a\.ts/ });
+    fireEvent.click(screen.getByRole("button", { name: "Tree" }));
     fireEvent.click(screen.getByRole("button", { name: "Skip the tree" }));
     expect(document.activeElement).toBe(screen.getByRole("region", { name: "Map of api" }));
   });
 
   it("is open where the reader is, and opens and closes without moving the map", async () => {
     open(`?in=api&file=${fileId(2)}`);
+    fireEvent.click(await screen.findByRole("button", { name: "Tree" }));
     const tree = await screen.findByRole("navigation", { name: "Folders and files" });
     const current = await within(tree).findByRole("link", { name: "a.ts" });
     expect(current.getAttribute("aria-current")).toBe("true");

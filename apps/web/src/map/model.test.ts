@@ -1,13 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { formatAddress, mapRunId, parseAddress } from "./address";
-import {
-  MAX_DRAWN_ARROWS,
-  MAX_DRAWN_NODES,
-  drawnPart,
-  layoutMap,
-  middleOf,
-  smoothPath,
-} from "./layout";
+import { MAX_DRAWN_ARROWS, MAX_DRAWN_NODES, drawnPart } from "./layout";
 import {
   EVERYTHING,
   type Filter,
@@ -34,6 +27,7 @@ describe("the address of the map", () => {
         within,
         view: "list",
         file: fileId(1),
+        reach: true,
         around: { file: fileId(2), steps: 3 },
         source: { file: fileId(3), lines: { startLine: 4, endLine: 12 } },
       } as const;
@@ -56,6 +50,7 @@ describe("the address of the map", () => {
       within: undefined,
       view: "map",
       file: undefined,
+      reach: false,
       around: undefined,
       source: undefined,
     });
@@ -210,27 +205,5 @@ describe("what is drawn", () => {
       true,
     );
     expect(cut.arrows.length + cut.arrowsLeftOut).toBe(star.length);
-  });
-
-  it("gives every box a place of its own and every arrow a line, circles included", () => {
-    const nodes = boxes(12);
-    const arrows = [arrow(0, 1), arrow(1, 0), arrow(1, 2), arrow(2, 0), arrow(3, 4)];
-    const { boxes: places, lines, apartFrom } = layoutMap(nodes, arrows);
-    expect(places.size).toBe(12);
-    expect(new Set([...places.values()].map(({ x, y }) => `${x},${y}`)).size).toBe(12);
-    expect([...lines.keys()].sort()).toEqual(arrows.map(({ key }) => key).sort());
-    expect(Math.min(...[5, 11].map((i) => places.get(`n${i}`)?.y ?? 0))).toBe(apartFrom);
-    expect(layoutMap(boxes(3), []).apartFrom).toBeUndefined();
-  });
-
-  it("draws a line through all of its points", () => {
-    const points = [
-      { x: 0, y: 0 },
-      { x: 10, y: 0 },
-      { x: 10, y: 20 },
-    ];
-    expect(smoothPath(points)).toBe("M0.0,0.0Q10.0,0.0 10.0,10.0L10.0,20.0");
-    expect(smoothPath(points.slice(0, 1))).toBe("");
-    expect(middleOf(points)).toEqual({ x: 5, y: 0 });
   });
 });

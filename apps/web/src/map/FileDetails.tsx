@@ -12,17 +12,49 @@ import { count, displayText, mayHaveSymbols, parseText, unresolvedLines } from "
 import { Link } from "../Link";
 import type { NavigateOptions } from "../navigation";
 import { type MapAddress, formatLines, parseAddress } from "./address";
+import { FolderCounts } from "./FolderCounts";
+import type { Hue } from "./hues";
 import { Icon } from "./icons";
 import { type Loader, useLoaded } from "./loader";
 import { folderOf, nameOf } from "./model";
 import type { Lines } from "./source-text";
-import { packageNote, relationWords } from "./words";
+import { packageNote, relationWords, unresolvedText } from "./words";
 
 const PER_PAGE = 100;
 const linkClass =
   "rounded text-accent underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent";
 const buttonClass =
   "rounded-lg border border-line-strong px-3 py-1.5 text-sm font-medium outline-none hover:border-accent focus-visible:ring-2 focus-visible:ring-accent";
+
+/** The other files that this one is connected with. */
+export interface Ends {
+  usedBy: readonly { name: string; path: string; hue: Hue }[];
+  uses: readonly { name: string; path: string; hue: Hue }[];
+  /** The folder whose folders have the colors. */
+  top: string;
+}
+
+function EndsRow({ title, ends, top }: { title: string; ends: Ends["uses"]; top: string }) {
+  return (
+    <div className="dm-card-row">
+      <dt className="font-medium">
+        {title} {ends.length.toLocaleString()}
+      </dt>
+      <dd className="flex min-w-0 flex-wrap gap-x-3">
+        {ends.length === 0 && <span className="text-muted">nothing found</span>}
+        {ends.length > 0 && ends.length <= 3 ? (
+          ends.map(({ name, hue }, index) => (
+            <span className={`dm-key hue-${hue}`} key={index}>
+              <bdi className="truncate">{displayText(name)}</bdi>
+            </span>
+          ))
+        ) : (
+          <FolderCounts all={ends} top={top} />
+        )}
+      </dd>
+    </div>
+  );
+}
 
 type HrefOf = (change: Partial<MapAddress>) => string;
 
@@ -209,6 +241,7 @@ function Groups({
               to={hrefOf({
                 within: folderOf(file.path),
                 file: file.id,
+                reach: false,
                 around: undefined,
                 source: undefined,
               })}
@@ -490,11 +523,55 @@ function Contents({
   );
 }
 
+/** The key that does the same. */
+const Key = ({ children }: { children: string }) => (
+  <kbd aria-hidden="true" className="ml-2 font-mono text-[11px] text-muted">
+    {children}
+  </kbd>
+);
+
+/** The external packages of a file that is shown next to the map. */
+function PackagesRow({ loader, url }: { loader: Loader; url: string }) {
+  const [answer] = useLoaded<AnalysisRelationsResponse>(loader, url);
+  if (answer?.kind !== "ok" || answer.value.total > PER_PAGE) return null;
+  const names = [
+    ...new Set(
+      answer.value.relations.flatMap(({ target }) =>
+        target.kind === "package" ? [target.name] : [],
+      ),
+    ),
+  ];
+  if (names.length === 0) return null;
+
+  return (
+    <div className="dm-card-row">
+      <dt className="font-medium">Packages {names.length}</dt>
+      <dd className="truncate text-muted">
+        {names.slice(0, 2).map((name, index) => (
+          <span key={name}>
+            {index > 0 && ", "}
+            <bdi>{displayText(name)}</bdi>
+          </span>
+        ))}
+        {names.length > 2 && `, +${names.length - 2}`}
+      </dd>
+    </div>
+  );
+}
+
+const importsUrl = (runId: string, file: string) =>
+  `/api/v1/analysis/${runId}/relations?file=${file}&direction=out&type=IMPORTS,RE_EXPORTS&page=1`;
+
 /** What is known about one file, each statement with the line that shows it. */
 export function FileDetails({
   run,
   fileId,
   isAround,
+  isMap,
+  ends,
+  unresolved,
+  isTall,
+  onTall,
   loader,
   hrefOf,
   onClose,
@@ -503,6 +580,15 @@ export function FileDetails({
   fileId: string;
   /** The map already shows the files around this one. */
   isAround: boolean;
+  /** Next to the map, which can show more about the file. */
+  isMap: boolean;
+  /** Undefined: not all files are known, so they cannot be counted. */
+  ends: Ends | undefined;
+  /** References in it that lead nowhere that is known. */
+  unresolved: number;
+  /** Whether it takes all of the height that there is. Next to the map only. */
+  isTall: boolean;
+  onTall: () => void;
   loader: Loader;
   hrefOf: HrefOf;
   onClose: () => void;
@@ -520,14 +606,28 @@ export function FileDetails({
           <h2 className="font-semibold break-all">
             <bdi>{file ? displayText(nameOf(file.path)) : "File"}</bdi>
           </h2>
-          <button
-            aria-label="Close the details of this file"
-            className="rounded p-1 text-muted outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
-            onClick={onClose}
-            type="button"
-          >
-            <Icon name="close" />
-          </button>
+          <span className="flex shrink-0 gap-1">
+            {isMap && (
+              <button
+                aria-label="Larger details"
+                aria-pressed={isTall}
+                className="rounded p-1 text-muted outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
+                onClick={onTall}
+                title={isTall ? "Smaller" : "Larger"}
+                type="button"
+              >
+                <Icon className={isTall ? "rotate-90" : "-rotate-90"} name="open" />
+              </button>
+            )}
+            <button
+              aria-label="Close the details of this file"
+              className="rounded p-1 text-muted outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
+              onClick={onClose}
+              type="button"
+            >
+              <Icon name="close" />
+            </button>
+          </span>
         </div>
         {answer === undefined && <p className="mt-1 text-muted">Loading...</p>}
         {answer?.kind === "error" && (
@@ -557,23 +657,56 @@ export function FileDetails({
                 .join(", ")}
               . {parseText(file, run)}
             </p>
-            <div className="mt-3 flex flex-wrap gap-2">
+            {ends && (
+              <dl className="mt-3 text-[13px]">
+                <EndsRow ends={ends.usedBy} title="Used by" top={ends.top} />
+                <EndsRow ends={ends.uses} title="Uses" top={ends.top} />
+                {isMap && file.referenceStatus !== null && (
+                  // The same answer as that of the imports below.
+                  <PackagesRow loader={loader} url={importsUrl(run.id, file.id)} />
+                )}
+              </dl>
+            )}
+            <div
+              className={
+                isMap
+                  ? "mt-3 border-y border-line py-2 text-[13px] font-medium"
+                  : "mt-3 flex flex-wrap gap-2"
+              }
+            >
               <Link
-                className={buttonClass}
+                className={isMap ? "dm-action" : buttonClass}
                 how={overTheMap}
                 to={hrefOf({ source: { file: fileId, lines: undefined } })}
               >
-                Show source
+                Read the source
+                {isMap && <Key>Enter</Key>}
               </Link>
+              {isMap && (
+                <Link
+                  className="dm-action"
+                  to={hrefOf({ around: undefined, reach: true, source: undefined })}
+                >
+                  See what a change reaches
+                  <Key>R</Key>
+                </Link>
+              )}
               {!isAround && (
                 <Link
-                  className={buttonClass}
-                  to={hrefOf({ around: { file: fileId, steps: 1 }, source: undefined })}
+                  className={isMap ? "dm-action" : buttonClass}
+                  to={hrefOf({
+                    around: { file: fileId, steps: 1 },
+                    reach: false,
+                    source: undefined,
+                  })}
                 >
                   Show neighbors
                 </Link>
               )}
             </div>
+            {isMap && unresolved > 0 && (
+              <p className="mt-2 text-xs text-muted">{unresolvedText(unresolved)}</p>
+            )}
           </>
         )}
       </div>

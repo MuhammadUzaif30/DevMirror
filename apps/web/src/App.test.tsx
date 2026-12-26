@@ -142,7 +142,7 @@ describe("App sign-in state", () => {
     render(<App />);
 
     expect(await screen.findByTestId("display-name")).toBeTruthy();
-    expect(address()).toBe("/");
+    await waitFor(() => expect(address()).toBe("/"));
   });
 });
 
