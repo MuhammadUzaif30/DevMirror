@@ -53,7 +53,8 @@ the GitHub App key and the database password.
    fails as `INTERRUPTED`, unless it is queued or waiting on purpose.
 8. **Per user:** one active run, 10 submits in 24 hours, results never shared.
    The quota counts `usage_records`, which outlive runs and repositories.
-   Deleting a repository with an active run answers 409.
+   Deleting a repository with an active run answers 409. Since ADR 0006 the
+   worker does the deleting, in the background.
 9. **Retention:** results until the repository is deleted; failed and cancelled
    runs 30 days.
 10. **Read-only source mounts** for `api` and `frontend` close the remaining

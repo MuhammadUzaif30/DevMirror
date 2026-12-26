@@ -473,6 +473,8 @@ Every `up` first runs the one-shot `db-roles` service (`apps/api/src/db/roles.ts
 | `devmirror_api`      | the API                    | `users`, `auth_identities`: select, insert, update; `sessions`: select, insert, update, delete; `oauth_transactions`: select, insert, delete; `access_allowlist`: select only |
 | `devmirror_worker`   | the background worker      | `worker_probe_results`: select, insert                                                                                                                                        |
 
+The analysis tables have the rights that their migrations grant: the API reads results and may only ask for a cancel or a delete; the worker writes them and deletes what the API marked.
+
 None of them is a superuser or may create databases, roles, schemas or temporary tables; the API and worker roles cannot create tables or read the migration history. The exact table x role x privilege matrix is pinned by `apps/api/tests/db-privileges.integration.test.ts`: **a migration that creates a table must contain its own `GRANT` lines** and add its row to the matrix in `apps/api/tests/db-privileges-helpers.ts`, or CI fails.
 
 The role password files follow the same rules as `postgres_password`, and all four must be different files with different passwords. Each is mounted into `db-roles` and into the one service that logs in with it (`migrate`, `api`, `worker`). `db-roles` sends PostgreSQL a SCRAM-SHA-256 verifier computed in Node, never the password, with statement logging switched off for its session. The superuser `devmirror` is only for `db-roles`, backups and `psql` inside the `postgres` container.
@@ -646,7 +648,7 @@ Sign in, type `owner/name` on the home page and press **Analyze**. The page foll
 - The same commit is not downloaded twice: the earlier result is shown.
 - **Show files** lists the files of a result. Click a file to see the symbols detected in it, with their kinds and lines (JavaScript and TypeScript only). The summary of each analysis says how many files could not be parsed completely, and why. Time limits depend on the load of your computer, so two analyses can differ there. An earlier result is reused as it is; to analyze the same commit again, delete the repository first.
 - A result from before symbols were supported stays readable, with a notice. Submit the repository again to get its symbols.
-- **Cancel** stops a running analysis within a few seconds. **Delete repository** removes it with all its analyses.
+- **Cancel** stops a running analysis within a few seconds. **Delete repository** removes it from the page at once, with all its analyses; the worker then deletes the data in the background, which can take up to a minute for a very large one. Until that is done, submitting it again is refused with a message.
 - Limits: 50 MB compressed, 200 MB uncompressed, 100,000 entries, 5,000 files, 1 MB per file, 5 minutes. A repository over a limit is refused as a whole; a file over 1 MB is skipped and counted.
 - Files marked `export-ignore` in the repository's `.gitattributes` are missing from GitHub's archives, so they are missing from the result too.
 - Without a GitHub App (above) the stack runs, and every analysis fails with "GitHub access is not configured on this server."
