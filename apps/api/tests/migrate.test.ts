@@ -115,6 +115,7 @@ describe("migration file selection", () => {
       "1797945971049_grant_runtime_roles",
       "1797954000000_create_analysis_tables",
       "1798023515127_create_symbols",
+      "1798243200000_create_relations",
     ]);
   });
 });
