@@ -597,6 +597,27 @@ namespace P { Q.g(); }
     ]);
   });
 
+  it("blocks inside declare export everything, and destructured names count too", () => {
+    expect(
+      uses(`import { Base } from "./other";
+declare namespace N { interface Base {} }
+declare namespace N { interface C extends Base {} }
+declare global { namespace Express { interface A {} } }
+declare global { namespace Express { interface B extends A {} } }
+namespace M { export const { a, b: [c] } = load(); }
+namespace M { a(); c(); }
+`),
+    ).toEqual([
+      "EXTENDS N.C -> N.Base 3-3",
+      "EXTENDS global.Express.B -> global.Express.A 5-5",
+      "CALLS M -> M.a 7-7",
+      "CALLS M -> M.c 7-7",
+    ]);
+    expect(uses('var { a } = require("./a"); if (t) { var a = other(); } a.go();', "js")).toEqual([
+      "CALLS (file) -> a/go 1-1",
+    ]);
+  });
+
   it("a second var with a value is a change, in the same function only", () => {
     const { routers, routes } = facts(
       `const e = require("express");
@@ -642,8 +663,23 @@ exports.b = b;
 
   it("exports.save() is what was assigned to it", () => {
     expect(uses("function save() {} exports.save = wrap(save); exports.save();", "js")).toEqual([
-      "CALLS (file) -> this_object save 1-1",
+      "CALLS (file) -> module.value.save 1-1",
     ]);
+    const { uses: found, counts } = describeSource(
+      `const api = { get() {} };
+exports.api = wrap(api); exports.api.get();
+exports.own = { get() {} }; exports.own.get();
+exports.lib = require("./lib"); exports.lib.get();
+exports.gone();`,
+      "js",
+    );
+    expect(found).toEqual([
+      "CALLS (file) -> module.value.api/get 2-2",
+      "CALLS (file) -> own/get 3-3",
+      'CALLS (file) -> "./lib" =/get 4-4',
+    ]);
+    // wrap() is not declared here; gone() is assigned nowhere.
+    expect(counts).toEqual({ call_undeclared: 1, call_member: 1 });
   });
 
   it("long lists: the first hundred paths, the last handler, every router", () => {
@@ -658,6 +694,8 @@ app.use("/v", ${many(110, "m()")}, r);
 app.use([m, h], r);
 function s(mw) { app.use(mw, r); }
 app.use([], r);
+app.use([h, "/b", "/c"], r);
+app.use([t ? "/a" : "/x", "/d"], r);
 `);
     expect(routes.filter((route) => route.includes(" GET "))).toHaveLength(100);
     expect(routes.slice(-2)).toEqual(['app POST /a "./h" h 5-5', 'app PUT /b "./h" h 6-6']);
@@ -667,6 +705,11 @@ app.use([], r);
       'app ("./h" m) r',
       'app "null" r',
       'app "null" r',
+      'app ("./h" h) r',
+      'app "/b" r',
+      'app "/c" r',
+      'app "null" r',
+      'app "/d" r',
     ]);
   });
 
