@@ -20,7 +20,7 @@ export const IDLE_CONNECTION_MS = 10_000;
  * file (2 s of parsing) and a new parser later.
  */
 export const SLOT_WAIT_MS = 5_000;
-/** V8 heap of one child, besides its parser (parsing.ts); the container has 512 MB for everything. */
+/** V8 heap of one child, besides its parser (parsing.ts); the container has 768 MB for everything. */
 const CHILD_HEAP_MB = 320;
 
 const scanChildPath = fileURLToPath(

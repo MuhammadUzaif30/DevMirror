@@ -163,6 +163,8 @@ The volume names assume the default Compose project name `devmirror` (the reposi
 
 JavaScript and TypeScript files are also parsed there, to find their symbols (functions, classes and so on, with their lines). Parsing runs in one more process, which is killed if a file takes longer than 2 seconds or needs too much memory; that file is marked and the next one gets a new process. The code of a repository is never executed. ADR 0005 lists the limits and what counts as a symbol.
 
+At the end of a scan, the same process works out which file or symbol each import, call and route leads to, from the files and the `package.json` and `tsconfig.json` files of the repository only. These relations are checked by the worker but not stored yet. ADR 0006 explains the rules.
+
 ### Restart policy
 
 Every service uses `restart: "on-failure:3"`:

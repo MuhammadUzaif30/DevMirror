@@ -41,7 +41,7 @@ expect_weakened 'c.HostConfig.PortBindings = { "1/tcp": [] }' 'PortBindings is'
 expect_weakened 'c.Mounts[0].RW = !c.Mounts[0].RW' 'mounts is'
 expect_weakened 'c.Mounts.push({ Type: "bind", Destination: "/run/secrets/x", RW: false })' 'mounts is'
 expect_weakened 'c.Config.Env.push("DATABASE_URL=x")' 'environment names is'
-echo "Scanner isolation: no network, read-only root and source, no capabilities, no secrets, 512 MiB, 1 CPU, 128 pids; 17 weakened copies are refused."
+echo "Scanner isolation: no network, read-only root and source, no capabilities, no secrets, 768 MiB, 1 CPU, 128 pids; 17 weakened copies are refused."
 
 # --- Isolation, live: what the kernel enforces ------------------------------
 live="$("${compose[@]}" exec -T scanner node -e '
@@ -135,7 +135,7 @@ echo "Scanner crash: the client failed with SCANNER_FAILED; the scanner restarte
 # --- The production image: a real git archive -------------------------------
 production_scanner=devmirror-ci-prodworker-scanner
 docker run --detach --rm --name "$production_scanner" --init --network none --read-only --user 1000:1000 \
-  --cap-drop ALL --security-opt no-new-privileges:true --memory 512m --pids-limit 128 \
+  --cap-drop ALL --security-opt no-new-privileges:true --memory 768m --pids-limit 128 \
   --tmpfs /tmp:size=64m,nosuid,nodev --tmpfs /run/devmirror-scanner:size=64k,uid=1000,gid=1000,mode=0700 \
   devmirror-api:ci node apps/api/dist/scanner/server.js > /dev/null
 trap 'docker rm --force "$production_scanner" > /dev/null 2>&1 || true; rm -f -- "$client_log"' EXIT

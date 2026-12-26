@@ -24,7 +24,7 @@ scanner_isolation_failures() {
     same("Privileged", host.Privileged, false);
     same("PidMode", host.PidMode, "");
     same("User", container.Config.User, "1000:1000");
-    same("Memory", host.Memory, 536870912);
+    same("Memory", host.Memory, 805306368);
     same("NanoCpus", host.NanoCpus, 1000000000);
     same("PidsLimit", host.PidsLimit, 128);
     same("Tmpfs", host.Tmpfs, { "/tmp": "size=64m,mode=1777,nosuid,nodev" });
