@@ -22,7 +22,7 @@ import { FolderPanel } from "./FolderPanel";
 import { GraphView } from "./GraphView";
 import { drawnPart } from "./layout";
 import { ListView } from "./ListView";
-import { type Loader, createLoader, useLoaded } from "./loader";
+import { type Loader, useLoaded } from "./loader";
 import { TREE_MIN_WIDTH, useMedia } from "./media";
 import { Failure, Loading, Message } from "./messages";
 import {
@@ -41,9 +41,6 @@ import {
 import { SourceView } from "./SourceView";
 import { Tree } from "./Tree";
 import { ViewSwitch } from "./ViewSwitch";
-
-/** So many source files are kept, for Back and for the next reference in the same file. */
-const SOURCES_KEPT = 5;
 
 /** What is on the map: a folder, or the files around one file. */
 type Content =
@@ -226,7 +223,6 @@ export function Workspace({
 }) {
   const { within = "", file, around, source } = address;
   const [filter, setFilter] = useState(EVERYTHING);
-  const [sources] = useState(() => createLoader(SOURCES_KEPT));
   const [graph, retryGraph] = useLoaded<AnalysisGraphResponse>(loader, graphUrl(run.id, within));
   const [near, retryNear] = useLoaded<AnalysisNeighborsResponse>(
     loader,
@@ -396,6 +392,17 @@ export function Workspace({
       </p>
       <div className="flex min-h-0 flex-1">
         {hasTree && (
+          <button
+            className="sr-only z-30 rounded-lg bg-accent px-4 py-2 text-sm font-medium text-on-accent focus:not-sr-only focus:absolute focus:m-2"
+            onClick={() =>
+              (isOpen ? panel.current?.querySelector("section") : region.current)?.focus()
+            }
+            type="button"
+          >
+            Skip the tree
+          </button>
+        )}
+        {hasTree && (
           <div className="w-60 shrink-0 overflow-y-auto border-r border-line bg-surface">
             <Tree
               file={file}
@@ -432,7 +439,6 @@ export function Workspace({
                 onClose={closeSource}
                 repository={run.name}
                 runId={run.id}
-                sources={sources}
               />
             )}
           </div>

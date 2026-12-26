@@ -12,7 +12,16 @@ import {
   ViewportPortal,
 } from "@xyflow/react";
 import "@xyflow/react/base.css";
-import { createContext, memo, useCallback, useContext, useMemo, useRef, useState } from "react";
+import {
+  createContext,
+  memo,
+  useCallback,
+  useEffect,
+  useContext,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { displayText } from "../analysis-text";
 import { Icon } from "./icons";
 import {
@@ -196,6 +205,7 @@ export function GraphView({
   onOpen: (node: MapNode) => void;
 }) {
   const [hovered, setHovered] = useState<string>();
+  const frame = useRef<HTMLDivElement>(null);
   const flow = useRef<ReactFlowInstance<BoxNode, ArrowEdge>>(undefined);
   const { nodes, arrows } = drawn;
   const layout = useMemo(() => layoutMap(nodes, arrows), [nodes, arrows]);
@@ -280,6 +290,36 @@ export function GraphView({
       }
     }
   }, []);
+
+  // The selected box may be far away: chosen in the tree or the details, or the
+  // start of a large neighborhood.
+  const reveal = useCallback(() => {
+    const place = selected === undefined ? undefined : layout.boxes.get(selected);
+    const view = frame.current?.getBoundingClientRect();
+
+    if (!flow.current || !place || !view || view.width === 0) return;
+
+    const { x, y, zoom } = flow.current.getViewport();
+    const center = { x: place.x + BOX_WIDTH / 2, y: place.y + BOX_HEIGHT / 2 };
+    const left = center.x * zoom + x;
+    const top = center.y * zoom + y;
+
+    if (left < 0 || top < 0 || left > view.width || top > view.height) {
+      void flow.current.setCenter(center.x, center.y, {
+        zoom: Math.max(zoom, 0.7),
+        duration: prefersLessMotion() ? 0 : 200,
+      });
+    }
+  }, [selected, layout]);
+
+  // Only for a new selection: a filter must not move a map that the reader has moved.
+  const revealed = useRef<string>(undefined);
+
+  useEffect(() => {
+    if (revealed.current !== selected) reveal();
+    revealed.current = selected;
+  }, [reveal, selected]);
+
   const actions = useMemo(() => ({ onOpen, onActive }), [onOpen, onActive]);
 
   return (
@@ -305,11 +345,13 @@ export function GraphView({
         nodesFocusable={false}
         onInit={(instance) => {
           flow.current = instance;
+          reveal();
         }}
         panActivationKeyCode={null}
         ref={(element) => {
           // React Flow says "application", for which screen readers stop reading text.
           element?.setAttribute("role", "group");
+          frame.current = element;
         }}
         selectionKeyCode={null}
         zoomActivationKeyCode={null}

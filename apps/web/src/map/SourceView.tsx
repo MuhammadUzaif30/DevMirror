@@ -1,7 +1,7 @@
 import type { AnalysisFilesResponse, AnalysisSourceResponse } from "@devmirror/shared";
-import { Fragment, useEffect, useMemo, useRef } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { count, displayText } from "../analysis-text";
-import { type Loader, useLoaded } from "./loader";
+import { type Loader, createLoader, useLoaded } from "./loader";
 import {
   type Lines,
   MAX_LINES,
@@ -126,7 +126,6 @@ export function SourceView({
   fileId,
   marked,
   loader,
-  sources,
   onClose,
 }: {
   runId: string;
@@ -135,11 +134,12 @@ export function SourceView({
   fileId: string;
   marked: Lines | undefined;
   loader: Loader;
-  /** Keeps only a few answers: a source file can have a megabyte. */
-  sources: Loader;
   onClose: () => void;
 }) {
   const panel = useRef<HTMLElement>(null);
+  // Only what is open: whoever opens a file again is asked again whether they may
+  // see it, and whether the repository is still public.
+  const [sources] = useState(() => createLoader(1));
   const base = `/api/v1/analysis/${runId}`;
   const [files] = useLoaded<AnalysisFilesResponse>(loader, `${base}/files?file=${fileId}`);
   const [answer, retry] = useLoaded<AnalysisSourceResponse>(

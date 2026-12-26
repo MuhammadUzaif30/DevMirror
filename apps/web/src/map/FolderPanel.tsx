@@ -61,7 +61,7 @@ export function FolderPanel({
                 {files.map((file) => (
                   <li key={file.fileId}>
                     <Link
-                      className="rounded break-all text-accent underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent"
+                      className="rounded leading-6 break-all text-accent underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent"
                       to={hrefOf(folderOf(file.path), file.fileId)}
                     >
                       <bdi>{displayText(file.path)}</bdi>

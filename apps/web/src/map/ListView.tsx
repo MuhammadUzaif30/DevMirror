@@ -21,7 +21,7 @@ function Arrows({
   return (
     arrows.length > 0 && (
       <div className="min-w-0">
-        <h4 className="text-xs font-medium text-muted">{title}</h4>
+        <h3 className="text-xs font-medium text-muted">{title}</h3>
         <ul className="mt-1 space-y-0.5">
           {arrows.map((arrow) => {
             const node = nodes.get(arrow[end]);
@@ -29,7 +29,7 @@ function Arrows({
               node && (
                 <li className="flex flex-wrap items-baseline gap-x-2 text-sm" key={arrow.key}>
                   <button
-                    className="max-w-full rounded text-left break-all text-accent underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent"
+                    className="max-w-full rounded py-0.5 text-left break-all text-accent underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent"
                     onClick={() => onOpen(node)}
                     type="button"
                   >
@@ -95,7 +95,7 @@ export function ListView({
               className={node.kind === "folder" ? "text-folder" : "text-muted"}
               name={node.kind}
             />
-            <h3 className="min-w-0 font-medium">
+            <h2 className="min-w-0 font-medium">
               <button
                 aria-label={`${node.kind === "folder" ? "Folder" : "File"} ${displayText(node.name)}`}
                 aria-pressed={node.kind === "file" ? node.key === selected : undefined}
@@ -107,7 +107,7 @@ export function ListView({
               >
                 <bdi>{displayText(node.name)}</bdi>
               </button>
-            </h3>
+            </h2>
             <span className="text-xs text-muted">
               {(node.kind === "folder" || node.steps !== undefined) && contentText(node)}
               {(node.kind === "folder" || node.steps !== undefined) && node.unresolved > 0 && ", "}
