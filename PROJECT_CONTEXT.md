@@ -2939,6 +2939,9 @@ Update after each completed slice.
 -   [ ] 6. Architecture graph UI and clickable source (Milestone 1)
     -   Built, not closed yet (ADR 0007): source through the worker, map and
         list, details, neighbors, source with marked lines.
+    -   The interface was drawn again as "Constellation" (ADR 0007 "The look
+        of the map"): folders as areas with their files in them, a selected
+        file open in its place, what a change to it reaches, finding a file.
     -   [ ] Live proofs by the owner (README "The map").
 -   [ ] 6B. Understand a MERN app (Section 17, ADR 0008)
     -   Built and merged: tracing in the scanner, storage, API and
