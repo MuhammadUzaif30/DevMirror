@@ -93,7 +93,7 @@ const drawnArrows = (container: HTMLElement) =>
 const listedArrows = (container: HTMLElement) =>
   [...container.querySelectorAll("[data-list-node]")]
     .flatMap((item) => {
-      const uses = [...item.querySelectorAll("div > h4")].find((one) => one.textContent === "Uses");
+      const uses = [...item.querySelectorAll("div > h3")].find((one) => one.textContent === "Uses");
       return [...(uses?.parentElement?.querySelectorAll("button") ?? [])].map(
         (one) => `${item.getAttribute("data-list-node")} -> ${one.textContent}`,
       );
@@ -241,7 +241,7 @@ describe("what the page claims", () => {
       edge(i % 40, (i + 1 + Math.floor(i / 40)) % 40, "CALLS", { detected: 1 }),
     );
 
-  it("names the limit that was reached, and no other", async () => {
+  it("names the limit of files that was reached, and no other", async () => {
     serve(completedRun(), graph({ nodes: many(500), truncated: true }));
     open();
     expect((await screen.findByRole("note")).textContent).toContain(
@@ -249,8 +249,9 @@ describe("what the page claims", () => {
     );
     expect(screen.getByRole("note").textContent).not.toContain("links");
     expect(screen.getByText(/^More than 500 files/)).toBeTruthy();
-    cleanup();
+  });
 
+  it("names the limit of links that was reached, and no other", async () => {
     serve(completedRun(), graph({ nodes: many(100), edges: links(2_000), truncated: true }));
     open();
     expect((await screen.findByRole("note")).textContent).toContain(

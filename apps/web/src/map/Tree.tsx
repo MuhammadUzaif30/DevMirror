@@ -18,7 +18,7 @@ interface TreeProps {
 const isInside = (path: string, folder: string) => path === folder || path.startsWith(`${folder}/`);
 
 const row =
-  "flex min-w-0 flex-1 items-center gap-1.5 rounded px-1 py-0.5 outline-none hover:bg-raised focus-visible:ring-2 focus-visible:ring-accent";
+  "flex min-w-0 flex-1 items-center gap-1.5 rounded px-1 min-h-6 outline-none hover:bg-raised focus-visible:ring-2 focus-visible:ring-accent";
 
 function FolderRow({ path, ...props }: { path: string } & TreeProps) {
   const { hrefOf, within, file } = props;
@@ -40,7 +40,7 @@ function FolderRow({ path, ...props }: { path: string } & TreeProps) {
         <button
           aria-expanded={isOpen}
           aria-label={`Contents of ${name}`}
-          className="rounded p-0.5 text-muted outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
+          className="grid size-6 place-items-center rounded text-muted outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
           onClick={() => setIsOpen(!isOpen)}
           type="button"
         >
@@ -92,7 +92,7 @@ function Children({ path, ...props }: { path: string } & TreeProps) {
       {nodes.map(
         (node) =>
           node.kind === "file" && (
-            <li className="flex pl-5" key={node.path}>
+            <li className="flex pl-6" key={node.path}>
               <Link
                 aria-current={node.id === file ? "true" : undefined}
                 className={`${row} ${node.id === file ? "bg-accent-soft font-semibold" : ""}`}

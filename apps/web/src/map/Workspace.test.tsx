@@ -99,12 +99,18 @@ beforeEach(() => {
     graph({ within: "lib", nodes: [file("lib/b.ts", 3)] }),
   );
   serveFile(detailsOf(2, "api/a.ts"), {
-    imports: page(2, {
+    imports: page(3, {
       relations: [
         relation(),
         relation({
           target: { kind: "package", name: "express" },
           evidence: { fileId: fileId(2), path: "api/a.ts", startLine: 3, endLine: 4 },
+        }),
+        relation({
+          count: 2,
+          confidence: "inferred",
+          target: { kind: "package", name: "depd" },
+          evidence: { fileId: fileId(2), path: "api/a.ts", startLine: 7, endLine: 7 },
         }),
       ],
     }),
@@ -209,8 +215,11 @@ describe("the details of a file", () => {
     open(`?in=api&file=${fileId(2)}`);
     const imports = await section("Imports");
     expect(await within(imports).findByRole("link", { name: "lib/b.ts" })).toBeTruthy();
-    expect(within(imports).getByText("External packages")).toBeTruthy();
+    expect(within(imports).getByText("External packages", { exact: false })).toBeTruthy();
     expect(within(imports).getByText("express")).toBeTruthy();
+    // Next to a package stands only what is not usual, how sure it is above all.
+    expect(imports.textContent).toContain("depdline 7 (2 times, inferred)");
+    expect(imports.textContent).toMatch(/expresslines 3-4$|expresslines 3-4depd/);
     // A package is no file: there is nothing to go to.
     expect(within(imports).queryByRole("link", { name: "express" })).toBeNull();
     expect((await section("Calls and base types")).textContent).toContain(
@@ -469,6 +478,18 @@ describe("the source", () => {
     expect(calls.filter((path) => path === sourceUrl(2))).toHaveLength(1);
   });
 
+  it("is asked for again once it was closed: the repository may be private by now", async () => {
+    open(`?in=api&file=${fileId(2)}`);
+    fireEvent.click(await screen.findByRole("link", { name: "Show source" }));
+    await within(await sourcePanel()).findByText("4 lines");
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("region", { name: /^Source of/ })).toBeNull());
+    answers[sourceUrl(2)] = () => json(410, { error: { code: "SOURCE_UNAVAILABLE" } });
+    fireEvent.click(screen.getByRole("link", { name: "Show source" }));
+    expect(await within(await sourcePanel()).findByText("Source unavailable")).toBeTruthy();
+    expect(document.querySelector(".dm-text")).toBeNull();
+  });
+
   it("is text and nothing else", async () => {
     const { container } = open(`?in=api&source=${fileId(2)}&line=3`);
     const panel = await sourcePanel();
@@ -605,7 +626,61 @@ describe("the files around one file", () => {
   });
 });
 
+describe("the part of the map that is seen", () => {
+  const place = () => document.querySelector<HTMLElement>(".react-flow__viewport")!.style.transform;
+
+  beforeEach(() => {
+    // A wide window, and a reader who wants no motion: the map is there at once.
+    vi.stubGlobal("matchMedia", () => ({
+      matches: true,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 0, 400, 300),
+    );
+    serveGraph(
+      graph({
+        within: "api",
+        nodes: Array.from({ length: 40 }, (_, i) => file(`api/${i}.ts`, i + 20)),
+        edges: Array.from({ length: 39 }, (_, i) => edge(i, i + 1, "IMPORTS", { detected: 1 })),
+      }),
+    );
+    for (const n of [20, 59]) serveFile(detailsOf(n, `api/${n - 20}.ts`));
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("follows a selection that is far away, but no filter", async () => {
+    open(`?in=api&file=${fileId(20)}`);
+    await screen.findByRole("button", { name: /^File 39\.ts/ });
+    const first = place();
+    const tree = await screen.findByRole("navigation", { name: "Folders and files" });
+    fireEvent.click(await within(tree).findByRole("link", { name: "39.ts" }));
+    await waitFor(() => expect(place()).not.toBe(first));
+
+    // The reader zooms out, to less than what following a selection would choose.
+    // In the smaller window the box counts as not seen.
+    vi.mocked(Element.prototype.getBoundingClientRect).mockReturnValue(new DOMRect(0, 0, 4, 3));
+    const revealed = place();
+    for (let i = 0; i < 4; i += 1) {
+      fireEvent.click(screen.getByRole("button", { name: /zoom out/i }));
+    }
+    await waitFor(() => expect(place()).not.toBe(revealed));
+    const second = place();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Calls" }));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(place()).toBe(second);
+  });
+});
+
 describe("the tree", () => {
+  it("can be skipped with the keyboard", async () => {
+    open("?in=api");
+    await screen.findByRole("button", { name: /^File a\.ts/ });
+    fireEvent.click(screen.getByRole("button", { name: "Skip the tree" }));
+    expect(document.activeElement).toBe(screen.getByRole("region", { name: "Map of api" }));
+  });
+
   it("is open where the reader is, and opens and closes without moving the map", async () => {
     open(`?in=api&file=${fileId(2)}`);
     const tree = await screen.findByRole("navigation", { name: "Folders and files" });

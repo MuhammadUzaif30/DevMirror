@@ -402,7 +402,7 @@ function Run({
           )}
           {run.status === "COMPLETED" && (
             <Link
-              aria-label={`Open the map of ${run.name}`}
+              aria-label={`Open map of ${run.name}`}
               className="rounded-xl bg-accent px-3 py-1.5 text-sm font-medium text-on-accent hover:opacity-90"
               to={mapPath(run.id)}
             >

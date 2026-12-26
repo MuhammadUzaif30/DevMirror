@@ -16,7 +16,7 @@ import { Icon } from "./icons";
 import { type Loader, useLoaded } from "./loader";
 import { folderOf, nameOf } from "./model";
 import type { Lines } from "./source-text";
-import { loadErrorText, relationWords } from "./words";
+import { packageNote, relationWords } from "./words";
 
 const PER_PAGE = 100;
 const linkClass =
@@ -121,7 +121,7 @@ const overTheMap = (): NavigateOptions => ({
 function SourceLink({ file, lines, hrefOf }: { file: string; lines: Lines; hrefOf: HrefOf }) {
   return (
     <Link
-      className={`${linkClass} whitespace-nowrap`}
+      className={`${linkClass} whitespace-nowrap underline decoration-accent/50 hover:decoration-accent`}
       how={overTheMap}
       to={hrefOf({ source: { file, lines } })}
     >
@@ -198,14 +198,14 @@ function Groups({
   hrefOf: HrefOf;
 }) {
   return (
-    <ul className="mt-1 space-y-1.5">
+    <ul className="mt-1 space-y-1">
       {groups.map(({ key, file, name, relations }) => (
         <li key={key}>
           {file?.id === fileId ? (
             <span className="text-muted">Within this file</span>
           ) : file ? (
             <Link
-              className={`${linkClass} break-all`}
+              className={`${linkClass} leading-6 break-all`}
               to={hrefOf({
                 within: folderOf(file.path),
                 file: file.id,
@@ -218,7 +218,7 @@ function Groups({
           ) : (
             <bdi className="break-all">{displayText(name)}</bdi>
           )}
-          <ul className="text-xs text-muted">
+          <ul className="text-xs leading-6 text-muted">
             {relations.map((relation, index) => (
               <li className="break-words" key={index}>
                 <SourceLink
@@ -240,23 +240,22 @@ function Groups({
 /** One line for each package, so that what comes after it is not far away. */
 function Packages({ groups, hrefOf }: { groups: readonly Group[]; hrefOf: HrefOf }) {
   return (
-    <ul className="mt-1 space-y-0.5">
+    <ul className="mt-1 leading-6">
       {groups.map(({ key, name, relations }) => (
         <li className="flex items-baseline justify-between gap-3" key={key}>
-          <bdi className="min-w-0 break-all">{displayText(name)}</bdi>
-          <span className="shrink-0 text-xs text-muted">
+          <bdi className="min-w-24 break-words">{displayText(name)}</bdi>
+          <span className="flex min-w-0 flex-wrap justify-end gap-x-1 text-xs text-muted">
             {relations.map((relation, index) => {
-              const { verb, note } = relationWords(relation);
+              const note = packageNote(relation);
               return (
-                <span key={index}>
-                  {index > 0 && ", "}
+                <span className="whitespace-nowrap" key={index}>
                   <SourceLink
                     file={relation.evidence.fileId}
                     hrefOf={hrefOf}
                     lines={relation.evidence}
                   />
-                  {(verb !== "import" || note !== "detected") &&
-                    ` (${[verb, note].filter(Boolean).join(", ")})`}
+                  {note !== "" && ` (${note})`}
+                  {index < relations.length - 1 && ","}
                 </span>
               );
             })}
@@ -309,7 +308,10 @@ function Relations({
             {files.length > 0 && <Groups fileId={fileId} groups={files} hrefOf={hrefOf} />}
             {packages.length > 0 && (
               <>
-                <h4 className="mt-2 text-xs font-medium text-muted">External packages</h4>
+                <h4 className="mt-2 text-xs text-muted">
+                  <span className="font-medium">External packages</span>, detected unless it says
+                  otherwise
+                </h4>
                 <Packages groups={packages} hrefOf={hrefOf} />
               </>
             )}
@@ -376,7 +378,7 @@ function Contents({
                   return (
                     <li key={index}>
                       <bdi className="font-mono text-xs break-all">{name}</bdi>
-                      <span className="block text-xs text-muted">
+                      <span className="block text-xs leading-6 text-muted">
                         <SourceLink
                           file={relation.evidence.fileId}
                           hrefOf={hrefOf}
@@ -417,7 +419,7 @@ function Contents({
                       {route.complete ? "" : "..."}
                       {displayText(route.path)}
                     </bdi>
-                    <span className="block text-xs text-muted">
+                    <span className="block text-xs leading-6 text-muted">
                       <SourceLink file={route.fileId} hrefOf={hrefOf} lines={route.evidence} />
                       {route.complete ? "" : ", more may stand before this path"}
                       {route.handlers.length === 0 && ", handler not found"}
@@ -450,7 +452,7 @@ function Contents({
           url={`${base}/symbols?file=${file.id}`}
         >
           {({ symbols }) => (
-            <ul className="mt-1 space-y-0.5">
+            <ul className="mt-1 leading-6">
               {symbols.map((symbol) => (
                 <li className="flex items-baseline justify-between gap-3" key={symbol.id}>
                   <span className="min-w-0">
@@ -534,7 +536,7 @@ export function FileDetails({
               "This file is not part of this analysis."
             ) : (
               <>
-                {loadErrorText(answer.code)}{" "}
+                Could not be loaded.{" "}
                 <button className="text-accent underline" onClick={retry} type="button">
                   Try again
                 </button>

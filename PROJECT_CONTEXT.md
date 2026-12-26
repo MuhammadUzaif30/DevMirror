@@ -13,7 +13,8 @@
   owner-run, reported passed). Phases 4 and 5 (relationships, and the graph
   with its queries) are complete (2026-12-26; ADR 0006; live proofs
   owner-run, reported passed). Phase 6 (interactive graph with clickable
-  source, Milestone 1) is being built.
+  source, Milestone 1) is built (ADR 0007); the owner's live proofs are
+  pending.
   (Update this line and Section 21
   as slices are completed.)
 - **Document precedence:** This file is the source of truth for product
@@ -985,7 +986,8 @@ Suggested frontend structure: `src/app`, `components/ui`,
 `hooks`, `services`, `stores`, `types`, `utils`.
 
 A full online IDE is out of scope initially; use source viewer with
-syntax highlighting and line references.
+line references. It shows plain text; syntax highlighting is deferred
+(owner, 2026-12-26; ADR 0007).
 
 ## 12. Security and privacy — non-negotiable
 
@@ -2891,6 +2893,9 @@ Update after each completed slice.
         (`register(router)`, `app.use("/x", createRouter(service))`; ADR 0006
         "What is not found").
 -   [ ] 6. Architecture graph UI and clickable source (Milestone 1)
+    -   Built, not closed yet (ADR 0007): source through the worker, map and
+        list, details, neighbors, source with marked lines.
+    -   [ ] Live proofs by the owner (README "The map").
 -   [ ] 7. Private repository authorization and revocation handling
 -   [ ] 8. Ask DevMirror with source validation and private-data controls
 -   [ ] 9. Documentation Intelligence

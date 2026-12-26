@@ -84,6 +84,14 @@ export function relationWords(relation: AnalysisRelation): {
   };
 }
 
+/** The same next to the line of a package: only what is not usual. */
+export function packageNote(relation: AnalysisRelation): string {
+  const { verb, note } = relationWords(relation);
+  return [verb === "import" ? "" : verb, note === "detected" ? "" : note.replace(/, detected$/, "")]
+    .filter(Boolean)
+    .join(", ");
+}
+
 /** The one thing to do next. */
 export const actionClass =
   "mt-4 inline-block rounded-lg bg-accent px-4 py-2 text-sm font-medium text-on-accent outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas";
@@ -96,7 +104,7 @@ export function loadErrorText(code: string | undefined): string {
     case "ANALYSIS_NOT_COMPLETED":
       return "This analysis is not finished yet.";
     default:
-      return "This could not be loaded. Check your connection and try again.";
+      return "Check your connection and try again.";
   }
 }
 

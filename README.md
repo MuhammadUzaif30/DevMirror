@@ -4,7 +4,7 @@ DevMirror is a code-intelligence platform for understanding how a GitHub reposit
 
 ## Phase 1a.2: PostgreSQL, migrations, and Redis
 
-Phase 1a.2a adds a local PostgreSQL 18.7 service, a persistent Docker volume, an API connection pool, and a dependency-aware readiness endpoint. Phase 1a.2b adds database migration infrastructure ([node-pg-migrate](https://github.com/salsita/node-pg-migrate) with plain SQL files), run only as an explicit one-off command. No application tables exist yet; each table arrives with the feature that uses it. The API remains an Express process in the modular monolith.
+Phase 1a.2a adds a local PostgreSQL 18.7 service, a persistent Docker volume, an API connection pool, and a dependency-aware readiness endpoint. Phase 1a.2b adds database migration infrastructure ([node-pg-migrate](https://github.com/salsita/node-pg-migrate) with plain SQL files), run only as an explicit one-off command. Each table arrives with the feature that uses it. The API remains an Express process in the modular monolith.
 
 Phase 1a.2c adds a local Redis 8.2 service with password authentication and AOF persistence. The API connects to Redis and reports it in `/api/v1/ready`. Phase 1a.3 adds least-privilege Redis users and the BullMQ background worker (see [Background worker](#background-worker)).
 
@@ -657,6 +657,20 @@ Sign in, type `owner/name` on the home page and press **Analyze**. The page foll
 - Without a GitHub App (above) the stack runs, and every analysis fails with "GitHub access is not configured on this server."
 
 After pulling this version, rebuild and run the migrations once, in an Ubuntu (WSL) shell: `node scripts/dev-compose.mjs build`, then `node scripts/dev-compose.mjs run --rm migrate`, then `up --detach --wait`.
+
+### The map
+
+Press **Open map** on a finished result. The first view shows the top folders, with an arrow from the code that uses something to the code it uses.
+
+- Click a folder to look inside, and a file to see what it imports, what uses it, its routes and symbols, and what could not be resolved. **Show neighbors** draws the files around it, 1 to 5 steps away.
+- Click a line (for example "line 27") to see it marked in the source. **Open on GitHub** leads to the same commit and line. Escape closes what was opened last.
+- A solid arrow is _detected_, a dashed one _inferred_, a dotted one with "?" _uncertain_. The filters hide kinds of relationships, or how sure they are.
+- **List** shows the same as text. Narrow windows always show the list.
+- Not everything can be found without running the code: calls and routes can be missing. At most 120 boxes and 300 arrows are drawn; the page says when something is left out.
+- The source comes from GitHub at the analyzed commit, through the worker, which keeps it in memory for at most 15 minutes. It is never written to the database or a disk. Each time you open a file, DevMirror checks that it is yours and that the repository is still public. "Source unavailable" means that the repository was renamed, deleted, replaced or made private. If the worker is restarting, try again after a moment; the map works without it.
+- Light and dark follow the setting of your system.
+
+ADR 0007 (`docs/adr/0007-interactive-map-and-source.md`) has the decisions and measurements.
 
 ### GitHub App spike: live run
 
