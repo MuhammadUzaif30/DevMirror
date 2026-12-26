@@ -393,7 +393,7 @@ export function Workspace({
       <div className="flex min-h-0 flex-1">
         {hasTree && (
           <button
-            className="sr-only z-30 rounded-lg bg-accent px-4 py-2 text-sm font-medium text-on-accent focus:not-sr-only focus:absolute focus:m-2"
+            className="sr-only z-30 rounded-lg bg-accent text-sm font-medium text-on-accent outline-none focus:not-sr-only focus:absolute focus:m-2 focus:px-4 focus:py-2 focus:ring-2 focus:ring-accent focus:ring-offset-2 focus:ring-offset-surface"
             onClick={() =>
               (isOpen ? panel.current?.querySelector("section") : region.current)?.focus()
             }
