@@ -100,11 +100,9 @@ and inclusive and end at `\n`.
   compromised scan child, now includes the TypeScript parser.
 - While a file is parsed, the download waits. GitHub could end a connection that
   waits too long; the run would then fail and can be started again.
-- The API's database connections have no statement time limit. The largest
-  delete was therefore measured against the worker's 15 s. That is one commit:
-  the time grows with every stored commit of a repository, so several very large
-  ones together can exceed the page's 15 s. The delete then still finishes, but
-  the page reports a failure.
+- The API's database connections had no statement time limit, and deleting a
+  repository took longer with every stored commit. Both are settled by ADR 0006:
+  5 s for every statement, and the worker deletes in the background.
 
 ## How it is tested
 

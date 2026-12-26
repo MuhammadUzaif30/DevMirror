@@ -4,8 +4,9 @@
 - Phases: 4 and 5
 - Builds on ADR 0004 (scanner) and ADR 0005 (symbols).
 
-This part covers what the parser reports about one file, and how that is
-resolved across files. Storing and showing it follow with their pull requests.
+This part covers what the parser reports about one file, how that is resolved
+across files, and how it is stored and deleted. Showing it follows with its
+pull request.
 
 ## What a file says about other code
 
@@ -75,6 +76,39 @@ network, nothing installed, nothing read but the archive.
    that go together, both ends exist, lines inside the file, groups of 2 to 5, no
    relation twice, all limits. A violation fails the run.
 
+## How it is stored
+
+1. **Files and symbols are the nodes**; packages and routes have tables of their
+   own. `relations` has one row per edge: the source file and optional symbol,
+   exactly one target (a file, a symbol in it, a package or a route), type,
+   method, confidence, lines and how often it occurs. Never source text.
+2. **The database itself keeps both ends in one run.** Every edge carries its
+   run, and its foreign keys to files, packages and routes include it. A symbol
+   is referred to by its position in a file, so it is in that run as well.
+   `CHECK`s repeat which type, method, confidence and target go together.
+3. **Published at once**, as before (ADR 0005): files, symbols, packages, routes
+   and relations in batches of 5,000 and the run's `COMPLETED` are one
+   transaction; a cancel committed before its last statement wins.
+4. **Engine version `scan-3`.** Older results stay readable and are not reused.
+   Undoing the migration keeps the results, but under a name of their own, so
+   that a later "up" does not take them for complete ones.
+5. **The worker never reads a table from end to end** (`enable_seqscan=off` for its
+   connections). After a large delete PostgreSQL takes the tables for empty and
+   checked each foreign key of the next result by reading the whole table: a
+   publish that takes seconds did not end within minutes.
+
+## How a repository is deleted
+
+1. The API only sets `delete_requested_at` and answers 202. It may no longer
+   delete a repository. From then on every query leaves it out, and submitting
+   it again answers 409 `REPOSITORY_DELETING` until it is gone.
+2. The worker looks for marked repositories every 2 s and deletes in steps:
+   5,000 relations or packages, 5 files with their symbols, 100 runs, then the
+   repository. Each is a transaction that asks for the mark again and starts from
+   what is left, so a crash or restart needs no repair. A shutdown waits for the
+   step in progress only. Usage records stay.
+3. All statements of the API end after 5 s.
+
 ## What is not found
 
 - **Routers handed over as parameters**: `register(router)` and
@@ -91,3 +125,7 @@ network, nothing installed, nothing read but the archive.
 and 200,000 relations: 391 MB (production image) and 426 MB (development image),
 30 and 38 s. The container had 512 MB; because a peak is above 400 MB it now has
 768 MB, as planned.
+
+2026-12-26, PostgreSQL with 512 MB on a loaded development machine, the largest
+result (150,000 symbols, 1,000 routes, 199,000 relations): published in 29-53 s,
+marked as deleted in 20-160 ms, deleted in 12-18 s by 64 steps of at most 1.5 s.

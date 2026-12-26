@@ -781,7 +781,11 @@ Phase 2 created `repositories`, `analysis_runs`, `analysis_files` and
 0004), one repository row per user. Deferred: `analysis_jobs` (its state is
 in `analysis_runs`), and `description` and `html_url` of `repositories`.
 Phase 3 created `symbols` and `analysis_files.parse_status` (migration
-`1798023515127_create_symbols`; ADR 0005).
+`1798023515127_create_symbols`; ADR 0005). Phases 4 and 5 created
+`relations`, `external_packages` and `routes`, two columns of
+`analysis_files` and `repositories.delete_requested_at` (migration
+`1798243200000_create_relations`; ADR 0006). They replace `graph_nodes`
+and `graph_edges`: files and symbols are the nodes.
 
 Core tables and responsibilities:
 
@@ -805,7 +809,9 @@ Core tables and responsibilities:
     Records that a user was verified (via a transient token) as having
     access to an installation. Never stores tokens.
 -   `repositories`: GitHub repo ID, owner_user_id, full_name,
-    description, visibility, default_branch, html_url, last_commit_sha.
+    description, visibility, default_branch, html_url, last_commit_sha,
+    delete_requested_at (set: gone for every query, and the worker
+    deletes it in the background).
 -   `repository_access`: repository_id, user_id, role, granted_at,
     verified_at. Keep ownership separate from access. Private
     repository data is served only while `verified_at` is recent
@@ -813,14 +819,18 @@ Core tables and responsibilities:
 -   `analysis_runs`: repository_id, commit_sha, branch_name, status,
     analysis_version, started_at, completed_at, error_code, summary.
 -   `analysis_files`: analysis_id, path, language, content_hash,
-    size_bytes, line_count, is_generated, parse_status. Unique
-    `(analysis_id, path)`.
+    size_bytes, line_count, is_generated, parse_status,
+    reference_status, reference_counts. Unique `(analysis_id, path)`.
 -   `symbols`: file_id, position, parent_position, kind, name,
     qualified_name, start_line, end_line, is_exported. Unique
     `(file_id, position)`. No metadata column.
--   `graph_nodes`: analysis_id, node_type, entity_id, label, metadata.
--   `graph_edges`: analysis_id, source_node_id, target_node_id,
-    relationship_type, confidence, detection_method, evidence.
+-   `relations`: analysis_id, position, type, source file and optional
+    symbol, exactly one target (file, symbol, package or route), method,
+    confidence, candidate_group, is_type_only, start_line, end_line,
+    occurrences. Composite foreign keys keep both ends in one run.
+-   `external_packages`: analysis_id, name. Unique together.
+-   `routes`: analysis_id, file_id, framework, method, path, is_complete,
+    start_line, end_line.
 -   `architecture_components`: analysis_id, name, component_type,
     description, confidence, metadata.
 -   `analysis_jobs`: analysis_id, job_type, status, attempts, progress,
@@ -839,9 +849,8 @@ Core tables and responsibilities:
 
 Important indexes: repositories by owner and GitHub ID; analysis runs by
 `(repository_id, commit_sha)`; files by `(analysis_id, path)`; symbols
-by `(file_id, position)` (name indexes come with symbol search); graph nodes by
-`(analysis_id, node_type)`; edges by analysis/source and
-analysis/target; chat messages by `(session_id, created_at)`; usage by
+by `(file_id, position)` (name indexes come with symbol search);
+relations by source and by target, each with the type; chat messages by `(session_id, created_at)`; usage by
 `(user_id, created_at)`.
 
 Use UUIDs internally. Use JSONB for flexible metadata, not as a
@@ -883,7 +892,8 @@ Repositories:
 - `POST /repositories` (Phase 2: submits `{ "name": "owner/name" }` and
   starts an analysis; 202 with the run's ID)
 - `GET /repositories/:id`
-- `DELETE /repositories/:id` (Phase 2; 409 while an analysis is active)
+- `DELETE /repositories/:id` (Phase 2; 409 while an analysis is active;
+  since Phase 5 202, and the worker deletes in the background)
 - `GET /repositories/:id/access`
 - `POST /repositories/:id/access` (if sharing is implemented)
 
