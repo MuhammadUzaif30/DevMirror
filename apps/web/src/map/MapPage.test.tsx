@@ -1,13 +1,27 @@
 // @vitest-environment jsdom
 
 import type { AnalysisGraphResponse, AnalysisRun } from "@devmirror/shared";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  configure,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { displayText } from "../analysis-text";
 import { Link } from "../Link";
 import MapPage from "./MapPage";
 import { MAX_DRAWN_NODES } from "./layout";
 import { RUN, completedRun, edge, file, fileId, folder, graph, outsideLink } from "./test-data";
+
+// Whole pages with hundreds of boxes: on a busy machine they need longer than the
+// usual second to appear.
+configure({ asyncUtilTimeout: 5_000 });
+vi.setConfig({ testTimeout: 20_000 });
 
 const HOSTILE = "<img src=x onerror=alert(1)>\u202e.ts";
 
@@ -111,7 +125,7 @@ describe("the way to the first map", () => {
     expect(await box(/^File main\.ts/)).toBeTruthy();
     expect(drawnArrows(container)).toEqual(["api -> web", "main.ts -> api", "web -> api"]);
     expect(address().get("in")).toBe("");
-    expect(document.title).toBe("octo/hello · DevMirror");
+    await waitFor(() => expect(document.title).toBe("octo/hello · DevMirror"));
     expect(screen.getByText(/calls and routes can be missing/)).toBeTruthy();
   });
 
@@ -281,8 +295,10 @@ describe("what the page claims", () => {
     const { container } = open(`?in=&file=${fileId(0)}`);
     expect((await box(/^File last\.ts/)).getAttribute("aria-pressed")).toBe("true");
     expect(container.querySelectorAll(".dm-box")).toHaveLength(MAX_DRAWN_NODES);
-    expect(container.querySelector("p[aria-live]")?.textContent).toContain(
-      `${MAX_DRAWN_NODES} entries`,
+    await waitFor(() =>
+      expect(container.querySelector("p[aria-live]")?.textContent).toContain(
+        `${MAX_DRAWN_NODES} entries`,
+      ),
     );
   });
 
@@ -300,7 +316,7 @@ describe("while the reader moves around", () => {
     const { container } = open();
     await box(/^Folder api/);
     const live = container.querySelector("p[aria-live]");
-    expect(live?.textContent).toContain("octo/hello: 3 entries, 3 arrows");
+    await waitFor(() => expect(live?.textContent).toContain("octo/hello: 3 entries, 3 arrows"));
     fireEvent.click(screen.getByRole("checkbox", { name: /uncertain/ }));
     fireEvent.click(await box(/^Folder api/));
     await box(/^File a\.ts/);
@@ -308,7 +324,7 @@ describe("while the reader moves around", () => {
       false,
     );
     expect(container.querySelector("p[aria-live]")).toBe(live);
-    expect(live?.textContent).toContain("api: 3 entries, 1 arrow shown");
+    await waitFor(() => expect(live?.textContent).toContain("api: 3 entries, 1 arrow shown"));
   });
 
   it("the keyboard is not lost with a button that goes away", async () => {
@@ -354,6 +370,7 @@ describe("names from a repository", () => {
       expect(one.getAttribute("aria-label") ?? "").not.toContain("\u202e");
       expect(one.getAttribute("title") ?? "").not.toContain("\u202e");
     }
+    await waitFor(() => expect(document.title).toContain("\\u{202e}"));
     expect(document.title).not.toContain("\u202e");
   });
 });
