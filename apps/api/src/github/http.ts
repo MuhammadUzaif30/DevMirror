@@ -12,6 +12,8 @@ import { redactSecrets } from "./redact.js";
 export const GITHUB_API_ORIGIN = "https://api.github.com";
 export const GITHUB_API_VERSION = "2022-11-28";
 export const GITHUB_ACCEPT = "application/vnd.github+json";
+/** Asks for a file's own bytes, and is the media type of such an answer. */
+export const GITHUB_RAW_ACCEPT = "application/vnd.github.raw+json";
 export const GITHUB_USER_AGENT = "DevMirror-API";
 /** The longest GitHub error message kept (after redaction). */
 export const GITHUB_MESSAGE_MAX_CHARS = 200;
@@ -107,6 +109,12 @@ export interface GitHubResponse {
   contentType: string | undefined;
   /** The number of body bytes read (before UTF-8 decoding). */
   byteLength: number;
+}
+
+/** The answer to requestRaw(): a file's bytes as they are, not looked at. */
+export interface GitHubRawResponse {
+  bytes: Buffer;
+  rateLimit: RateLimitInfo;
 }
 
 // Characters allowed in a request path; dot segments and empty segments are
@@ -224,11 +232,65 @@ export function createGitHubHttp(options: GitHubHttpOptions = {}) {
     }
   }
 
+  /** A request whose answer is JSON. */
   function request(input: GitHubRequest): Promise<GitHubResponse> {
-    return abortable(input.signal, () => sendRequest(input));
+    return abortable(input.signal, () =>
+      send(input, GITHUB_ACCEPT, ({ status, body, rateLimit, contentType, fail, label }) => {
+        const text = body.toString("utf8");
+        let data: unknown = null;
+
+        if (text !== "") {
+          try {
+            data = JSON.parse(text);
+          } catch {
+            throw fail("INVALID_RESPONSE", `GitHub answered ${label} with invalid JSON.`, {
+              status,
+              rateLimit,
+            });
+          }
+        }
+
+        return { status, data, rateLimit, contentType, byteLength: body.byteLength };
+      }),
+    );
   }
 
-  async function sendRequest(input: GitHubRequest): Promise<GitHubResponse> {
+  /**
+   * A request for the bytes of one file. Anything else that GitHub may send for a
+   * path (the list of a folder, a submodule) has another media type and is refused.
+   */
+  function requestRaw(input: Omit<GitHubRequest, "body" | "method">): Promise<GitHubRawResponse> {
+    return abortable(input.signal, () =>
+      send(
+        { ...input, method: "GET" },
+        GITHUB_RAW_ACCEPT,
+        ({ status, body, rateLimit, contentType, fail, label }) => {
+          if (contentType?.split(";")[0]?.trim() !== GITHUB_RAW_ACCEPT) {
+            throw fail("INVALID_RESPONSE", `GitHub answered ${label} with something else.`, {
+              status,
+              rateLimit,
+            });
+          }
+
+          return { bytes: body, rateLimit };
+        },
+      ),
+    );
+  }
+
+  /** Sends one request and hands its successful answer to `read`. */
+  async function send<T>(
+    input: GitHubRequest,
+    accept: string,
+    read: (answer: {
+      status: number;
+      body: Buffer;
+      rateLimit: RateLimitInfo;
+      contentType: string | undefined;
+      fail: Fail;
+      label: string;
+    }) => T,
+  ): Promise<T> {
     const credential = input.authorization.replace(/^(Bearer|token)\s+/i, "");
     const secrets = [credential, input.authorization];
     const fail: Fail = (code, message, details) =>
@@ -237,7 +299,7 @@ export function createGitHubHttp(options: GitHubHttpOptions = {}) {
     const url = apiUrl(input.path, input.query, fail);
 
     const headers: Record<string, string> = {
-      Accept: GITHUB_ACCEPT,
+      Accept: accept,
       "X-GitHub-Api-Version": GITHUB_API_VERSION,
       "User-Agent": GITHUB_USER_AGENT,
       Authorization: input.authorization,
@@ -330,12 +392,12 @@ export function createGitHubHttp(options: GitHubHttpOptions = {}) {
 
         // The body is parsed exactly as received: redaction applies only to
         // text that is printed, logged or put in an error, never to the body.
-        const { text, byteLength } = await readCapped(response, maxBytes, label, fail, () =>
+        const received = await readCapped(response, maxBytes, label, fail, () =>
           timedOut ? timeoutError() : undefined,
         );
 
         if (!response.ok) {
-          const githubMessage = errorBodyMessage(text, secrets);
+          const githubMessage = errorBodyMessage(received.toString("utf8"), secrets);
           throw fail("HTTP_ERROR", `GitHub API request ${label} failed with HTTP ${status}.`, {
             status,
             rateLimit,
@@ -343,26 +405,14 @@ export function createGitHubHttp(options: GitHubHttpOptions = {}) {
           });
         }
 
-        let data: unknown = null;
-
-        if (text !== "") {
-          try {
-            data = JSON.parse(text);
-          } catch {
-            throw fail("INVALID_RESPONSE", `GitHub answered ${label} with invalid JSON.`, {
-              status,
-              rateLimit,
-            });
-          }
-        }
-
-        return {
+        return read({
           status,
-          data,
+          body: received,
           rateLimit,
           contentType: response.headers.get("content-type") ?? undefined,
-          byteLength,
-        };
+          fail,
+          label,
+        });
       } finally {
         clearTimeout(totalTimer);
         clearTimeout(headersTimer);
@@ -440,7 +490,7 @@ export function createGitHubHttp(options: GitHubHttpOptions = {}) {
 
     // Sends one GET with redirect: "manual". A network error's own message is
     // never used: it could quote the (signed) URL.
-    const send = async (target: string, headers: Record<string, string>): Promise<Response> => {
+    const sendTo = async (target: string, headers: Record<string, string>): Promise<Response> => {
       const headersTimer = setTimeout(() => {
         timedOut ??= "headers";
         controller.abort();
@@ -468,7 +518,7 @@ export function createGitHubHttp(options: GitHubHttpOptions = {}) {
     };
 
     try {
-      const first = await send(url.href, {
+      const first = await sendTo(url.href, {
         Accept: GITHUB_ACCEPT,
         "X-GitHub-Api-Version": GITHUB_API_VERSION,
         "User-Agent": GITHUB_USER_AGENT,
@@ -538,7 +588,7 @@ export function createGitHubHttp(options: GitHubHttpOptions = {}) {
         waitingFor = `the archive host ${host}`;
         // No Authorization header: the archive host gets only what the
         // signed URL itself carries.
-        final = await send(target.href, { "User-Agent": GITHUB_USER_AGENT });
+        final = await sendTo(target.href, { "User-Agent": GITHUB_USER_AGENT });
         redirect = { host, rateLimit: parseRateLimit(final.headers) };
 
         if (final.status >= 300 && final.status < 400) {
@@ -606,14 +656,14 @@ export function createGitHubHttp(options: GitHubHttpOptions = {}) {
     }
   }
 
-  return { request, requestArchive, withArchive };
+  return { request, requestRaw, requestArchive, withArchive };
 }
 
 export type GitHubHttp = ReturnType<typeof createGitHubHttp>;
 
 /**
- * Reads the body as UTF-8 and stops as soon as it exceeds maxBytes (the
- * Content-Length header, when present, is checked first).
+ * Reads the body and stops as soon as it exceeds maxBytes (the Content-Length
+ * header, when present, is checked first).
  */
 async function readCapped(
   response: Response,
@@ -621,7 +671,7 @@ async function readCapped(
   label: string,
   fail: Fail,
   timeoutError: () => GitHubError | undefined,
-): Promise<{ text: string; byteLength: number }> {
+): Promise<Buffer> {
   const tooLarge = () =>
     fail("RESPONSE_TOO_LARGE", `GitHub's answer to ${label} exceeded ${maxBytes} bytes.`);
   const declared = response.headers.get("content-length");
@@ -632,7 +682,7 @@ async function readCapped(
   }
 
   if (!response.body) {
-    return { text: "", byteLength: 0 };
+    return Buffer.alloc(0);
   }
 
   const reader = response.body.getReader();
@@ -664,7 +714,7 @@ async function readCapped(
     throw timeoutError() ?? fail("NETWORK_ERROR", `Reading GitHub's answer to ${label} failed.`);
   }
 
-  return { text: Buffer.concat(chunks).toString("utf8"), byteLength: total };
+  return Buffer.concat(chunks);
 }
 
 /**

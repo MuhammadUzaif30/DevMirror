@@ -582,7 +582,10 @@ export function createAnalysisStore(pool: Pool) {
       );
     },
 
-    async recordGitHubRequests(run: ClaimedRun, requests: number): Promise<void> {
+    async recordGitHubRequests(
+      run: Pick<ClaimedRun, "userId" | "runId">,
+      requests: number,
+    ): Promise<void> {
       await pool.query(
         `INSERT INTO usage_records (user_id, operation_type, analysis_id, units_consumed)
          VALUES ($1, 'github_request', $2, $3)`,

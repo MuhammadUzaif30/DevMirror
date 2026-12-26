@@ -280,6 +280,24 @@ export function createAnalysisService(pool: Pool) {
       });
     },
 
+    /** Where a file of the user's finished run stands. The worker asks the same again. */
+    async file(
+      userId: string,
+      runId: string,
+      fileId: string,
+    ): Promise<{ path: string; commitSha: string; repository: string } | undefined> {
+      const result = await pool.query<{ path: string; commitSha: string; repository: string }>(
+        `WITH ${RESULT}
+         SELECT file.path, source.commit_sha AS "commitSha", repository.full_name AS repository
+         FROM source
+         JOIN analysis_files AS file ON file.analysis_id = source.id AND file.id = $3
+         JOIN analysis_runs AS run ON run.id = source.id
+         JOIN repositories AS repository ON repository.id = run.repository_id`,
+        [userId, runId, fileId],
+      );
+      return result.rows[0];
+    },
+
     async list(userId: string): Promise<AnalysisRun[]> {
       const result = await pool.query<RunRow>(
         `SELECT ${RUN_COLUMNS} FROM ${VISIBLE_RUNS}

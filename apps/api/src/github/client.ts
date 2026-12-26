@@ -9,7 +9,12 @@ import {
 } from "./http.js";
 import { createInstallationTokenProvider } from "./installation-token.js";
 import type { RateLimitInfo } from "./rate-limit.js";
-import { branchRefSegments, commitShaSegment, repositoryPath } from "./repository-name.js";
+import {
+  branchRefSegments,
+  commitShaSegment,
+  contentPathSegments,
+  repositoryPath,
+} from "./repository-name.js";
 
 export interface RepositoryMetadata {
   id: number;
@@ -145,6 +150,26 @@ export function createGitHubAppClient(
       }
 
       return { sha: object.sha, path, rateLimit: response.rateLimit };
+    },
+
+    /**
+     * GET /repos/{owner}/{repo}/contents/{path}?ref={sha}: the bytes of one file at
+     * one commit, at most `maxBytes`.
+     */
+    async getFile(
+      owner: string,
+      repository: string,
+      sha: string,
+      filePath: string,
+      { maxBytes, signal }: { maxBytes: number; signal: AbortSignal },
+    ): Promise<Buffer> {
+      const path = `${repositoryPath(owner, repository)}/contents/${contentPathSegments(filePath)}`;
+      const query = { ref: commitShaSegment(sha) };
+      const { bytes } = await withToken((authorization) =>
+        http.requestRaw({ path, query, authorization, signal, maxResponseBytes: maxBytes }),
+      );
+
+      return bytes;
     },
 
     /**

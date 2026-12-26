@@ -81,6 +81,32 @@ if ! grep -qF "DevMirror worker: GitHub App not configured; analyses will fail w
 fi
 echo "GitHub App: not configured; github_app_private_key absent from all six containers; the worker logged it at startup."
 
+# The api gets source files from the worker, which has the key, over a socket
+# that only these two share (ADR 0007). The api cannot write to its folder.
+for service_and_state in api:false worker:true scanner: frontend: postgres: redis:; do
+  service="${service_and_state%%:*}"
+  socket_mount="$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/run/devmirror-source"}}{{.RW}}{{end}}{{end}}' "$("${compose[@]}" ps --quiet "$service")")"
+  if [ "$socket_mount" != "${service_and_state#*:}" ]; then
+    echo "::error::Source socket: the writable state of its folder in ${service} is '${socket_mount:-not mounted}', expected '${service_and_state#*:}' (empty: not mounted)." >&2
+    exit 1
+  fi
+done
+# The answer NOT_FOUND comes from the worker's own query as devmirror_worker.
+source_answer="$("${compose[@]}" exec -T api node --import tsx --input-type=module -e '
+  import { writeFileSync } from "node:fs";
+  const { requestSource } = await import("/workspace/apps/api/src/source/client.ts");
+  const id = "00000000-0000-4000-8000-000000000000";
+  const { kind, code } = await requestSource({ userId: id, runId: id, fileId: id }, new AbortController().signal);
+  let write = "written";
+  try { writeFileSync("/run/devmirror-source/x", "x"); } catch (error) { write = error.code; }
+  console.log(kind, code, write);
+')"
+if [ "$source_answer" != "error NOT_FOUND EROFS" ]; then
+  echo "::error::Source socket: expected the worker's NOT_FOUND and a refused write; got: ${source_answer:-no answer}." >&2
+  exit 1
+fi
+echo "Source socket: shared by api (read-only) and worker only; the worker answered the api."
+
 # Neither password appears in docker inspect output or in any
 # container's process command lines or environment variables.
 assert_no_secrets "docker inspect" "$(docker inspect $("${compose[@]}" ps --all --quiet))"

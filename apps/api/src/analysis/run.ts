@@ -1,5 +1,6 @@
 import { DelayedError, UnrecoverableError, WaitingError } from "bullmq";
 import type { GitHubAppClient } from "../github/client.js";
+import { untilAborted } from "../net/until-aborted.js";
 import type { ScannerClientOptions, ScanResult } from "../scanner/client.js";
 import type { ScanLimits } from "../scanner/limits.js";
 import {
@@ -52,22 +53,6 @@ class StopError extends Error {
     this.name = "StopError";
     this.stop = stop;
   }
-}
-
-/** Settles with the promise, or at once with the reason when the signal aborts. */
-function untilAborted<T>(signal: AbortSignal, promise: Promise<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const onAbort = () => reject(signal.reason as Error);
-
-    if (signal.aborted) {
-      promise.catch(() => undefined);
-      onAbort();
-      return;
-    }
-
-    signal.addEventListener("abort", onAbort, { once: true });
-    promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
-  });
 }
 
 /** The run ID in a job's data. Redis is not trusted: anything else is refused. */

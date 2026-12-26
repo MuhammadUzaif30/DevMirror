@@ -269,6 +269,9 @@ services:
     volumes:
       - ./apps:/workspace/apps:ro
       - ./packages:/workspace/packages:ro
+      # The worker's socket for source files. Read-only: the api connects to it
+      # but cannot replace it. The GitHub App key stays in the worker.
+      - source_socket:/run/devmirror-source:ro
     mem_limit: 512m
     healthcheck:
       test:
@@ -351,6 +354,8 @@ services:
       # The scanner's Unix socket. Read-only: the worker connects to it but
       # cannot replace it.
       - scanner_socket:/run/devmirror-scanner:ro
+      # The worker's own socket for source files; only the api shares it.
+      - source_socket:/run/devmirror-source
     read_only: true
     tmpfs:
       - /tmp:size=512m,mode=1777,nosuid,nodev
@@ -467,6 +472,12 @@ volumes:
   redis_data:
   # In memory, and only for the scanner's socket file.
   scanner_socket:
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: "size=64k,uid=1000,gid=1000,mode=0700"
+  # The same for the worker's socket, over which the api asks for source files.
+  source_socket:
     driver_opts:
       type: tmpfs
       device: tmpfs

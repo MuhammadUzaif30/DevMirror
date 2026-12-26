@@ -231,6 +231,21 @@ export interface GraphEdge {
   confidence: Confidence;
 }
 
+/** Relationships between a node and one file outside of the folder. */
+export interface OutsideLink {
+  /** Position in `nodes`. */
+  node: number;
+  fileId: string;
+  /** Of the file outside. Untrusted text from the repository: show it escaped only. */
+  path: string;
+  /** "out": the node uses the file. */
+  direction: "in" | "out";
+  type: RelationType;
+  count: number;
+  /** The lowest of them. */
+  confidence: Confidence;
+}
+
 /** GET /api/v1/analysis/:id/graph?level=folder|file&within=<path> */
 export interface AnalysisGraphResponse {
   commitSha: string;
@@ -238,12 +253,43 @@ export interface AnalysisGraphResponse {
   /** The folder that is shown; empty: the whole repository. */
   within: string;
   nodes: (
-    | { kind: "folder"; path: string; /** In it and below. */ files: number }
-    | { kind: "file"; path: string; id: string }
+    | {
+        kind: "folder";
+        path: string;
+        /** In it and below. */
+        files: number;
+        unresolved: number;
+      }
+    | {
+        kind: "file";
+        path: string;
+        id: string;
+        /** Imports, calls, base types and routes that lead to no relationship. */
+        unresolved: number;
+      }
   )[];
   edges: GraphEdge[];
+  /** What connects these nodes with files outside of `within`. */
+  outside: {
+    /** All relationships, also those not listed. */
+    total: number;
+    /** The most frequent first, at most 100. */
+    links: OutsideLink[];
+  };
   /** Nodes or edges were left out: there are more than can be shown. */
   truncated: boolean;
+}
+
+/** GET /api/v1/analysis/:id/source?file=<ID> */
+export interface AnalysisSourceResponse {
+  /** "owner/name", as analyzed. */
+  repository: string;
+  commitSha: string;
+  /** Untrusted text from the repository, like `text`: show it escaped only. */
+  path: string;
+  text: string;
+  /** False: not the content that was analyzed, so line numbers may be off. */
+  matches: boolean;
 }
 
 /** GET /api/v1/analysis/:id/neighbors?file=<ID>&depth=1..5 */
@@ -251,7 +297,7 @@ export interface AnalysisNeighborsResponse {
   commitSha: string;
   depth: number;
   /** The file itself has depth 0. */
-  nodes: { id: string; path: string; depth: number }[];
+  nodes: { id: string; path: string; depth: number; unresolved: number }[];
   edges: GraphEdge[];
   truncated: boolean;
 }
