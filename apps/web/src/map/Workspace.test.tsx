@@ -51,7 +51,7 @@ const relation = (change: Partial<AnalysisRelation> = {}): AnalysisRelation => (
   count: 1,
   source: { fileId: fileId(2), path: "api/a.ts", symbol: null },
   target: { kind: "file", fileId: fileId(3), path: "lib/b.ts", symbol: null },
-  evidence: { path: "api/a.ts", startLine: 1, endLine: 1 },
+  evidence: { fileId: fileId(2), path: "api/a.ts", startLine: 1, endLine: 1 },
   ...change,
 });
 
@@ -75,6 +75,7 @@ function serveFile(details: AnalysisFile, parts: Record<string, unknown> = {}) {
     imports: [`${relations}&direction=out&type=IMPORTS,RE_EXPORTS&page=1`, { relations: [] }],
     usedBy: [`${relations}&direction=in&page=1`, { relations: [] }],
     calls: [`${relations}&direction=out&type=CALLS,EXTENDS,IMPLEMENTS&page=1`, { relations: [] }],
+    handled: [`${relations}&direction=out&type=HANDLES&page=1`, { relations: [] }],
     routes: [`${BASE}/routes?file=${details.id}&page=1`, { routes: [] }],
     symbols: [`${BASE}/symbols?file=${details.id}&page=1`, { symbols: [] }],
   };
@@ -103,7 +104,7 @@ beforeEach(() => {
         relation(),
         relation({
           target: { kind: "package", name: "express" },
-          evidence: { path: "api/a.ts", startLine: 3, endLine: 4 },
+          evidence: { fileId: fileId(2), path: "api/a.ts", startLine: 3, endLine: 4 },
         }),
       ],
     }),
@@ -119,7 +120,7 @@ beforeEach(() => {
             path: "lib/b.ts",
             symbol: { id: fileId(9), kind: "function", qualifiedName: "b" },
           },
-          evidence: { path: "api/a.ts", startLine: 4, endLine: 4 },
+          evidence: { fileId: fileId(2), path: "api/a.ts", startLine: 4, endLine: 4 },
         }),
       ],
     }),
@@ -196,7 +197,12 @@ const section = async (name: string) =>
   within(await screen.findByRole("complementary", { name: "Details" })).findByRole("region", {
     name,
   });
-const sourcePanel = () => screen.findByRole("region", { name: /^Source of/ });
+/** Ready once it has the keyboard: only then does the page listen for Escape as well. */
+const sourcePanel = async () => {
+  const panel = await screen.findByRole("region", { name: /^Source of/ });
+  await waitFor(() => expect(document.activeElement).toBe(panel));
+  return panel;
+};
 
 describe("the details of a file", () => {
   it("say what it imports, what uses it, and what is not known", async () => {
@@ -230,8 +236,89 @@ describe("the details of a file", () => {
     expect(address().get("file")).toBe(fileId(3));
     // What the file does within itself is told apart, after its users.
     expect((await section("Used by")).textContent).toMatch(
-      /^Used by2api\/a\.ts.*Within this fileline 1: calls, detected$/,
+      /^Used by2 relationshipsapi\/a\.ts.*Within this fileline 1: calls, detected$/,
     );
+  });
+
+  it("take the keyboard along when the link that was followed is gone", async () => {
+    open(`?in=api&file=${fileId(2)}`);
+    const link = await within(await section("Imports")).findByRole("link", { name: "lib/b.ts" });
+    link.focus();
+    fireEvent.click(link);
+    await section("Used by");
+    await screen.findByRole("button", { name: /^File b\.ts/ });
+    expect(document.activeElement).toBe(details());
+  });
+
+  it("do not count what a file does within itself as its users", async () => {
+    serveFile(detailsOf(3, "lib/b.ts"), {
+      usedBy: page(1, {
+        relations: [
+          relation({
+            type: "CALLS",
+            source: { fileId: fileId(3), path: "lib/b.ts", symbol: null },
+          }),
+        ],
+      }),
+    });
+    open(`?in=lib&file=${fileId(3)}`);
+    const usedBy = await section("Used by");
+    await within(usedBy).findByText("Nothing found in other files");
+    expect(usedBy.textContent).toContain("1 relationship");
+    expect(usedBy.textContent).toContain("Within this file");
+  });
+
+  it("show the routes that a file handles, at the line of the route's file", async () => {
+    serveFile(detailsOf(3, "lib/b.ts"), {
+      handled: page(1, {
+        relations: [
+          relation({
+            type: "HANDLES",
+            source: {
+              fileId: fileId(3),
+              path: "lib/b.ts",
+              symbol: { id: fileId(9), kind: "function", qualifiedName: "list" },
+            },
+            target: { kind: "route", id: fileId(8), method: "GET", path: "/items", complete: true },
+            evidence: { fileId: fileId(2), path: "api/a.ts", startLine: 2, endLine: 2 },
+          }),
+        ],
+      }),
+    });
+    open(`?in=lib&file=${fileId(3)}`);
+    const handled = await section("Handles routes");
+    expect(handled.textContent).toContain("GET /itemsline 2 of api/a.ts, by list, detected");
+    fireEvent.click(within(handled).getByRole("link", { name: "line 2" }));
+    expect(address().get("source")).toBe(fileId(2));
+    // It is there only for files that have some.
+    cleanup();
+    open(`?in=api&file=${fileId(2)}`);
+    await section("Symbols");
+    expect(within(details()).queryByRole("region", { name: "Handles routes" })).toBeNull();
+  });
+
+  it("keep names apart from the words around them", async () => {
+    const name = "\u05d0\u05d1";
+    serveFile(detailsOf(3, "lib/b.ts"), {
+      calls: page(1, {
+        relations: [
+          relation({
+            type: "CALLS",
+            count: 3,
+            target: {
+              kind: "file",
+              fileId: fileId(2),
+              path: "api/a.ts",
+              symbol: { id: fileId(9), kind: "function", qualifiedName: name },
+            },
+          }),
+        ],
+      }),
+    });
+    open(`?in=lib&file=${fileId(3)}`);
+    const calls = await section("Calls and base types");
+    expect((await within(calls).findByText(name)).tagName).toBe("BDI");
+    expect(calls.textContent).toContain(`calls ${name}, 3 times, detected`);
   });
 
   it("say so if the file is not of this analysis", async () => {
@@ -288,10 +375,79 @@ describe("the source", () => {
     expect(details().closest("[inert]")).toBeNull();
 
     fireEvent.keyDown(window, { key: "Escape" });
-    expect(screen.queryByRole("region", { name: /^Source of/ })).toBeNull();
+    await waitFor(() => expect(screen.queryByRole("region", { name: /^Source of/ })).toBeNull());
     expect(address().get("source")).toBeNull();
     expect(address().get("file")).toBe(fileId(2));
     expect(document.activeElement).toBe(calledAt);
+  });
+
+  it("leaves nothing behind that Back would open again", async () => {
+    window.history.replaceState(null, "", "/before");
+    window.history.pushState(null, "", "/");
+    open(`?in=api&file=${fileId(2)}`);
+    // A second reference takes the place of the first.
+    fireEvent.click(await screen.findByRole("link", { name: "Show source" }));
+    await sourcePanel();
+    fireEvent.click(
+      await within(await section("Symbols")).findByRole("link", { name: "lines 2-4" }),
+    );
+    // Escape twice in a row goes back once. Counted: jsdom would make one step of two.
+    const back = vi.spyOn(window.history, "back");
+    fireEvent.keyDown(window, { key: "Escape" });
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(back).toHaveBeenCalledTimes(1);
+    back.mockRestore();
+    await waitFor(() => expect(address().get("source")).toBeNull());
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(window.location.pathname).toBe(`/map/${RUN}`);
+    expect(address().get("file")).toBe(fileId(2));
+    act(() => window.history.back());
+    await waitFor(() => expect(window.location.pathname).toBe("/before"));
+  });
+
+  it("stays in the app when it was opened by its address", async () => {
+    window.history.replaceState(null, "", "/before");
+    window.history.pushState(null, "", "/");
+    open(`?in=api&source=${fileId(2)}`);
+    await sourcePanel();
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(address().get("source")).toBeNull());
+    expect(window.location.pathname).toBe(`/map/${RUN}`);
+    expect(address().get("in")).toBe("api");
+  });
+
+  it("keeps the keyboard when the details next to it close", async () => {
+    open(`?in=api&file=${fileId(2)}&source=${fileId(2)}`);
+    const panel = await sourcePanel();
+    const close = await screen.findByRole("button", { name: /Close the details/ });
+    close.focus();
+    fireEvent.click(close);
+    expect(document.activeElement).toBe(panel);
+  });
+
+  it("covers a map that could not be loaded too", async () => {
+    answers[graphUrl(RUN, "api")] = () => json(500, {});
+    const { container } = open(`?in=api&source=${fileId(2)}`);
+    await sourcePanel();
+    const board = container.querySelector<HTMLElement>("[data-under]")!;
+    await waitFor(() => expect(board.querySelector("button")).toBeTruthy());
+    expect(board.inert || board.hasAttribute("inert")).toBe(true);
+  });
+
+  it("says that a line does not exist", async () => {
+    open(`?in=api&source=${fileId(2)}&line=999`);
+    expect(
+      await within(await sourcePanel()).findByText("4 lines, there is no line 999"),
+    ).toBeTruthy();
+  });
+
+  it("is not shown with so many lines that the page would stand still", async () => {
+    answers[sourceUrl(2)] = () => json(200, source({ text: "\n".repeat(100_001) }));
+    const { container } = open(`?in=api&source=${fileId(2)}&line=3`);
+    const panel = await sourcePanel();
+    expect(await within(panel).findByText("Too many lines to show")).toBeTruthy();
+    expect(within(panel).getByRole("link", { name: /Open on GitHub/ })).toBeTruthy();
+    expect(container.querySelector(".dm-text")).toBeNull();
   });
 
   it("closes with Back too", async () => {
@@ -460,6 +616,13 @@ describe("the tree", () => {
     const toggle = within(tree).getByRole("button", { name: "Contents of lib" });
     fireEvent.click(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    // Whoever walks through the tree with the keyboard stays there.
+    const lib = within(tree).getByRole("link", { name: "lib" });
+    lib.focus();
+    fireEvent.click(lib);
+    await screen.findByRole("button", { name: /^File b\.ts/ });
+    expect(document.activeElement).toBe(lib);
+    fireEvent.click(within(tree).getByRole("link", { name: "api" }));
     const other = await within(tree).findByRole("link", { name: "b.ts" });
     expect(address().get("in")).toBe("api");
     fireEvent.click(other);

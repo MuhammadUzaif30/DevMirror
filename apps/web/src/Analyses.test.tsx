@@ -496,7 +496,7 @@ describe("Relationships", () => {
     count: 1,
     source: end("src/a.ts"),
     target: { kind: "file", ...end("src/b.ts") },
-    evidence: { path: "src/a.ts", startLine: 1, endLine: 1 },
+    evidence: { fileId: "a", path: "src/a.ts", startLine: 1, endLine: 1 },
     ...overrides,
   });
   const list =
@@ -534,7 +534,7 @@ describe("Relationships", () => {
 
   it("lists what a file imports and which files use it, with how sure that is", async () => {
     answers[listPath("out")] = list([
-      relation({ count: 2, evidence: { path: "src/a.ts", startLine: 3, endLine: 5 } }),
+      relation({ count: 2, evidence: { fileId: "a", path: "src/a.ts", startLine: 3, endLine: 5 } }),
       relation({ type: "RE_EXPORTS", confidence: "inferred" }),
       relation({ typeOnly: true, target: { kind: "package", name: "@scope/kit" } }),
       relation({ target: { kind: "file", ...end("<img src=x>/\u202egpj.ts") } }),

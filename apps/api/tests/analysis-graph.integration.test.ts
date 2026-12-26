@@ -370,6 +370,37 @@ made.run();
       ]);
     });
 
+    it("names the file that the evidence is in: for a handled route, the route's", async () => {
+      const runId = await published(
+        await linkSources({
+          "app.ts":
+            'import express from "express";\nimport { list } from "./items";\nconst app = express();\napp.get("/items", list);\n',
+          "items.ts": "\n\n\n\n\n\nexport function list() {}\n",
+        }),
+        userId,
+        "e".repeat(40),
+      );
+      const [app, items] = [await fileId(runId, "app.ts"), await fileId(runId, "items.ts")];
+      const handled = (await graph.relations(userId, runId, {
+        ...query,
+        id: items,
+        types: ["HANDLES"],
+      }))!;
+      expect(handled.relations).toMatchObject([
+        {
+          type: "HANDLES",
+          source: { fileId: items, symbol: { qualifiedName: "list" } },
+          evidence: { fileId: app, path: "app.ts", startLine: 4, endLine: 4 },
+        },
+      ]);
+      const imports = (await graph.relations(userId, runId, {
+        ...query,
+        id: app,
+        types: ["IMPORTS"],
+      }))!;
+      expect(imports.relations.map(({ evidence }) => evidence.fileId)).toEqual([app, app]);
+    });
+
     it("who uses it: by type, by symbol, never by a name alone", async () => {
       const runId = await published();
       const id = await fileId(runId, "src/util/helper.ts");

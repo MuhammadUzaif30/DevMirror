@@ -4,6 +4,7 @@ import { count, displayText } from "../analysis-text";
 import { type Loader, useLoaded } from "./loader";
 import {
   type Lines,
+  MAX_LINES,
   type Piece,
   cut,
   gitHubUrl,
@@ -12,7 +13,7 @@ import {
   linesWithin,
   pieces,
 } from "./source-text";
-import { type SourceProblem, sourceProblem } from "./words";
+import { type SourceProblem, TOO_MANY_LINES, sourceProblem } from "./words";
 
 /** In pixels, and the same in map.css: the bar behind the marked lines depends on it. */
 const LINE_HEIGHT = 20;
@@ -151,8 +152,17 @@ export function SourceView({
       : files?.kind === "ok"
         ? files.value.files[0]?.path
         : undefined;
-  const problem = answer?.kind === "error" ? sourceProblem(answer) : undefined;
   const lines = answer?.kind === "ok" ? lineCount(answer.value.text) : 0;
+  const problem =
+    answer?.kind === "error"
+      ? sourceProblem(answer)
+      : lines > MAX_LINES
+        ? TOO_MANY_LINES
+        : undefined;
+  const onGitHub =
+    path === undefined || problem?.onGitHub === false
+      ? undefined
+      : gitHubUrl({ repository, commitSha, path }, marked);
   const shown = answer?.kind === "ok" ? linesWithin(marked, lines) : undefined;
 
   // The keyboard goes with the reader, for each reference that is opened.
@@ -178,19 +188,21 @@ export function SourceView({
               ? "Loading from GitHub..."
               : answer.kind === "ok" &&
                 `${count(lines, "line")}${
-                  shown === undefined
+                  marked === undefined || problem
                     ? ""
-                    : shown.startLine === shown.endLine
-                      ? `, line ${shown.startLine} is marked`
-                      : `, lines ${shown.startLine} to ${shown.endLine} are marked`
+                    : shown === undefined
+                      ? `, there is no line ${marked.startLine}`
+                      : shown.startLine === shown.endLine
+                        ? `, line ${shown.startLine} is marked`
+                        : `, lines ${shown.startLine} to ${shown.endLine} are marked`
                 }`}
           </p>
         </div>
         <div className="flex items-center gap-2 text-sm">
-          {path !== undefined && (!problem || problem.onGitHub) && (
+          {onGitHub !== undefined && (
             <a
               className="rounded-lg border border-line-strong/60 px-3 py-1.5 outline-none hover:border-accent focus-visible:ring-2 focus-visible:ring-accent"
-              href={gitHubUrl({ repository, commitSha, path }, marked)}
+              href={onGitHub}
               rel="noreferrer"
               target="_blank"
             >

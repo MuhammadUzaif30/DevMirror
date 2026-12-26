@@ -1,3 +1,5 @@
+import { INVISIBLE } from "../analysis-text";
+
 /** Source files as the page shows them: lines, marks and characters that cannot be seen. */
 export interface Lines {
   startLine: number;
@@ -12,6 +14,9 @@ export function lineCount(text: string): number {
 
   return text === "" ? 0 : text.endsWith("\n") ? lines - 1 : lines;
 }
+
+/** With more lines than this, the page would stand still for seconds. */
+export const MAX_LINES = 100_000;
 
 export const lineNumbers = (lines: number) =>
   Array.from({ length: lines }, (_, index) => index + 1).join("\n");
@@ -48,8 +53,7 @@ export function cut(text: string, marked: Lines | undefined): [string, string, s
 // it: controls (escape sequences too), zero-width and other invisible characters,
 // bidirectional overrides, odd blanks, and line separators that are no line here.
 // The carriage return of a Windows line end is the only one that is left out.
-const UNSEEN =
-  /\r(?=\n)|(?![ \n\t])[\u2800\p{Zs}\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}\p{Default_Ignorable_Code_Point}]/gu;
+const UNSEEN = new RegExp(String.raw`\r(?=\n)|(?![ \n\t])[${INVISIBLE}]`, "gu");
 
 /** Each of them becomes an element; so many that the page would stand still become plain text. */
 export const MAX_UNSEEN_ELEMENTS = 5_000;
@@ -88,12 +92,27 @@ export function pieces(text: string): Piece[] {
   return found;
 }
 
-/** The same file, commit and lines on GitHub. */
+/** One part of a path for an address, or nothing if it would lead somewhere else. */
+function segment(name: string): string | undefined {
+  try {
+    return name === "" || name === "." || name === ".." ? undefined : encodeURIComponent(name);
+  } catch {
+    // Half of a surrogate pair: no address can hold it.
+    return undefined;
+  }
+}
+
+/** The same file, commit and lines on GitHub. Nothing for a path that cannot be a file there. */
 export function gitHubUrl(
   { repository, commitSha, path }: { repository: string; commitSha: string; path: string },
   marked?: Lines,
-): string {
-  const file = path.split("/").map(encodeURIComponent).join("/");
+): string | undefined {
+  const segments = path.split("/").map(segment);
+
+  if (segments.includes(undefined)) {
+    return undefined;
+  }
+
   const lines =
     marked === undefined
       ? ""
@@ -101,5 +120,5 @@ export function gitHubUrl(
         ? `#L${marked.startLine}`
         : `#L${marked.startLine}-L${marked.endLine}`;
   // Without "plain", GitHub renders some files and shows no lines.
-  return `https://github.com/${repository}/blob/${commitSha}/${file}?plain=1${lines}`;
+  return `https://github.com/${repository}/blob/${commitSha}/${segments.join("/")}?plain=1${lines}`;
 }

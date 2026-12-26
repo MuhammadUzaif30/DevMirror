@@ -1,12 +1,17 @@
 import type { AnchorHTMLAttributes, MouseEvent } from "react";
-import { navigate } from "./navigation";
+import { type NavigateOptions, navigate } from "./navigation";
 
 /** A link inside of the app: no page load, but a real address for a new tab or a bookmark. */
 export function Link({
   to,
+  how,
   onClick,
   ...rest
-}: { to: string } & Omit<AnchorHTMLAttributes<HTMLAnchorElement>, "href">) {
+}: {
+  to: string;
+  /** Asked when the link is followed. */
+  how?: () => NavigateOptions;
+} & Omit<AnchorHTMLAttributes<HTMLAnchorElement>, "href">) {
   return (
     <a
       {...rest}
@@ -20,7 +25,7 @@ export function Link({
           !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
         ) {
           event.preventDefault();
-          navigate(to);
+          navigate(to, how?.());
         }
       }}
     />

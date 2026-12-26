@@ -208,7 +208,8 @@ export interface AnalysisRelation {
     /** "node:" and a name: a module of Node.js. Untrusted text. */
     | { kind: "package"; name: string }
     | { kind: "route"; id: string; method: string; path: string; complete: boolean };
-  evidence: Evidence;
+  /** In the source file; for a handled route, in the file of the route. */
+  evidence: Evidence & { fileId: string };
 }
 
 /** GET /api/v1/analysis/:id/relations?file=<ID> or symbol=<ID>, &direction=in|out&type=&page= */

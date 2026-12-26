@@ -304,8 +304,12 @@ export function lineRange({ startLine, endLine }: { startLine: number; endLine: 
 // bidirectional overrides, line separators and every blank except the plain
 // space: they could make one path or name look like another. The backslash is included
 // so that a written-out character cannot be imitated.
-const DECEPTIVE =
-  /(?! )[\\\u2800\p{Zs}\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}\p{Default_Ignorable_Code_Point}]/gu;
+// Private and unassigned characters have no agreed shape at all. Combining marks
+// are left alone: many languages need them, and they can be seen.
+/** For a character class of a regular expression with the flag "u". */
+export const INVISIBLE = String.raw`\p{Zs}\u2d7f\p{Cc}\u{16fe4}\p{Cf}\p{Zl}\p{Zp}\p{Cs}\p{Co}\p{Cn}\p{Default_Ignorable_Code_Point}\u2800\u{13441}\u{13442}\u{1d159}`;
+
+const DECEPTIVE = new RegExp(String.raw`(?! )[\\${INVISIBLE}]`, "gu");
 
 /** A path or name from a repository for display, with deceptive characters written out. */
 export function displayText(path: string): string {
