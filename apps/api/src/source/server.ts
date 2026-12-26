@@ -82,12 +82,17 @@ export function listenForSource(
   path: string,
   log: Pick<Console, "error"> = console,
 ): void {
-  server.on("error", (error: NodeJS.ErrnoException) =>
+  const failed = (error: NodeJS.ErrnoException) =>
     log.error(
       `DevMirror worker: source files cannot be served (${error.code ?? "unknown error"}).`,
-    ),
-  );
-  // Left by a worker that was killed; it would make listen() fail.
-  rmSync(path, { force: true });
-  server.listen(path);
+    );
+  server.on("error", failed);
+
+  try {
+    // Left by a worker that was killed; it would make listen() fail.
+    rmSync(path, { force: true });
+    server.listen(path);
+  } catch (error) {
+    failed(error as NodeJS.ErrnoException);
+  }
 }

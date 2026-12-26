@@ -82,7 +82,7 @@ fi
 echo "GitHub App: not configured; github_app_private_key absent from all six containers; the worker logged it at startup."
 
 # The api gets source files from the worker, which has the key, over a socket
-# that only these two share (ADR 0007). The api cannot write to its folder.
+# that only these two share (PROJECT_CONTEXT.md, Section 6A). The api cannot write to its folder.
 for service_and_state in api:false worker:true scanner: frontend: postgres: redis:; do
   service="${service_and_state%%:*}"
   socket_mount="$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/run/devmirror-source"}}{{.RW}}{{end}}{{end}}' "$("${compose[@]}" ps --quiet "$service")")"

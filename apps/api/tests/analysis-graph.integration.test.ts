@@ -215,6 +215,24 @@ describe.skipIf(!shouldRun)("analysis graph", { timeout: 60_000 }, () => {
       );
       const { outside } = (await graph.graph(userId, runId, "folder", "in"))!;
       expect([outside.total, outside.links.length]).toEqual([101, 100]);
+
+      // More nodes than are shown: only links of those that are.
+      const many = await published(
+        await linkSources({
+          "main.ts": "export const x = 1;\n",
+          ...Object.fromEntries(
+            Array.from({ length: 502 }, (_, i) => [
+              `in/f${String(i).padStart(3, "0")}.ts`,
+              i < 499 ? "\n" : 'import "../main";\n',
+            ]),
+          ),
+        }),
+        userId,
+        "b".repeat(40),
+      );
+      const cut = (await graph.graph(userId, many, "file", "in"))!;
+      expect([cut.nodes.length, cut.truncated, cut.outside.total]).toEqual([500, true, 1]);
+      expect(cut.outside.links.map(({ node }) => cut.nodes[node]?.path)).toEqual(["in/f499.ts"]);
     });
 
     it("counts what was not resolved, without the functions of the platform", async () => {

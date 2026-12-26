@@ -258,20 +258,21 @@ export interface AnalysisGraphResponse {
         path: string;
         /** In it and below. */
         files: number;
+        /** Of all these files together. */
         unresolved: number;
       }
     | {
         kind: "file";
         path: string;
         id: string;
-        /** Imports, calls, base types and routes that lead to no relationship. */
+        /** Imports, calls, base types and routes that lead to no relationship. Those of the platform are known and not counted. */
         unresolved: number;
       }
   )[];
   edges: GraphEdge[];
   /** What connects these nodes with files outside of `within`. */
   outside: {
-    /** All relationships, also those not listed. */
+    /** All relationships of the nodes above, also those not listed. */
     total: number;
     /** The most frequent first, at most 100. */
     links: OutsideLink[];

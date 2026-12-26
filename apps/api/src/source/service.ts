@@ -119,6 +119,8 @@ export function createSourceService({
 }: SourceServiceOptions) {
   const waitFor = createRateLimiter(SOURCE_REQUESTS_PER_MINUTE, now);
   let open = 0;
+  /** Too few requests are left until then: not even one to ask about a repository. */
+  let reservedUntil = 0;
 
   async function fetchFile(
     request: SourceRequest,
@@ -129,6 +131,10 @@ export function createSourceService({
       throw new SourceError("GITHUB_NOT_CONFIGURED");
     }
 
+    if (now() < reservedUntil) {
+      throw new SourceError("GITHUB_RATE_LIMITED", reservedUntil - now());
+    }
+
     const [owner = "", name = ""] = file.fullName.split("/");
     let requests = 1;
 
@@ -137,6 +143,10 @@ export function createSourceService({
         signal,
         gitHub.getRepository(owner, name, signal),
       );
+
+      if (rateLimit.remaining !== undefined && rateLimit.remaining < GITHUB_REQUESTS_RESERVED) {
+        reservedUntil = Math.max(now() + MINUTE_MS, (rateLimit.resetEpochSeconds ?? 0) * 1_000);
+      }
 
       if (
         String(repository.id) !== file.gitHubId ||
@@ -153,11 +163,8 @@ export function createSourceService({
         return cached;
       }
 
-      if (rateLimit.remaining !== undefined && rateLimit.remaining < GITHUB_REQUESTS_RESERVED) {
-        throw new SourceError(
-          "GITHUB_RATE_LIMITED",
-          Math.max(0, (rateLimit.resetEpochSeconds ?? 0) * 1_000 - now()),
-        );
+      if (now() < reservedUntil) {
+        throw new SourceError("GITHUB_RATE_LIMITED", reservedUntil - now());
       }
 
       requests += 1;
@@ -182,7 +189,9 @@ export function createSourceService({
   }
 
   async function read(request: SourceRequest, signal: AbortSignal): Promise<SourceResult> {
-    const file = await untilAborted(signal, store.file(request));
+    const file = await untilAborted(signal, store.file(request)).catch(() => {
+      throw new SourceError("SOURCE_OFFLINE");
+    });
 
     if (!file) {
       throw new SourceError("NOT_FOUND");

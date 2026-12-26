@@ -1,5 +1,5 @@
 /**
- * How the API asks the worker for the source of one file (ADR 0007). The API has
+ * How the API asks the worker for the source of one file (PROJECT_CONTEXT.md, Section 6A). The API has
  * no GitHub key; the worker has no idea who is signed in. The API sends three IDs
  * on one line. The answer is one line too, followed by the file's bytes if there
  * are any. Neither side trusts the shape of what the other one sends.
@@ -8,6 +8,8 @@ export const SOURCE_SOCKET_PATH = "/run/devmirror-source/source.sock";
 
 /** A file of an analysis is never larger (ADR 0004). */
 export const MAX_SOURCE_BYTES = 1_000_000;
+/** A longer one is left out: nobody would wait for it. */
+const MAX_RETRY_AFTER_MS = 24 * 3_600_000;
 export const MAX_REQUEST_BYTES = 256;
 export const MAX_ANSWER_LINE_BYTES = 256;
 
@@ -117,7 +119,9 @@ export function parseSourceAnswer(
   return {
     kind: "error",
     code: code as SourceErrorCode,
-    ...(Number.isSafeInteger(retryAfterMs) && (retryAfterMs as number) >= 0
+    ...(Number.isSafeInteger(retryAfterMs) &&
+    (retryAfterMs as number) >= 0 &&
+    (retryAfterMs as number) <= MAX_RETRY_AFTER_MS
       ? { retryAfterMs: retryAfterMs as number }
       : {}),
   };

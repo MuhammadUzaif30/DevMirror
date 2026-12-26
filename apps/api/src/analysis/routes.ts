@@ -321,6 +321,10 @@ export function createAnalysisRouter(
         return;
       }
 
+      if (response.destroyed) {
+        return;
+      }
+
       const gone = new AbortController();
       response.once("close", () => gone.abort());
       const answer = await source({ ...run, fileId }, gone.signal);

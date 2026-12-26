@@ -29,9 +29,7 @@ export function createSourceStore(pool: Pool) {
                 file.path, file.content_hash AS "contentHash"
          FROM source
          JOIN analysis_runs AS run ON run.id = source.id
-         JOIN repositories AS repository
-           ON repository.id = run.repository_id AND repository.owner_user_id = $1
-          AND repository.delete_requested_at IS NULL
+         JOIN repositories AS repository ON repository.id = run.repository_id
          JOIN analysis_files AS file ON file.analysis_id = source.id AND file.id = $3`,
         [userId, runId, fileId],
       );
