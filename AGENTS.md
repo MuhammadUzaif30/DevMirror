@@ -181,15 +181,20 @@ How a phase or slice is built, from plan to report.
     which is reported). The full CI job has 51 steps (55
     entries with those GitHub adds). Step counts, stop timings and minimum test counts
     match the plan, and gated tests ran instead of being skipped. A docs-only
-    PR needs `docs-check` green. After each merge, `main`'s run must be green
-    before the next PR starts.
+    PR needs `docs-check` green. After a merge, start building the next
+    PR while `main`'s run is in progress, but do not merge it until that run is
+    green. If `main` goes red, stop and fix it first.
+-   **One CI run per PR:** run the relevant checks locally and finish the
+    independent review before the first push. Small docs changes that belong
+    to the work go into its next PR, not into one of their own.
 -   **Can-fail proofs:** show that every new guard goes red for the right
     reason. Mutate only a scratch copy, never the branch. Afterwards confirm
     that the guard files at the PR head hash the same as before the
     mutations.
--   **Independent review:** before a code PR merges, a fresh subagent that did
+-   **Independent review:** before a code PR is pushed, a fresh subagent that did
     not write the code reviews the diff for security gaps, scope creep and
-    tests that could pass falsely. Fix real findings and rerun CI.
+    tests that could pass falsely. Fix real findings before the push; if one is
+    found later, fix it and rerun CI.
 -   **Merge:** from outside the repository (`cd ~`), run
     `gh pr merge N --repo MuhammadUzaif30/DevMirror --rebase --delete-branch
     --match-head-commit <full 40-character SHA>`. Then, in the main checkout:

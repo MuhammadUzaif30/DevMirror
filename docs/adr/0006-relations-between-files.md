@@ -1,12 +1,11 @@
 # ADR 0006: Imports, calls and routes as a graph
 
-- Status: **Accepted; being built** (owner, 2026-12-25: plan)
+- Status: **Accepted; complete** (owner, 2026-12-25: plan; live proofs reported passed 2026-12-26)
 - Phases: 4 and 5
 - Builds on ADR 0004 (scanner) and ADR 0005 (symbols).
 
 This part covers what the parser reports about one file, how that is resolved
-across files, and how it is stored and deleted. Showing it follows with its
-pull request.
+across files, and how it is stored, read and deleted. Showing it is Phase 6.
 
 ## What a file says about other code
 
