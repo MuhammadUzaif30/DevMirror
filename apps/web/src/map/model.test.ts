@@ -30,7 +30,13 @@ const drawn = (arrows: readonly MapArrow[]) =>
 describe("the address of the map", () => {
   it("keeps folder, view and file, whatever the folder is called", () => {
     for (const within of ["", "a/b", "a&view=list", "100% #1?", "caf\u00e9 \u202e", "+"]) {
-      const address = { within, view: "list", file: fileId(1) } as const;
+      const address = {
+        within,
+        view: "list",
+        file: fileId(1),
+        around: { file: fileId(2), steps: 3 },
+        source: { file: fileId(3), lines: { startLine: 4, endLine: 12 } },
+      } as const;
       const url = new URL(formatAddress(RUN, address), "http://localhost");
       expect(mapRunId(url.pathname)).toBe(RUN);
       expect(parseAddress(url.search)).toEqual(address);
@@ -38,9 +44,7 @@ describe("the address of the map", () => {
   });
 
   it("tells the whole repository from a folder that was not chosen", () => {
-    expect(formatAddress(RUN, { within: undefined, view: "map", file: undefined })).toBe(
-      `/map/${RUN}`,
-    );
+    expect(formatAddress(RUN, parseAddress(""))).toBe(`/map/${RUN}`);
     expect(parseAddress("").within).toBeUndefined();
     expect(parseAddress("?in=").within).toBe("");
   });
@@ -52,7 +56,18 @@ describe("the address of the map", () => {
       within: undefined,
       view: "map",
       file: undefined,
+      around: undefined,
+      source: undefined,
     });
+    const steps = (text: string) =>
+      parseAddress(`?around=${fileId(1)}&steps=${text}`).around?.steps;
+    expect(["", "0", "6", "1.5", "x", "5"].map(steps)).toEqual([1, 1, 1, 1, 1, 5]);
+    const lines = (text: string) => parseAddress(`?source=${fileId(1)}&line=${text}`).source?.lines;
+    expect(["", "0", "-1", "5-2", "1e3", "9".repeat(9), "2-", "<b>"].map(lines)).toEqual(
+      Array(8).fill(undefined),
+    );
+    expect(lines("7")).toEqual({ startLine: 7, endLine: 7 });
+    expect(parseAddress("?line=7&steps=2")).toMatchObject({ around: undefined, source: undefined });
   });
 });
 

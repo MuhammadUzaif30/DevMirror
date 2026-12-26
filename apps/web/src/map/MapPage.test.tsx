@@ -209,7 +209,7 @@ describe("what is not on the map", () => {
       await screen.findByText(/12 relationships with files outside of this folder/),
     ).toBeTruthy();
     expect(screen.getByText("used from here 1x, uncertain")).toBeTruthy();
-    const link = screen.getByRole("link", { name: "main.ts" });
+    const link = within(screen.getByRole("complementary")).getByRole("link", { name: "main.ts" });
     fireEvent.click(link);
     expect(await box(/^File main\.ts/)).toBeTruthy();
     expect(address().get("in")).toBe("");
@@ -398,7 +398,9 @@ describe("when there is no map", () => {
 
     answers[graphPath("api")] = () => Promise.reject(new Error("offline"));
     fireEvent.click(await box(/^Folder api/));
-    const retry = await screen.findByRole("button", { name: "Try again" });
+    // The tree has the same problem, and a button of its own.
+    const map = within(document.querySelector<HTMLElement>("[data-board]")!);
+    const retry = await map.findByRole("button", { name: "Try again" });
     serve(completedRun(), top, api);
     fireEvent.click(retry);
     expect(await box(/^File a\.ts/)).toBeTruthy();

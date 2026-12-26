@@ -380,6 +380,8 @@ export function createGraphService(pool: Pool) {
       userId: string,
       runId: string,
       page: number,
+      /** Only the routes that this file registers. */
+      fileId?: string,
     ): Promise<{ commitSha: string; total: number; routes: AnalysisRoute[] } | undefined> {
       const result = await pool.query<{
         commitSha: string;
@@ -392,11 +394,14 @@ export function createGraphService(pool: Pool) {
            FROM source
            JOIN routes AS route ON route.analysis_id = source.id
            JOIN analysis_files AS file ON file.analysis_id = source.id AND file.id = route.file_id
+           WHERE $4::uuid IS NULL OR route.file_id = $4::uuid
            ORDER BY route.path COLLATE "C", route.method, file.path, route.start_line, route.id
            LIMIT ${ROUTES_PER_PAGE} OFFSET $3::int
          )
          SELECT source.commit_sha AS "commitSha",
-                (SELECT count(*)::int FROM routes WHERE routes.analysis_id = source.id) AS total,
+                (SELECT count(*)::int FROM routes
+                 WHERE routes.analysis_id = source.id
+                   AND ($4::uuid IS NULL OR routes.file_id = $4::uuid)) AS total,
                 COALESCE((
            SELECT json_agg(json_build_object(
              'id', found.id, 'framework', found.framework, 'method', found.method,
@@ -419,7 +424,7 @@ export function createGraphService(pool: Pool) {
            FROM found
          ), '[]') AS routes
          FROM source`,
-        [userId, runId, (page - 1) * ROUTES_PER_PAGE],
+        [userId, runId, (page - 1) * ROUTES_PER_PAGE, fileId ?? null],
       );
       return result.rows[0];
     },

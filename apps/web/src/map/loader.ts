@@ -32,8 +32,9 @@ async function load<T>(url: string): Promise<Loaded<T>> {
 /**
  * Answers that were loaded for this page. A finished analysis never changes, so
  * going back to a folder needs no request. What failed is asked for again.
+ * Only the last `keep` answers are kept.
  */
-export function createLoader() {
+export function createLoader(keep = Infinity) {
   const answers = new Map<string, Promise<Loaded<unknown>>>();
 
   return <T>(url: string): Promise<Loaded<T>> => {
@@ -45,6 +46,10 @@ export function createLoader() {
 
     const answer = load<T>(url);
     answers.set(url, answer);
+    for (const oldest of answers.keys()) {
+      if (answers.size <= keep) break;
+      answers.delete(oldest);
+    }
     void answer.then(({ kind }) => {
       if (kind === "error") answers.delete(url);
     });

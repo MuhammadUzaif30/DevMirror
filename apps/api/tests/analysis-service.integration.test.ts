@@ -272,6 +272,12 @@ describe.skipIf(!shouldRun)("analysis service", { timeout: 30_000 }, () => {
     expect(await service.symbols(stranger, id, fileId, 1)).toBeUndefined();
     expect(await service.symbols(stranger, strangers, fileId, 1)).toBeUndefined();
     expect(await service.symbols(userId, strangers, fileId, 1)).toBeUndefined();
+    expect((await service.files(userId, id, 1, fileId)).map(({ id: one }) => one)).toEqual([
+      fileId,
+    ]);
+    expect(await service.files(stranger, id, 1, fileId)).toEqual([]);
+    expect(await service.files(stranger, strangers, 1, fileId)).toEqual([]);
+    expect(await service.files(userId, strangers, 1, fileId)).toEqual([]);
 
     // The same repository analyzed by the stranger is their own copy.
     const own = await finished([file("not used: the same commit")], stranger);

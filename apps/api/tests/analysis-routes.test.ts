@@ -291,7 +291,30 @@ describe("IDs, pages and conflicts", () => {
       pageSize: 100,
       files: [{ path: "a.ts" }],
     });
-    expect(t.service.files).toHaveBeenCalledWith(OWNER_USER_ID, ID, 50);
+    expect(t.service.files).toHaveBeenCalledWith(OWNER_USER_ID, ID, 50, undefined);
+  });
+
+  it("answers about one file, and only for its ID", async () => {
+    const t = await setup();
+    const get = (path: string) => t.send(["get", `/api/v1/analysis/${ID}/${path}`, undefined]);
+
+    for (const what of ["files", "routes"] as const) {
+      for (const file of ["x", "", `${FILE_ID}&file=${FILE_ID}`, "%00"]) {
+        const refused = await get(`${what}?file=${file}`);
+        expect([refused.status, refused.body], file).toEqual([
+          404,
+          { error: { code: "NOT_FOUND" } },
+        ]);
+      }
+      expect((await get(`${what}?file=${FILE_ID}`)).status).toBe(200);
+    }
+    expect(t.service.files.mock.calls).toEqual([[OWNER_USER_ID, ID, 1, FILE_ID]]);
+    expect(t.graph.routes.mock.calls).toEqual([[OWNER_USER_ID, ID, 1, FILE_ID]]);
+
+    // A file of another run or user is not found; it is never an empty page.
+    t.service.files.mockResolvedValue([]);
+    expect((await get(`files?file=${FILE_ID}`)).status).toBe(404);
+    expect((await get("files")).status).toBe(200);
   });
 
   it("409 for files of an unfinished run, a finished cancel and an active repository", async () => {
@@ -362,7 +385,7 @@ describe("the graph's routes", () => {
     ],
     [`neighbors?file=${FILE_ID}`, "neighbors", [FILE_ID, 1]],
     [`neighbors?file=${FILE_ID}&depth=5`, "neighbors", [FILE_ID, 5]],
-    ["routes?page=3", "routes", [3]],
+    ["routes?page=3", "routes", [3, undefined]],
   ] as const)("%s", async (path, method, values) => {
     const t = await setup();
     const response = await t.send(get(path));

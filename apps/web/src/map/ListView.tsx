@@ -100,6 +100,7 @@ export function ListView({
                 aria-label={`${node.kind === "folder" ? "Folder" : "File"} ${displayText(node.name)}`}
                 aria-pressed={node.kind === "file" ? node.key === selected : undefined}
                 className="rounded text-left break-all underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent"
+                data-file={node.id}
                 data-node={node.key}
                 onClick={() => onOpen(node)}
                 type="button"
@@ -108,8 +109,8 @@ export function ListView({
               </button>
             </h3>
             <span className="text-xs text-muted">
-              {node.kind === "folder" && contentText(node)}
-              {node.kind === "folder" && node.unresolved > 0 && ", "}
+              {(node.kind === "folder" || node.steps !== undefined) && contentText(node)}
+              {(node.kind === "folder" || node.steps !== undefined) && node.unresolved > 0 && ", "}
               {node.unresolved > 0 && unresolvedText(node.unresolved)}
             </span>
           </div>

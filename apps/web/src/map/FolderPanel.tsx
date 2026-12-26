@@ -36,7 +36,9 @@ export function FolderPanel({
           {count(total, "file")}
           {unresolved > 0 && `, ${unresolvedText(unresolved)}`}
         </p>
-        <p className="mt-2 text-muted">Open a folder to look inside.</p>
+        <p className="mt-2 text-muted">
+          Open a folder to look inside. Select a file to see what it imports and what uses it.
+        </p>
       </div>
       {within !== "" && (
         <section aria-labelledby="outside-title">

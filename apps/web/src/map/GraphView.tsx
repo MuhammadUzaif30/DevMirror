@@ -25,7 +25,7 @@ import {
   smoothPath,
 } from "./layout";
 import "./map.css";
-import type { MapArrow, MapNode } from "./model";
+import { type MapArrow, type MapNode, folderOf, nameOf } from "./model";
 import { DASHES, arrowText, confidenceText, contentText, unresolvedText } from "./words";
 
 type BoxNode = Node<
@@ -49,18 +49,21 @@ const Box = memo(function Box({ data }: NodeProps<BoxNode>) {
   const { node, near, selected, uses, usedBy } = data;
   const { onOpen, onActive } = useContext(Actions);
   const name = displayText(node.name);
+  // Around a file, the boxes come from many folders: the second line says which.
+  const isAround = node.steps !== undefined;
 
   return (
     <>
       <button
         aria-label={[
           `${node.kind === "folder" ? "Folder" : "File"} ${name}`,
-          ...(node.kind === "folder" ? [contentText(node)] : []),
+          ...(node.kind === "folder" || isAround ? [contentText(node)] : []),
           `uses ${uses}, used by ${usedBy} on this map`,
           ...(node.unresolved > 0 ? [unresolvedText(node.unresolved)] : []),
         ].join(", ")}
         aria-pressed={node.kind === "file" ? selected : undefined}
         className={`dm-box nopan flex size-full items-center gap-2.5 rounded-xl border bg-surface px-3 text-left text-sm shadow-sm outline-none hover:border-accent focus-visible:ring-2 focus-visible:ring-accent ${near ? "is-near" : ""} ${selected ? "border-accent ring-2 ring-accent" : "border-line-strong"}`}
+        data-file={node.id}
         data-node={node.key}
         onBlur={() => onActive(undefined)}
         onClick={() => onOpen(node)}
@@ -72,9 +75,15 @@ const Box = memo(function Box({ data }: NodeProps<BoxNode>) {
       >
         <Icon className={node.kind === "folder" ? "text-folder" : "text-muted"} name={node.kind} />
         <span className="min-w-0 flex-1">
-          <bdi className="block truncate font-medium">{name}</bdi>
+          <bdi className="block truncate font-medium">
+            {isAround ? displayText(nameOf(node.path)) : name}
+          </bdi>
           <span className="block truncate text-xs text-muted">
-            {contentText(node)}
+            {node.steps === 0
+              ? contentText(node)
+              : isAround
+                ? displayText(folderOf(node.path)) || "Top folder"
+                : contentText(node)}
             {node.unresolved > 0 && (
               <>
                 {" · "}

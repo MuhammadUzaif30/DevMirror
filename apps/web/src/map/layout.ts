@@ -4,6 +4,7 @@ import type { MapArrow, MapModel, MapNode } from "./model";
 export const BOX_WIDTH = 216;
 export const BOX_HEIGHT = 56;
 const GAP = 20;
+const ROOMY_ARROWS = 24;
 
 export interface Point {
   x: number;
@@ -40,9 +41,12 @@ const arrowLimit = (boxes: number) =>
 
 /**
  * The boxes with the most relationships, in their usual order, and the strongest
- * arrows. The box `keep`, if there is one, is never left out.
+ * arrows. The boxes `keep` are never left out.
  */
-export function drawnPart({ nodes, arrows }: MapModel, keep?: string): Drawn {
+export function drawnPart(
+  { nodes, arrows }: MapModel,
+  keep: readonly (string | undefined)[] = [],
+): Drawn {
   let shown: readonly MapNode[] = nodes;
 
   if (nodes.length > MAX_DRAWN_NODES) {
@@ -53,7 +57,7 @@ export function drawnPart({ nodes, arrows }: MapModel, keep?: string): Drawn {
       weight.set(target, (weight.get(target) ?? 0) + count);
     }
 
-    if (keep !== undefined) weight.set(keep, Infinity);
+    for (const key of keep) if (key !== undefined) weight.set(key, Infinity);
 
     const kept = new Set(
       [...nodes]
@@ -86,7 +90,9 @@ export function layoutMap(nodes: readonly MapNode[], arrows: readonly MapArrow[]
   if (connected.size > 0) {
     const graph = new dagre.graphlib.Graph();
     // This ranker takes a quarter of the time of the default one for large graphs.
-    graph.setGraph({ rankdir: "LR", nodesep: GAP, edgesep: 7, ranksep: 72, ranker: "tight-tree" });
+    // Between a few boxes there is room for the text on an arrow.
+    const ranksep = arrows.length <= ROOMY_ARROWS ? 136 : 72;
+    graph.setGraph({ rankdir: "LR", nodesep: GAP, edgesep: 7, ranksep, ranker: "tight-tree" });
     graph.setDefaultEdgeLabel(() => ({}));
 
     for (const { key } of nodes) {

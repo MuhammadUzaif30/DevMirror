@@ -95,6 +95,9 @@ function idOf(request: Request): string | undefined {
   return typeof id === "string" && UUID.test(id) ? id : undefined;
 }
 
+const isOptionalId = (value: unknown): value is string | undefined =>
+  value === undefined || (typeof value === "string" && UUID.test(value));
+
 /** The page asked for, 1 by default; undefined if it cannot exist. */
 function pageOf(request: Request, last: number): number | undefined {
   const { page = "1" } = request.query;
@@ -252,6 +255,13 @@ export function createAnalysisRouter(
 
     router.get("/:id/files", async (request, response) => {
       const page = pageOf(request, LAST_FILES_PAGE);
+      const { file } = request.query;
+
+      // With a file ID: this one, or 404.
+      if (!isOptionalId(file)) {
+        notFound(response);
+        return;
+      }
 
       if (page === undefined) {
         sendError(response, 400, "INVALID_PAGE");
@@ -260,12 +270,12 @@ export function createAnalysisRouter(
 
       const run = await finishedRun(request, response);
 
-      if (run) {
-        const payload: AnalysisFilesResponse = {
-          page,
-          pageSize: FILES_PER_PAGE,
-          files: await service.files(run.userId, run.runId, page),
-        };
+      const files = run && (await service.files(run.userId, run.runId, page, file));
+
+      if (files && file !== undefined && files.length === 0) {
+        notFound(response);
+      } else if (files) {
+        const payload: AnalysisFilesResponse = { page, pageSize: FILES_PER_PAGE, files };
         response.status(200).json(payload);
       }
     });
@@ -432,6 +442,12 @@ export function createAnalysisRouter(
 
     router.get("/:id/routes", async (request, response) => {
       const page = pageOf(request, LAST_ROUTES_PAGE);
+      const { file } = request.query;
+
+      if (!isOptionalId(file)) {
+        notFound(response);
+        return;
+      }
 
       if (page === undefined) {
         sendError(response, 400, "INVALID_PAGE");
@@ -439,7 +455,7 @@ export function createAnalysisRouter(
       }
 
       const run = await finishedRun(request, response, { withRelations: true });
-      const found = run && (await graph.routes(run.userId, run.runId, page));
+      const found = run && (await graph.routes(run.userId, run.runId, page, file));
 
       if (found) {
         const payload: AnalysisRoutesResponse = { page, pageSize: ROUTES_PER_PAGE, ...found };
