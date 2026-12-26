@@ -528,8 +528,9 @@ in the planning task.
     worker's memory only, at most 20 MB and 15 minutes, keyed by
     repository + commit SHA + path. Every read checks authorization and
     asks GitHub about the repository first; a cache hit saves only the
-    request for the file. Source is never written to PostgreSQL, Redis,
-    disk or logs. A shared or longer cache needs a demonstrated need and
+    request for the file. An entry of a repository that is deleted in
+    DevMirror can no longer be read and leaves the memory within the 15
+    minutes. Source is never written to PostgreSQL, Redis, disk or logs. A shared or longer cache needs a demonstrated need and
     owner approval. Never serve private-repository cache entries without an
     authorization check.
 -   **AI context:** extract snippets at question time, redact secrets,
@@ -750,8 +751,9 @@ rely on unauthenticated access.
     one worker.
 -   **Source viewer:** a view costs two GitHub requests, one of them again
     for a repeated view from the short-lived source cache (Section 6A). At
-    most 60 views per minute and user, four at a time, and none while fewer
-    than 500 requests of the hour are left for analyses.
+    most 60 views per minute and user, four at a time, and none, cached or
+    not, once GitHub reports fewer than 500 requests left in the hour: those
+    are for analyses.
 
 ## 7. Knowledge graph
 

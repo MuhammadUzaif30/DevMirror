@@ -168,17 +168,26 @@ describe("reading a source file", () => {
     const left = (remaining: number) =>
       t.getRepository.mockResolvedValueOnce({
         repository: PUBLIC,
-        rateLimit: { remaining, resetEpochSeconds: 1_030 },
+        rateLimit: { remaining, resetEpochSeconds: 1_100 },
       });
-    left(GITHUB_REQUESTS_RESERVED - 1);
-    expect(await t.ask()).toEqual({
-      kind: "error",
-      code: "GITHUB_RATE_LIMITED",
-      retryAfterMs: 30_000,
-    });
-    expect(t.getFile).not.toHaveBeenCalled();
     left(GITHUB_REQUESTS_RESERVED);
     expect(await t.ask()).toMatchObject({ kind: "ok" });
+    // One less: the file in the cache is still shown this time, another one is not.
+    left(GITHUB_REQUESTS_RESERVED - 1);
+    expect(await t.ask()).toMatchObject({ kind: "ok" });
+    t.getRepository.mockClear();
+    const limited = { kind: "error", code: "GITHUB_RATE_LIMITED" };
+    expect(await t.ask()).toEqual({ ...limited, retryAfterMs: 100_000 });
+    // GitHub is not even asked about the repository until its hour is over.
+    t.pass(99_999);
+    expect(await t.ask()).toEqual({ ...limited, retryAfterMs: 1 });
+    expect(t.getRepository).not.toHaveBeenCalled();
+    t.pass(1);
+    // Without a time of GitHub's: a minute. Not in the cache: not fetched.
+    t.file.mockResolvedValue({ ...FILE, path: "other.ts" });
+    t.getRepository.mockResolvedValueOnce({ repository: PUBLIC, rateLimit: { remaining: 0 } });
+    expect(await t.ask()).toEqual({ ...limited, retryAfterMs: 60_000 });
+    expect(t.getFile).toHaveBeenCalledTimes(1);
   });
 
   it("only text: other content and larger files have their own answer", async () => {
@@ -266,6 +275,15 @@ describe("reading a source file", () => {
     t.pass(1);
     await t.ask();
     expect(t.getFile).toHaveBeenCalledTimes(2);
+  });
+
+  it("a database that fails or hangs is not GitHub's fault", async () => {
+    const t = setup({ timeoutMs: 30 });
+    t.file.mockRejectedValueOnce(new Error("CANARY"));
+    expect(await t.ask()).toEqual(error("SOURCE_OFFLINE"));
+    t.file.mockReturnValue(new Promise(() => undefined));
+    expect(await t.ask()).toEqual(error("SOURCE_OFFLINE"));
+    expect(JSON.stringify(t.log.mock.calls)).not.toMatch(/CANARY/);
   });
 
   it("an answer does not depend on the usage record", async () => {

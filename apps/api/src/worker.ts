@@ -103,7 +103,7 @@ const analysisQueue = new Queue(QUEUE_NAMES.analysis, {
   defaultJobOptions: DEFAULT_JOB_OPTIONS,
 });
 const dispatcher = createDispatcher({ store, queue: analysisQueue });
-// Files for the API's source viewer (ADR 0007). A GitHub client of its own, so
+// Files for the API's source viewer (PROJECT_CONTEXT.md, Section 6A). A GitHub client of its own, so
 // that its requests are not counted as those of the analysis in progress.
 const source = createSourceServer(
   createSourceService({

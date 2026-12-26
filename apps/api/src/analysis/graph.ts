@@ -59,21 +59,25 @@ const UNRESOLVED = `
 
 /**
  * Edges between nodes, combined by direction and type, as `edges`: the most
- * frequent first, one more than may be shown. `kept` has the nodes with their
- * position, `members` says which file belongs to which node.
+ * frequent first, one more than may be shown. `members` has the position of each
+ * file's node, or NULL if that node is not kept. `ends` keeps the relations with
+ * one end elsewhere, which `edges` leaves out.
  */
 const EDGES = `
-  edges AS (
-    SELECT a.position AS source, b.position AS target, relation.type, count(*)::int AS count,
-           ${lowest(RANK)} AS confidence
+  ends AS MATERIALIZED (
+    SELECT a.position AS source, b.position AS target, relation.type, ${RANK} AS rank,
+           a.id IS NULL AS from_outside, b.id IS NULL AS to_outside,
+           relation.from_id, relation.to_id
     FROM file_relations AS relation
-    JOIN members AS from_member ON from_member.id = relation.from_id
-    JOIN members AS to_member ON to_member.id = relation.to_id
-    JOIN kept AS a ON a.node = from_member.node
-    JOIN kept AS b ON b.node = to_member.node
-    WHERE a.position <> b.position
-    GROUP BY a.position, b.position, relation.type
-    ORDER BY count DESC, source, target, relation.type
+    LEFT JOIN members AS a ON a.id = relation.from_id
+    LEFT JOIN members AS b ON b.id = relation.to_id
+    WHERE a.position IS DISTINCT FROM b.position
+  ),
+  edges AS (
+    SELECT source, target, type, count(*)::int AS count, ${lowest("rank")} AS confidence
+    FROM ends WHERE source IS NOT NULL AND target IS NOT NULL
+    GROUP BY source, target, type
+    ORDER BY count DESC, source, target, type
     LIMIT ${MAX_EDGES + 1}
   )`;
 
@@ -148,12 +152,6 @@ function limited<N>({
   };
 }
 
-/** The query keeps one node more than is shown. */
-const withoutCut = ({ total, links }: Graph["outside"]): Graph["outside"] => ({
-  total,
-  links: links.filter(({ node }) => node < MAX_NODES),
-});
-
 const SYMBOL = (alias: string) => `
   CASE WHEN ${alias}.id IS NOT NULL THEN
     json_build_object('id', ${alias}.id, 'kind', ${alias}.kind, 'qualifiedName', ${alias}.qualified_name)
@@ -212,7 +210,7 @@ export function createGraphService(pool: Pool) {
            FROM analysis_files AS file
            WHERE file.analysis_id = ${RUN} AND starts_with(file.path, $3::text)
          ),
-         members AS MATERIALIZED (
+         placed AS MATERIALIZED (
            SELECT id, unresolved, $4::text = 'folder' AND slash > 0 AS is_folder,
                   CASE WHEN $4::text = 'folder' AND slash > 0
                        THEN left(path, length($3::text) + slash - 1) ELSE path END AS node
@@ -222,27 +220,25 @@ export function createGraphService(pool: Pool) {
            SELECT node, is_folder, count(*)::int AS files, min(id::text) AS id,
                   sum(unresolved)::int AS unresolved,
                   (row_number() OVER (ORDER BY node))::int - 1 AS position
-           FROM members GROUP BY node, is_folder ORDER BY node LIMIT ${MAX_NODES + 1}
+           FROM placed GROUP BY node, is_folder ORDER BY node LIMIT ${MAX_NODES + 1}
+         ),
+         members AS MATERIALIZED (
+           SELECT placed.id, kept.position FROM placed LEFT JOIN kept ON kept.node = placed.node
          ),
          ${fileRelations()}, ${EDGES},
          outside AS (
-           SELECT kept.position AS node, file.id, file.path, relation.direction, relation.type,
-                  count(*)::int AS count, ${lowest("relation.rank")} AS confidence
-           FROM (SELECT relation.from_id AS inner_id, relation.to_id AS outer_id, 'out' AS direction,
-                        relation.type, ${RANK} AS rank FROM file_relations AS relation
-                 UNION ALL
-                 SELECT relation.to_id, relation.from_id, 'in', relation.type, ${RANK}
-                 FROM file_relations AS relation) AS relation
-           JOIN members ON members.id = relation.inner_id
-           JOIN kept ON kept.node = members.node
-           JOIN analysis_files AS file ON file.id = relation.outer_id
-           WHERE $3::text <> '' AND file.analysis_id = ${RUN}
-             AND NOT starts_with(file.path, $3::text)
-           GROUP BY kept.position, file.id, file.path, relation.direction, relation.type
+           SELECT COALESCE(source, target) AS node, CASE WHEN to_outside THEN to_id ELSE from_id END AS id,
+                  CASE WHEN to_outside THEN 'out' ELSE 'in' END AS direction, type,
+                  count(*)::int AS count, ${lowest("rank")} AS confidence
+           FROM ends
+           WHERE from_outside <> to_outside AND COALESCE(source, target) < ${MAX_NODES}
+           GROUP BY 1, 2, 3, 4
          ),
          links AS (
-           SELECT * FROM outside ORDER BY count DESC, path, direction, type, node
-           LIMIT ${MAX_OUTSIDE_LINKS}
+           SELECT outside.*, file.path
+           FROM outside JOIN analysis_files AS file ON file.id = outside.id
+           WHERE file.analysis_id = ${RUN}
+           ORDER BY count DESC, path, direction, type, node LIMIT ${MAX_OUTSIDE_LINKS}
          )
          SELECT source.commit_sha AS "commitSha",
                 COALESCE((SELECT json_agg(
@@ -263,7 +259,7 @@ export function createGraphService(pool: Pool) {
         [userId, runId, within === "" ? "" : `${within}/`, level],
       );
       return row && (row.nodes.length > 0 || within === "")
-        ? { ...limited(row), outside: withoutCut(row.outside) }
+        ? { ...limited(row), outside: row.outside }
         : undefined;
     },
 
@@ -354,7 +350,7 @@ export function createGraphService(pool: Pool) {
            WHERE file.analysis_id = ${RUN}
            ORDER BY walk.depth, walk.path LIMIT ${MAX_NODES + 1}
          ),
-         members AS (SELECT node AS id, node FROM kept),
+         members AS (SELECT node AS id, position FROM kept),
          ${fileRelations("ARRAY(SELECT node FROM kept)")},
          ${EDGES}
          SELECT source.commit_sha AS "commitSha",

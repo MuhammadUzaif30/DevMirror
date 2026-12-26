@@ -148,7 +148,13 @@ describe("the source socket", () => {
     ["an unknown code", '{"code":"<b>","retryAfterMs":null}\n'],
     ["more after an error", '{"code":"NOT_FOUND","retryAfterMs":null}\nx'],
     ["other fields", '{"size":1,"matches":true,"path":"x"}\nx'],
-    ["a size that is too large", '{"size":1000001,"matches":true}\n'],
+    [
+      "more than a file may have",
+      Buffer.concat([
+        Buffer.from('{"size":1000001,"matches":true}\n'),
+        Buffer.alloc(1_000_001, "a"),
+      ]),
+    ],
     ["a negative size", '{"size":-1,"matches":true}\n'],
     ["fewer bytes than announced", '{"size":3,"matches":true}\nab'],
     ["more bytes than announced", '{"size":1,"matches":true}\nab'],
@@ -193,5 +199,20 @@ describe("the source socket", () => {
       ]),
     );
     await close();
+  });
+
+  it("nor does a folder in the socket's place stop the worker", async () => {
+    const log = vi.fn();
+    const { server } = createSourceServer(async () => ({ kind: "error", code: "NOT_FOUND" }));
+    listenForSource(server, folder, { error: log });
+    expect(log).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves out a time to wait that is no time", async () => {
+    await startHostile((socket) => {
+      socket.resume();
+      socket.end(`{"code":"GITHUB_RATE_LIMITED","retryAfterMs":${Number.MAX_SAFE_INTEGER}}\n`);
+    });
+    expect(await ask()).toEqual({ kind: "error", code: "GITHUB_RATE_LIMITED" });
   });
 });
