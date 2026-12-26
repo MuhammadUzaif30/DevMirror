@@ -1,0 +1,1273 @@
+{
+  "gap": {
+    "flow": {
+      "analysisId": "4a50ce27-9b26-44e3-8684-f17fbd1bf2dd",
+      "commitSha": "94d06f2a6f0f3296911f146e2b3f1f00555a257a",
+      "id": "ff2e55aa25e15",
+      "title": "Download image",
+      "method": "GET",
+      "paths": [],
+      "sentence": "The browser sends a GET request to an address that is only known at runtime.",
+      "starts": [
+        {
+          "id": "a1",
+          "pageId": "p710544677501",
+          "sharedId": null,
+          "trigger": "click",
+          "sentence": "The Generate page (/generate) starts this request when the user clicks.",
+          "place": {
+            "fileId": "0287b76d-293b-45ba-8d10-e91bc9f5eb10",
+            "path": "client/src/components/PreviewPanel.tsx",
+            "startLine": 44,
+            "endLine": 44
+          },
+          "steps": [
+            {
+              "id": "a1.s1",
+              "kind": "page",
+              "group": "page",
+              "name": "Generate",
+              "sentence": "The Generate page is open.",
+              "place": {
+                "fileId": "acd0b3c8-d71d-4c63-82b1-e64a0e41789f",
+                "path": "client/src/pages/Generate.tsx",
+                "startLine": 21,
+                "endLine": 298
+              },
+              "calledAt": null,
+              "depth": 0,
+              "sometimes": false,
+              "fields": [],
+              "ifItFails": null,
+              "gap": null
+            },
+            {
+              "id": "a1.s2",
+              "kind": "component",
+              "group": "page",
+              "name": "PreviewPanel",
+              "sentence": "PreviewPanel is a part of the page.",
+              "place": {
+                "fileId": "0287b76d-293b-45ba-8d10-e91bc9f5eb10",
+                "path": "client/src/components/PreviewPanel.tsx",
+                "startLine": 5,
+                "endLine": 71
+              },
+              "calledAt": {
+                "fileId": "acd0b3c8-d71d-4c63-82b1-e64a0e41789f",
+                "path": "client/src/pages/Generate.tsx",
+                "startLine": 286,
+                "endLine": 290
+              },
+              "depth": 1,
+              "sometimes": false,
+              "fields": [],
+              "ifItFails": null,
+              "gap": null
+            },
+            {
+              "id": "a1.s3",
+              "kind": "browser_function",
+              "group": "page",
+              "name": "onDownload",
+              "sentence": "onDownload runs in the browser.",
+              "place": {
+                "fileId": "0287b76d-293b-45ba-8d10-e91bc9f5eb10",
+                "path": "client/src/components/PreviewPanel.tsx",
+                "startLine": 14,
+                "endLine": 17
+              },
+              "calledAt": {
+                "fileId": "0287b76d-293b-45ba-8d10-e91bc9f5eb10",
+                "path": "client/src/components/PreviewPanel.tsx",
+                "startLine": 44,
+                "endLine": 44
+              },
+              "depth": 2,
+              "sometimes": false,
+              "fields": [],
+              "ifItFails": null,
+              "gap": null
+            },
+            {
+              "id": "a1.s4",
+              "kind": "browser_function",
+              "group": "page",
+              "name": "downloadImage",
+              "sentence": "downloadImage runs in the browser.",
+              "place": {
+                "fileId": "2171c6cd-1820-4b39-8fa5-a0c4c9dbb3c1",
+                "path": "client/src/configs/download.ts",
+                "startLine": 1,
+                "endLine": 19
+              },
+              "calledAt": {
+                "fileId": "0287b76d-293b-45ba-8d10-e91bc9f5eb10",
+                "path": "client/src/components/PreviewPanel.tsx",
+                "startLine": 16,
+                "endLine": 16
+              },
+              "depth": 3,
+              "sometimes": false,
+              "fields": [],
+              "ifItFails": null,
+              "gap": null
+            }
+          ]
+        },
+        {
+          "id": "a2",
+          "pageId": "pd3ab6b5f6dad",
+          "sharedId": null,
+          "trigger": "click",
+          "sentence": "The Generate page (/generate/:id) starts this request when the user clicks.",
+          "place": {
+            "fileId": "0287b76d-293b-45ba-8d10-e91bc9f5eb10",
+            "path": "client/src/components/PreviewPanel.tsx",
+            "startLine": 44,
+            "endLine": 44
+          },
+          "steps": [
+            {
+              "id": "a2.s1",
+              "kind": "page",
+              "group": "page",
+              "name": "Generate",
+              "sentence": "The Generate page is open.",
+              "place": {
+                "fileId": "acd0b3c8-d71d-4c63-82b1-e64a0e41789f",
+                "path": "client/src/pages/Generate.tsx",
+                "startLine": 21,
+                "endLine": 298
+              },
+              "calledAt": null,
+              "depth": 0,
+              "sometimes": false,
+              "fields": [],
+              "ifItFails": null,
+              "gap": null
+            },
+            {
+              "id": "a2.s2",
+              "kind": "component",
+              "group": "page",
+              "name": "PreviewPanel",
+              "sentence": "PreviewPanel is a part of the page.",
+              "place": {
+                "fileId": "0287b76d-293b-45ba-8d10-e91bc9f5eb10",
+                "path": "client/src/components/PreviewPanel.tsx",
+                "startLine": 5,
+                "endLine": 71
+              },
+              "calledAt": {
+                "fileId": "acd0b3c8-d71d-4c63-82b1-e64a0e41789f",
+                "path": "client/src/pages/Generate.tsx",
+                "startLine": 286,
+                "endLine": 290
+              },
+              "depth": 1,
+              "sometimes": false,
+              "fields": [],
+              "ifItFails": null,
+              "gap": null
+            },
+            {
+              "id": "a2.s3",
+              "kind": "browser_function",
+              "group": "page",
+              "name": "onDownload",
+              "sentence": "onDownload runs in the browser.",
+              "place": {
+                "fileId": "0287b76d-293b-45ba-8d10-e91bc9f5eb10",
+                "path": "client/src/components/PreviewPanel.tsx",
+                "startLine": 14,
+                "endLine": 17
+              },
+              "calledAt": {
+                "fileId": "0287b76d-293b-45ba-8d10-e91bc9f5eb10",
+                "path": "client/src/components/PreviewPanel.tsx",
+                "startLine": 44,
+                "endLine": 44
+              },
+              "depth": 2,
+              "sometimes": false,
+              "fields": [],
+              "ifItFails": null,
+              "gap": null
+            },
+            {
+              "id": "a2.s4",
+              "kind": "browser_function",
+              "group": "page",
+              "name": "downloadImage",
+              "sentence": "downloadImage runs in the browser.",
+              "place": {
+                "fileId": "2171c6cd-1820-4b39-8fa5-a0c4c9dbb3c1",
+                "path": "client/src/configs/download.ts",
+                "startLine": 1,
+                "endLine": 19
+              },
+              "calledAt": {
+                "fileId": "0287b76d-293b-45ba-8d10-e91bc9f5eb10",
+                "path": "client/src/components/PreviewPanel.tsx",
+                "startLine": 16,
+                "endLine": 16
+              },
+              "depth": 3,
+              "sometimes": false,
+              "fields": [],
+              "ifItFails": null,
+              "gap": null
+            }
+          ]
+        },
+        {
+          "id": "a3",
+          "pageId": "p40ada3cf67b7",
+          "sharedId": null,
+          "trigger": "click",
+          "sentence": "The MyGeneration page (/my-generation) starts this request when the user clicks.",
+          "place": {
+            "fileId": "455117de-709b-41aa-8bf1-9bb4411e69aa",
+            "path": "client/src/pages/MyGeneration.tsx",
+            "startLine": 300,
+            "endLine": 300
+          },
+          "steps": [
+            {
+              "id": "a3.s1",
+              "kind": "page",
+              "group": "page",
+              "name": "MyGeneration",
+              "sentence": "The MyGeneration page is open.",
+              "place": {
+                "fileId": "455117de-709b-41aa-8bf1-9bb4411e69aa",
+                "path": "client/src/pages/MyGeneration.tsx",
+                "startLine": 24,
+                "endLine": 324
+              },
+              "calledAt": null,
+              "depth": 0,
+              "sometimes": false,
+              "fields": [],
+              "ifItFails": null,
+              "gap": null
+            },
+            {
+              "id": "a3.s2",
+              "kind": "browser_function",
+              "group": "page",
+              "name": "handleDownload",
+              "sentence": "handleDownload runs in the browser.",
+              "place": {
+                "fileId": "455117de-709b-41aa-8bf1-9bb4411e69aa",
+                "path": "client/src/pages/MyGeneration.tsx",
+                "startLine": 85,
+                "endLine": 87
+              },
+              "calledAt": {
+                "fileId": "455117de-709b-41aa-8bf1-9bb4411e69aa",
+                "path": "client/src/pages/MyGeneration.tsx",
+                "startLine": 300,
+                "endLine": 300
+              },
+              "depth": 1,
+              "sometimes": false,
+              "fields": [],
+              "ifItFails": null,
+              "gap": null
+            },
+            {
+              "id": "a3.s3",
+              "kind": "browser_function",
+              "group": "page",
+              "name": "downloadImage",
+              "sentence": "downloadImage runs in the browser.",
+              "place": {
+                "fileId": "2171c6cd-1820-4b39-8fa5-a0c4c9dbb3c1",
+                "path": "client/src/configs/download.ts",
+                "startLine": 1,
+                "endLine": 19
+              },
+              "calledAt": {
+                "fileId": "455117de-709b-41aa-8bf1-9bb4411e69aa",
+                "path": "client/src/pages/MyGeneration.tsx",
+                "startLine": 86,
+                "endLine": 86
+              },
+              "depth": 2,
+              "sometimes": false,
+              "fields": [],
+              "ifItFails": null,
+              "gap": null
+            }
+          ]
+        }
+      ],
+      "request": {
+        "id": "request",
+        "kind": "request",
+        "group": "request",
+        "name": "GET …",
+        "sentence": "The browser sends a GET request to an address that is only known at runtime.",
+        "place": {
+          "fileId": "2171c6cd-1820-4b39-8fa5-a0c4c9dbb3c1",
+          "path": "client/src/configs/download.ts",
+          "startLine": 3,
+          "endLine": 3
+        },
+        "calledAt": null,
+        "depth": 0,
+        "sometimes": false,
+        "fields": [],
+        "ifItFails": {
+          "sentence": "The server could not be reached, so there is no answer.",
+          "endingIds": ["t1.e1"],
+          "gap": null
+        },
+        "gap": {
+          "code": "path_unknown",
+          "sentence": "The address of this request is only known when the app runs.",
+          "place": {
+            "fileId": "2171c6cd-1820-4b39-8fa5-a0c4c9dbb3c1",
+            "path": "client/src/configs/download.ts",
+            "startLine": 3,
+            "endLine": 3
+          }
+        }
+      },
+      "fields": [],
+      "otherFields": false,
+      "targets": [
+        {
+          "id": "t1",
+          "routeId": null,
+          "path": "",
+          "certainty": "certain",
+          "sentence": "The address of this request is only known when the app runs.",
+          "lock": null,
+          "steps": [],
+          "endings": [
+            {
+              "id": "t1.e1",
+              "kind": "no_answer",
+              "outcome": "failure",
+              "status": null,
+              "messages": [],
+              "otherMessages": false,
+              "fields": [],
+              "sentence": "The server could not be reached, so there is no answer.",
+              "place": null,
+              "errorHandler": null,
+              "stepIds": ["request"],
+              "screen": {
+                "sentence": "Another page opens. Which one is only known at runtime.",
+                "effects": [
+                  {
+                    "kind": "go_to",
+                    "text": null,
+                    "fields": [],
+                    "certain": true,
+                    "sentence": "Another page opens. Which one is only known at runtime.",
+                    "place": {
+                      "fileId": "2171c6cd-1820-4b39-8fa5-a0c4c9dbb3c1",
+                      "path": "client/src/configs/download.ts",
+                      "startLine": 17,
+                      "endLine": 17
+                    }
+                  }
+                ],
+                "gap": null
+              }
+            }
+          ],
+          "groups": [
+            {
+              "kind": "page",
+              "title": "Page",
+              "sentence": "The Generate page (/generate) starts this request when the user clicks.",
+              "stepIds": ["a1.s1", "a1.s2", "a1.s3", "a1.s4"],
+              "endingIds": []
+            },
+            {
+              "kind": "request",
+              "title": "Request",
+              "sentence": "The browser sends a GET request to an address that is only known at runtime.",
+              "stepIds": ["request"],
+              "endingIds": []
+            },
+            {
+              "kind": "screen",
+              "title": "Back on the page",
+              "sentence": "Another page opens. Which one is only known at runtime.",
+              "stepIds": [],
+              "endingIds": ["t1.e1"]
+            }
+          ],
+          "gap": {
+            "code": "path_unknown",
+            "sentence": "The address of this request is only known when the app runs.",
+            "place": null
+          }
+        }
+      ]
+    }
+  },
+  "unsupportedBackend": {
+    "overview": {
+      "analysisId": "60508423-4ba0-43c8-8b93-56a51ecf6b64",
+      "commitSha": "0a71a6026d62bcf5e405b113232d3ac796317757",
+      "state": "partial",
+      "sentence": "A project with Java, Spring Boot and React: 1 website and 1 server.",
+      "reasons": [
+        {
+          "code": "unsupported_backend",
+          "sentence": "Java backend, not supported yet. The trace stops at the server.",
+          "place": null
+        }
+      ],
+      "evidence": [
+        {
+          "technology": "React",
+          "sentence": "Found React in frontend/package.json.",
+          "place": {
+            "fileId": "12373d0b-d380-42df-8302-899a77477268",
+            "path": "frontend/package.json",
+            "startLine": 16,
+            "endLine": 16
+          }
+        },
+        {
+          "technology": "React Router",
+          "sentence": "Found React Router in frontend/package.json.",
+          "place": {
+            "fileId": "12373d0b-d380-42df-8302-899a77477268",
+            "path": "frontend/package.json",
+            "startLine": 18,
+            "endLine": 18
+          }
+        },
+        {
+          "technology": "axios",
+          "sentence": "Found axios in frontend/package.json.",
+          "place": {
+            "fileId": "12373d0b-d380-42df-8302-899a77477268",
+            "path": "frontend/package.json",
+            "startLine": 12,
+            "endLine": 12
+          }
+        },
+        {
+          "technology": "Spring Boot",
+          "sentence": "Found Spring Boot in backend/pom.xml.",
+          "place": {
+            "fileId": "5079cbdb-1593-4bea-88a3-acdefec640e9",
+            "path": "backend/pom.xml",
+            "startLine": 8,
+            "endLine": 8
+          }
+        }
+      ],
+      "apps": [
+        {
+          "id": "ad4842a9c94e6",
+          "kind": "backend",
+          "name": "backend",
+          "folder": "backend",
+          "technologies": ["Java", "Spring Boot"],
+          "supported": false,
+          "sentence": "The server in backend, made with Java and Spring Boot. Not supported yet.",
+          "entry": null
+        },
+        {
+          "id": "a54e48d42268b",
+          "kind": "frontend",
+          "name": "frontend",
+          "folder": "frontend",
+          "technologies": ["React"],
+          "supported": true,
+          "sentence": "The part people see in the browser in frontend, made with React.",
+          "entry": {
+            "fileId": "d40d0e03-0d3c-474b-8a7c-180f87b2b823",
+            "path": "frontend/src/main.jsx",
+            "startLine": 16,
+            "endLine": 24
+          }
+        }
+      ],
+      "pages": [
+        {
+          "id": "p37f030f06613",
+          "appId": "a54e48d42268b",
+          "path": "/login",
+          "name": "LoginPage",
+          "place": {
+            "fileId": "7fee862e-2665-4288-8499-a92a4626297e",
+            "path": "frontend/src/pages/LoginPage.jsx",
+            "startLine": 21,
+            "endLine": 307
+          },
+          "lock": {
+            "login": "not_required",
+            "role": null,
+            "sentence": "Open to everyone.",
+            "place": null
+          },
+          "sentence": "The page at /login. It can send 1 request.",
+          "flowIds": ["f6967f12251ff"]
+        }
+      ],
+      "shared": [],
+      "routes": [],
+      "flows": [
+        {
+          "id": "f6967f12251ff",
+          "title": "Login",
+          "method": "POST",
+          "paths": ["/api/auth/login"],
+          "sentence": "The browser sends a POST request to /api/auth/login. It sends identifier and password.",
+          "functionName": "login",
+          "place": {
+            "fileId": "93cd0ec0-e3f8-45bd-82d5-003bf8d8ee16",
+            "path": "frontend/src/context/AuthContext.jsx",
+            "startLine": 33,
+            "endLine": 33
+          },
+          "pageIds": ["p37f030f06613"],
+          "sharedIds": [],
+          "routeIds": [],
+          "gap": {
+            "code": "unsupported_backend",
+            "sentence": "Java backend, not supported yet. The trace stops at the server.",
+            "place": {
+              "fileId": "93cd0ec0-e3f8-45bd-82d5-003bf8d8ee16",
+              "path": "frontend/src/context/AuthContext.jsx",
+              "startLine": 33,
+              "endLine": 33
+            }
+          }
+        }
+      ],
+      "models": [],
+      "roles": [
+        {
+          "fileId": "93cd0ec0-e3f8-45bd-82d5-003bf8d8ee16",
+          "path": "frontend/src/context/AuthContext.jsx",
+          "role": "shared",
+          "detail": null,
+          "reason": "It is on every page.",
+          "place": null
+        },
+        {
+          "fileId": "7fee862e-2665-4288-8499-a92a4626297e",
+          "path": "frontend/src/pages/LoginPage.jsx",
+          "role": "page",
+          "detail": null,
+          "reason": "React Router shows it at /login.",
+          "place": null
+        }
+      ],
+      "limits": []
+    },
+    "flows": {
+      "f6967f12251ff": {
+        "analysisId": "60508423-4ba0-43c8-8b93-56a51ecf6b64",
+        "commitSha": "0a71a6026d62bcf5e405b113232d3ac796317757",
+        "id": "f6967f12251ff",
+        "title": "Login",
+        "method": "POST",
+        "paths": ["/api/auth/login"],
+        "sentence": "The browser sends a POST request to /api/auth/login. It sends identifier and password.",
+        "starts": [
+          {
+            "id": "a1",
+            "pageId": "p37f030f06613",
+            "sharedId": null,
+            "trigger": "submit",
+            "sentence": "The LoginPage page (/login) starts this request when the user sends the form.",
+            "place": {
+              "fileId": "7fee862e-2665-4288-8499-a92a4626297e",
+              "path": "frontend/src/pages/LoginPage.jsx",
+              "startLine": 193,
+              "endLine": 193
+            },
+            "steps": [
+              {
+                "id": "a1.s1",
+                "kind": "page",
+                "group": "page",
+                "name": "LoginPage",
+                "sentence": "The LoginPage page is open.",
+                "place": {
+                  "fileId": "7fee862e-2665-4288-8499-a92a4626297e",
+                  "path": "frontend/src/pages/LoginPage.jsx",
+                  "startLine": 21,
+                  "endLine": 307
+                },
+                "calledAt": null,
+                "depth": 0,
+                "sometimes": false,
+                "fields": [],
+                "ifItFails": null,
+                "gap": null
+              },
+              {
+                "id": "a1.s2",
+                "kind": "browser_function",
+                "group": "page",
+                "name": "handleSubmit",
+                "sentence": "handleSubmit runs in the browser.",
+                "place": {
+                  "fileId": "7fee862e-2665-4288-8499-a92a4626297e",
+                  "path": "frontend/src/pages/LoginPage.jsx",
+                  "startLine": 48,
+                  "endLine": 72
+                },
+                "calledAt": {
+                  "fileId": "7fee862e-2665-4288-8499-a92a4626297e",
+                  "path": "frontend/src/pages/LoginPage.jsx",
+                  "startLine": 193,
+                  "endLine": 193
+                },
+                "depth": 1,
+                "sometimes": false,
+                "fields": [],
+                "ifItFails": null,
+                "gap": null
+              },
+              {
+                "id": "a1.s3",
+                "kind": "browser_function",
+                "group": "page",
+                "name": "login",
+                "sentence": "login runs in the browser.",
+                "place": {
+                  "fileId": "93cd0ec0-e3f8-45bd-82d5-003bf8d8ee16",
+                  "path": "frontend/src/context/AuthContext.jsx",
+                  "startLine": 32,
+                  "endLine": 49
+                },
+                "calledAt": {
+                  "fileId": "7fee862e-2665-4288-8499-a92a4626297e",
+                  "path": "frontend/src/pages/LoginPage.jsx",
+                  "startLine": 54,
+                  "endLine": 54
+                },
+                "depth": 2,
+                "sometimes": false,
+                "fields": [],
+                "ifItFails": null,
+                "gap": null
+              }
+            ]
+          }
+        ],
+        "request": {
+          "id": "request",
+          "kind": "request",
+          "group": "request",
+          "name": "POST /api/auth/login",
+          "sentence": "The browser sends a POST request to /api/auth/login. It sends identifier and password.",
+          "place": {
+            "fileId": "93cd0ec0-e3f8-45bd-82d5-003bf8d8ee16",
+            "path": "frontend/src/context/AuthContext.jsx",
+            "startLine": 33,
+            "endLine": 33
+          },
+          "calledAt": null,
+          "depth": 0,
+          "sometimes": false,
+          "fields": ["identifier", "password"],
+          "ifItFails": {
+            "sentence": "The server could not be reached, so there is no answer.",
+            "endingIds": ["t1.e1"],
+            "gap": null
+          },
+          "gap": null
+        },
+        "fields": ["identifier", "password"],
+        "otherFields": false,
+        "targets": [
+          {
+            "id": "t1",
+            "routeId": null,
+            "path": "/api/auth/login",
+            "certainty": "certain",
+            "sentence": "Java backend, not supported yet. The trace stops at the server.",
+            "lock": null,
+            "steps": [],
+            "endings": [
+              {
+                "id": "t1.e1",
+                "kind": "no_answer",
+                "outcome": "failure",
+                "status": null,
+                "messages": [],
+                "otherMessages": false,
+                "fields": [],
+                "sentence": "The server could not be reached, so there is no answer.",
+                "place": null,
+                "errorHandler": null,
+                "stepIds": ["request"],
+                "screen": {
+                  "sentence": "The user sees “Can't reach the server. Please check that the backend is running.” The page updates loading.",
+                  "effects": [
+                    {
+                      "kind": "message",
+                      "text": "Can't reach the server. Please check that the backend is running.",
+                      "fields": [],
+                      "certain": true,
+                      "sentence": "The user sees “Can't reach the server. Please check that the backend is running.”",
+                      "place": {
+                        "fileId": "7fee862e-2665-4288-8499-a92a4626297e",
+                        "path": "frontend/src/pages/LoginPage.jsx",
+                        "startLine": 63,
+                        "endLine": 68
+                      }
+                    },
+                    {
+                      "kind": "update",
+                      "text": null,
+                      "fields": ["loading"],
+                      "certain": true,
+                      "sentence": "The page updates loading.",
+                      "place": {
+                        "fileId": "7fee862e-2665-4288-8499-a92a4626297e",
+                        "path": "frontend/src/pages/LoginPage.jsx",
+                        "startLine": 70,
+                        "endLine": 70
+                      }
+                    }
+                  ],
+                  "gap": null
+                }
+              }
+            ],
+            "groups": [
+              {
+                "kind": "page",
+                "title": "Page",
+                "sentence": "The LoginPage page (/login) starts this request when the user sends the form.",
+                "stepIds": ["a1.s1", "a1.s2", "a1.s3"],
+                "endingIds": []
+              },
+              {
+                "kind": "request",
+                "title": "Request",
+                "sentence": "The browser sends a POST request to /api/auth/login. It sends identifier and password.",
+                "stepIds": ["request"],
+                "endingIds": []
+              },
+              {
+                "kind": "screen",
+                "title": "Back on the page",
+                "sentence": "The user sees “Can't reach the server. Please check that the backend is running.” The page updates loading.",
+                "stepIds": [],
+                "endingIds": ["t1.e1"]
+              }
+            ],
+            "gap": {
+              "code": "unsupported_backend",
+              "sentence": "Java backend, not supported yet. The trace stops at the server.",
+              "place": null
+            }
+          }
+        ]
+      }
+    },
+    "looseEnds": {
+      "analysisId": "60508423-4ba0-43c8-8b93-56a51ecf6b64",
+      "commitSha": "0a71a6026d62bcf5e405b113232d3ac796317757",
+      "looseEnds": [],
+      "note": null
+    },
+    "startHere": {
+      "analysisId": "60508423-4ba0-43c8-8b93-56a51ecf6b64",
+      "commitSha": "0a71a6026d62bcf5e405b113232d3ac796317757",
+      "files": [
+        {
+          "order": 1,
+          "fileId": "c16195c4-720a-4bca-8016-e2705bcc3b84",
+          "path": "frontend/src/App.jsx",
+          "role": "other",
+          "reason": "It lists the pages of the app and their addresses."
+        },
+        {
+          "order": 2,
+          "fileId": "7fee862e-2665-4288-8499-a92a4626297e",
+          "path": "frontend/src/pages/LoginPage.jsx",
+          "role": "page",
+          "reason": "The page that takes part in the most requests: 1."
+        }
+      ],
+      "rule": "At most five files: where the server starts, where the pages are listed, then the page, the controller and the model that take part in the most requests."
+    }
+  },
+  "unsupported": {
+    "overview": {
+      "analysisId": "ca7fd81b-6295-49e4-82b0-dce161e5bbba",
+      "commitSha": "c66410f992eaf4df0c9d3dc38f1d9e74edf8ec9e",
+      "state": "unsupported",
+      "sentence": "Next.js is not supported yet, so pages, routes and flows are not shown. The folder map works as usual.",
+      "reasons": [
+        {
+          "code": "unsupported_framework",
+          "sentence": "Next.js is not supported yet, so pages, routes and flows are not shown. The folder map works as usual.",
+          "place": null
+        }
+      ],
+      "evidence": [
+        {
+          "technology": "Next.js",
+          "sentence": "Found Next.js in package.json.",
+          "place": {
+            "fileId": "6345d7df-46b0-4425-810e-18159f1e64e3",
+            "path": "package.json",
+            "startLine": 53,
+            "endLine": 53
+          }
+        },
+        {
+          "technology": "React",
+          "sentence": "Found React in package.json.",
+          "place": {
+            "fileId": "6345d7df-46b0-4425-810e-18159f1e64e3",
+            "path": "package.json",
+            "startLine": 56,
+            "endLine": 56
+          }
+        }
+      ],
+      "apps": [],
+      "pages": [],
+      "shared": [],
+      "routes": [],
+      "flows": [],
+      "models": [],
+      "roles": [],
+      "limits": []
+    },
+    "looseEnds": {
+      "analysisId": "ca7fd81b-6295-49e4-82b0-dce161e5bbba",
+      "commitSha": "c66410f992eaf4df0c9d3dc38f1d9e74edf8ec9e",
+      "looseEnds": [],
+      "note": null
+    },
+    "startHere": {
+      "analysisId": "ca7fd81b-6295-49e4-82b0-dce161e5bbba",
+      "commitSha": "c66410f992eaf4df0c9d3dc38f1d9e74edf8ec9e",
+      "files": [],
+      "rule": "At most five files: where the server starts, where the pages are listed, then the page, the controller and the model that take part in the most requests."
+    }
+  },
+  "large": {
+    "overview": {
+      "analysisId": "dc590565-2b36-4091-8920-a5b313faafd3",
+      "commitSha": "94d06f2a6f0f3296911f146e2b3f1f00555a257a",
+      "state": "partial",
+      "sentence": "A MERN project with React, Express and Mongoose: 1 website and 1 server.",
+      "reasons": [
+        {
+          "code": "limit_reached",
+          "sentence": "The project is too large to read all of its code for flows.",
+          "place": null
+        },
+        {
+          "code": "limit_reached",
+          "sentence": "There are more flows than DevMirror stores.",
+          "place": null
+        }
+      ],
+      "evidence": [
+        {
+          "technology": "React",
+          "sentence": "Found React in client/package.json.",
+          "place": {
+            "fileId": "c71231f6-b7e7-4a91-8db9-bbd945929976",
+            "path": "client/package.json",
+            "startLine": 18,
+            "endLine": 18
+          }
+        },
+        {
+          "technology": "React Router",
+          "sentence": "Found React Router in client/package.json.",
+          "place": {
+            "fileId": "c71231f6-b7e7-4a91-8db9-bbd945929976",
+            "path": "client/package.json",
+            "startLine": 22,
+            "endLine": 22
+          }
+        },
+        {
+          "technology": "axios",
+          "sentence": "Found axios in client/package.json.",
+          "place": {
+            "fileId": "c71231f6-b7e7-4a91-8db9-bbd945929976",
+            "path": "client/package.json",
+            "startLine": 14,
+            "endLine": 14
+          }
+        },
+        {
+          "technology": "Express",
+          "sentence": "Found Express in server/package.json.",
+          "place": {
+            "fileId": "6f530c65-2ba5-4899-87f9-edb15c92374c",
+            "path": "server/package.json",
+            "startLine": 20,
+            "endLine": 20
+          }
+        },
+        {
+          "technology": "Mongoose",
+          "sentence": "Found Mongoose in server/package.json.",
+          "place": {
+            "fileId": "6f530c65-2ba5-4899-87f9-edb15c92374c",
+            "path": "server/package.json",
+            "startLine": 25,
+            "endLine": 25
+          }
+        }
+      ],
+      "apps": [
+        {
+          "id": "a02d0b9600f54",
+          "kind": "frontend",
+          "name": "reactjs",
+          "folder": "client",
+          "technologies": ["React"],
+          "supported": true,
+          "sentence": "The part people see in the browser in client, made with React.",
+          "entry": {
+            "fileId": "432bd126-16be-4213-8036-f452dacdda00",
+            "path": "client/src/main.tsx",
+            "startLine": 5,
+            "endLine": 11
+          }
+        },
+        {
+          "id": "a33f55de41e6b",
+          "kind": "backend",
+          "name": "server",
+          "folder": "server",
+          "technologies": ["Express", "Mongoose"],
+          "supported": true,
+          "sentence": "The server in server, made with Express and Mongoose.",
+          "entry": {
+            "fileId": "436c190d-e630-409d-8281-6c5b4130a66c",
+            "path": "server/server.ts",
+            "startLine": 25,
+            "endLine": 25
+          }
+        }
+      ],
+      "pages": [
+        {
+          "id": "p0cb197158136",
+          "appId": "a02d0b9600f54",
+          "path": "/",
+          "name": "HomePage",
+          "place": {
+            "fileId": "ff675260-987c-4caf-8c86-046451e8c686",
+            "path": "client/src/pages/HomePage.tsx",
+            "startLine": 10,
+            "endLine": 23
+          },
+          "lock": {
+            "login": "not_required",
+            "role": null,
+            "sentence": "Open to everyone.",
+            "place": null
+          },
+          "sentence": "The page at /. It sends no request of its own.",
+          "flowIds": []
+        },
+        {
+          "id": "p710544677501",
+          "appId": "a02d0b9600f54",
+          "path": "/generate",
+          "name": "Generate",
+          "place": {
+            "fileId": "b1df59d4-f5cd-4492-8d75-f9a47194565d",
+            "path": "client/src/pages/Generate.tsx",
+            "startLine": 21,
+            "endLine": 298
+          },
+          "lock": {
+            "login": "not_required",
+            "role": null,
+            "sentence": "Open to everyone.",
+            "place": null
+          },
+          "sentence": "The page at /generate. It sends no request of its own.",
+          "flowIds": []
+        }
+      ],
+      "shared": [],
+      "routes": [
+        {
+          "id": "re25eebf38869",
+          "appId": "a33f55de41e6b",
+          "method": "POST",
+          "path": "/api/auth/register",
+          "place": {
+            "fileId": "2f527c12-d6b8-4115-8404-604120671171",
+            "path": "server/routes/AuthRoutes.ts",
+            "startLine": 10,
+            "endLine": 10
+          },
+          "purpose": "api",
+          "lock": {
+            "login": "not_required",
+            "role": null,
+            "sentence": "Open to everyone.",
+            "place": null
+          },
+          "checks": [
+            {
+              "name": "apiLimiter",
+              "place": {
+                "fileId": "257e71ec-27d2-47a7-8d0e-7e865fff14bf",
+                "path": "server/configs/rateLimits.ts",
+                "startLine": 35,
+                "endLine": 40
+              },
+              "sentence": "apiLimiter looks at the request first and can stop it."
+            },
+            {
+              "name": "registerLimiter",
+              "place": {
+                "fileId": "257e71ec-27d2-47a7-8d0e-7e865fff14bf",
+                "path": "server/configs/rateLimits.ts",
+                "startLine": 50,
+                "endLine": 55
+              },
+              "sentence": "registerLimiter looks at the request first and can stop it."
+            },
+            {
+              "name": "validate",
+              "place": {
+                "fileId": "1b693345-a4aa-4c2f-8676-6ae655135d3e",
+                "path": "server/middlewares/validate.ts",
+                "startLine": 12,
+                "endLine": 31
+              },
+              "sentence": "validate looks at the request first and can stop it."
+            }
+          ],
+          "controller": {
+            "name": "registerUser",
+            "place": {
+              "fileId": "b9389d6b-99fd-410d-8946-ea72ef0b610e",
+              "path": "server/controllers/AuthControllers.ts",
+              "startLine": 8,
+              "endLine": 36
+            }
+          },
+          "models": ["User"],
+          "flowIds": ["f18aa4fc31619"],
+          "gap": null
+        },
+        {
+          "id": "r3f52bf22a29e",
+          "appId": "a33f55de41e6b",
+          "method": "POST",
+          "path": "/api/auth/login",
+          "place": {
+            "fileId": "2f527c12-d6b8-4115-8404-604120671171",
+            "path": "server/routes/AuthRoutes.ts",
+            "startLine": 11,
+            "endLine": 11
+          },
+          "purpose": "api",
+          "lock": {
+            "login": "not_required",
+            "role": null,
+            "sentence": "Open to everyone.",
+            "place": null
+          },
+          "checks": [
+            {
+              "name": "apiLimiter",
+              "place": {
+                "fileId": "257e71ec-27d2-47a7-8d0e-7e865fff14bf",
+                "path": "server/configs/rateLimits.ts",
+                "startLine": 35,
+                "endLine": 40
+              },
+              "sentence": "apiLimiter looks at the request first and can stop it."
+            },
+            {
+              "name": "loginLimiter",
+              "place": {
+                "fileId": "257e71ec-27d2-47a7-8d0e-7e865fff14bf",
+                "path": "server/configs/rateLimits.ts",
+                "startLine": 42,
+                "endLine": 48
+              },
+              "sentence": "loginLimiter looks at the request first and can stop it."
+            },
+            {
+              "name": "validate",
+              "place": {
+                "fileId": "1b693345-a4aa-4c2f-8676-6ae655135d3e",
+                "path": "server/middlewares/validate.ts",
+                "startLine": 12,
+                "endLine": 31
+              },
+              "sentence": "validate looks at the request first and can stop it."
+            }
+          ],
+          "controller": {
+            "name": "loginUser",
+            "place": {
+              "fileId": "b9389d6b-99fd-410d-8946-ea72ef0b610e",
+              "path": "server/controllers/AuthControllers.ts",
+              "startLine": 38,
+              "endLine": 64
+            }
+          },
+          "models": ["User"],
+          "flowIds": ["f595c6da06b61"],
+          "gap": null
+        }
+      ],
+      "flows": [
+        {
+          "id": "f18aa4fc31619",
+          "title": "Register user",
+          "method": "POST",
+          "paths": ["/api/auth/register"],
+          "sentence": "The browser sends a POST request to /api/auth/register. It sends name, email and password.",
+          "functionName": "signUp",
+          "place": {
+            "fileId": "6d18008f-dcc9-4333-8542-c7886a1319da",
+            "path": "client/src/context/AuthContext.tsx",
+            "startLine": 45,
+            "endLine": 45
+          },
+          "pageIds": [],
+          "sharedIds": [],
+          "routeIds": ["re25eebf38869"],
+          "gap": null
+        },
+        {
+          "id": "f595c6da06b61",
+          "title": "Login user",
+          "method": "POST",
+          "paths": ["/api/auth/login"],
+          "sentence": "The browser sends a POST request to /api/auth/login. It sends email and password.",
+          "functionName": "login",
+          "place": {
+            "fileId": "6d18008f-dcc9-4333-8542-c7886a1319da",
+            "path": "client/src/context/AuthContext.tsx",
+            "startLine": 56,
+            "endLine": 56
+          },
+          "pageIds": [],
+          "sharedIds": [],
+          "routeIds": ["r3f52bf22a29e"],
+          "gap": null
+        }
+      ],
+      "models": [
+        {
+          "id": "m2f57ed0b497f",
+          "name": "User",
+          "place": {
+            "fileId": "80c3c086-971e-4625-8b47-a7e0a290dafa",
+            "path": "server/models/User.ts",
+            "startLine": 37,
+            "endLine": 37
+          },
+          "fields": [
+            "name",
+            "email",
+            "password",
+            "googleId",
+            "plan",
+            "stripeCustomerId",
+            "stripeSubscriptionId",
+            "subscriptionStatus"
+          ],
+          "routeIds": ["re25eebf38869", "r3f52bf22a29e"]
+        }
+      ],
+      "roles": [
+        {
+          "fileId": "eab4ac4a-abd1-44ff-895c-f269d9d7fd82",
+          "path": "client/assets/assets.ts",
+          "role": "other",
+          "detail": "helper",
+          "reason": "Other files use it.",
+          "place": null
+        },
+        {
+          "fileId": "c7fd0072-28d4-4638-8ae3-5f154117b210",
+          "path": "client/eslint.config.js",
+          "role": "other",
+          "detail": "settings",
+          "reason": "It holds settings.",
+          "place": null
+        },
+        {
+          "fileId": "b01e8a8a-3120-4eb1-89de-ad5329af19c8",
+          "path": "client/src/App.tsx",
+          "role": "other",
+          "detail": "start of the app",
+          "reason": "The app starts here.",
+          "place": null
+        }
+      ],
+      "limits": [
+        { "list": "pages", "shown": 2, "total": 240 },
+        { "list": "routes", "shown": 2, "total": 1650 },
+        { "list": "flows", "shown": 2, "total": 2380 },
+        { "list": "models", "shown": 1, "total": 96 },
+        { "list": "roles", "shown": 3, "total": 9120 }
+      ]
+    }
+  },
+  "empty": {
+    "overview": {
+      "analysisId": "6d219289-cb96-4007-8e2e-28ead8cf3df6",
+      "commitSha": "0000000000000000000000000000000000000000",
+      "state": "empty",
+      "sentence": "No JavaScript or TypeScript code was found, so there is nothing to trace.",
+      "reasons": [],
+      "evidence": [],
+      "apps": [],
+      "pages": [],
+      "shared": [],
+      "routes": [],
+      "flows": [],
+      "models": [],
+      "roles": [],
+      "limits": []
+    },
+    "looseEnds": {
+      "analysisId": "6d219289-cb96-4007-8e2e-28ead8cf3df6",
+      "commitSha": "0000000000000000000000000000000000000000",
+      "looseEnds": [],
+      "note": null
+    },
+    "startHere": {
+      "analysisId": "6d219289-cb96-4007-8e2e-28ead8cf3df6",
+      "commitSha": "0000000000000000000000000000000000000000",
+      "files": [],
+      "rule": "At most five files: where the server starts, where the pages are listed, then the page, the controller and the model that take part in the most requests."
+    },
+    "personalization": {
+      "repositoryId": "3ac05c77-63d6-4d63-84af-cc1492f1f157",
+      "version": 0,
+      "items": []
+    }
+  },
+  "notAnalysedYet": {
+    "error": {
+      "code": "FLOWS_NOT_SUPPORTED",
+      "message": "This analysis is older than the flow view. Analyse the repository again."
+    }
+  }
+}
