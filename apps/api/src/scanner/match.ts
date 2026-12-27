@@ -45,6 +45,15 @@ export function readUrl(url: string): Address | null {
 
 const partsOf = (path: string) => path.split("/").filter(Boolean);
 
+/** The ways to write a part of a route: in Express 4, `users?` is `users` and `user`. */
+function written(part: string): string[] {
+  const text = part.toLowerCase();
+  const at = text.indexOf("?");
+  if (at < 1) return [text];
+  const rest = text.slice(at + 1);
+  return [text.slice(0, at) + rest, text.slice(0, at - 1) + rest];
+}
+
 /** Undefined: it can fit, depending on a value that is only known when the app runs. */
 function fits(route: string, path: string): boolean | undefined {
   const wanted = partsOf(route);
@@ -55,7 +64,7 @@ function fits(route: string, path: string): boolean | undefined {
     if (/^(\*|\/?\{?\*)/.test(one)) return isSure ? true : undefined;
     const part = parts[at];
     if (part === undefined) {
-      if (one.endsWith("?") || one.startsWith("{")) continue;
+      if ((one.startsWith(":") && one.endsWith("?")) || one.startsWith("{")) continue;
       return false;
     }
     if (one.startsWith(":")) continue;
@@ -63,7 +72,7 @@ function fits(route: string, path: string): boolean | undefined {
       const [start = ""] = part.split(GAP);
       if (!one.startsWith(start) && !one.includes(GAP)) return false;
       isSure = false;
-    } else if (one.toLowerCase() !== part.toLowerCase()) {
+    } else if (!written(one).includes(part.toLowerCase())) {
       return false;
     }
   }

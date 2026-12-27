@@ -230,6 +230,8 @@ export interface Thrown {
   where: Where | null;
   /** The steps that failed, if it is not a `throw`. */
   steps: readonly number[];
+  /** What was changed on the good way since: `ask().then(good).catch(bad)`. */
+  undo?: readonly (readonly [Store, string, Val | undefined])[] | undefined;
 }
 
 export const prim = (v: Prim["v"]): Prim => ({ k: "prim", v });

@@ -15,6 +15,13 @@ const QUIET = names(`
   swagger-jsdoc mongoose express-session connect-mongo connect-flash connect-redis
 `);
 
+/** Whatever they are asked for, it is middleware: `bodyParser.json()`, `swagger.setup(…)`. */
+const MIDDLEWARE = names(`
+  body-parser compression connect-flash cookie-parser cors csurf express-mongo-sanitize
+  express-session helmet hpp method-override morgan response-time serve-favicon
+  swagger-ui-express xss-clean
+`);
+
 const OUTSIDE = names(`
   stripe cloudinary nodemailer axios node-fetch got superagent undici openai groq-sdk replicate
   google-auth-library googleapis aws-sdk twilio resend razorpay firebase-admin pusher web-push
@@ -78,6 +85,8 @@ export const isSetup = (pkg: string) =>
   QUIET.has(pkg) && pkg !== "passport"
     ? true
     : /^(express-fileupload|multer-s3|connect-)/.test(pkg);
+
+export const makesMiddleware = (pkg: string) => MIDDLEWARE.has(pkg);
 
 const READS =
   /^(find|findOne|findById|countDocuments|estimatedDocumentCount|count|distinct|aggregate|exists)$/;

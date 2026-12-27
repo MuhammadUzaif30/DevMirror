@@ -370,15 +370,19 @@ export function installBuiltins(machine: Machine): void {
       case "then":
         return later(name, ([good, bad], site) => {
           const hasBad = bad !== undefined && isCallable(bad);
-          const after =
+          const run = () =>
             value.value === null
               ? prom(null)
               : good && isCallable(good)
                 ? follow(() => call(good, [value.value as Val], site))
                 : prom(value.value);
+          if (hasBad) {
+            const ways = rescue(value.errors, bad, site);
+            return inTurn(value.value === null ? ways : [run, ...ways]);
+          }
+          const { value: after, errors } = machine.onGoodWay(value.errors, run);
           const next = after as Val & { k: "prom" };
-          if (!hasBad) return prom(next.value, [...next.errors, ...value.errors]);
-          return join(next, ...rescue(value.errors, bad, site));
+          return prom(next.value, [...next.errors, ...errors]);
         });
       case "catch":
         return later(name, ([bad], site) => {
@@ -386,11 +390,8 @@ export function installBuiltins(machine: Machine): void {
           if (!bad || !isCallable(bad) || value.errors.length === 0) {
             return bad && isCallable(bad) ? good : value;
           }
-          if (value.value === null) return join(...rescue(value.errors, bad, site));
-          return machine.fork(
-            () => good,
-            () => join(...rescue(value.errors, bad, site)),
-          );
+          const ways = rescue(value.errors, bad, site);
+          return inTurn(value.value === null ? ways : [() => good, ...ways]);
         });
       case "finally":
         return later(name, ([fn], site) => {
@@ -400,10 +401,15 @@ export function installBuiltins(machine: Machine): void {
       default:
         // `.sort()`, `.populate()`, `.lean()`: still the same query, which ends here.
         return value.query
-          ? nat(name, (_, { place: [path, , end] }) => {
+          ? nat(name, ([callback], site) => {
+              const [path, , end] = site.place;
               const node = value.query?.node;
               if (node && node.place[0] === path && node.place[2] < end) {
                 node.place = [path, node.place[1], end];
+              }
+              if (name === "exec" && callback && isCallable(callback)) {
+                machine.tell(callback, value.value, value.errors, site);
+                return UNDEF;
               }
               return value;
             })
@@ -411,9 +417,14 @@ export function installBuiltins(machine: Machine): void {
     }
   }
 
-  const rescue = (errors: readonly Thrown[], bad: Val, site: Site): Val[] =>
-    errors.slice(0, 12).map((thrown) =>
-      follow(() =>
+  /** Only one of the ways is gone. */
+  const inTurn = (ways: readonly (() => Val)[]): Val =>
+    ways.length === 1 ? (ways[0] as () => Val)() : machine.fork(...ways);
+
+  const rescue = (errors: readonly Thrown[], bad: Val, site: Site): (() => Val)[] =>
+    errors.slice(0, 12).map((thrown) => () => {
+      machine.goBack(thrown);
+      return follow(() =>
         machine.under(
           {
             steps: thrown.steps,
@@ -426,8 +437,8 @@ export function installBuiltins(machine: Machine): void {
           },
           () => call(bad, [thrown.value], site),
         ),
-      ),
-    );
+      );
+    });
 
   function functionMethod(value: Val, name: string): Val | undefined {
     switch (name) {

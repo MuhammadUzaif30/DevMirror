@@ -163,6 +163,8 @@ export class Browser {
   isDone = false;
   /** Something of the start could not be followed, or left the page in another way. */
   leaves = false;
+  /** Places of messages that say that something is wrong or missing. */
+  readonly complaints = new Set<string>();
 
   get isReached(): boolean {
     return this.isAfter || this.machine.goal?.reached === true;
@@ -327,6 +329,21 @@ export class Browser {
       return;
     }
     this.effects.push({ kind, text: null, names: [], place, ...rest, certain });
+  }
+
+  /** A message of a package: `toast.error("…")` or `open({ type: "error", content: "…" })`. */
+  notice(kind: string, args: readonly Val[], place: Spot): void {
+    const [first, second] = args;
+    const kinds = [first, second].flatMap((one) =>
+      one?.k === "obj"
+        ? ["type", "status", "variant", "severity"].map((name) => one.props.get(name))
+        : [],
+    );
+    const isComplaint = (name: string) => /^(error|warn|warning|info|destructive)$/.test(name);
+    if (isComplaint(kind) || kinds.some((one) => one && isStr(one) && isComplaint(one.v))) {
+      this.complaints.add(place.join(":"));
+    }
+    this.message(messageIn(args), place);
   }
 
   message(value: Val | undefined, place: Spot, isCertain = true): void {
@@ -802,15 +819,12 @@ export class Browser {
       if (last === "promise" || (last === "toast" && first?.k === "prom")) {
         return this.#toastPromise(args, site);
       }
-      if (chain.length === 0 || TOAST_CALLS.test(last)) this.message(messageIn(args), site.place);
+      if (chain.length === 0 || TOAST_CALLS.test(last)) this.notice(last, args, site.place);
       return unk();
     }
 
-    if (pkg === "antd" && /^(message|notification)$/.test(chain[0] ?? "")) {
-      if (/^(success|error|info|warning|open)$/.test(last))
-        this.message(messageIn(args), site.place);
-      return unk();
-    }
+    const shown = this.#notice(pkg, chain, args, site);
+    if (shown) return shown;
 
     if (pkg === "node-fetch" || pkg === "cross-fetch" || pkg === "isomorphic-fetch") {
       return this.#fetch(args, site);
@@ -951,6 +965,39 @@ export class Browser {
         );
         return obj({ observe: seen, disconnect: nat("", () => UNDEF) }, { open: true });
       }
+      default:
+        return undefined;
+    }
+  }
+
+  /** Messages of the big component libraries. */
+  #notice(pkg: string, chain: readonly string[], args: Val[], site: Site): Val | undefined {
+    const [root = "", last = ""] = chain;
+    const say = nat("toast", (given, at) => {
+      this.notice(last, given, at.place);
+      return unk();
+    });
+
+    switch (pkg) {
+      case "antd":
+        if (root === "App" && last === "useApp") {
+          const parts = ["message", "notification", "modal"];
+          return obj(Object.fromEntries(parts.map((name) => [name, lib(pkg, [name])])));
+        }
+        if (!/^(message|notification|modal)$/i.test(root)) return undefined;
+        if (/^use(Message|Notification|Modal)$/.test(last)) return arr([lib(pkg, [root]), NULL]);
+        if (/^(success|error|info|warning|warn|open)$/.test(last))
+          return say.call(args, site, UNDEF);
+        return unk();
+      case "@chakra-ui/react":
+      case "@chakra-ui/toast":
+        if (root === "useToast") return say;
+        if (root === "createStandaloneToast") return obj({ toast: say });
+        return root === "createToaster" ? obj({ create: say }, { open: true }) : undefined;
+      case "@mantine/notifications":
+        return /^(show|showNotification)$/.test(last || root)
+          ? say.call(args, site, UNDEF)
+          : undefined;
       default:
         return undefined;
     }

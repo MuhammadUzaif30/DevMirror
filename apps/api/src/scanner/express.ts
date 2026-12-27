@@ -17,6 +17,7 @@ import {
   isSetup,
   kindOf,
   makesClient,
+  makesMiddleware,
 } from "./packages.js";
 import { textAllowed } from "./texts.js";
 import {
@@ -54,7 +55,6 @@ import {
   prim,
   prom,
   snapshot,
-  stepsOf,
   tidy,
   truth,
   unk,
@@ -251,6 +251,7 @@ export class Backend implements Host {
     }
 
     const name = site.name === "" ? [pkg, ...chain].join(".") : site.name;
+    if (makesMiddleware(pkg)) return lib(pkg, ["()"]);
     const kind = isQuietCall(pkg, name) ? null : kindOf(pkg);
     if (kind === null)
       return isSetup(pkg) && args.length <= 1 && chain.length === 0 ? lib(pkg, ["()"]) : unk();
@@ -384,22 +385,7 @@ export class Backend implements Host {
   ): Val {
     const { result, thrown } = this.#step(kind, site, machine, pkg);
     if (!fn || !isCallable(fn)) return prom(result, [thrown]);
-    machine.fork(
-      () => machine.call(fn, [unk({ steps: stepsOf(result), truthy: false }), result], site),
-      () =>
-        machine.under(
-          {
-            steps: thrown.steps,
-            cmp: undefined,
-            auth: false,
-            names: new Set(),
-            holds: true,
-            open: true,
-            caught: thrown,
-          },
-          () => machine.call(fn, [thrown.value], site),
-        ),
-    );
+    machine.tell(fn, result, [thrown], site);
     return lib(pkg, ["()"]);
   }
 
@@ -706,6 +692,12 @@ export class Backend implements Host {
         : info.unique.filter((keys) => keys.some((key) => changed.includes(key))),
     });
     const value = this.#result(info, name, first, steps);
+    // Older versions of Mongoose: `Order.find({}, (error, orders) => …)`
+    const callback = args.length > 0 ? args.at(-1) : undefined;
+    if (callback && isCallable(callback)) {
+      machine.tell(callback, value, errors, site);
+      return UNDEF;
+    }
     return { ...prom(value, errors), query: { node } };
   }
 
@@ -810,7 +802,7 @@ export class Backend implements Host {
 
     switch (name) {
       case "save":
-        return nat(name, (_, site) => {
+        return nat(name, ([callback], site) => {
           this.#beforeSave(info, doc, site, machine);
           const node = machine.watching
             ? machine.step("database", `${info.name}.save`, site.place, null)
@@ -819,16 +811,16 @@ export class Backend implements Host {
           for (const field of fields.slice(0, MAX_FIELDS)) node?.fields.add(field);
           const steps = node ? [node.id] : [];
           const isNew = doc.notes?.steps === undefined;
-          return prom(
-            doc,
-            this.#databaseErrors(info, steps, {
-              isWrite: true,
-              byId: false,
-              unique: isNew
-                ? info.unique
-                : info.unique.filter((keys) => keys.some((key) => doc.props.has(key))),
-            }),
-          );
+          const errors = this.#databaseErrors(info, steps, {
+            isWrite: true,
+            byId: false,
+            unique: isNew
+              ? info.unique
+              : info.unique.filter((keys) => keys.some((key) => doc.props.has(key))),
+          });
+          if (!callback || !isCallable(callback)) return prom(doc, errors);
+          machine.tell(callback, doc, errors, site);
+          return UNDEF;
         });
       case "deleteOne":
       case "remove":
@@ -987,6 +979,11 @@ export class Backend implements Host {
 
           if (registration.kind === "route") {
             if (routes.length >= MAX_ROUTES) return;
+            // `app.options("*", cors())` only answers what browsers ask before a request.
+            const isSetupOnly = registration.handlers.every(
+              ({ value }) => value.k === "lib" && isSetup(value.pkg),
+            );
+            if (registration.method === "OPTIONS" && isSetupOnly) continue;
             routes.push({
               method: registration.method,
               path: full === "" ? "/" : full,
@@ -1010,8 +1007,10 @@ export class Backend implements Host {
               }
             }
             if (routers.length > 0 || isErrorHandler(value)) continue;
-            if (value.k === "unk") this.hasUnknownRoutes = true;
-            else if (value.k !== "prim") ready.push({ ...handler, prefix: full });
+            // `app.use("/api/auth", handlerOf(auth))`: a package that answers below a path.
+            const answers = value.k === "lib" && !isSetup(value.pkg) && joinPaths("", path) !== "";
+            if (value.k === "unk" || answers) this.hasUnknownRoutes = true;
+            if (value.k !== "unk" && value.k !== "prim") ready.push({ ...handler, prefix: full });
           }
         }
       }
