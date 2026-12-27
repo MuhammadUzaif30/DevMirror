@@ -331,8 +331,9 @@ describe("changing the map", () => {
   async function withUser() {
     const saved: (readonly PersonalItem[])[] = [];
     await open("medislot", {
-      savePersonal: async (items) => {
+      savePersonal: async (_version, items) => {
         saved.push(items);
+        return 1;
       },
     });
     openLand("Models");

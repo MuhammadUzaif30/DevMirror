@@ -23,7 +23,9 @@ import "./project.css";
 const ROOMY = "(min-width: 1024px)";
 
 type Loaded =
-  { kind: "loading" } | { kind: "failed" } | { kind: "ready"; data: ProjectData; saved: Personal };
+  | { kind: "loading" }
+  | { kind: "failed" }
+  | { kind: "ready"; data: ProjectData; saved: Personal; version: number };
 
 /** What a project consists of, and how it works together. */
 export default function ProjectPage({
@@ -40,7 +42,7 @@ export default function ProjectPage({
   useEffect(() => {
     let isOld = false;
     Promise.all([source.load(), source.loadPersonal()]).then(
-      ([data, items]) => {
+      ([data, { items, version }]) => {
         if (isOld) return;
         const saved = items.map(({ path, role, position, size, color, hidden, note }) => ({
           path,
@@ -51,7 +53,7 @@ export default function ProjectPage({
           hidden,
           note,
         }));
-        setLoaded({ kind: "ready", data, saved: toPersonal(saved) });
+        setLoaded({ kind: "ready", data, saved: toPersonal(saved), version });
       },
       () => {
         if (!isOld) setLoaded({ kind: "failed" });
@@ -88,7 +90,12 @@ export default function ProjectPage({
         (loaded.data.overview.state === "unsupported" || loaded.data.overview.state === "empty" ? (
           <NotTraced data={loaded.data} folderMap={folderMap} name={source.name} />
         ) : (
-          <Project data={loaded.data} saved={loaded.saved} source={source} />
+          <Project
+            data={loaded.data}
+            saved={loaded.saved}
+            source={source}
+            version={loaded.version}
+          />
         ))}
     </div>
   );
@@ -189,10 +196,13 @@ function Project({
   source,
   data,
   saved,
+  version,
 }: {
   source: ProjectSource;
   data: ProjectData;
   saved: Personal;
+  /** Of what was saved. */
+  version: number;
 }) {
   const search = useSearch();
   const tab = tabOf(search);
@@ -223,17 +233,22 @@ function Project({
     goTo(flowSearch({ ...flowAddress(""), flow: id, start: start?.id }));
   };
 
-  const state = useOverview(source, data, saved, {
-    site: flowSite,
-    onFlows: (item) => {
-      const flows = flowsOf(item);
-      const [only, ...others] = flows;
-      if (only !== undefined && others.length === 0) return openFlow(only);
-      setAbout({ name: item.name, flows });
-      goTo("?tab=flow");
+  const state = useOverview(
+    source,
+    data,
+    { items: saved, version },
+    {
+      site: flowSite,
+      onFlows: (item) => {
+        const flows = flowsOf(item);
+        const [only, ...others] = flows;
+        if (only !== undefined && others.length === 0) return openFlow(only);
+        setAbout({ name: item.name, flows });
+        goTo("?tab=flow");
+      },
+      onFlow: openFlow,
     },
-    onFlow: openFlow,
-  });
+  );
   /** Open, and maybe at one file. */
   const [inventory, setInventory] = useState<{ path?: string | undefined } | null>(null);
   const closeInventory = () => {

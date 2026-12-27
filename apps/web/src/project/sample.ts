@@ -19,8 +19,8 @@ import type {
 
 /**
  * Development only: main.tsx loads this file only there, so that a production build has
- * neither the samples nor a way to them. They are copies of docs/contract on the branch
- * flow-analysis, traced by hand from real projects.
+ * neither the samples nor a way to them. They are copies of docs/contract, traced by hand from
+ * real projects.
  */
 interface Sample {
   overview: ProjectOverview;
@@ -110,14 +110,16 @@ export function sampleSource(key: string): ProjectSource | undefined {
     },
     code: async ({ path }) => {
       const copies = (await load(`${key}-code`)) as Record<string, string> | undefined;
-      return copies && Object.hasOwn(copies, path) ? (copies[path] ?? null) : null;
+      const text = copies && Object.hasOwn(copies, path) ? copies[path] : undefined;
+      return text === undefined ? null : { text, matches: true };
     },
     loadPersonal: async () => {
       const saved = localStorage.getItem(store);
-      if (saved !== null) return JSON.parse(saved) as SavedItem[];
-      return (await read()).personalization?.items ?? [];
+      if (saved !== null) return { version: 0, items: JSON.parse(saved) as SavedItem[] };
+      return { version: 0, items: (await read()).personalization?.items ?? [] };
     },
-    savePersonal: async (items: readonly PersonalItem[]) => {
+    // It stays in this browser: a sample is never sent anywhere.
+    savePersonal: async (version: number, items: readonly PersonalItem[]) => {
       const known = new Map((await read()).personalization?.items.map((one) => [one.path, one]));
       localStorage.setItem(
         store,
@@ -125,6 +127,7 @@ export function sampleSource(key: string): ProjectSource | undefined {
           items.map((item) => ({ ...item, missing: known.get(item.path)?.missing ?? false })),
         ),
       );
+      return version;
     },
   };
 }

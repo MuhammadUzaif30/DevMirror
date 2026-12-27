@@ -11,7 +11,8 @@ import {
   pieces,
 } from "../map/source-text";
 import type { CodePlace } from "@devmirror/shared";
-import type { ProjectSource } from "./source";
+import { type SourceProblem, sourceProblem } from "../map/words";
+import { type ProjectSource, type SourceCode, SourceError } from "./source";
 
 /** In pixels, and the same in flow.css: the bar behind the marked lines depends on it. */
 const LINE = 19;
@@ -77,7 +78,8 @@ function Text({ text, marked }: { text: string; marked: Lines | undefined }) {
   );
 }
 
-type Loaded = { kind: "ok"; text: string } | { kind: "none" } | { kind: "failed" };
+type Loaded =
+  { kind: "ok"; code: SourceCode } | { kind: "none" } | { kind: "failed"; problem: SourceProblem };
 
 /** The real code of one place, or of a whole file, as plain text. */
 export function CodeView({
@@ -100,12 +102,17 @@ export function CodeView({
   useEffect(() => {
     let isOld = false;
     source.code({ fileId, path }).then(
-      (text) => {
+      (code) => {
         if (isOld) return;
-        setAnswer({ of: own, loaded: text === null ? { kind: "none" } : { kind: "ok", text } });
+        setAnswer({ of: own, loaded: code === null ? { kind: "none" } : { kind: "ok", code } });
       },
-      () => {
-        if (!isOld) setAnswer({ of: own, loaded: { kind: "failed" } });
+      (error: unknown) => {
+        if (isOld) return;
+        const { code, retryAt } = error instanceof SourceError ? error : new SourceError();
+        setAnswer({
+          of: own,
+          loaded: { kind: "failed", problem: sourceProblem({ code, retryAt }) },
+        });
       },
     );
     return () => {
@@ -134,18 +141,27 @@ export function CodeView({
         )}
       </p>
       {loaded?.kind === "ok" ? (
-        <Text marked={isWhole ? undefined : place} text={loaded.text} />
+        <>
+          {!loaded.code.matches && (
+            <p className="df-code-note">
+              This is not the text that was analyzed. The lines may be other ones.
+            </p>
+          )}
+          <Text marked={isWhole ? undefined : place} text={loaded.code.text} />
+        </>
       ) : (
         <div className="df-code df-code-empty" role="status">
           {loaded === undefined && "Loading the code..."}
           {loaded?.kind === "none" && "This file is not in the sample data."}
           {loaded?.kind === "failed" && (
-            <>
-              The code could not be loaded.{" "}
-              <button className="dp-small" onClick={() => setAttempt(attempt + 1)} type="button">
-                Try again
-              </button>
-            </>
+            <span>
+              The code could not be loaded. {loaded.problem.text}{" "}
+              {loaded.problem.retry && (
+                <button className="dp-small" onClick={() => setAttempt(attempt + 1)} type="button">
+                  Try again
+                </button>
+              )}
+            </span>
           )}
         </div>
       )}

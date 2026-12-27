@@ -59,7 +59,7 @@ export interface Links {
 export function useOverview(
   source: ProjectSource,
   data: ProjectData,
-  saved: Personal,
+  { items: saved, version }: { items: Personal; version: number },
   links: Links = {},
 ) {
   const [site, setSite] = useState(links.site);
@@ -79,6 +79,7 @@ export function useOverview(
   const [isGuideOpen, setIsGuideOpen] = useState(() => !wasSeen(GUIDE_KEY));
   const asked = useRef(0);
   const kept = useRef(saved);
+  const savedVersion = useRef(version);
   const personal = history.now;
   const map = useMemo(() => buildMap(data, site), [data, site]);
 
@@ -124,8 +125,11 @@ export function useOverview(
   useEffect(() => {
     if (personal === kept.current) return;
     kept.current = personal;
-    source.savePersonal([...personal.values()]).then(
-      () => setSaveFailed(false),
+    source.savePersonal(savedVersion.current, [...personal.values()]).then(
+      (now) => {
+        savedVersion.current = now;
+        setSaveFailed(false);
+      },
       () => setSaveFailed(true),
     );
   }, [personal, source]);
