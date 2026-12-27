@@ -614,6 +614,8 @@ export function OverviewMap({ state }: { state: OverviewState }) {
   useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent) => {
       const isTyping = (event.target as HTMLElement | null)?.closest?.("textarea, input") != null;
+      // Another tab is in front.
+      if (root.current?.closest("[data-behind]")) return;
       if (event.key === "Escape" && !isTyping) {
         if (state.damage) state.heal();
         else if (state.selected !== undefined) state.select(undefined);

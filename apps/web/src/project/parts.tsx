@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { count, displayText } from "../analysis-text";
 import type { FileRole } from "./flows";
 import { Icon } from "./icons";
-import { LAND_TEXT } from "./model";
+import { LAND_TEXT, type ProjectMap } from "./model";
 import { COLORS, type OwnColor, itemWho, tint } from "./personal";
 import type { OverviewState } from "./use-overview";
 
@@ -10,13 +10,16 @@ import type { OverviewState } from "./use-overview";
 export function Popover({
   label,
   className = "",
+  isFirst = false,
   children,
 }: {
   label: ReactNode;
   className?: string;
+  /** Open from the start: it has to be answered. */
+  isFirst?: boolean;
   children: (close: () => void) => ReactNode;
 }) {
-  const [isOpen, setIsOpen] = useState(false);
+  const [isOpen, setIsOpen] = useState(isFirst);
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const id = useId();
@@ -162,6 +165,28 @@ export function FileList({ files, empty }: { files: readonly FileRole[]; empty: 
   );
 }
 
+/** Which website of the project. It counts for every tab. */
+export function SiteSwitch({
+  map: { siteNames, sites },
+  site,
+  onChoose,
+}: {
+  map: ProjectMap;
+  site: string | undefined;
+  onChoose: (site: string) => void;
+}) {
+  if (sites.length < 2) return null;
+  return (
+    <div aria-label="Website" className="dp-switch" role="group">
+      {sites.map(({ id, name }) => (
+        <button aria-pressed={id === site} key={id} onClick={() => onChoose(id)} type="button">
+          {displayText(siteNames.get(id) ?? name)}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /** Everything above the map, in one line. */
 export function Toolbar({ state }: { state: OverviewState }) {
   const { map, hiddenCount } = state;
@@ -172,20 +197,6 @@ export function Toolbar({ state }: { state: OverviewState }) {
 
   return (
     <div className="dp-toolbar">
-      {map.sites.length > 1 && (
-        <div aria-label="Website" className="dp-switch" role="group">
-          {map.sites.map(({ id, name }) => (
-            <button
-              aria-pressed={id === map.site}
-              key={id}
-              onClick={() => state.chooseSite(id)}
-              type="button"
-            >
-              {displayText(map.siteNames.get(id) ?? name)}
-            </button>
-          ))}
-        </div>
-      )}
       {state.tour.stops.length > 0 && (
         <button
           aria-pressed={state.stop !== undefined}
@@ -306,6 +317,7 @@ export function Messages({ state, hint }: { state: OverviewState; hint: string }
   const { damage } = state;
   if (damage) {
     const hidden = [...damage.items.keys()].filter((key) => !state.visible.items.has(key)).length;
+    const broken = state.map.items.get(damage.key);
     const isDamaged = damage.items.size > 0 || damage.files.length > 0;
     return (
       <div className="dp-message dp-message-red" role="status">
@@ -327,6 +339,15 @@ export function Messages({ state, hint }: { state: OverviewState; hint: string }
             </p>
           )}
         </Popover>
+        {state.onList && broken?.path && (
+          <button
+            className="dp-button"
+            onClick={() => state.onList?.(broken, damage.symbol)}
+            type="button"
+          >
+            Show the list
+          </button>
+        )}
         <button className="dp-button dp-strong" onClick={state.heal} type="button">
           Put it back
         </button>
