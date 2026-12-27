@@ -348,7 +348,8 @@ function presentScreen(screen: ScreenFact, failed: boolean, place: Place): FlowE
   }
 
   const gap = gapOf(screen.gap, null, place);
-  const sentences = effects.map(({ sentence }) => sentence);
+  // Ten places can show a message, but once is enough to say so.
+  const sentences = [...new Set(effects.map(({ sentence }) => sentence))];
   return {
     sentence: sentences.join(" ") || (gap?.sentence ?? "Nothing visible happens on the page."),
     effects,

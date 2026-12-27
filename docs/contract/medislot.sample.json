@@ -8898,7 +8898,7 @@
               },
               "stepIds": ["t1.s3"],
               "screen": {
-                "sentence": "The user could see a message. The user could see a message. The user could see a message.",
+                "sentence": "The user could see a message.",
                 "effects": [
                   {
                     "kind": "message",
@@ -9584,7 +9584,7 @@
               },
               "stepIds": ["t1.s2"],
               "screen": {
-                "sentence": "The user could see a message. The user could see a message. The user could see a message. The user could see a message.",
+                "sentence": "The user could see a message.",
                 "effects": [
                   {
                     "kind": "message",
@@ -16647,7 +16647,7 @@
               },
               "stepIds": ["t1.s10"],
               "screen": {
-                "sentence": "The user could see a message. The user could see a message. The user could see a message. The user could see a message. The user could see a message. The user could see a message. The user could see a message. The user could see a message.",
+                "sentence": "The user could see a message.",
                 "effects": [
                   {
                     "kind": "message",
@@ -17356,7 +17356,7 @@
               },
               "stepIds": ["t1.s3"],
               "screen": {
-                "sentence": "The user could see a message. The user could see a message. The user could see a message.",
+                "sentence": "The user could see a message.",
                 "effects": [
                   {
                     "kind": "message",
@@ -17947,7 +17947,7 @@
               },
               "stepIds": ["t2.s3"],
               "screen": {
-                "sentence": "The user could see a message. The user could see a message. The user could see a message.",
+                "sentence": "The user could see a message.",
                 "effects": [
                   {
                     "kind": "message",
@@ -29085,7 +29085,7 @@
               },
               "stepIds": ["t1.s6"],
               "screen": {
-                "sentence": "The user could see a message. The user could see a message. The user could see a message. The user could see a message. The user could see a message.",
+                "sentence": "The user could see a message.",
                 "effects": [
                   {
                     "kind": "message",
@@ -30380,7 +30380,7 @@
               },
               "stepIds": ["t1.s9"],
               "screen": {
-                "sentence": "The user could see a message. The user could see a message. The user could see a message. The user could see a message. The user could see a message. The user could see a message. The user could see a message. The user could see a message. The user could see a message. The user could see a message. The user could see a message. The user could see a message.",
+                "sentence": "The user could see a message.",
                 "effects": [
                   {
                     "kind": "message",

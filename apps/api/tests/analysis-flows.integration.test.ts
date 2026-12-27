@@ -486,6 +486,12 @@ describe.skipIf(!shouldRun)("flows in the database", { timeout: 60_000 }, () => 
     );
     expect(change?.affected.length).toBeGreaterThan(0);
     await createAnalysisService(api).deleteRepository(userId, repositoryId);
+    // What PostgreSQL believes when a table was looked at while everything in it was deleted.
+    await admin.query(
+      `SELECT pg_restore_relation_stats('schemaname', 'public', 'relname', name::text,
+         'relpages', (pg_relation_size(name::regclass) / 8192)::int, 'reltuples', 0::real)
+       FROM unnest(ARRAY['relations', 'symbol_uses', 'insight_items', 'analysis_files']) AS name`,
+    );
     let slowest = 0;
     await timed("delete", async () => {
       for (let left = await store.nextDeletion(); left; left = await store.nextDeletion()) {
@@ -499,6 +505,8 @@ describe.skipIf(!shouldRun)("flows in the database", { timeout: 60_000 }, () => 
     times["slowest delete step"] = Math.round(slowest);
     console.info(`The largest result, in ms: ${JSON.stringify(times)}`);
     expect(times.publish).toBeLessThan(30_000);
+    // The worker's statements end after 15 s.
+    expect(slowest).toBeLessThan(5_000);
     for (const name of ["overview", "flow", "loose ends", "start here", "change check"]) {
       expect(times[name], name).toBeLessThan(5_000);
     }
