@@ -247,7 +247,7 @@ export class Trace {
                 route: null,
                 path: "",
                 gap: options.gap ?? "path_unknown",
-                certain: true,
+                certain: false,
                 screens: [],
                 offline,
               },

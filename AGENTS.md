@@ -155,14 +155,6 @@ security rule and ask the owner before proceeding.
 
 How a phase or slice is built, from plan to report.
 
--   **Phase 6B is different** (owner, 2026-12-27; `PROJECT_CONTEXT.md`
-    Section 17): it stays on the branch `flow-analysis`. **No pull request
-    and no merge until the owner explicitly says so.** The branch is pushed as
-    a backup, which starts no CI. Instead, before every commit
-    `npm run check` passes, and so do the gated database, scanner and worker
-    tests for what was changed, in scratch containers. `apps/web` belongs to
-    another task on the branch `ui-redesign`: do not change it here.
-
 -   **Flow:** one plan with all decisions, approved by the owner; then build
     and merge every PR on its gates; then one report. Between approval and
     report, stop and ask only if a gate fails twice for the same cause, a

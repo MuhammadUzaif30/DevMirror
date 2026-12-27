@@ -1,7 +1,7 @@
 # ADR 0008: Understanding a MERN project (flows)
 
-- Status: **Accepted (owner, 2026-12-27: plan); built on the branch `flow-analysis`.**
-  No pull request and no merge until the owner says so.
+- Status: **Accepted** (owner, 2026-12-27: the plan, and later that day both open
+  points of the text rule and the pull request).
 - Phase: 6B
 - Builds on ADR 0004 (scanner), ADR 0005 (symbols) and ADR 0006 (relationships).
 
@@ -19,12 +19,15 @@ source. It may now also return, and nothing else:
 
 1. **Texts that a traced answer or error shows**: string literals of at most 200
    printable characters. What is put in while the app runs is "…". Line breaks
-   become blanks.
+   become blanks. This includes a text that a page shows by itself when a traced
+   request fails ("Login failed"), with the same filter and the same limits
+   (**confirmed by the owner, 2026-12-27**). Without it, "what the user sees" would
+   be empty for a lost connection. What a page says by itself about a success is not
+   kept: the result is then "a message", without words.
 2. **Names of the fields** that a request or an answer carries. Never their values.
 3. **Paths of pages and of routes.**
-4. **Names of roles** in a lock ("Needs a login as admin"). The approved plan asks
-   for the role, but does not name it in this rule: this point waits for the owner's
-   confirmation. A compared text counts as a role only if it is compared with a
+4. **Names of roles** in a lock ("Needs a login as admin"; **confirmed by the owner,
+   2026-12-27**, exactly as built). A compared text counts as a role only if it is compared with a
    field that holds one (`role`, `userType`, `rank`, …) and is one to four plain
    words of at most 40 characters that do not look like a secret. The worker checks
    the words again.
@@ -57,6 +60,12 @@ text only.
    and contexts are shown, and every handler, effect and callback is started once.
    A request found this way is compared with the routes (`match.ts`), and each
    ending of the route is sent back into the function that waits for it.
+   Exactly one route is not enough to call it certain. It has to fit whatever the
+   unknown parts are: `/${role}/login` can only _possibly_ mean `/admin/login`, also
+   if there is no other route like it. The same is true for an address on another
+   machine, for one of several addresses, and if the beginning is unknown and a longer
+   route ends the same way. A setting before a complete path
+   (`${import.meta.env.VITE_API}/admin/login`) counts as this server.
 5. **What the code does decides about roles; names come second.**
    A check that cannot be read (a package, a missing file) is shown with the gap
    `check_unknown`. It may have left a user in the request, and whether the route

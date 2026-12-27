@@ -91,17 +91,25 @@ const takes = (route: RouteFact, method: string) =>
   method === "ANY" ||
   (method === "HEAD" && route.method === "GET");
 
-/** The routes that can answer. More than one only if the code leaves it open. */
-function answering(routes: readonly RouteFact[], method: string, path: string): RouteFact[] {
+/**
+ * The routes that can answer. More than one only if the code leaves it open.
+ * `isSure`: the first one fits whatever the unknown values are. A single route
+ * that only can fit is still only possible.
+ */
+function answering(
+  routes: readonly RouteFact[],
+  method: string,
+  path: string,
+): { possible: RouteFact[]; isSure: boolean } {
   const possible: RouteFact[] = [];
   for (const route of routes) {
     if (route.purpose === "website" || !takes(route, method)) continue;
     const isFit = fits(route.path, path);
     if (isFit === false) continue;
     if (possible.length < MAX_TARGETS) possible.push(route);
-    if (isFit) break;
+    if (isFit) return { possible, isSure: possible.length === 1 };
   }
-  return possible;
+  return { possible, isSure: false };
 }
 
 export interface Knowledge {
@@ -137,29 +145,33 @@ export function targetsOf(
       add({ route: null, path, gap: isElsewhere ? "outside_request" : noServer, certain: !isOpen });
       continue;
     }
-    const found = answering(routes, method, path);
-    if (found.length > 0) {
-      for (const route of found) add({ route, path, gap: null, certain: found.length === 1 });
+    const { possible, isSure } = answering(routes, method, path);
+    // `${import.meta.env.VITE_API}/users/login`: the address may already contain "/api".
+    const longer = isOpen
+      ? routes.filter(
+          (route) =>
+            route.purpose !== "website" && takes(route, method) && endsWith(route.path, path),
+        )
+      : [];
+    if (possible.length > 0) {
+      // Another machine can have the same path: nothing says that it is this server.
+      const certain = isSure && longer.length === 0 && !isElsewhere;
+      for (const route of possible) add({ route, path, gap: null, certain });
+      for (const route of longer) add({ route, path, gap: null, certain: false });
       continue;
     }
 
     const start = renamed.find((one) => path.startsWith(`${one}/`));
-    const inner = start === undefined ? [] : answering(routes, method, path.slice(start.length));
+    const inner =
+      start === undefined ? [] : answering(routes, method, path.slice(start.length)).possible;
     if (inner.length > 0) {
       for (const route of inner) add({ route, path, gap: null, certain: false });
       continue;
     }
 
-    // `${import.meta.env.VITE_API}/users/login`: the address may already contain "/api".
-    if (isOpen) {
-      const ends = routes.filter(
-        (route) =>
-          route.purpose !== "website" && takes(route, method) && endsWith(route.path, path),
-      );
-      if (ends.length === 1) {
-        add({ route: ends[0] as RouteFact, path, gap: null, certain: false });
-        continue;
-      }
+    if (longer.length > 0) {
+      for (const route of longer) add({ route, path, gap: null, certain: false });
+      continue;
     }
 
     add({
@@ -173,17 +185,16 @@ export function targetsOf(
   const all = [...targets.values()];
   // One of the ways to write the address is unknown, another one says where it goes.
   const known = all.filter(({ gap }) => gap !== "path_unknown");
-  return (known.length > 0 ? known : all).slice(0, MAX_TARGETS);
+  const kept = (known.length > 0 ? known : all).slice(0, MAX_TARGETS);
+  // One of several is never the answer.
+  return kept.length > 1 ? kept.map((target) => ({ ...target, certain: false })) : kept;
 }
 
 function endsWith(route: string, path: string): boolean {
   const wanted = partsOf(route);
   const parts = partsOf(path);
-  return (
-    parts.length > 0 &&
-    wanted.length > parts.length &&
-    fits(wanted.slice(-parts.length).join("/"), path) === true &&
-    // At least one word has to be the same.
-    parts.some((part) => wanted.includes(part))
-  );
+  if (parts.length === 0 || wanted.length <= parts.length) return false;
+  const end = wanted.slice(-parts.length);
+  // At least one word has to be the same: `/answer/:id` does not end with "/answer".
+  return fits(end.join("/"), path) === true && parts.some((part) => end.includes(part));
 }
