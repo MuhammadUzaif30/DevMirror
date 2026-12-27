@@ -1,853 +1,2085 @@
 {
-  "thumbify": [
-    {
-      "role": "page",
-      "path": "client/src/pages/HomePage.tsx",
-      "name": "HomePage",
-      "text": "The front page of the website. It shows visitors what the app does, with examples, prices and answers to common questions, so that they try it.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "page",
-      "path": "client/src/pages/Generate.tsx",
-      "name": "Generate",
-      "text": "The heart of the app: you type a title, pick a style and colors, and an AI draws a video thumbnail for you.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "page",
-      "path": "client/src/pages/MyGeneration.tsx",
-      "name": "MyGeneration",
-      "text": "Your gallery. Every thumbnail you have made is here, so that you can find, download or delete it.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "page",
-      "path": "client/src/pages/YtPreview.tsx",
-      "name": "YtPreview",
-      "text": "Shows how your thumbnail and title would look on a YouTube page.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "page",
-      "path": "client/src/components/Login.tsx",
-      "name": "Login",
-      "text": "Where people log in or create an account, with an email and a password or with Google.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "page",
-      "path": "client/src/pages/Contact.tsx",
-      "name": "Contact",
-      "text": "A form for writing to the team. It checks what you typed and says thank you, but the message is not sent anywhere yet.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "page",
-      "path": "client/src/pages/PricingPage.tsx",
-      "name": "PricingPage",
-      "text": "Compares the free plan with the paid ones and lets you start a subscription.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "page",
-      "path": "client/src/pages/Billing.tsx",
-      "name": "Billing",
-      "text": "Shows which plan you are on and how many thumbnails you have left today. From here you can change or cancel a paid plan.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "page",
-      "path": "client/src/pages/InfoPage.tsx",
-      "name": "InfoPage",
-      "text": "One layout for all the simple text pages, such as About, Privacy and Terms. Only the words change.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "page",
-      "path": "client/src/pages/NotFound.tsx",
-      "name": "NotFound",
-      "text": "What people see when they open a link that does not exist. It helps them back to the home page.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "api_route",
-      "path": "POST /api/billing/webhook",
-      "name": null,
-      "text": "Stripe, the payment company, calls this when somebody pays or cancels. That is how the app knows which plan a user has.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "api_route",
-      "path": "GET /health",
-      "name": null,
-      "text": "Lets the hosting service ask \"are you still working?\". It says yes only if the database is connected, too.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "api_route",
-      "path": "GET /",
-      "name": null,
-      "text": "A sign of life. If you open the server's address in a browser, it says that the server is running.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "api_route",
-      "path": "POST /api/auth/register",
-      "name": null,
-      "text": "Creates a new account and logs the person in right away.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "api_route",
-      "path": "POST /api/auth/login",
-      "name": null,
-      "text": "Checks an email and password, and logs the person in if they are right.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "api_route",
-      "path": "GET /api/auth/google/config",
-      "name": null,
-      "text": "Tells the login page whether \"Sign in with Google\" is switched on, so that it knows if it should show the button.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "api_route",
-      "path": "POST /api/auth/google",
-      "name": null,
-      "text": "Logs somebody in with their Google account. If they are new, it creates the account for them.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "api_route",
-      "path": "GET /api/auth/verify",
-      "name": null,
-      "text": "Answers the question \"am I still logged in, and as who?\". The website asks it every time it opens.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "api_route",
-      "path": "POST /api/auth/logout",
-      "name": null,
-      "text": "Logs the person out, so that nobody else can go on using their account in this browser.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "api_route",
-      "path": "POST /api/thumbnail/generate",
-      "name": null,
-      "text": "Takes your title and style, has an AI draw the picture, and saves it as a new thumbnail.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "api_route",
-      "path": "DELETE /api/thumbnail/delete/:id",
-      "name": null,
-      "text": "Removes one of your thumbnails and its picture. It still counts for today's limit.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "api_route",
-      "path": "GET /api/user/thumbnails",
-      "name": null,
-      "text": "Gives you the list of all the thumbnails you have made, the newest first.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "api_route",
-      "path": "GET /api/user/usage",
-      "name": null,
-      "text": "Tells you how many thumbnails you have made today and how many are left.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "api_route",
-      "path": "GET /api/user/thumbnail/:id",
-      "name": null,
-      "text": "Gives you one of your thumbnails, so that the page can show it again.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "api_route",
-      "path": "GET /api/billing",
-      "name": null,
-      "text": "Tells the website which plan you have and which plans you could buy.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "api_route",
-      "path": "POST /api/billing/checkout",
-      "name": null,
-      "text": "Starts buying a plan. It prepares a payment page at Stripe and sends you there.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "api_route",
-      "path": "POST /api/billing/portal",
-      "name": null,
-      "text": "Opens the Stripe page where you can change your card or cancel your plan.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "controller",
-      "path": "server/controllers/AuthControllers.ts",
-      "name": null,
-      "text": "Everything about accounts: signing up, logging in, logging out, and checking who is logged in.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "controller",
-      "path": "server/controllers/BillingController.ts",
-      "name": null,
-      "text": "Everything about paid plans. It works with Stripe, so that this app never sees anybody's card number.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "controller",
-      "path": "server/controllers/ThumbnailController.ts",
-      "name": null,
-      "text": "Makes new thumbnails with an AI, and deletes the ones you no longer want.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "controller",
-      "path": "server/controllers/UserController.ts",
-      "name": null,
-      "text": "Hands you your own things: your thumbnails and how much of today's limit is left.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "service",
-      "path": "server/configs/session.ts",
-      "name": null,
-      "text": "Decides how the app remembers that you are logged in: for 7 days, in a cookie that code on the page cannot read.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "service",
-      "path": "server/services/usage.ts",
-      "name": null,
-      "text": "Keeps the daily limit. It counts what you have made today and works out how many thumbnails your plan still allows.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "model",
-      "path": "server/models/User.ts",
-      "name": "User",
-      "text": "One entry for each person with an account: who they are, how they log in and which plan they pay for.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "model",
-      "path": "server/models/Thumbnail.ts",
-      "name": "Thumbnail",
-      "text": "One entry for each picture that was made: its title, its style, whom it belongs to and where the image is.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "shared",
-      "path": "client/src/context/AuthContext.tsx",
-      "name": "AuthProvider",
-      "text": "Remembers who is logged in and tells every page, so that each one does not have to find out by itself.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "shared",
-      "path": "client/src/components/LenisScroll.tsx",
-      "name": "LenisScroll",
-      "text": "Makes scrolling feel smooth on every page. It is only for the feel of the website.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "shared",
-      "path": "client/src/components/ScrollExtras.tsx",
-      "name": "ScrollExtras",
-      "text": "The thin line that shows how far you have scrolled, and the button that takes you back to the top.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "shared",
-      "path": "client/src/components/Navbar.tsx",
-      "name": "Navbar",
-      "text": "The bar at the top of every page, with the links and the buttons to log in or out.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "shared",
-      "path": "client/src/components/Footer.tsx",
-      "name": "Footer",
-      "text": "The bottom of every page, with links to the less important pages.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "check",
-      "path": "server/configs/rateLimits.ts",
-      "name": null,
-      "text": "Stops anybody who asks too often. That makes it hard to guess passwords or to use up the AI.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "check",
-      "path": "server/middlewares/auth.ts",
-      "name": null,
-      "text": "The guard at the door: whoever is not logged in goes no further.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "check",
-      "path": "server/middlewares/validate.ts",
-      "name": null,
-      "text": "Checks that what was sent makes sense, for example that an email looks like an email, before anything else happens.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "other",
-      "path": "server/server.ts",
-      "name": null,
-      "text": "The server starts here. It connects to the database and decides which code answers which request.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "other",
-      "path": "client/src/App.tsx",
-      "name": null,
-      "text": "The table of contents of the website: it says which page belongs to which URL.",
-      "writtenBy": "ai"
-    }
-  ],
-  "medislot": [
-    {
-      "role": "page",
-      "path": "frontend/src/pages/Landing.jsx",
-      "name": "Landing",
-      "text": "The front page. It explains how booking works, shows a few doctors and invites people to find theirs.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "page",
-      "path": "frontend/src/pages/Doctors.jsx",
-      "name": "Doctors",
-      "text": "The list of all doctors. Patients can narrow it down to one field, such as heart or skin, and compare prices.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "page",
-      "path": "frontend/src/pages/DoctorDetail.jsx",
-      "name": "DoctorDetail",
-      "text": "Everything about one doctor, with the free times of this week. This is where a patient books a visit.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "page",
-      "path": "frontend/src/pages/Login.jsx",
-      "name": "Login",
-      "text": "Where patients log in to see and book their appointments.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "page",
-      "path": "frontend/src/pages/Register.jsx",
-      "name": "Register",
-      "text": "Where a new patient creates an account.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "page",
-      "path": "frontend/src/pages/Appointments.jsx",
-      "name": "Appointments",
-      "text": "Shows a patient all their visits, the coming ones first. They can pay for a visit or cancel it here.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "page",
-      "path": "frontend/src/pages/Profile.jsx",
-      "name": "Profile",
-      "text": "A patient's own details, such as phone number and photo. They can change them here.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "page",
-      "path": "frontend/src/pages/Styleguide.jsx",
-      "name": "Styleguide",
-      "text": "A page for the developers only. It shows every button, form and label in one place, to check how they look.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "page",
-      "path": "frontend/src/pages/NotFound.jsx",
-      "name": "NotFound",
-      "text": "What patients see when they open a link that does not exist.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "page",
-      "path": "admin/src/App.jsx",
-      "name": "Home",
-      "text": "Has nothing to show. It sends you on to your own dashboard, or to the login if you are not logged in.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "page",
-      "path": "admin/src/pages/Login.jsx",
-      "name": "Login",
-      "text": "Where the clinic's staff log in, either as the admin or as a doctor.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "page",
-      "path": "admin/src/pages/Dashboard.jsx",
-      "name": "Dashboard",
-      "text": "The first look at the day: money earned, number of appointments and the latest bookings. The admin sees the whole clinic, a doctor only their own patients.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "page",
-      "path": "admin/src/pages/Doctors.jsx",
-      "name": "Doctors",
-      "text": "The admin's list of doctors. A switch decides who can be booked at the moment.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "page",
-      "path": "admin/src/pages/AddDoctor.jsx",
-      "name": "AddDoctor",
-      "text": "The form with which the admin adds a new doctor, with photo, price and address.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "page",
-      "path": "admin/src/pages/Appointments.jsx",
-      "name": "Appointments",
-      "text": "The clinic's list of visits. The admin can cancel any of them; a doctor can cancel their own or mark them as done.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "page",
-      "path": "admin/src/pages/Profile.jsx",
-      "name": "Profile",
-      "text": "A doctor's own details as patients see them. The doctor can change the price and the address, or stop taking bookings.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "page",
-      "path": "admin/src/pages/NotFound.jsx",
-      "name": "NotFound",
-      "text": "What staff see when they open a link that does not exist.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "api_route",
-      "path": "POST /api/payments/webhook",
-      "name": null,
-      "text": "Stripe, the payment company, calls this when a patient has paid. So the visit counts as paid even if the patient closes the website.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "api_route",
-      "path": "GET /api/health",
-      "name": null,
-      "text": "Lets the hosting service ask \"are you still working?\".",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "api_route",
-      "path": "GET /api/stats",
-      "name": null,
-      "text": "Gives the front page its big numbers: how many doctors, fields and appointments there are.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "api_route",
-      "path": "POST /api/users/register",
-      "name": null,
-      "text": "Creates an account for a new patient and logs them in.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "api_route",
-      "path": "POST /api/users/login",
-      "name": null,
-      "text": "Checks a patient's email and password, and logs them in if they are right.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "api_route",
-      "path": "GET /api/users/me",
-      "name": null,
-      "text": "Gives a logged-in patient their own details.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "api_route",
-      "path": "PUT /api/users/me",
-      "name": null,
-      "text": "Saves what a patient changed in their profile, including a new photo.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "api_route",
-      "path": "GET /api/doctors",
-      "name": null,
-      "text": "Gives the list of doctors that patients can choose from.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "api_route",
-      "path": "GET /api/doctors/:id",
-      "name": null,
-      "text": "Gives everything patients may know about one doctor.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "api_route",
-      "path": "GET /api/doctors/:id/slots",
-      "name": null,
-      "text": "Says which times are still free with a doctor on one day.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "api_route",
-      "path": "POST /api/appointments",
-      "name": null,
-      "text": "Books a visit: this patient, this doctor, this day and time.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "api_route",
-      "path": "GET /api/appointments/mine",
-      "name": null,
-      "text": "Gives a patient the list of their own visits.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "api_route",
-      "path": "PATCH /api/appointments/:id/cancel",
-      "name": null,
-      "text": "Lets a patient cancel one of their own visits. The time is free for others again.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "api_route",
-      "path": "POST /api/payments/checkout/:appointmentId",
-      "name": null,
-      "text": "Prepares a payment page at Stripe for one visit and sends the patient there.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "api_route",
-      "path": "GET /api/payments/verify",
-      "name": null,
-      "text": "When a patient comes back from paying, this checks with Stripe if the money really arrived.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "api_route",
-      "path": "POST /api/doctor/login",
-      "name": null,
-      "text": "Checks a doctor's email and password, and logs them in if they are right.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "api_route",
-      "path": "GET /api/doctor/appointments",
-      "name": null,
-      "text": "Gives a doctor the list of visits that were booked with them.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "api_route",
-      "path": "PATCH /api/doctor/appointments/:id/complete",
-      "name": null,
-      "text": "Lets a doctor mark a visit as done.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "api_route",
-      "path": "PATCH /api/doctor/appointments/:id/cancel",
-      "name": null,
-      "text": "Lets a doctor cancel a visit that was booked with them.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "api_route",
-      "path": "GET /api/doctor/dashboard",
-      "name": null,
-      "text": "Works out the numbers for a doctor's dashboard: earnings, visits and patients.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "api_route",
-      "path": "GET /api/doctor/me",
-      "name": null,
-      "text": "Gives a logged-in doctor their own details.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "api_route",
-      "path": "PUT /api/doctor/me",
-      "name": null,
-      "text": "Saves what a doctor changed: their price, address, text, or whether they take bookings.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "api_route",
-      "path": "POST /api/admin/login",
-      "name": null,
-      "text": "Checks the admin's email and password, and logs them in if they are right.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "api_route",
-      "path": "POST /api/admin/doctors",
-      "name": null,
-      "text": "Adds a new doctor to the clinic, with their photo and a login of their own.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "api_route",
-      "path": "GET /api/admin/doctors",
-      "name": null,
-      "text": "Gives the admin the list of all doctors.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "api_route",
-      "path": "PATCH /api/admin/doctors/:id/availability",
-      "name": null,
-      "text": "Switches a doctor's bookings on or off.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "api_route",
-      "path": "GET /api/admin/appointments",
-      "name": null,
-      "text": "Gives the admin every visit in the clinic.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "api_route",
-      "path": "PATCH /api/admin/appointments/:id/cancel",
-      "name": null,
-      "text": "Lets the admin cancel any visit.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "api_route",
-      "path": "GET /api/admin/dashboard",
-      "name": null,
-      "text": "Works out the numbers for the admin's dashboard: doctors, patients, visits and money.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "controller",
-      "path": "backend/src/controllers/admin.js",
-      "name": null,
-      "text": "Everything the admin of the clinic can do: log in, add doctors, switch their bookings on or off, and look after all visits.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "controller",
-      "path": "backend/src/controllers/appointments.js",
-      "name": null,
-      "text": "What patients can do with their visits: book one, see their own, and cancel.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "controller",
-      "path": "backend/src/controllers/doctorPanel.js",
-      "name": null,
-      "text": "Everything a doctor can do in the staff website: log in, see their visits, finish or cancel them, and change their profile.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "controller",
-      "path": "backend/src/controllers/doctors.js",
-      "name": null,
-      "text": "Shows the doctors to the public: the list, one profile, and the free times. It leaves out the email a doctor logs in with.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "controller",
-      "path": "backend/src/controllers/payments.js",
-      "name": null,
-      "text": "Paying for a visit, from opening the payment page to finding out that the money arrived.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "controller",
-      "path": "backend/src/controllers/stats.js",
-      "name": null,
-      "text": "Counts doctors, fields and visits for the front page. It says nothing about single people.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "controller",
-      "path": "backend/src/controllers/users.js",
-      "name": null,
-      "text": "Patient accounts: signing up, logging in, and changing the profile.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "service",
-      "path": "backend/src/services/appointments.js",
-      "name": null,
-      "text": "The rules of booking. It knows which times are free, makes sure that no time is booked twice, and changes or cancels visits.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "service",
-      "path": "backend/src/services/auth.js",
-      "name": null,
-      "text": "Everything about proving who you are: it scrambles passwords, compares them, and gives out the pass that shows you are logged in.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "service",
-      "path": "backend/src/services/images.js",
-      "name": null,
-      "text": "Stores the photos that people upload, and deletes an old one when it is replaced.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "service",
-      "path": "backend/src/services/payments.js",
-      "name": null,
-      "text": "The only part that talks to Stripe, the payment company. It opens the payment page and notes when a visit is paid.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "service",
-      "path": "backend/src/services/stats.js",
-      "name": null,
-      "text": "Does the sums for both dashboards: visits per day, money earned and number of patients.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "model",
-      "path": "backend/src/models/Appointment.js",
-      "name": "Appointment",
-      "text": "One entry for each visit: who comes to which doctor, when, what it costs, and if it is paid, done or cancelled.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "model",
-      "path": "backend/src/models/Doctor.js",
-      "name": "Doctor",
-      "text": "One entry for each doctor: who they are, what they are good at, what a visit costs, and if they take bookings now.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "model",
-      "path": "backend/src/models/User.js",
-      "name": "User",
-      "text": "One entry for each patient with an account: how they log in and how the clinic can reach them.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "shared",
-      "path": "frontend/src/components/ui/Toast.jsx",
-      "name": "ToastProvider",
-      "text": "Shows the short messages that pop up and disappear again, such as \"Your appointment is booked.\"",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "shared",
-      "path": "frontend/src/components/layout/PageTitle.jsx",
-      "name": "PageTitle",
-      "text": "Writes the right name on the browser tab, for example the doctor you are looking at.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "shared",
-      "path": "frontend/src/components/layout/Layout.jsx",
-      "name": "Layout",
-      "text": "The frame around every page: the menu at the top, the page itself in the middle, the footer below.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "shared",
-      "path": "frontend/src/components/layout/Navbar.jsx",
-      "name": "Navbar",
-      "text": "The menu at the top of every page. It shows other links once a patient is logged in.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "shared",
-      "path": "frontend/src/components/layout/ScrollManager.jsx",
-      "name": "ScrollManager",
-      "text": "Makes sure that a new page starts at the top, and that a link to a part of a page jumps there.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "shared",
-      "path": "frontend/src/components/layout/Footer.jsx",
-      "name": "Footer",
-      "text": "The bottom of every page, with links and how to reach the clinic.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "check",
-      "path": "backend/src/middleware/auth.js",
-      "name": null,
-      "text": "The guard at the door. It checks who you are, and if you are a patient, a doctor or the admin, before you get any further.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "check",
-      "path": "backend/src/middleware/errors.js",
-      "name": null,
-      "text": "Turns anything that goes wrong into a short, friendly answer, and hides the technical details.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "check",
-      "path": "backend/src/middleware/rateLimit.js",
-      "name": null,
-      "text": "Stops anybody who tries to log in too often, so that nobody can guess passwords.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "check",
-      "path": "backend/src/middleware/sanitize.js",
-      "name": null,
-      "text": "Throws out requests with hidden database commands in them. That is a common trick of attackers.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "check",
-      "path": "backend/src/middleware/upload.js",
-      "name": null,
-      "text": "Receives uploaded photos and refuses those that are too big or not really a picture.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "check",
-      "path": "backend/src/middleware/validate.js",
-      "name": null,
-      "text": "Checks that every form was filled in correctly before anything else happens.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "other",
-      "path": "backend/src/app.js",
-      "name": null,
-      "text": "The server is put together here. It decides which code answers which request, and what is checked first.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "other",
-      "path": "frontend/src/App.jsx",
-      "name": null,
-      "text": "The table of contents of the patient website: it says which page belongs to which URL.",
-      "writtenBy": "ai"
-    },
-    {
-      "role": "other",
-      "path": "admin/src/App.jsx",
-      "name": null,
-      "text": "The table of contents of the staff website: it says which page belongs to which URL, and who may open it.",
-      "writtenBy": "ai"
-    }
-  ]
+  "thumbify": {
+    "purposes": [
+      {
+        "role": "page",
+        "path": "client/src/pages/HomePage.tsx",
+        "name": "HomePage",
+        "text": "The front page of the website. It shows visitors what the app does, with examples, prices and answers to common questions, so that they try it.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "page",
+        "path": "client/src/pages/Generate.tsx",
+        "name": "Generate",
+        "text": "The heart of the app: you type a title, pick a style and colors, and an AI draws a video thumbnail for you.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "page",
+        "path": "client/src/pages/MyGeneration.tsx",
+        "name": "MyGeneration",
+        "text": "Your gallery. Every thumbnail you have made is here, so that you can find, download or delete it.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "page",
+        "path": "client/src/pages/YtPreview.tsx",
+        "name": "YtPreview",
+        "text": "Shows how your thumbnail and title would look on a YouTube page.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "page",
+        "path": "client/src/components/Login.tsx",
+        "name": "Login",
+        "text": "Where people log in or create an account, with an email and a password or with Google.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "page",
+        "path": "client/src/pages/Contact.tsx",
+        "name": "Contact",
+        "text": "A form for writing to the team. It checks what you typed and says thank you, but the message is not sent anywhere yet.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "page",
+        "path": "client/src/pages/PricingPage.tsx",
+        "name": "PricingPage",
+        "text": "Compares the free plan with the paid ones and lets you start a subscription.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "page",
+        "path": "client/src/pages/Billing.tsx",
+        "name": "Billing",
+        "text": "Shows which plan you are on and how many thumbnails you have left today. From here you can change or cancel a paid plan.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "page",
+        "path": "client/src/pages/InfoPage.tsx",
+        "name": "InfoPage",
+        "text": "One layout for all the simple text pages, such as About, Privacy and Terms. Only the words change.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "page",
+        "path": "client/src/pages/NotFound.tsx",
+        "name": "NotFound",
+        "text": "What people see when they open a link that does not exist. It helps them back to the home page.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "api_route",
+        "path": "POST /api/billing/webhook",
+        "name": null,
+        "text": "Stripe, the payment company, calls this when somebody pays or cancels. That is how the app knows which plan a user has.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "api_route",
+        "path": "GET /health",
+        "name": null,
+        "text": "Lets the hosting service ask \"are you still working?\". It says yes only if the database is connected, too.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "api_route",
+        "path": "GET /",
+        "name": null,
+        "text": "A sign of life. If you open the server's address in a browser, it says that the server is running.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "api_route",
+        "path": "POST /api/auth/register",
+        "name": null,
+        "text": "Creates a new account and logs the person in right away.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "api_route",
+        "path": "POST /api/auth/login",
+        "name": null,
+        "text": "Checks an email and password, and logs the person in if they are right.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "api_route",
+        "path": "GET /api/auth/google/config",
+        "name": null,
+        "text": "Tells the login page whether \"Sign in with Google\" is switched on, so that it knows if it should show the button.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "api_route",
+        "path": "POST /api/auth/google",
+        "name": null,
+        "text": "Logs somebody in with their Google account. If they are new, it creates the account for them.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "api_route",
+        "path": "GET /api/auth/verify",
+        "name": null,
+        "text": "Answers the question \"am I still logged in, and as who?\". The website asks it every time it opens.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "api_route",
+        "path": "POST /api/auth/logout",
+        "name": null,
+        "text": "Logs the person out, so that nobody else can go on using their account in this browser.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "api_route",
+        "path": "POST /api/thumbnail/generate",
+        "name": null,
+        "text": "Takes your title and style, has an AI draw the picture, and saves it as a new thumbnail.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "api_route",
+        "path": "DELETE /api/thumbnail/delete/:id",
+        "name": null,
+        "text": "Removes one of your thumbnails and its picture. It still counts for today's limit.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "api_route",
+        "path": "GET /api/user/thumbnails",
+        "name": null,
+        "text": "Gives you the list of all the thumbnails you have made, the newest first.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "api_route",
+        "path": "GET /api/user/usage",
+        "name": null,
+        "text": "Tells you how many thumbnails you have made today and how many are left.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "api_route",
+        "path": "GET /api/user/thumbnail/:id",
+        "name": null,
+        "text": "Gives you one of your thumbnails, so that the page can show it again.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "api_route",
+        "path": "GET /api/billing",
+        "name": null,
+        "text": "Tells the website which plan you have and which plans you could buy.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "api_route",
+        "path": "POST /api/billing/checkout",
+        "name": null,
+        "text": "Starts buying a plan. It prepares a payment page at Stripe and sends you there.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "api_route",
+        "path": "POST /api/billing/portal",
+        "name": null,
+        "text": "Opens the Stripe page where you can change your card or cancel your plan.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "controller",
+        "path": "server/controllers/AuthControllers.ts",
+        "name": null,
+        "text": "Everything about accounts: signing up, logging in, logging out, and checking who is logged in.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "controller",
+        "path": "server/controllers/BillingController.ts",
+        "name": null,
+        "text": "Everything about paid plans. It works with Stripe, so that this app never sees anybody's card number.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "controller",
+        "path": "server/controllers/ThumbnailController.ts",
+        "name": null,
+        "text": "Makes new thumbnails with an AI, and deletes the ones you no longer want.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "controller",
+        "path": "server/controllers/UserController.ts",
+        "name": null,
+        "text": "Hands you your own things: your thumbnails and how much of today's limit is left.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "service",
+        "path": "server/configs/session.ts",
+        "name": null,
+        "text": "Decides how the app remembers that you are logged in: for 7 days, in a cookie that code on the page cannot read.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "service",
+        "path": "server/services/usage.ts",
+        "name": null,
+        "text": "Keeps the daily limit. It counts what you have made today and works out how many thumbnails your plan still allows.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "model",
+        "path": "server/models/User.ts",
+        "name": "User",
+        "text": "One entry for each person with an account: who they are, how they log in and which plan they pay for.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "model",
+        "path": "server/models/Thumbnail.ts",
+        "name": "Thumbnail",
+        "text": "One entry for each picture that was made: its title, its style, whom it belongs to and where the image is.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "shared",
+        "path": "client/src/context/AuthContext.tsx",
+        "name": "AuthProvider",
+        "text": "Remembers who is logged in and tells every page, so that each one does not have to find out by itself.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "shared",
+        "path": "client/src/components/LenisScroll.tsx",
+        "name": "LenisScroll",
+        "text": "Makes scrolling feel smooth on every page. It is only for the feel of the website.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "shared",
+        "path": "client/src/components/ScrollExtras.tsx",
+        "name": "ScrollExtras",
+        "text": "The thin line that shows how far you have scrolled, and the button that takes you back to the top.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "shared",
+        "path": "client/src/components/Navbar.tsx",
+        "name": "Navbar",
+        "text": "The bar at the top of every page, with the links and the buttons to log in or out.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "shared",
+        "path": "client/src/components/Footer.tsx",
+        "name": "Footer",
+        "text": "The bottom of every page, with links to the less important pages.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "check",
+        "path": "server/configs/rateLimits.ts",
+        "name": null,
+        "text": "Stops anybody who asks too often. That makes it hard to guess passwords or to use up the AI.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "check",
+        "path": "server/middlewares/auth.ts",
+        "name": null,
+        "text": "The guard at the door: whoever is not logged in goes no further.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "check",
+        "path": "server/middlewares/validate.ts",
+        "name": null,
+        "text": "Checks that what was sent makes sense, for example that an email looks like an email, before anything else happens.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "other",
+        "path": "server/server.ts",
+        "name": null,
+        "text": "The server starts here. It connects to the database and decides which code answers which request.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "other",
+        "path": "client/src/App.tsx",
+        "name": null,
+        "text": "The table of contents of the website: it says which page belongs to which URL.",
+        "writtenBy": "ai"
+      }
+    ],
+    "actions": [
+      {
+        "flowId": "fdf733729f72e",
+        "startId": "a1",
+        "text": "opens the website",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "f18aa4fc31619",
+        "startId": "a1",
+        "text": "creates an account",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "f595c6da06b61",
+        "startId": "a1",
+        "text": "logs in with email and password",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "f1cce165d5325",
+        "startId": "a1",
+        "text": "signs in with Google",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "fb5405bcabee9",
+        "startId": "a1",
+        "text": "clicks Log out",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "fb5405bcabee9",
+        "startId": "a2",
+        "text": "clicks Log out in the phone menu",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "f1cbdf4970bd5",
+        "startId": "a1",
+        "text": "opens the page, to see if Google sign-in is available",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "f1cbdf4970bd5",
+        "startId": "a2",
+        "text": "opens the page, to draw the Google button",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "fcf7bd10ed496",
+        "startId": "a1",
+        "text": "opens the page and sees how many thumbnails are left today",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "fcf7bd10ed496",
+        "startId": "a2",
+        "text": "opens the page and sees how many thumbnails are left today",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "fcf7bd10ed496",
+        "startId": "a3",
+        "text": "clicks Generate Thumbnail, to count again what is left today",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "fcf7bd10ed496",
+        "startId": "a4",
+        "text": "presses Ctrl + Enter, to count again what is left today",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "fcf7bd10ed496",
+        "startId": "a5",
+        "text": "opens a saved thumbnail and sees how many are left today",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "fcf7bd10ed496",
+        "startId": "a6",
+        "text": "opens the page and sees how many thumbnails are left today",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "fcf7bd10ed496",
+        "startId": "a7",
+        "text": "opens the page and sees how many thumbnails are left today",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "fcf7bd10ed496",
+        "startId": "a8",
+        "text": "waits after paying, until the new daily limit counts",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "f155a189afab3",
+        "startId": "a1",
+        "text": "clicks Generate Thumbnail",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "f155a189afab3",
+        "startId": "a2",
+        "text": "presses Ctrl + Enter to generate",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "f08e0692d8e3e",
+        "startId": "a1",
+        "text": "opens a saved thumbnail",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "f08e0692d8e3e",
+        "startId": "a2",
+        "text": "waits while the thumbnail is being made",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "f77ebd2c6f18b",
+        "startId": "a1",
+        "text": "opens the page with all their thumbnails",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "f8b56ba9b04a2",
+        "startId": "a1",
+        "text": "clicks Delete on a thumbnail",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "f59fe77160392",
+        "startId": "a1",
+        "text": "opens the page and sees the current plan",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "f59fe77160392",
+        "startId": "a2",
+        "text": "waits after paying, until the plan has changed",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "fb5ca1d442ebb",
+        "startId": "a1",
+        "text": "clicks Manage subscription",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "fb32d3764b786",
+        "startId": "a1",
+        "text": "chooses a paid plan",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "fb32d3764b786",
+        "startId": "a2",
+        "text": "chooses a paid plan",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "ff2e55aa25e15",
+        "startId": "a1",
+        "text": "clicks Download",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "ff2e55aa25e15",
+        "startId": "a2",
+        "text": "clicks Download",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "ff2e55aa25e15",
+        "startId": "a3",
+        "text": "clicks Download",
+        "writtenBy": "ai"
+      }
+    ],
+    "steps": [
+      {
+        "path": "server/configs/rateLimits.ts",
+        "line": 35,
+        "name": "apiLimiter",
+        "label": "Too many requests?",
+        "text": "Counts the requests from this internet address: 300 in 15 minutes are allowed. That keeps one visitor from slowing down everybody.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "server/middlewares/auth.ts",
+        "line": 3,
+        "name": "protect",
+        "label": "Logged in?",
+        "text": "Looks into the session: does the server remember a login from this browser? Without one, the request stops here.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "client/src/components/Login.tsx",
+        "line": 33,
+        "name": "Login",
+        "label": "Login page",
+        "text": "The visitor has typed an email and a password. Nothing has left the computer yet.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "client/src/components/Login.tsx",
+        "line": 99,
+        "name": "handleSubmit",
+        "label": "Checks the form",
+        "text": "Looks for empty fields first, right in the browser. That saves a trip to the server.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "client/src/context/AuthContext.tsx",
+        "line": 43,
+        "name": "signUp",
+        "label": "Asks for an account",
+        "text": "Sends the name, email and password to the server and waits. Whatever comes back decides what the page shows.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "client/src/context/AuthContext.tsx",
+        "line": 45,
+        "name": "POST /api/auth/register",
+        "label": "Registration leaves",
+        "text": "The name, email and password travel to the server. Until the answer comes back, the page can only wait.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "server/configs/rateLimits.ts",
+        "line": 50,
+        "name": "registerLimiter",
+        "label": "Too many sign-ups?",
+        "text": "Allows 10 sign-ups from one address in 15 minutes. That stops programs that create fake accounts.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "server/middlewares/validate.ts",
+        "line": 12,
+        "name": "validate",
+        "label": "Filled in correctly?",
+        "text": "Checks every field again on the server, because the check in the browser can be skipped. It also cleans up spaces.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "server/controllers/AuthControllers.ts",
+        "line": 8,
+        "name": "registerUser",
+        "label": "Creates the account",
+        "text": "Leads the whole sign-up: check the email, protect the password, save, log in. The next steps do the single jobs.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "server/controllers/AuthControllers.ts",
+        "line": 13,
+        "name": "User.findOne",
+        "label": "Email taken?",
+        "text": "Searches for an account with this email. Two people must not share one, so a match ends the sign-up.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "server/controllers/AuthControllers.ts",
+        "line": 18,
+        "name": "bcrypt.genSalt",
+        "label": "Random extra",
+        "text": "Makes a bit of random text for this password. Because of it, two equal passwords look different when they are stored.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "server/controllers/AuthControllers.ts",
+        "line": 19,
+        "name": "bcrypt.hash",
+        "label": "Scrambles password",
+        "text": "Turns the password into text that cannot be turned back. Even someone who steals the database cannot read it.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "server/controllers/AuthControllers.ts",
+        "line": 22,
+        "name": "User.save",
+        "label": "Saves the account",
+        "text": "Writes the new user into the database, with the scrambled password. From now on the account exists.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "server/configs/session.ts",
+        "line": 20,
+        "name": "regenerateSession",
+        "label": "New login ticket",
+        "text": "Throws away the old session number and makes a fresh one. A number that someone knew before the login is worthless now.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "server/configs/session.ts",
+        "line": 22,
+        "name": "req.session.regenerate",
+        "label": "Swaps the number",
+        "text": "Does the actual swap of the session. The browser keeps the new number in a cookie and shows it with every request.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "client/src/context/AuthContext.tsx",
+        "line": 54,
+        "name": "login",
+        "label": "Asks to log in",
+        "text": "Sends the email and password to the server and waits. Only the server can know if they are right.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "client/src/context/AuthContext.tsx",
+        "line": 56,
+        "name": "POST /api/auth/login",
+        "label": "Login leaves",
+        "text": "The email and password travel to the server. Until the answer comes back, the page can only wait.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "server/configs/rateLimits.ts",
+        "line": 42,
+        "name": "loginLimiter",
+        "label": "Too many tries?",
+        "text": "Lets an address fail 10 times in 15 minutes, then shuts. Otherwise a program could guess passwords all night.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "server/controllers/AuthControllers.ts",
+        "line": 38,
+        "name": "loginUser",
+        "label": "Decides the login",
+        "text": "Leads the login: find the account, compare the password, start a session. It gives the same answer for a wrong email and a wrong password, so nobody learns which emails exist.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "server/controllers/AuthControllers.ts",
+        "line": 42,
+        "name": "User.findOne",
+        "label": "Finds the account",
+        "text": "Searches for the user with this email and brings the scrambled password along. Without an account there is nothing to compare.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "server/controllers/AuthControllers.ts",
+        "line": 47,
+        "name": "bcrypt.compare",
+        "label": "Password right?",
+        "text": "Scrambles the typed password in the same way and compares the two. The real password is stored nowhere, so this is the only way.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "client/src/pages/Generate.tsx",
+        "line": 21,
+        "name": "Generate",
+        "label": "Generate page",
+        "text": "The user has typed a title and chosen a style and colors. Now they want a picture.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "client/src/pages/Generate.tsx",
+        "line": 56,
+        "name": "handleGenerate",
+        "label": "Collects the wishes",
+        "text": "Puts the title, style, colors and format into one package. It asks for a login or a title first if one is missing.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "client/src/pages/Generate.tsx",
+        "line": 86,
+        "name": "handleKeyDown",
+        "label": "Hears the shortcut",
+        "text": "Notices Ctrl + Enter and does the same as the button. A shortcut for people who like the keyboard.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "server/services/usage.ts",
+        "line": 16,
+        "name": "getDailyUsage",
+        "label": "How many are left?",
+        "text": "Works out how many thumbnails this user may still make today. The free plan allows fewer than a paid one.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "server/services/usage.ts",
+        "line": 21,
+        "name": "Thumbnail.countDocuments",
+        "label": "Counts today",
+        "text": "Counts what the user made since midnight, including deleted ones. So deleting does not give extra tries.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "server/services/usage.ts",
+        "line": 26,
+        "name": "User.findById",
+        "label": "Which plan?",
+        "text": "Looks up the plan of the user, because the plan decides the daily limit.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "client/src/pages/Generate.tsx",
+        "line": 70,
+        "name": "POST /api/thumbnail/generate",
+        "label": "Wishes leave",
+        "text": "The description of the picture travels to the server. This is the slow one: the page shows “Generating...” meanwhile.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "server/configs/rateLimits.ts",
+        "line": 57,
+        "name": "generateLimiter",
+        "label": "Generating too fast?",
+        "text": "Allows 5 thumbnails in 10 minutes for each user. Every image costs work, so nobody should use it all up.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "server/controllers/ThumbnailController.ts",
+        "line": 33,
+        "name": "generateThumbnail",
+        "label": "Leads the work",
+        "text": "Runs the whole job: check the daily limit, note the order, have the picture made, store it. If something breaks, it cleans up.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "server/controllers/ThumbnailController.ts",
+        "line": 66,
+        "name": "Thumbnail.create",
+        "label": "Notes the order",
+        "text": "Saves an entry marked “generating” before the picture exists. So the order counts, even if the user leaves.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "server/controllers/ThumbnailController.ts",
+        "line": 92,
+        "name": "fetch",
+        "label": "AI draws the picture",
+        "text": "Sends the description to an AI at Cloudflare, another company, and waits for the picture. The app has no control over how long that takes.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "server/controllers/ThumbnailController.ts",
+        "line": 114,
+        "name": "fs.mkdirSync",
+        "label": "Folder ready?",
+        "text": "Makes sure that the folder for pictures exists. Saving into a missing folder would fail.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "server/controllers/ThumbnailController.ts",
+        "line": 115,
+        "name": "fs.writeFileSync",
+        "label": "Stores the picture",
+        "text": "Writes the picture as a file on the server. The database keeps only its address, because files are large.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "server/controllers/ThumbnailController.ts",
+        "line": 121,
+        "name": "Thumbnail.save",
+        "label": "Marks it finished",
+        "text": "Adds the address of the picture and removes the mark “generating”. Now the page can show it.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "server/controllers/ThumbnailController.ts",
+        "line": 131,
+        "name": "Thumbnail.findByIdAndDelete",
+        "label": "Cleans up",
+        "text": "Runs only if something went wrong: it deletes the unfinished entry, so that no empty card stays in the gallery.",
+        "writtenBy": "ai"
+      }
+    ]
+  },
+  "medislot": {
+    "purposes": [
+      {
+        "role": "page",
+        "path": "frontend/src/pages/Landing.jsx",
+        "name": "Landing",
+        "text": "The front page. It explains how booking works, shows a few doctors and invites people to find theirs.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "page",
+        "path": "frontend/src/pages/Doctors.jsx",
+        "name": "Doctors",
+        "text": "The list of all doctors. Patients can narrow it down to one field, such as heart or skin, and compare prices.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "page",
+        "path": "frontend/src/pages/DoctorDetail.jsx",
+        "name": "DoctorDetail",
+        "text": "Everything about one doctor, with the free times of this week. This is where a patient books a visit.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "page",
+        "path": "frontend/src/pages/Login.jsx",
+        "name": "Login",
+        "text": "Where patients log in to see and book their appointments.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "page",
+        "path": "frontend/src/pages/Register.jsx",
+        "name": "Register",
+        "text": "Where a new patient creates an account.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "page",
+        "path": "frontend/src/pages/Appointments.jsx",
+        "name": "Appointments",
+        "text": "Shows a patient all their visits, the coming ones first. They can pay for a visit or cancel it here.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "page",
+        "path": "frontend/src/pages/Profile.jsx",
+        "name": "Profile",
+        "text": "A patient's own details, such as phone number and photo. They can change them here.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "page",
+        "path": "frontend/src/pages/Styleguide.jsx",
+        "name": "Styleguide",
+        "text": "A page for the developers only. It shows every button, form and label in one place, to check how they look.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "page",
+        "path": "frontend/src/pages/NotFound.jsx",
+        "name": "NotFound",
+        "text": "What patients see when they open a link that does not exist.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "page",
+        "path": "admin/src/App.jsx",
+        "name": "Home",
+        "text": "Has nothing to show. It sends you on to your own dashboard, or to the login if you are not logged in.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "page",
+        "path": "admin/src/pages/Login.jsx",
+        "name": "Login",
+        "text": "Where the clinic's staff log in, either as the admin or as a doctor.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "page",
+        "path": "admin/src/pages/Dashboard.jsx",
+        "name": "Dashboard",
+        "text": "The first look at the day: money earned, number of appointments and the latest bookings. The admin sees the whole clinic, a doctor only their own patients.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "page",
+        "path": "admin/src/pages/Doctors.jsx",
+        "name": "Doctors",
+        "text": "The admin's list of doctors. A switch decides who can be booked at the moment.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "page",
+        "path": "admin/src/pages/AddDoctor.jsx",
+        "name": "AddDoctor",
+        "text": "The form with which the admin adds a new doctor, with photo, price and address.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "page",
+        "path": "admin/src/pages/Appointments.jsx",
+        "name": "Appointments",
+        "text": "The clinic's list of visits. The admin can cancel any of them; a doctor can cancel their own or mark them as done.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "page",
+        "path": "admin/src/pages/Profile.jsx",
+        "name": "Profile",
+        "text": "A doctor's own details as patients see them. The doctor can change the price and the address, or stop taking bookings.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "page",
+        "path": "admin/src/pages/NotFound.jsx",
+        "name": "NotFound",
+        "text": "What staff see when they open a link that does not exist.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "api_route",
+        "path": "POST /api/payments/webhook",
+        "name": null,
+        "text": "Stripe, the payment company, calls this when a patient has paid. So the visit counts as paid even if the patient closes the website.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "api_route",
+        "path": "GET /api/health",
+        "name": null,
+        "text": "Lets the hosting service ask \"are you still working?\".",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "api_route",
+        "path": "GET /api/stats",
+        "name": null,
+        "text": "Gives the front page its big numbers: how many doctors, fields and appointments there are.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "api_route",
+        "path": "POST /api/users/register",
+        "name": null,
+        "text": "Creates an account for a new patient and logs them in.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "api_route",
+        "path": "POST /api/users/login",
+        "name": null,
+        "text": "Checks a patient's email and password, and logs them in if they are right.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "api_route",
+        "path": "GET /api/users/me",
+        "name": null,
+        "text": "Gives a logged-in patient their own details.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "api_route",
+        "path": "PUT /api/users/me",
+        "name": null,
+        "text": "Saves what a patient changed in their profile, including a new photo.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "api_route",
+        "path": "GET /api/doctors",
+        "name": null,
+        "text": "Gives the list of doctors that patients can choose from.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "api_route",
+        "path": "GET /api/doctors/:id",
+        "name": null,
+        "text": "Gives everything patients may know about one doctor.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "api_route",
+        "path": "GET /api/doctors/:id/slots",
+        "name": null,
+        "text": "Says which times are still free with a doctor on one day.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "api_route",
+        "path": "POST /api/appointments",
+        "name": null,
+        "text": "Books a visit: this patient, this doctor, this day and time.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "api_route",
+        "path": "GET /api/appointments/mine",
+        "name": null,
+        "text": "Gives a patient the list of their own visits.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "api_route",
+        "path": "PATCH /api/appointments/:id/cancel",
+        "name": null,
+        "text": "Lets a patient cancel one of their own visits. The time is free for others again.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "api_route",
+        "path": "POST /api/payments/checkout/:appointmentId",
+        "name": null,
+        "text": "Prepares a payment page at Stripe for one visit and sends the patient there.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "api_route",
+        "path": "GET /api/payments/verify",
+        "name": null,
+        "text": "When a patient comes back from paying, this checks with Stripe if the money really arrived.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "api_route",
+        "path": "POST /api/doctor/login",
+        "name": null,
+        "text": "Checks a doctor's email and password, and logs them in if they are right.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "api_route",
+        "path": "GET /api/doctor/appointments",
+        "name": null,
+        "text": "Gives a doctor the list of visits that were booked with them.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "api_route",
+        "path": "PATCH /api/doctor/appointments/:id/complete",
+        "name": null,
+        "text": "Lets a doctor mark a visit as done.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "api_route",
+        "path": "PATCH /api/doctor/appointments/:id/cancel",
+        "name": null,
+        "text": "Lets a doctor cancel a visit that was booked with them.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "api_route",
+        "path": "GET /api/doctor/dashboard",
+        "name": null,
+        "text": "Works out the numbers for a doctor's dashboard: earnings, visits and patients.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "api_route",
+        "path": "GET /api/doctor/me",
+        "name": null,
+        "text": "Gives a logged-in doctor their own details.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "api_route",
+        "path": "PUT /api/doctor/me",
+        "name": null,
+        "text": "Saves what a doctor changed: their price, address, text, or whether they take bookings.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "api_route",
+        "path": "POST /api/admin/login",
+        "name": null,
+        "text": "Checks the admin's email and password, and logs them in if they are right.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "api_route",
+        "path": "POST /api/admin/doctors",
+        "name": null,
+        "text": "Adds a new doctor to the clinic, with their photo and a login of their own.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "api_route",
+        "path": "GET /api/admin/doctors",
+        "name": null,
+        "text": "Gives the admin the list of all doctors.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "api_route",
+        "path": "PATCH /api/admin/doctors/:id/availability",
+        "name": null,
+        "text": "Switches a doctor's bookings on or off.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "api_route",
+        "path": "GET /api/admin/appointments",
+        "name": null,
+        "text": "Gives the admin every visit in the clinic.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "api_route",
+        "path": "PATCH /api/admin/appointments/:id/cancel",
+        "name": null,
+        "text": "Lets the admin cancel any visit.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "api_route",
+        "path": "GET /api/admin/dashboard",
+        "name": null,
+        "text": "Works out the numbers for the admin's dashboard: doctors, patients, visits and money.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "controller",
+        "path": "backend/src/controllers/admin.js",
+        "name": null,
+        "text": "Everything the admin of the clinic can do: log in, add doctors, switch their bookings on or off, and look after all visits.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "controller",
+        "path": "backend/src/controllers/appointments.js",
+        "name": null,
+        "text": "What patients can do with their visits: book one, see their own, and cancel.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "controller",
+        "path": "backend/src/controllers/doctorPanel.js",
+        "name": null,
+        "text": "Everything a doctor can do in the staff website: log in, see their visits, finish or cancel them, and change their profile.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "controller",
+        "path": "backend/src/controllers/doctors.js",
+        "name": null,
+        "text": "Shows the doctors to the public: the list, one profile, and the free times. It leaves out the email a doctor logs in with.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "controller",
+        "path": "backend/src/controllers/payments.js",
+        "name": null,
+        "text": "Paying for a visit, from opening the payment page to finding out that the money arrived.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "controller",
+        "path": "backend/src/controllers/stats.js",
+        "name": null,
+        "text": "Counts doctors, fields and visits for the front page. It says nothing about single people.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "controller",
+        "path": "backend/src/controllers/users.js",
+        "name": null,
+        "text": "Patient accounts: signing up, logging in, and changing the profile.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "service",
+        "path": "backend/src/services/appointments.js",
+        "name": null,
+        "text": "The rules of booking. It knows which times are free, makes sure that no time is booked twice, and changes or cancels visits.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "service",
+        "path": "backend/src/services/auth.js",
+        "name": null,
+        "text": "Everything about proving who you are: it scrambles passwords, compares them, and gives out the pass that shows you are logged in.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "service",
+        "path": "backend/src/services/images.js",
+        "name": null,
+        "text": "Stores the photos that people upload, and deletes an old one when it is replaced.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "service",
+        "path": "backend/src/services/payments.js",
+        "name": null,
+        "text": "The only part that talks to Stripe, the payment company. It opens the payment page and notes when a visit is paid.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "service",
+        "path": "backend/src/services/stats.js",
+        "name": null,
+        "text": "Does the sums for both dashboards: visits per day, money earned and number of patients.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "model",
+        "path": "backend/src/models/Appointment.js",
+        "name": "Appointment",
+        "text": "One entry for each visit: who comes to which doctor, when, what it costs, and if it is paid, done or cancelled.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "model",
+        "path": "backend/src/models/Doctor.js",
+        "name": "Doctor",
+        "text": "One entry for each doctor: who they are, what they are good at, what a visit costs, and if they take bookings now.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "model",
+        "path": "backend/src/models/User.js",
+        "name": "User",
+        "text": "One entry for each patient with an account: how they log in and how the clinic can reach them.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "shared",
+        "path": "frontend/src/components/ui/Toast.jsx",
+        "name": "ToastProvider",
+        "text": "Shows the short messages that pop up and disappear again, such as \"Your appointment is booked.\"",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "shared",
+        "path": "frontend/src/components/layout/PageTitle.jsx",
+        "name": "PageTitle",
+        "text": "Writes the right name on the browser tab, for example the doctor you are looking at.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "shared",
+        "path": "frontend/src/components/layout/Layout.jsx",
+        "name": "Layout",
+        "text": "The frame around every page: the menu at the top, the page itself in the middle, the footer below.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "shared",
+        "path": "frontend/src/components/layout/Navbar.jsx",
+        "name": "Navbar",
+        "text": "The menu at the top of every page. It shows other links once a patient is logged in.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "shared",
+        "path": "frontend/src/components/layout/ScrollManager.jsx",
+        "name": "ScrollManager",
+        "text": "Makes sure that a new page starts at the top, and that a link to a part of a page jumps there.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "shared",
+        "path": "frontend/src/components/layout/Footer.jsx",
+        "name": "Footer",
+        "text": "The bottom of every page, with links and how to reach the clinic.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "check",
+        "path": "backend/src/middleware/auth.js",
+        "name": null,
+        "text": "The guard at the door. It checks who you are, and if you are a patient, a doctor or the admin, before you get any further.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "check",
+        "path": "backend/src/middleware/errors.js",
+        "name": null,
+        "text": "Turns anything that goes wrong into a short, friendly answer, and hides the technical details.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "check",
+        "path": "backend/src/middleware/rateLimit.js",
+        "name": null,
+        "text": "Stops anybody who tries to log in too often, so that nobody can guess passwords.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "check",
+        "path": "backend/src/middleware/sanitize.js",
+        "name": null,
+        "text": "Throws out requests with hidden database commands in them. That is a common trick of attackers.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "check",
+        "path": "backend/src/middleware/upload.js",
+        "name": null,
+        "text": "Receives uploaded photos and refuses those that are too big or not really a picture.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "check",
+        "path": "backend/src/middleware/validate.js",
+        "name": null,
+        "text": "Checks that every form was filled in correctly before anything else happens.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "other",
+        "path": "backend/src/app.js",
+        "name": null,
+        "text": "The server is put together here. It decides which code answers which request, and what is checked first.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "other",
+        "path": "frontend/src/App.jsx",
+        "name": null,
+        "text": "The table of contents of the patient website: it says which page belongs to which URL.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "other",
+        "path": "admin/src/App.jsx",
+        "name": null,
+        "text": "The table of contents of the staff website: it says which page belongs to which URL, and who may open it.",
+        "writtenBy": "ai"
+      }
+    ],
+    "actions": [
+      {
+        "flowId": "f022f2ccbecf9",
+        "startId": "a1",
+        "text": "opens the page, to count the doctors in each field",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "f022f2ccbecf9",
+        "startId": "a2",
+        "text": "opens the page and sees a few top doctors",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "f022f2ccbecf9",
+        "startId": "a3",
+        "text": "opens the list of all doctors",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "f022f2ccbecf9",
+        "startId": "a4",
+        "text": "opens the page, to find similar doctors",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "fdaa1e09e7523",
+        "startId": "a1",
+        "text": "opens the page and sees the numbers of the clinic",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "fea67c0510da7",
+        "startId": "a1",
+        "text": "opens the page of one doctor",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "fea67c0510da7",
+        "startId": "a2",
+        "text": "opens a doctor, to show the name in the browser tab",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "f3d0ee33c8fa5",
+        "startId": "a1",
+        "text": "picks a day and sees the free times",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "fb17f0a92121b",
+        "startId": "a1",
+        "text": "clicks Book an appointment",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "f93e1e710cd47",
+        "startId": "a1",
+        "text": "sends the login form",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "f103b5f79dbb4",
+        "startId": "a1",
+        "text": "creates an account",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "f99ba79d1fe05",
+        "startId": "a1",
+        "text": "opens their profile",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "f99ba79d1fe05",
+        "startId": "a2",
+        "text": "opens any page while logged in, to show the account menu",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "fc8d9d2a37e42",
+        "startId": "a1",
+        "text": "opens the list of their appointments",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "f8743271f4daa",
+        "startId": "a1",
+        "text": "cancels an appointment",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "fba93c52c57d1",
+        "startId": "a1",
+        "text": "clicks Pay for an appointment",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "f3a376fcb7597",
+        "startId": "a1",
+        "text": "comes back from paying",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "f80d3c1cd98e5",
+        "startId": "a1",
+        "text": "saves changes to their profile",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "f96f237e5f97c",
+        "startId": "a1",
+        "text": "sends the login form of the panel",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "f7cf83b8be578",
+        "startId": "a1",
+        "text": "opens the overview of the clinic",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "f21092449e945",
+        "startId": "a1",
+        "text": "opens their overview as a doctor",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "f7c9e63d8987e",
+        "startId": "a1",
+        "text": "opens the list of all appointments",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "f250e6d046e04",
+        "startId": "a1",
+        "text": "opens their list of appointments as a doctor",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "f942393cc95a5",
+        "startId": "a1",
+        "text": "opens the list of doctors",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "f19c9ac7ee5e9",
+        "startId": "a1",
+        "text": "opens the page, to show the name in the menu",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "f19c9ac7ee5e9",
+        "startId": "a2",
+        "text": "opens the page, to show the name in the menu",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "f19c9ac7ee5e9",
+        "startId": "a3",
+        "text": "opens their profile",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "f19c9ac7ee5e9",
+        "startId": "a4",
+        "text": "opens the page, to show the name in the menu",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "f19c9ac7ee5e9",
+        "startId": "a5",
+        "text": "opens the page, to show the name in the menu",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "f335b9068bdc6",
+        "startId": "a1",
+        "text": "cancels an appointment for a patient",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "f077e73ae525e",
+        "startId": "a1",
+        "text": "cancels or completes an appointment",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "fcbeb92e4d256",
+        "startId": "a1",
+        "text": "switches a doctor on or off for bookings",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "fcbeb92e4d256",
+        "startId": "a2",
+        "text": "switches a doctor on or off for bookings, on a phone",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "fd97e6b8a7f42",
+        "startId": "a1",
+        "text": "switches bookings on or off",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "f8564874461a5",
+        "startId": "a1",
+        "text": "saves changes to price, address and text",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "f118f8873468b",
+        "startId": "a1",
+        "text": "clicks Add doctor",
+        "writtenBy": "ai"
+      }
+    ],
+    "steps": [
+      {
+        "path": "frontend/src/pages/DoctorDetail.jsx",
+        "line": 147,
+        "name": "DoctorDetail",
+        "label": "Doctor's page",
+        "text": "The patient is looking at one doctor and has picked a day and a time.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "backend/src/middleware/sanitize.js",
+        "line": 9,
+        "name": "rejectOperators",
+        "label": "Safe characters?",
+        "text": "Blocks input that tries to trick the database: names with a $ could turn a search into a command.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "backend/src/middleware/validate.js",
+        "line": 8,
+        "name": "validate",
+        "label": "Filled in correctly?",
+        "text": "Checks every value before it is used and throws away what is not expected. A check in the browser alone could be skipped.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "backend/src/services/appointments.js",
+        "line": 14,
+        "name": "findDoctor",
+        "label": "Gets the doctor",
+        "text": "Fetches the doctor and stops with a clear message if there is none. Several actions use this same step.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "backend/src/services/appointments.js",
+        "line": 15,
+        "name": "Doctor.findById",
+        "label": "Finds the doctor",
+        "text": "Searches the database for this one doctor. The name, the price and “takes patients” come from here, not from the browser.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "frontend/src/components/booking/BookingPanel.jsx",
+        "line": 18,
+        "name": "BookingPanel",
+        "label": "Booking part",
+        "text": "This part of the page knows the doctor, the day and the time. A click on Book puts them together.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "backend/src/services/appointments.js",
+        "line": 9,
+        "name": "assertDateOpen",
+        "label": "Day still open?",
+        "text": "Checks that the day is not over and at most 6 days away. Nobody can book last Tuesday.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "frontend/src/components/booking/BookingPanel.jsx",
+        "line": 45,
+        "name": "POST /api/appointments",
+        "label": "Booking leaves",
+        "text": "The doctor, the day and the time travel to the server. The time is only wished for now, not reserved.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "backend/src/middleware/auth.js",
+        "line": 10,
+        "name": "requireRole",
+        "label": "Right account?",
+        "text": "Reads the login token that came with the request. Only the right kind of account gets through, and it is remembered for the next steps.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "backend/src/services/auth.js",
+        "line": 21,
+        "name": "verifyToken",
+        "label": "Reads the token",
+        "text": "Opens the token that the browser got at login. It says who is asking, so nobody has to send a password again.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "backend/src/services/auth.js",
+        "line": 23,
+        "name": "jwt.verify",
+        "label": "Token real?",
+        "text": "Checks the signature and the date of the token. A copied-together or old token is thrown out here.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "backend/src/middleware/auth.js",
+        "line": 23,
+        "name": "User.findById",
+        "label": "Account exists?",
+        "text": "Looks up the patient that the token belongs to. The account could have been deleted since the login.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "backend/src/controllers/appointments.js",
+        "line": 5,
+        "name": "book",
+        "label": "Takes the booking",
+        "text": "Hands the booking to the service and later sends the answer. It decides nothing itself.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "backend/src/services/appointments.js",
+        "line": 38,
+        "name": "bookAppointment",
+        "label": "Follows the rules",
+        "text": "Knows the rules for a booking: the time must be real and not over, and the doctor must take patients. Only then does it save.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "backend/src/services/appointments.js",
+        "line": 49,
+        "name": "Appointment.create",
+        "label": "Saves the booking",
+        "text": "Writes the appointment into the database. If someone else took the same slot a moment ago, the database refuses: one slot, one patient.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "frontend/src/pages/Login.jsx",
+        "line": 28,
+        "name": "Login",
+        "label": "Login page",
+        "text": "The patient has typed an email and a password. Nothing has left the computer yet.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "frontend/src/lib/auth.js",
+        "line": 13,
+        "name": "logIn",
+        "label": "Starts the login",
+        "text": "Chooses the right address on the server for a login and passes the two fields on.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "frontend/src/lib/auth.js",
+        "line": 6,
+        "name": "openSession",
+        "label": "Asks and remembers",
+        "text": "Sends the fields, and if the answer is good, keeps the login token. The token proves later who is asking.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "frontend/src/lib/auth.js",
+        "line": 7,
+        "name": "POST /api/users/login",
+        "label": "Login leaves",
+        "text": "The email and password travel to the server. Only the server can know if they are right.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "backend/src/middleware/rateLimit.js",
+        "line": 5,
+        "name": "loginLimiter",
+        "label": "Too many tries?",
+        "text": "Counts the login attempts of the last minute and shuts if there are too many. Otherwise a program could guess passwords.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "backend/src/controllers/users.js",
+        "line": 16,
+        "name": "login",
+        "label": "Takes the login",
+        "text": "Reads the email and password and lets the services do the work. In the end it sends the token back.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "backend/src/services/auth.js",
+        "line": 38,
+        "name": "authenticate",
+        "label": "Right person?",
+        "text": "Finds the account and compares the password. Both mistakes get the same message, so nobody learns which emails exist.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "backend/src/services/auth.js",
+        "line": 39,
+        "name": "User.findOne",
+        "label": "Finds the account",
+        "text": "Searches for the account with this email and brings the scrambled password along.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "backend/src/services/auth.js",
+        "line": 40,
+        "name": "bcrypt.compare",
+        "label": "Password right?",
+        "text": "Scrambles the typed password in the same way and compares. The real password is stored nowhere.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "backend/src/controllers/users.js",
+        "line": 7,
+        "name": "session",
+        "label": "Packs the answer",
+        "text": "Puts the token and the account together. That is all the browser needs to stay logged in.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "backend/src/services/auth.js",
+        "line": 14,
+        "name": "signToken",
+        "label": "Makes the token",
+        "text": "Prepares a token with the account and its role. It is valid for one day for patients.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "backend/src/services/auth.js",
+        "line": 15,
+        "name": "jwt.sign",
+        "label": "Signs the token",
+        "text": "Seals the token with a secret that only the server knows. That is why nobody can make one up.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "frontend/src/lib/auth.js",
+        "line": 7,
+        "name": "POST /api/users/register",
+        "label": "Login leaves",
+        "text": "The email and password travel to the server. Only the server can know if they are right.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "backend/src/services/auth.js",
+        "line": 12,
+        "name": "hashPassword",
+        "label": "Protects password",
+        "text": "Gets the password ready to be stored, so that nobody can read it later.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "backend/src/services/auth.js",
+        "line": 12,
+        "name": "bcrypt.hash",
+        "label": "Scrambles it",
+        "text": "Turns the password into text that cannot be turned back. Even someone who steals the database cannot read it.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "frontend/src/pages/Appointments.jsx",
+        "line": 29,
+        "name": "Appointments",
+        "label": "Own appointments",
+        "text": "The patient sees their appointments. One click starts the action, and the page waits for the answer.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "frontend/src/pages/Appointments.jsx",
+        "line": 39,
+        "name": "PATCH /api/appointments/…/cancel",
+        "label": "Cancellation leaves",
+        "text": "Only the number of the appointment travels to the server, as a part of the address. It does not say who is asking: the token does.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "backend/src/controllers/appointments.js",
+        "line": 18,
+        "name": "cancelMine",
+        "label": "Takes the wish",
+        "text": "Passes the number on, together with the patient who is logged in. So nobody can cancel for somebody else.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "backend/src/services/appointments.js",
+        "line": 99,
+        "name": "cancelAppointment",
+        "label": "Cancel, by whom?",
+        "text": "Says what should change: the status becomes “cancelled”, and who did it is noted.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "backend/src/services/appointments.js",
+        "line": 78,
+        "name": "closeAppointment",
+        "label": "Closes it safely",
+        "text": "Changes the appointment only if it is still booked and belongs to the patient. If not, it finds out why, to give a helpful message.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "backend/src/services/appointments.js",
+        "line": 79,
+        "name": "Appointment.findOneAndUpdate",
+        "label": "Marks as cancelled",
+        "text": "Checks and changes the appointment in one single move. So two people can never cancel and complete it at the same time.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "backend/src/services/payments.js",
+        "line": 141,
+        "name": "closeCheckout",
+        "label": "Stops the payment",
+        "text": "If a payment page is still open, it gets closed. Nobody should pay for a cancelled visit.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "backend/src/services/payments.js",
+        "line": 144,
+        "name": "stripe.checkout.sessions.expire",
+        "label": "Closes Stripe's page",
+        "text": "Asks Stripe, the payment company, to close its page. If that fails, the cancellation still counts.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "backend/src/services/appointments.js",
+        "line": 90,
+        "name": "Appointment.findById",
+        "label": "Why not?",
+        "text": "Runs only if nothing was changed: it looks up the appointment to say if it is missing, not yours, or already closed.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "frontend/src/pages/Appointments.jsx",
+        "line": 50,
+        "name": "POST /api/payments/checkout/…",
+        "label": "Wish to pay leaves",
+        "text": "Only the number of the appointment travels to the server. The price is not sent: the server must not trust a price from the browser.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "backend/src/controllers/payments.js",
+        "line": 4,
+        "name": "checkout",
+        "label": "Takes the wish",
+        "text": "Passes the number of the appointment on and later sends back the address of the payment page.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "backend/src/services/payments.js",
+        "line": 57,
+        "name": "startCheckout",
+        "label": "Prepares payment",
+        "text": "Checks that the appointment is yours, still booked and not paid yet. Only then does it ask Stripe for a payment page.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "backend/src/services/payments.js",
+        "line": 58,
+        "name": "Appointment.findById",
+        "label": "Finds the visit",
+        "text": "Looks up the appointment. The price comes from here, so nobody can change it in the browser.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "backend/src/services/payments.js",
+        "line": 22,
+        "name": "requireStripe",
+        "label": "Payment set up?",
+        "text": "Checks that this server is connected to Stripe at all. Without that, the visit stays booked, but cannot be paid online.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "backend/src/services/payments.js",
+        "line": 29,
+        "name": "callStripe",
+        "label": "Careful call",
+        "text": "Makes every call to Stripe in one safe way. Whatever goes wrong there becomes one friendly message here.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "backend/src/services/payments.js",
+        "line": 72,
+        "name": "stripe.checkout.sessions.retrieve",
+        "label": "Old page still open?",
+        "text": "Asks Stripe about a payment page from an earlier try. If it is still open, the patient gets the same one and cannot pay twice.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "backend/src/services/payments.js",
+        "line": 45,
+        "name": "recordPayment",
+        "label": "Notes the payment",
+        "text": "Runs only if Stripe says that it was paid already. Then this is written down now.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "backend/src/services/payments.js",
+        "line": 47,
+        "name": "Appointment.updateOne",
+        "label": "Marks as paid",
+        "text": "Sets the appointment to “paid”, but only if it was unpaid. Doing it twice changes nothing.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "backend/src/services/payments.js",
+        "line": 51,
+        "name": "Appointment.findById",
+        "label": "Reads it again",
+        "text": "Fetches the appointment as it is now, after the change.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "backend/src/services/payments.js",
+        "line": 84,
+        "name": "stripe.checkout.sessions.create",
+        "label": "Makes a payment page",
+        "text": "Stripe creates a page for exactly this visit and price. Card numbers are typed in there and never touch this app.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "backend/src/services/payments.js",
+        "line": 112,
+        "name": "Appointment.updateOne",
+        "label": "Remembers the page",
+        "text": "Saves which payment page belongs to the appointment, if it is still booked. That is how it is found again later.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "backend/src/middleware/upload.js",
+        "line": 26,
+        "name": "parseImageForm",
+        "label": "Readable form?",
+        "text": "Takes the package apart into fields and photo. It stops here if the photo is too large or there are several.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "backend/src/middleware/upload.js",
+        "line": 27,
+        "name": "parseForm",
+        "label": "Unpacks the photo",
+        "text": "A ready-made tool reads the photo into memory. It gives up at 2 MB, so that nobody can fill the server.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "backend/src/middleware/upload.js",
+        "line": 18,
+        "name": "checkImage",
+        "label": "Really a picture?",
+        "text": "Looks at the first bytes of the file, not at its name. A program that is only called photo.jpg does not get through.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "backend/src/services/images.js",
+        "line": 44,
+        "name": "saveImage",
+        "label": "Stores the photo",
+        "text": "Puts the photo where the website can show it: at Cloudinary, or in a folder of this server if that is not set up.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "backend/src/services/images.js",
+        "line": 33,
+        "name": "uploadToCloudinary",
+        "label": "Sends the photo off",
+        "text": "Passes the photo on to Cloudinary, a company that stores pictures, and waits for its address.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "backend/src/services/images.js",
+        "line": 35,
+        "name": "cloudinary.uploader.upload_stream",
+        "label": "Cloudinary keeps it",
+        "text": "Cloudinary stores the photo and answers with a link. Only this link goes into the database.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "backend/src/services/images.js",
+        "line": 47,
+        "name": "mkdir",
+        "label": "Folder ready?",
+        "text": "Runs only without Cloudinary: it makes sure that the folder for photos exists.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "backend/src/services/images.js",
+        "line": 48,
+        "name": "writeFile",
+        "label": "Writes the file",
+        "text": "Runs only without Cloudinary: it writes the photo onto the server itself, under a random name.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "backend/src/services/images.js",
+        "line": 53,
+        "name": "removeImage",
+        "label": "Removes the photo",
+        "text": "Runs only if saving failed. The photo would belong to nobody, so it is taken away again.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "backend/src/services/images.js",
+        "line": 56,
+        "name": "unlink",
+        "label": "Deletes the file",
+        "text": "Deletes the photo file from the server. This is tidying up, not a part of a normal run.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "backend/src/services/auth.js",
+        "line": 39,
+        "name": "Doctor.findOne",
+        "label": "Finds the account",
+        "text": "Searches for the account with this email and brings the scrambled password along.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "backend/src/middleware/auth.js",
+        "line": 23,
+        "name": "Doctor.findById",
+        "label": "Account exists?",
+        "text": "Looks up the doctor that the token belongs to. The account could have been deleted since the login.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "admin/src/pages/AddDoctor.jsx",
+        "line": 29,
+        "name": "AddDoctor",
+        "label": "Form for a doctor",
+        "text": "The admin has filled in the form for a new doctor, with a photo.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "admin/src/pages/AddDoctor.jsx",
+        "line": 45,
+        "name": "POST /api/admin/doctors",
+        "label": "Form leaves",
+        "text": "All fields and the photo travel to the server in one package. Only a logged-in admin may send this.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "backend/src/controllers/admin.js",
+        "line": 17,
+        "name": "addDoctor",
+        "label": "Adds the doctor",
+        "text": "Leads the work: protect the password, store the photo, save the doctor. If saving fails, it removes the photo again.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "backend/src/controllers/admin.js",
+        "line": 22,
+        "name": "Doctor.create",
+        "label": "Saves the doctor",
+        "text": "Writes the new doctor into the database. Every email may exist only once: a second one is refused here.",
+        "writtenBy": "ai"
+      }
+    ]
+  }
 }

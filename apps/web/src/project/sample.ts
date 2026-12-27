@@ -7,7 +7,7 @@ import type {
   ProjectOverview,
   StartHereResponse,
 } from "./flows";
-import type { ProjectSource, Purpose, SavedItem } from "./source";
+import type { ActionText, ProjectSource, Purpose, SavedItem, StepText } from "./source";
 
 /**
  * Development only: main.tsx loads this file only there, so that a production build has
@@ -23,6 +23,13 @@ interface Sample {
   personalization?: PersonalizationResponse;
 }
 
+/** Written for these samples from the code of both projects. The real ones come from the API. */
+interface Words {
+  purposes: Purpose[];
+  actions: ActionText[];
+  steps: StepText[];
+}
+
 const files = import.meta.glob<{ default: unknown }>("../../samples/*.json");
 
 const load = async (name: string) =>
@@ -31,9 +38,28 @@ const load = async (name: string) =>
 const inStates = (key: string) => async () =>
   ((await load("states")) as Record<string, Sample>)[key];
 
-const SAMPLES: Record<string, { name: string; read: () => Promise<Sample | undefined> }> = {
-  thumbify: { name: "Thumbify", read: async () => (await load("thumbify")) as Sample },
-  medislot: { name: "MediSlot", read: async () => (await load("medislot")) as Sample },
+interface Known {
+  name: string;
+  /** On GitHub. Only these have copies of their files. */
+  repository?: string;
+  /** The only function with a real answer of the change check. */
+  changed?: { path: string; symbol: string };
+  read: () => Promise<Sample | undefined>;
+}
+
+const SAMPLES: Record<string, Known> = {
+  thumbify: {
+    name: "Thumbify",
+    repository: "MuhammadUzaif30/thumbify",
+    changed: { path: "server/services/usage.ts", symbol: "getDailyUsage" },
+    read: async () => (await load("thumbify")) as Sample,
+  },
+  medislot: {
+    name: "MediSlot",
+    repository: "MuhammadUzaif30/medislot",
+    changed: { path: "backend/src/services/appointments.js", symbol: "closeAppointment" },
+    read: async () => (await load("medislot")) as Sample,
+  },
   java: { name: "A Java backend", read: inStates("unsupportedBackend") },
   next: { name: "A Next.js project", read: inStates("unsupported") },
   large: { name: "A very large project", read: inStates("large") },
@@ -54,23 +80,30 @@ export function sampleSource(key: string): ProjectSource | undefined {
 
   return {
     name: sample.name,
+    repository: sample.repository ?? null,
+    suggested: sample.changed ? [sample.changed] : [],
     load: async () => {
       const { overview, flows, looseEnds, startHere } = await read();
-      // Written for these samples from the code of both projects. The real ones come from the API.
-      const purposes = (await load("purposes")) as Record<string, Purpose[]>;
+      const words = ((await load("purposes")) as Record<string, Words>)[key];
       return {
         overview,
         flows: Object.values(flows ?? {}),
         looseEnds: looseEnds?.looseEnds ?? [],
         looseEndsNote: looseEnds?.note ?? null,
         startHere: startHere ?? null,
-        purposes: purposes[key] ?? [],
+        purposes: words?.purposes ?? [],
+        actions: words?.actions ?? [],
+        steps: words?.steps ?? [],
       };
     },
     changeCheck: async (fileId, symbol) => {
       const { changeCheck } = await read();
       const isAsked = changeCheck?.target.fileId === fileId && changeCheck.target.symbol === symbol;
       return isAsked ? changeCheck : null;
+    },
+    code: async ({ path }) => {
+      const copies = (await load(`${key}-code`)) as Record<string, string> | undefined;
+      return copies && Object.hasOwn(copies, path) ? (copies[path] ?? null) : null;
     },
     loadPersonal: async () => {
       const saved = localStorage.getItem(store);
