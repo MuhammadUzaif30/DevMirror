@@ -127,20 +127,13 @@ const upload = (at: string) => [
   check("checkImage", `${UPLOAD}:18-24`, at),
 ];
 const badImage = [
-  refuse(400, "Image must be 2 MB or smaller.", `${UPLOAD}:29`, ["parseImageForm", "parseForm"], {
+  refuse(400, "Image must be 2 MB or smaller.", `${UPLOAD}:29`, ["parseForm"], {
     fields: BAD_FIELDS,
   }),
-  refuse(
-    400,
-    "Upload a single image in the “image” field.",
-    `${UPLOAD}:31`,
-    ["parseImageForm", "parseForm"],
-    { fields: BAD_FIELDS },
-  ),
-  refuse(400, "The form couldn’t be read. Check it and try again.", `${UPLOAD}:33`, [
-    "parseImageForm",
-    "parseForm",
-  ]),
+  refuse(400, "Upload a single image in the “image” field.", `${UPLOAD}:31`, ["parseForm"], {
+    fields: BAD_FIELDS,
+  }),
+  refuse(400, "The form couldn’t be read. Check it and try again.", `${UPLOAD}:33`, ["parseForm"]),
   refuse(400, "Image must be 2 MB or smaller.", `${UPLOAD}:20`, ["checkImage"], {
     fields: BAD_FIELDS,
   }),

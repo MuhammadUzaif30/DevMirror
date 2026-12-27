@@ -20,6 +20,7 @@ const VERBS = /^(get|post|put|patch|delete|head|options)$/;
 /** Names at the top of a file that hold `axios.create(…)`, with their base address. */
 export function clientsOf(code: readonly Code[], links: FileLinks): Map<string, string> {
   const clients = new Map<string, string>();
+  const constants = constantsOf(code);
   for (const node of code) {
     if (node[0] !== K.Var) continue;
     for (const [pattern, value] of node[1] as [Code, Code | 0][]) {
@@ -28,12 +29,39 @@ export function clientsOf(code: readonly Code[], links: FileLinks): Map<string, 
       const holder = callee[0] === K.Member ? (callee[1] as Code) : null;
       if (callee[2] !== "create" || holder?.[0] !== K.Id) continue;
       if (links.imports.get(holder[1] as string)?.from !== "axios") continue;
-      const [settings] = value[4] as Code[];
+      const [given] = value[4] as Code[];
+      const settings = given?.[0] === K.Id ? constants.get(given[1] as string) : given;
       const base = settings && property(settings, "baseURL");
-      clients.set(pattern[1] as string, base ? textOf(base, new Map()) : "");
+      const isKnown = !given || settings?.[0] === K.Obj;
+      const name = pattern[1] as string;
+      clients.set(name, base ? textOf(base, constants) : isKnown ? "" : HOLE);
+    }
+  }
+  // `client.defaults.baseURL = address`
+  for (const node of code) {
+    const change = node[0] === K.Expr ? (node[1] as Code) : null;
+    if (change?.[0] !== K.Assign || change[1] !== "=") continue;
+    const [kind, holder, name] = change[2] as Code;
+    const client = kind === K.Member && name === "baseURL" ? (holder as Code) : null;
+    if (client?.[0] !== K.Member || client[2] !== "defaults") continue;
+    const [root, own] = client[1] as Code;
+    if (root === K.Id && clients.has(own as string)) {
+      clients.set(own as string, textOf(change[3] as Code, constants));
     }
   }
   return clients;
+}
+
+/** Names at the top of a file, with what they stand for. */
+function constantsOf(code: readonly Code[]): Map<string, Code> {
+  const constants = new Map<string, Code>();
+  for (const node of code) {
+    if (node[0] !== K.Var) continue;
+    for (const [pattern, value] of node[1] as [Code, Code | 0][]) {
+      if (value !== 0 && pattern[0] === K.Id) constants.set(pattern[1] as string, value);
+    }
+  }
+  return constants;
 }
 
 const property = (code: Code, name: string): Code | undefined =>
@@ -75,13 +103,7 @@ export function requestsIn(
   clientOf: (name: string) => string | undefined,
 ): Request[] {
   const requests: Request[] = [];
-  const constants = new Map<string, Code>();
-  for (const node of code) {
-    if (node[0] !== K.Var) continue;
-    for (const [pattern, value] of node[1] as [Code, Code | 0][]) {
-      if (value !== 0 && pattern[0] === K.Id) constants.set(pattern[1] as string, value);
-    }
-  }
+  const constants = constantsOf(code);
 
   const read = (call: Code): { method: string; url: string } | null => {
     const callee = call[3] as Code;

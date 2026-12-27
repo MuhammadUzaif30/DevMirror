@@ -1,5 +1,6 @@
 import { K } from "./code.js";
 import {
+  ANSWER,
   type Browser,
   type Cell,
   type Instance,
@@ -137,6 +138,7 @@ export class React implements Host {
     this.#machine = machine;
     this.browser.machine = machine;
     machine.stepKind = "browser";
+    machine.toldBy = ANSWER;
     machine.handover = (fn, site, run) => this.browser.handover(fn, site, run);
   }
 
@@ -424,8 +426,7 @@ export class React implements Host {
         return obj({}, { tag: "routes", data: { routes: first, place: site.place } });
       case "useNavigate":
         return nat("navigate", ([to], at) => {
-          this.browser.goTo(to, at.place);
-          this.#leaves(to ?? UNDEF, at.place);
+          this.#goes(to, at.place);
           return UNDEF;
         });
       case "useHistory":
@@ -434,8 +435,7 @@ export class React implements Host {
             ["push", "replace", "goBack", "go"].map((method) => [
               method,
               nat(method, ([to], at) => {
-                browser.goTo(to, at.place);
-                this.#leaves(to ?? UNDEF, at.place);
+                this.#goes(to, at.place);
                 return UNDEF;
               }),
             ]),
@@ -508,6 +508,24 @@ export class React implements Host {
 
   /** An effect that sends the visitor to another page. */
   leaving: ((to: Val, place: Spot, control: readonly Control[]) => void) | null = null;
+  #goes(to: Val = UNDEF, place: Spot): void {
+    const { rendering, instance } = this;
+    if (!rendering) {
+      this.browser.goTo(to, place);
+      this.#leaves(to, place);
+      return;
+    }
+    // `if (!user) return navigate("/login")` while it is shown is a <Navigate>.
+    const machine = this.#machine;
+    rendering.redirects.push({
+      to,
+      place,
+      instance,
+      isCertain: this.#open === 0 && machine.isCertain,
+      control: machine.frames.flatMap(({ control }) => [...control]),
+    });
+  }
+
   #leaves(to: Val, place: Spot): void {
     this.leaving?.(
       to,

@@ -46,6 +46,7 @@ import {
   sameValue,
   snapshot,
   unk,
+  UNDEF,
 } from "./values.js";
 
 /**
@@ -741,11 +742,17 @@ export class Walk {
       });
       const { effects, changes, leaves } = browser;
       const isOwn = !leaves && effects.every(({ kind }) => kind === "message");
-      const says = effects.some(({ kind }) => kind === "message");
+      // One more line of a list: another button can send all of them.
+      const isKept = changes.some(({ cell }) =>
+        optionsOf(cell.store.get("value") ?? UNDEF).some(({ k }) => k === "arr"),
+      );
+      const says = effects.some(
+        ({ kind, place }) => kind === "message" && !browser.complaints.has((place ?? []).join(":")),
+      );
       const marks = changes.some(({ names }) =>
         names.some((name) => /^(is)?(sent|submitted|success|done|thank)/i.test(name)),
       );
-      return isOwn && (says || marks);
+      return isOwn && !isKept && (says || marks);
     } finally {
       browser.goal = null;
     }

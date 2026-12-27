@@ -99,6 +99,8 @@ export interface Frame {
   place: Spot;
   /** It was given a function. */
   wraps: boolean;
+  /** What packages call once these statements are through. */
+  callbacks?: (() => void)[] | undefined;
   /** It waits for another request: what comes now is not a result of the first one. */
   late?: boolean;
 }
@@ -197,6 +199,8 @@ export class Machine {
   goal: { reached: boolean; base: number } | null = null;
   /** What a call to a function with a name is. */
   stepKind: StepNode["kind"] = "service";
+  /** The mark of values that depend on the answer of the request that is followed. */
+  toldBy: number | undefined;
   /** A function that was handed to a component is called. */
   handover: ((fn: Fn | Nat, site: Site, run: (site: Site) => Val) => Val) | null = null;
   /** Variables of modules and other state that outlives a call. */
@@ -482,6 +486,82 @@ export class Machine {
       this.#put(this.#time, "early", bool(isEarly));
   }
 
+  /** Runs what only happens if all went well: errors from before go back to before it. */
+  onGoodWay<T>(errors: readonly Thrown[], run: () => T): { value: T; errors: Thrown[] } {
+    const mark = this.#journal.length;
+    const value = run();
+    const undo: [Store, string, Val | undefined][] = [];
+    const seen = new Map<Store, Set<string>>();
+    for (const [store, name, old] of this.#journal.slice(mark)) {
+      const names = seen.get(store) ?? new Set();
+      if (!names.has(name)) undo.push([store, name, old]);
+      seen.set(store, names.add(name));
+    }
+    const back = (one: Thrown) => ({ ...one, undo: [...undo, ...(one.undo ?? [])] });
+    return { value, errors: undo.length === 0 ? [...errors] : errors.map(back) };
+  }
+
+  /** Back to how it was when the error happened. */
+  goBack({ undo = [] }: Thrown): void {
+    for (const [store, name, old] of undo) {
+      this.#journal.push([store, name, store.get(name)]);
+      if (old === undefined) store.delete(name);
+      else store.set(name, old);
+    }
+  }
+
+  /** `find((error, result) => …)`: it is called with the result, or with one of the errors. */
+  tell(fn: Val, value: Val | null, errors: readonly Thrown[], site: Site): void {
+    // `if (error)`: which way it goes depends on the same steps.
+    const none: Val = { ...NULL, steps: errors.flatMap(({ steps }) => [...steps]) };
+    const good = value ? [() => this.call(fn, [none, value], site)] : [];
+    const bad = errors.slice(0, 4).map(
+      (thrown) => () =>
+        this.under(
+          {
+            steps: thrown.steps,
+            cmp: undefined,
+            auth: false,
+            names: new Set(),
+            holds: true,
+            open: true,
+            caught: thrown,
+          },
+          () => this.call(fn, [thrown.value], site),
+        ),
+    );
+    this.#afterwards(() => this.fork(...good, ...bad));
+  }
+
+  /** A callback of a package runs once the statements around the call are through. */
+  #afterwards(run: () => Val): void {
+    const { frame } = this;
+    if (!frame.callbacks) {
+      run();
+      return;
+    }
+    const control = [...frame.control];
+    const { place, node } = frame;
+    frame.callbacks.push(() => {
+      this.frames.push({
+        ...frame,
+        place,
+        node,
+        control,
+        returns: [],
+        around: [],
+        callbacks: undefined,
+      });
+      try {
+        run();
+      } catch (error) {
+        if (error !== STOP) throw error;
+      } finally {
+        this.frames.pop();
+      }
+    });
+  }
+
   /** Runs something that others do not wait for: what comes after it does not come later. */
   unwaited<T>(run: () => T): T {
     const { goal } = this;
@@ -570,7 +650,10 @@ export class Machine {
       if (value.k === "obj" && !this.#settled.has(value)) {
         this.#settled.add((value = snapshot(value) as Obj));
       }
+      const mark = this.#journal.length;
+      this.goBack(thrown);
       catcher.thrown.push({ ...thrown, value, writes: this.#changes(catcher.mark) });
+      this.#rollback(mark);
     }
   }
 
@@ -1280,7 +1363,7 @@ export class Machine {
       }
 
       if ((flags & F.Expression) !== 0) {
-        this.#return(this.#returned(this.evaluate(code[5] as Code, scope)));
+        this.#waiting(() => this.#return(this.#returned(this.evaluate(code[5] as Code, scope))));
       } else {
         this.#run(code[5] as Code[], scope);
         ended = true;
@@ -1300,7 +1383,6 @@ export class Machine {
       ended,
       errors.map(({ writes }) => writes),
     );
-
     if ((flags & F.Generator) !== 0) return arr([], true);
     if (isAsync) return flat(value, errors);
     if (value === null) throw STOP;
@@ -1342,7 +1424,10 @@ export class Machine {
       return this.#made(only.value, frame);
     }
 
-    if (ended && returns.length === 0) return UNDEF;
+    // Nothing came back: after the answer of a request, that is known for sure.
+    if (ended && returns.length === 0) {
+      return this.goal?.reached ? { ...UNDEF, told: this.toldBy } : UNDEF;
+    }
     const ways = returns.map(({ writes }) => writes);
     if (ended) ways.push(this.#changes(mark));
     this.#rollback(mark);
@@ -1465,7 +1550,37 @@ export class Machine {
       }
     }
 
-    for (const node of statements) this.#statement(node, scope);
+    this.#waiting(() => {
+      for (const node of statements) this.#statement(node, scope);
+    });
+  }
+
+  /** Runs statements, and then the callbacks that packages got from them. */
+  #waiting(run: () => void): void {
+    const { frame } = this;
+    if (frame.fn === null) return run();
+    const { callbacks: outer, returns } = frame;
+    const before = returns.length;
+    const own: (() => void)[] = [];
+    frame.callbacks = own;
+    let isOver = false;
+    try {
+      run();
+    } catch (error) {
+      if (error !== STOP) throw error;
+      isOver = true;
+    } finally {
+      frame.callbacks = outer;
+    }
+    for (const callback of own) callback();
+    if (!isOver) return;
+    // What they changed is part of the way that has just returned.
+    const last = returns.at(-1);
+    if (own.length > 0 && last && returns.length > before) {
+      last.writes = this.#changes(frame.mark);
+      last.length = this.#journal.length;
+    }
+    throw STOP;
   }
 
   #block(statements: readonly Code[], scope: Scope): Val {

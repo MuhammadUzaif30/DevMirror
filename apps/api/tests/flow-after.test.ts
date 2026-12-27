@@ -132,6 +132,85 @@ describe("what comes after the answer", () => {
   });
 });
 
+describe("ways to tell the user", () => {
+  it("knows the messages of antd and Chakra that come from a hook", () => {
+    const page = (code: string) => (code2: string) =>
+      allLines(
+        traceApp(
+          `import axios from "axios";
+import { message, notification, App as Antd } from "antd";
+import { useToast } from "@chakra-ui/react";
+export default function App() {
+  ${code}
+  const go = async () => {
+    try { await axios.post("/api/x"); } catch { ${code2} }
+  };
+  return <button onClick={go}>x</button>;
+}`,
+          `import express from "express";
+const app = express();
+app.post("/api/x", (req, res) => { res.json({ ok: true }); });
+app.listen(4000);`,
+        ),
+      ).filter((line) => /^ {2}offline/.test(line));
+    const lost = ['  offline: message "It is lost."'];
+    expect(
+      page("const [api, holder] = message.useMessage();")(
+        `api.open({ type: "error", content: "It is lost." });`,
+      ),
+    ).toEqual(lost);
+    expect(
+      page("const [api, holder] = notification.useNotification();")(
+        `api.error({ message: "Sorry", description: "It is lost." });`,
+      ),
+    ).toEqual(lost);
+    expect(page("const { message } = Antd.useApp();")(`message.error("It is lost.");`)).toEqual(
+      lost,
+    );
+    expect(
+      page("const toast = useToast();")(`toast({ title: "It is lost.", status: "error" });`),
+    ).toEqual(lost);
+  });
+
+  it("knows that a function which caught the error gives nothing back", () => {
+    expect(
+      after(`const send = async () => {
+    try { return await axios.post("/api/x"); } catch (error) { console.log(error); }
+  };
+  const go = async () => {
+    const { data } = await send();
+    if (data.ok) setOpen(false); else toast.error("It did not work.");
+  };`),
+    ).toEqual(["200 : update open", "offline:"]);
+  });
+
+  it("takes navigate() while a page is shown for a redirect of that page", () => {
+    const facts = traceApp(
+      `import axios from "axios";
+import { useState } from "react";
+import { Routes, Route, useNavigate } from "react-router-dom";
+function Home() {
+  const navigate = useNavigate();
+  const [user] = useState(localStorage.getItem("user"));
+  const [open, setOpen] = useState(true);
+  if (!user) return navigate("/login");
+  const go = async () => { await axios.post("/api/x"); setOpen(false); };
+  return <button onClick={go}>{open ? 1 : 2}</button>;
+}
+export default function App() {
+  return <Routes><Route path="/" element={<Home />} /><Route path="/login" element={<p>In</p>} /></Routes>;
+}`,
+      `import express from "express";
+const app = express();
+app.post("/api/x", (req, res) => { res.json({ ok: true }); });
+app.listen(4000);`,
+    );
+    expect(facts.pages.find(({ path }) => path === "/")?.lock.login).toBe("required");
+    const lines = allLines(facts).filter((line) => /^ {2}(\d|offline)/.test(line));
+    expect(lines.map((line) => line.trim())).toEqual(["200 : update open", "offline:"]);
+  });
+});
+
 describe("general ways to write a server", () => {
   const files = {
     "package.json": JSON.stringify({ dependencies: { express: "4", nodemailer: "6" } }),
@@ -177,6 +256,130 @@ app.listen(1);`,
       "200 Sent.",
       "500 No mail today.",
     ]);
+  });
+});
+
+describe("promises and callbacks of the server", () => {
+  const endings = (code: string) =>
+    traceSources({
+      "package.json": JSON.stringify({ dependencies: { express: "4", mongoose: "6" } }),
+      "index.js": `const express = require("express");
+const mongoose = require("mongoose");
+const Item = mongoose.model("Item", new mongoose.Schema({ name: { type: String, unique: true } }));
+const app = express();
+app.post("/:id", (req, res) => { ${code} });
+app.listen(1);`,
+    }).routes[0]?.endings.map(({ status, messages }) => `${status} ${messages.join()}`);
+
+  it.each([
+    [
+      "then and catch",
+      `Item.findById(req.params.id).then(() => res.json({ message: "Found." }))
+        .catch(() => res.status(400).json({ message: "Failed." }));`,
+    ],
+    [
+      "then with two functions",
+      `Item.findById(req.params.id)
+        .then(() => res.json({ message: "Found." }), () => res.status(400).json({ message: "Failed." }));`,
+    ],
+    [
+      "a callback",
+      `Item.findById(req.params.id, (error) => {
+        if (error) return res.status(400).json({ message: "Failed." });
+        res.json({ message: "Found." });
+      });`,
+    ],
+    [
+      "a callback of exec",
+      `Item.findById(req.params.id).lean().exec((error) => {
+        if (error) res.status(400).json({ message: "Failed." });
+        else res.json({ message: "Found." });
+      });`,
+    ],
+  ])("has both ends with %s", (_, code) => {
+    expect(endings(code)?.sort()).toEqual(["200 Found.", "400 Failed."]);
+  });
+
+  it("keeps the errors of a saved document apart", () => {
+    expect(
+      endings(`const item = new Item({ name: req.body.name });
+      item.save()
+        .then(() => { res.status(201).json({ message: "Saved." }); })
+        .catch((error) => {
+          if (error.code === 11000) return res.status(409).json({ message: "That name is taken." });
+          res.status(500).json({ message: "Failed." });
+        });`)?.sort(),
+    ).toEqual(["201 Saved.", "409 That name is taken.", "500 Failed."]);
+  });
+});
+
+describe("callbacks and setup of the server", () => {
+  const server = (code: string) =>
+    traceSources({
+      "package.json": JSON.stringify({
+        dependencies: { express: "4", mongoose: "6", nodemailer: "6", cors: "2" },
+      }),
+      "index.js": `const express = require("express");
+const mongoose = require("mongoose");
+const cors = require("cors");
+const mailer = require("nodemailer").createTransport({});
+const Item = mongoose.model("Item", new mongoose.Schema({ name: String }));
+const app = express();
+${code}
+app.listen(1);`,
+    }).routes;
+
+  it("runs a callback after the code that comes below the call", () => {
+    const [route] = server(`app.post("/", (req, res) => {
+  mailer.sendMail({}, (error) => { if (error) return res.send({ message: "No mail." }); res.send({ message: "Mail sent." }); });
+  res.send({ message: "Registered." });
+});`);
+    expect(route?.endings.map(({ messages }) => messages)).toEqual([["Registered."]]);
+  });
+
+  it("does not run a callback on the way of an error that came before", () => {
+    const [route] = server(`app.post("/", async (req, res) => {
+  try {
+    await Item.find();
+    Item.findOne({}, (error, item) => { res.send({ message: "Found." }); });
+  } catch { res.status(404).send({ message: "Failed." }); }
+});`);
+    expect(
+      route?.endings.map(({ status, messages }) => `${status} ${messages.join()}`).sort(),
+    ).toEqual(["200 Found.", "404 Failed."]);
+  });
+
+  it("does not list what only answers the questions of browsers before a request", () => {
+    const routes = server(`app.options("*", cors());
+app.get("/", (req, res) => { res.send("x"); });
+app.options("/own", (req, res) => { res.send("y"); });`);
+    expect(routes.map(({ method, path }) => `${method} ${path}`)).toEqual([
+      "GET /",
+      "OPTIONS /own",
+    ]);
+  });
+});
+
+describe("a client with a base address that is a constant", () => {
+  const strayOf = (config: string) =>
+    traceApp(
+      `import axios from "axios";
+${config}
+export const never = () => api.get("/items");
+export default function App() { return <p>x</p>; }`,
+      `import express from "express";
+const app = express();
+app.get("/api/items", (req, res) => { res.json([]); });
+app.listen(4000);`,
+    ).flows.flatMap(({ targets }) => targets.map(({ route, gap }) => (route ? "found" : gap)));
+
+  it("is found for requests that nothing starts", () => {
+    expect(strayOf(`const api = axios.create({ baseURL: "/api" });`)).toEqual(["found"]);
+    expect(
+      strayOf(
+        `const BASE = "/api"; const config = { baseURL: BASE }; const api = axios.create(config);`,
+      ),
+    ).toEqual(["found"]);
   });
 });
 

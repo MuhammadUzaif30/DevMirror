@@ -654,6 +654,23 @@ const HARMLESS = new Set(["HEAD", "OPTIONS"]);
 const isOpen = (flow: FlowOutline) =>
   flow.targets.some(({ gap }) => gap === "path_unknown" || gap === "limit_reached");
 
+const wordsOf = (path: string) =>
+  path
+    .toLowerCase()
+    .split("/")
+    .filter((part) => part !== "" && !/[:*{}…]/.test(part))
+    .map((part) => part.replace("?", ""));
+
+/** A request that goes nowhere, but ends like this route: perhaps it is meant for it. */
+function isMeantFor(route: RouteOutline, flow: FlowOutline): boolean {
+  if (flow.method !== route.method && flow.method !== "ANY" && route.method !== "ALL") return false;
+  const last = wordsOf(route.path).at(-1);
+  return flow.targets.some(
+    ({ gap, route: known, path }) =>
+      known === null && gap !== null && (last === undefined || wordsOf(path).includes(last)),
+  );
+}
+
 export function presentLooseEnds(facts: LooseFacts, fileId: FileIds): LooseEnd[] {
   const place = placer(fileId);
   const { project, flows, routes } = facts;
@@ -727,7 +744,8 @@ export function presentLooseEnds(facts: LooseFacts, fileId: FileIds): LooseEnd[]
         !called.has(route.key) &&
         !HARMLESS.has(route.method) &&
         !openMethods.has(route.method) &&
-        !openMethods.has("ANY")
+        !openMethods.has("ANY") &&
+        !flows.some((flow) => isMeantFor(route, flow))
       ) {
         add(
           "route_without_request",

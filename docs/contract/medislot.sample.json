@@ -15839,11 +15839,7 @@
               "depth": 0,
               "sometimes": false,
               "fields": [],
-              "ifItFails": {
-                "sentence": "If this goes wrong, the server could answer 400 “Image must be 2 MB or smaller.”, 400 “Upload a single image in the “image” field.” or 400 “The form couldn’t be read. Check it and try again.”",
-                "endingIds": ["t1.e6", "t1.e7", "t1.e8"],
-                "gap": null
-              },
+              "ifItFails": null,
               "gap": null
             },
             {
@@ -16439,7 +16435,7 @@
                 "startLine": 27,
                 "endLine": 36
               },
-              "stepIds": ["t1.s6", "t1.s7"],
+              "stepIds": ["t1.s7"],
               "screen": {
                 "sentence": "The user sees “Image must be 2 MB or smaller.”",
                 "effects": [
@@ -16481,7 +16477,7 @@
                 "startLine": 27,
                 "endLine": 36
               },
-              "stepIds": ["t1.s6", "t1.s7"],
+              "stepIds": ["t1.s7"],
               "screen": {
                 "sentence": "The user sees “Upload a single image in the “image” field.”",
                 "effects": [
@@ -16523,7 +16519,7 @@
                 "startLine": 27,
                 "endLine": 36
               },
-              "stepIds": ["t1.s6", "t1.s7"],
+              "stepIds": ["t1.s7"],
               "screen": {
                 "sentence": "The user sees “The form couldn’t be read. Check it and try again.”",
                 "effects": [
@@ -29584,11 +29580,7 @@
               "depth": 0,
               "sometimes": false,
               "fields": [],
-              "ifItFails": {
-                "sentence": "If this goes wrong, the server could answer 400 “Image must be 2 MB or smaller.”, 400 “Upload a single image in the “image” field.” or 400 “The form couldn’t be read. Check it and try again.”",
-                "endingIds": ["t1.e5", "t1.e6", "t1.e7"],
-                "gap": null
-              },
+              "ifItFails": null,
               "gap": null
             },
             {
@@ -30176,7 +30168,7 @@
                 "startLine": 27,
                 "endLine": 36
               },
-              "stepIds": ["t1.s5", "t1.s6"],
+              "stepIds": ["t1.s6"],
               "screen": {
                 "sentence": "The user sees “Image must be 2 MB or smaller.”",
                 "effects": [
@@ -30218,7 +30210,7 @@
                 "startLine": 27,
                 "endLine": 36
               },
-              "stepIds": ["t1.s5", "t1.s6"],
+              "stepIds": ["t1.s6"],
               "screen": {
                 "sentence": "The user sees “Upload a single image in the “image” field.”",
                 "effects": [
@@ -30260,7 +30252,7 @@
                 "startLine": 27,
                 "endLine": 36
               },
-              "stepIds": ["t1.s5", "t1.s6"],
+              "stepIds": ["t1.s6"],
               "screen": {
                 "sentence": "The user sees “The form couldn’t be read. Check it and try again.”",
                 "effects": [
