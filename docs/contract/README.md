@@ -18,7 +18,7 @@ excerpts, and its large project is Thumbify with lists cut short on purpose.
 ## Endpoints
 
 All of them need a login and only answer for analyses of the user. The first
-part is `/api/analyses/:id`.
+part is `/api/v1/analysis/:id`.
 
 | Request                                      | Answer                | In the samples |
 | -------------------------------------------- | --------------------- | -------------- |
@@ -28,20 +28,28 @@ part is `/api/analyses/:id`.
 | `GET /start-here`                            | `StartHereResponse`   | `startHere`    |
 | `GET /change-check?file=:fileId&symbol=name` | `ChangeCheckResponse` | `changeCheck`  |
 
-`symbol` is optional: without it the whole file is meant.
+`symbol` is optional: without it the whole file is meant. For a method like
+`Mailer.send` the class is checked, and `target.symbol` says so. Errors:
+`400 INVALID_CHANGE_QUERY`, and 404 for a file, a flow or a name that the analysis
+does not have.
 
 Personalization belongs to a user and a repository, not to one analysis:
 
-| Request                                                | Body                     | Answer                    |
-| ------------------------------------------------------ | ------------------------ | ------------------------- |
-| `GET /api/repositories/:id/personalization?analysis=…` |                          | `PersonalizationResponse` |
-| `PUT /api/repositories/:id/personalization?analysis=…` | `PersonalizationRequest` | `PersonalizationResponse` |
+| Request                                                   | Body                     | Answer                    |
+| --------------------------------------------------------- | ------------------------ | ------------------------- |
+| `GET /api/v1/repositories/:id/personalization?analysis=…` |                          | `PersonalizationResponse` |
+| `PUT /api/v1/repositories/:id/personalization?analysis=…` | `PersonalizationRequest` | `PersonalizationResponse` |
 
 `PUT` replaces the whole list and needs the CSRF header, like every other change.
 Send back the `version` you received. If somebody saved in between (another tab),
 the answer is `409 PERSONALIZATION_CHANGED`: load again and repeat the change. An
 item is found by `path` and `role`, so it survives a new analysis; `missing` says
 that the analysis in the query has no such item. Missing items are kept.
+
+An item has exactly the seven fields of `PersonalItem`. At most 1,000 items, 2,000
+characters for a note (plain text; line breaks and tabs are fine), one megabyte for
+all of it; positions from -1,000,000 to 1,000,000, sizes from 1 to 10,000. Anything
+else is `400 INVALID_PERSONALIZATION`. `version` is 0 until the first save.
 
 An analysis made before Phase 6B answers `409 FLOWS_NOT_SUPPORTED`.
 
@@ -120,3 +128,7 @@ Later changes only add fields, codes or files. They are listed here.
   analysis found: fields of `document.save()`, field errors next to their inputs, a
   few ranges of lines, three more ways to start a flow, two file roles in Thumbify
   (`navlinks.ts` is not used by anything) and the place of three messages.
+- 2026-12-27: the API exists. This page named the wrong addresses before: all of
+  them start with `/api/v1/analysis` and `/api/v1/repositories`. New:
+  `summary.flows` of an analysis says in short what was found; it is missing for
+  older analyses. `ChangeCheckResponse.target.symbol` can be the class of a method.

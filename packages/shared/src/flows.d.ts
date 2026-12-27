@@ -424,6 +424,7 @@ export interface AffectedFlow {
 export interface ChangeCheckResponse {
   analysisId: string;
   commitSha: string;
+  /** What was checked: for a method, the class it belongs to. */
   target: { fileId: string; path: string; symbol: string | null };
   /** "Changing this could affect 12 files and 3 flows." */
   sentence: string;

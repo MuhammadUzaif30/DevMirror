@@ -73,6 +73,7 @@ const GAPS: Record<GapCode, string> = {
 
 const LIMITS: Record<string, string> = {
   code: "The project is too large to read all of its code for flows.",
+  trace: "Following the code took too much time or memory, so flows are missing.",
   time: "The time for tracing flows was over before everything was followed.",
   steps: "Some code was too complex to follow completely.",
   pages: "There are more pages than DevMirror stores.",

@@ -11,6 +11,9 @@ import type {
 } from "@devmirror/shared";
 import type { Request, Response, Router } from "express";
 import { type GuardDependencies, activeSession, createGuardedRouter } from "../auth/guards.js";
+import type { PersonalService } from "../flows/personal.js";
+import { addFlowRoutes, addPersonalRoutes, largeBodies } from "../flows/routes.js";
+import type { FlowService } from "../flows/service.js";
 import { repositoryPath } from "../github/repository-name.js";
 import { SCAN_LIMITS } from "../scanner/limits.js";
 import { RELATION_TYPES } from "../scanner/relations.js";
@@ -28,6 +31,8 @@ import {
 export interface AnalysisDependencies {
   service: AnalysisService;
   graph: GraphService;
+  flows: FlowService;
+  personal: PersonalService;
   /** The readiness probe: without Redis no worker could pick the run up. */
   probeRedis: () => Promise<void>;
   /** Asks the worker, the only one that can read from GitHub, for a file. */
@@ -173,9 +178,9 @@ async function startRun(
 /** /api/v1/repositories */
 export function createRepositoriesRouter(
   auth: GuardDependencies | undefined,
-  { service, probeRedis }: AnalysisDependencies,
+  { service, flows, personal, probeRedis }: AnalysisDependencies,
 ): Router {
-  return createGuardedRouter(auth, "repositories", (router) => {
+  const addRoutes = (router: Router) => {
     router.post("/", async (request, response) => {
       const name = parseSubmission(request.body);
 
@@ -202,38 +207,51 @@ export function createRepositoriesRouter(
         notFound(response);
       }
     });
-  });
+
+    addPersonalRoutes(router, flows, personal, (id, response) =>
+      finishedRun(service, id, response, { withFlows: true }),
+    );
+  };
+
+  return createGuardedRouter(auth, "repositories", addRoutes, undefined, largeBodies);
+}
+
+interface Needs {
+  withRelations?: boolean;
+  withFlows?: boolean;
+}
+
+/** The finished run of that ID, for its user; otherwise answers and gives undefined. */
+async function finishedRun(
+  service: AnalysisService,
+  id: string | undefined,
+  response: Response,
+  { withRelations = false, withFlows = false }: Needs = {},
+): Promise<{ userId: string; runId: string; repositoryId: string | null } | undefined> {
+  const { userId } = activeSession(response);
+  const run = id && (await service.get(userId, id));
+
+  if (!run) {
+    notFound(response);
+  } else if (run.status !== "COMPLETED") {
+    sendError(response, 409, "ANALYSIS_NOT_COMPLETED");
+  } else if (withRelations && run.summary?.relations === undefined) {
+    // From before relationships were supported: an empty answer would be wrong.
+    sendError(response, 409, "RELATIONS_NOT_SUPPORTED");
+  } else if (withFlows && run.summary?.flows === undefined) {
+    sendError(response, 409, "FLOWS_NOT_SUPPORTED");
+  } else {
+    return { userId, runId: run.id, repositoryId: run.repositoryId };
+  }
+
+  return undefined;
 }
 
 /** /api/v1/analysis */
 export function createAnalysisRouter(
   auth: GuardDependencies | undefined,
-  { service, graph, probeRedis, source }: AnalysisDependencies,
+  { service, graph, flows, probeRedis, source }: AnalysisDependencies,
 ): Router {
-  /** The finished run of the path, for its user; otherwise answers and gives undefined. */
-  async function finishedRun(
-    request: Request,
-    response: Response,
-    { withRelations = false } = {},
-  ): Promise<{ userId: string; runId: string } | undefined> {
-    const id = idOf(request);
-    const { userId } = activeSession(response);
-    const run = id && (await service.get(userId, id));
-
-    if (!run) {
-      notFound(response);
-    } else if (run.status !== "COMPLETED") {
-      sendError(response, 409, "ANALYSIS_NOT_COMPLETED");
-    } else if (withRelations && run.summary?.relations === undefined) {
-      // From before relationships were supported: an empty answer would be wrong.
-      sendError(response, 409, "RELATIONS_NOT_SUPPORTED");
-    } else {
-      return { userId, runId: run.id };
-    }
-
-    return undefined;
-  }
-
   return createGuardedRouter(auth, "analysis", (router) => {
     router.get("/", async (_request, response) => {
       const payload: AnalysisRunsResponse = {
@@ -268,7 +286,7 @@ export function createAnalysisRouter(
         return;
       }
 
-      const run = await finishedRun(request, response);
+      const run = await finishedRun(service, idOf(request), response);
 
       const files = run && (await service.files(run.userId, run.runId, page, file));
 
@@ -294,7 +312,7 @@ export function createAnalysisRouter(
         return;
       }
 
-      const run = await finishedRun(request, response);
+      const run = await finishedRun(service, idOf(request), response);
 
       if (!run) {
         return;
@@ -318,7 +336,7 @@ export function createAnalysisRouter(
         return;
       }
 
-      const run = await finishedRun(request, response);
+      const run = await finishedRun(service, idOf(request), response);
 
       if (!run) {
         return;
@@ -337,7 +355,7 @@ export function createAnalysisRouter(
 
       const gone = new AbortController();
       response.once("close", () => gone.abort());
-      const answer = await source({ ...run, fileId }, gone.signal);
+      const answer = await source({ userId: run.userId, runId: run.runId, fileId }, gone.signal);
 
       if (answer.kind === "ok") {
         const payload: AnalysisSourceResponse = {
@@ -369,7 +387,7 @@ export function createAnalysisRouter(
         return;
       }
 
-      const run = await finishedRun(request, response, { withRelations: true });
+      const run = await finishedRun(service, idOf(request), response, { withRelations: true });
       const found = run && (await graph.graph(run.userId, run.runId, level, within));
 
       if (found) {
@@ -402,7 +420,7 @@ export function createAnalysisRouter(
         return;
       }
 
-      const run = await finishedRun(request, response, { withRelations: true });
+      const run = await finishedRun(service, idOf(request), response, { withRelations: true });
       const of = file === undefined ? "symbol" : "file";
       const found =
         run && (await graph.relations(run.userId, run.runId, { of, id, direction, types, page }));
@@ -429,7 +447,7 @@ export function createAnalysisRouter(
         return;
       }
 
-      const run = await finishedRun(request, response, { withRelations: true });
+      const run = await finishedRun(service, idOf(request), response, { withRelations: true });
       const found = run && (await graph.neighbors(run.userId, run.runId, file, Number(depth)));
 
       if (found) {
@@ -454,7 +472,7 @@ export function createAnalysisRouter(
         return;
       }
 
-      const run = await finishedRun(request, response, { withRelations: true });
+      const run = await finishedRun(service, idOf(request), response, { withRelations: true });
       const found = run && (await graph.routes(run.userId, run.runId, page, file));
 
       if (found) {
@@ -464,6 +482,10 @@ export function createAnalysisRouter(
         notFound(response);
       }
     });
+
+    addFlowRoutes(router, flows, (request, response) =>
+      finishedRun(service, idOf(request), response, { withFlows: true }),
+    );
 
     router.post("/:id/again", async (request, response) => {
       const id = idOf(request);

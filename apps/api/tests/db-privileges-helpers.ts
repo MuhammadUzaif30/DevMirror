@@ -30,7 +30,11 @@ export const EXPECTED_PRIVILEGES: Matrix = {
     devmirror_api: ["SELECT"],
     devmirror_worker: ["DELETE", "INSERT", "SELECT"],
   },
+  insight_items: { devmirror_api: ["SELECT"], devmirror_worker: ["DELETE", "INSERT", "SELECT"] },
+  insights: { devmirror_api: ["SELECT"], devmirror_worker: ["INSERT"] },
   oauth_transactions: { devmirror_api: ["DELETE", "INSERT", "SELECT"], devmirror_worker: [] },
+  // Notes of users: the worker cannot even read them. The API's UPDATE is limited (below).
+  personalizations: { devmirror_api: ["INSERT", "SELECT"], devmirror_worker: [] },
   pgmigrations: { devmirror_api: [], devmirror_worker: [] },
   relations: { devmirror_api: ["SELECT"], devmirror_worker: ["DELETE", "INSERT", "SELECT"] },
   // The API may only mark a repository as deleted (below).
@@ -40,6 +44,7 @@ export const EXPECTED_PRIVILEGES: Matrix = {
   },
   routes: { devmirror_api: ["SELECT"], devmirror_worker: ["INSERT"] },
   sessions: { devmirror_api: ["DELETE", "INSERT", "SELECT", "UPDATE"], devmirror_worker: [] },
+  symbol_uses: { devmirror_api: ["SELECT"], devmirror_worker: ["DELETE", "INSERT", "SELECT"] },
   symbols: { devmirror_api: ["SELECT"], devmirror_worker: ["INSERT", "SELECT"] },
   usage_records: { devmirror_api: ["INSERT", "SELECT"], devmirror_worker: ["INSERT"] },
   users: { devmirror_api: ["INSERT", "SELECT", "UPDATE"], devmirror_worker: [] },
@@ -52,6 +57,9 @@ export const EXPECTED_COLUMN_PRIVILEGES = [
   "analysis_runs.replaces_run_id devmirror_api INSERT",
   "analysis_runs.requested_name devmirror_api INSERT",
   "analysis_runs.user_id devmirror_api INSERT",
+  "personalizations.items devmirror_api UPDATE",
+  "personalizations.updated_at devmirror_api UPDATE",
+  "personalizations.version devmirror_api UPDATE",
   "repositories.delete_requested_at devmirror_api UPDATE",
 ];
 /** The only sequence (pgmigrations.id); no runtime role may use it. */
