@@ -184,7 +184,7 @@ export function FlowScene({
           const cell = layout.cells.get(place.key);
           if (!cell) return null;
           const look = lookOf(journey, landed, place.key);
-          const words = placeWords(place, texts, journey.ending);
+          const words = placeWords(place, texts, journey.ending, page);
           const number = journey.visits.findIndex((visit) => visit.place === place.key);
           const detail = place.sometimes ? "only sometimes" : words.detail;
           const isBare = place.area === null;

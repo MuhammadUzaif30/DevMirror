@@ -12,7 +12,7 @@ export function FlowStory({ state, page }: { state: FlowState; page: string }) {
   const visit = journey?.visits[at];
   const place = journey?.places.get(visit?.place ?? "");
   if (!journey || !place || !visit || !note) return null;
-  const words = placeWords(place, texts, journey.ending);
+  const words = placeWords(place, texts, journey.ending, page);
   const look = visit.fate === "fail" ? "failed" : "now";
   return (
     <div className="df-story">

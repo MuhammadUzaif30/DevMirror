@@ -57,9 +57,21 @@ export interface PlaceWords {
   detail: string;
 }
 
-export function placeWords(place: Place, texts: Texts, ending: FlowEnding | null): PlaceWords {
+/** `page` is what the page is called for people: its name in the code says less. */
+export function placeWords(
+  place: Place,
+  texts: Texts,
+  ending: FlowEnding | null,
+  page?: string,
+): PlaceWords {
   const { box, kind, step } = place;
-  if (box) return { name: BOX_NAMES[box.group.kind], detail: boxDetail(place, ending) };
+  if (box) {
+    const isPage = box.group.kind === "page" && page !== undefined && page !== "";
+    return {
+      name: BOX_NAMES[box.group.kind],
+      detail: isPage ? page : boxDetail(place, ending),
+    };
+  }
   if (step) {
     const text = textFor(texts, step);
     const name = kind === "request" ? step.name : shortName(step.name);
