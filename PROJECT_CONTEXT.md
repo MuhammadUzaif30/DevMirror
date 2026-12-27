@@ -1326,7 +1326,7 @@ explicitly says so.** The new UI is a separate task on its own branch.
     sentences from templates, no AI; a clear reason if it is not MERN.
 -   Text rule: the scanner may also return messages of traced answers (at
     most 200 printable characters, "…" for inserted parts, nothing that looks
-    like a secret), names of request fields, and paths of pages and routes.
+    like a secret), names of request fields and of login roles, and paths of pages and routes.
 -   Stage 3, storage and API: a new engine version, limits, least-privilege
     grants, constraints inside one run, and personalizations per user and
     repository.

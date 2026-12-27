@@ -49,6 +49,19 @@ function isMadeOfWords(run: string): boolean {
 export const isSecretName = (name: string): boolean =>
   hasShape(name) || randomRuns(name).some((run) => !isMadeOfWords(run));
 
+/** `admin`, `super-admin`, `Clinic Manager`: the name of a role, as a lock shows it. */
+export const isRoleName = (name: unknown): name is string =>
+  typeof name === "string" &&
+  /^[A-Za-z][A-Za-z\d]*([ _-][A-Za-z\d]+){0,3}$/.test(name) &&
+  name.length <= 40 &&
+  !isSecretName(name);
+
+/** What says which role somebody has: `user.role`, `req.user.userType`. */
+export const isRoleField = (names: string | undefined): boolean =>
+  (names ?? "")
+    .split(" ")
+    .some((name) => /^((user|account|member)?_?(roles?|type)|rank|permissions?)$/i.test(name));
+
 /** True for a text that may be stored and shown. */
 export const isMessage = (text: unknown): text is string =>
   typeof text === "string" &&

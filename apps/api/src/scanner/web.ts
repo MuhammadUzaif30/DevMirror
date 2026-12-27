@@ -25,6 +25,7 @@ import type {
 } from "./facts.js";
 import { flowKey, pageKey, sharedKey } from "./keys.js";
 import { Machine } from "./machine.js";
+import { isRoleField, isRoleName } from "./texts.js";
 import {
   type Page,
   type React,
@@ -768,12 +769,7 @@ const ROLE_NAME =
 function roleIn({ cmp, cmpOf, names, holds, isNot }: Control): string | undefined {
   // Whoever has this role is the one that is sent away.
   if (holds !== (isNot === true)) return undefined;
-  if (cmp !== undefined && ROLE.test(cmp)) {
-    const about = [cmpOf ?? "", ...names].join(" ");
-    if (/role|type|admin|permission|rank/i.test(about) || /admin|manager|staff/i.test(cmp)) {
-      return cmp;
-    }
-  }
+  if (cmp !== undefined && ROLE.test(cmp) && isRoleName(cmp) && isRoleField(cmpOf)) return cmp;
   return [...names].map((name) => ROLE_NAME.exec(name)?.[1]?.toLowerCase()).find(Boolean);
 }
 

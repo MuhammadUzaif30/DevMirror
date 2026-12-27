@@ -1,13 +1,18 @@
 import type { AnalysisFlowSummary } from "@devmirror/shared";
 import type { PoolClient } from "pg";
 import type { FlowFact, FlowFacts, RouteFact } from "../scanner/facts.js";
-import { codeOfFlow } from "./change.js";
+import { codeOfFlow, withinBytes } from "./change.js";
 import type { FlowOutline, RouteOutline } from "./present.js";
 
 /** The worker's side of insights, insight_items and symbol_uses. */
 
 const ITEMS_PER_INSERT = 500;
 const USES_PER_INSERT = 5_000;
+/**
+ * jsonb is written with blanks, which makes a text longer by half at most: with
+ * the largest flow (MAX_FACT_BYTES) still inside the 400,000 bytes of the column.
+ */
+const MAX_CODE_BYTES = 60_000;
 
 export const ITEM_KINDS = ["page", "shared", "route", "model", "flow", "form", "role"] as const;
 export type ItemKind = (typeof ITEM_KINDS)[number];
@@ -70,7 +75,7 @@ function* itemsOf(facts: FlowFacts): Generator<Item> {
   const models = new Map(facts.models.map(({ name, place }) => [name, place]));
 
   for (const [position, flow] of facts.flows.entries()) {
-    const { code } = codeOfFlow(flow, routes, models);
+    const code = withinBytes(codeOfFlow(flow, routes, models).code, MAX_CODE_BYTES);
     const detail: FlowDetailFact = { starts: flow.starts, targets: flow.targets, code };
     const outline = outlineOfFlow(flow);
     yield { kind: "flow", position, key: flow.key, path: flow.place[0], outline, detail };

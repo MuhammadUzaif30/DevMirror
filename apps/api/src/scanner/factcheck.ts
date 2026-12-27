@@ -21,7 +21,7 @@ import {
   type StepFact,
   TRIGGERS,
 } from "./facts.js";
-import { isMessage, isSecretName } from "./texts.js";
+import { isMessage, isRoleName, isSecretName } from "./texts.js";
 
 /**
  * The limits of the flow facts, and the check of every one of them (ADR 0008).
@@ -156,9 +156,12 @@ export class FactCollector {
     // The first fact is what the project is.
     if (this.#at === -1 && at !== 0) return false;
     this.#at = at;
-    this.#bytes += Buffer.byteLength(JSON.stringify(rows));
+    const sizes = rows.map((row) => Buffer.byteLength(JSON.stringify(row) ?? ""));
+    this.#bytes = sizes.reduce((sum, size) => sum + size, this.#bytes);
     return (
-      this.#bytes <= MAX_ALL_FACT_BYTES && rows.every((row) => this.#row(kind as FactKind, row))
+      this.#bytes <= MAX_ALL_FACT_BYTES &&
+      sizes.every((size) => size <= MAX_FACT_BYTES) &&
+      rows.every((row) => this.#row(kind as FactKind, row))
     );
   }
 
@@ -265,7 +268,7 @@ export class FactCollector {
   readonly #isLock: Check = (value) =>
     hasShape(value, {
       login: oneOf(LOGIN_STATES),
-      role: orNull((role) => isPlain(role, 100) && role !== ""),
+      role: orNull(isRoleName),
       place: orNull(this.#isSpot),
     });
 
