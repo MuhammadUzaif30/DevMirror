@@ -168,6 +168,9 @@ export function nameSites(
     : new Map(sites.map(({ id, name }) => [id, name]));
 }
 
+/** Instead of a request: a route that no page is known to use. */
+const ALONE = "alone";
+
 type Plain = Omit<Item, "threads" | "functions" | "looseEnds" | "purpose">;
 
 interface Draft extends Plain {
@@ -355,7 +358,7 @@ export function buildMap(data: ProjectData, chosen?: string): ProjectMap {
       const starts = (flow ? [...flow.pageIds, ...flow.sharedIds] : []).flatMap(
         (id) => items.get(pageKeys.get(id) ?? sharedKeys.get(id) ?? "") ?? [],
       );
-      const thread = `${flow?.id ?? "alone"} ${route.id}`;
+      const thread = `${flow?.id ?? ALONE} ${route.id}`;
       item.threads.add(thread);
       if (flow) {
         startedBy.set(
@@ -587,3 +590,27 @@ export function focusOnLand(
     ),
   };
 }
+
+/** The shape in the Overview for a step of a request: by its model, its function or its file. */
+export function itemFor(
+  { byLand, items }: ProjectMap,
+  { kind, name, path }: { kind: string; name: string; path: string },
+): Item | undefined {
+  if (kind === "database") {
+    const model = name.slice(0, name.indexOf("."));
+    const found = byLand.get("models")?.find((item) => item.name === model);
+    if (found) return found;
+  }
+  const own = [...items.values()].filter((item) => item.path === path);
+  return (
+    own.find(({ functions }) => functions.has(name)) ??
+    own.find((item) => item.name === name) ??
+    own[0]
+  );
+}
+
+/** The requests that an item takes part in. */
+export const flowsOf = ({ threads }: Item): ReadonlySet<string> =>
+  new Set(
+    [...threads].map((thread) => thread.slice(0, thread.indexOf(" "))).filter((id) => id !== ALONE),
+  );
