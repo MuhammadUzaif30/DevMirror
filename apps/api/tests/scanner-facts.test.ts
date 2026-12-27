@@ -6,6 +6,7 @@ import { CodeStore, MAX_ALL_CODE_BYTES } from "../src/scanner/codestore.js";
 import {
   FACT_LIMITS,
   FactCollector,
+  MAX_ALL_FACT_BYTES,
   MAX_FACT_BYTES,
   fitFacts,
   rowsOf,
@@ -61,7 +62,10 @@ app.listen(1);`,
   });
 
   it.each<[string, Change]>([
-    ["a message of 201 characters", (f) => (route(f).endings[0]!.messages = ["a".repeat(201)])],
+    [
+      "a message of 201 characters",
+      (f) => (route(f).endings[0]!.messages = ["No ".repeat(67) + "."]),
+    ],
     ["a message with a line break", (f) => (route(f).endings[0]!.messages = ["a\nb"])],
     ["a message with hidden characters", (f) => (route(f).endings[0]!.messages = ["a\u202eb"])],
     ["a message that is a key", (f) => (route(f).endings[0]!.messages = [`Use ${KEY}`])],
@@ -85,6 +89,8 @@ app.listen(1);`,
         ];
       },
     ],
+    ["a role that is no name", (f) => (route(f).lock.role = "s3cret pass: 99")],
+    ["a role that is a key", (f) => (route(f).lock.role = KEY)],
     ["a path with a key in it", (f) => (route(f).path = `/hook/${KEY}`)],
     ["a path that is too long", (f) => (route(f).path = "/" + "a".repeat(FACT_LIMITS.path))],
     ["a name with a control character", (f) => (flow(f).name = "a\u0000")],
@@ -109,6 +115,10 @@ app.listen(1);`,
       "a use of a file that was not scanned",
       (f) => (f.uses = [{ from: ["x.js", ""], to: ["y.js", ""] }]),
     ],
+    [
+      "a form on a page that does not exist",
+      (f) => (f.forms = [{ page: "p000000000000", name: "Contact", place: route(f).place }]),
+    ],
     ["a folder that does not exist", (f) => (f.project.apps[0]!.folder = "../..")],
     ["a total below what there is", (f) => (f.totals.routes = 0)],
     ["a model without a name", (f) => (f.models[0]!.name = "")],
@@ -125,6 +135,28 @@ app.listen(1);`,
     // The tracer leaves the same thing out, and the rest is still accepted.
     const fitted = fitFacts(facts, lines);
     expect(collect(fitted, lines)).toBeDefined();
+  });
+
+  it("accepts a message of 200 characters", () => {
+    const facts = structuredClone(base);
+    route(facts).endings[0]!.messages = ["No ".repeat(66) + "No"];
+    expect(collect(facts, lines)).toEqual(facts);
+  });
+
+  it("stops at the size of all facts together", () => {
+    const collector = new FactCollector(lines);
+    expect(collector.add("project", [base.project])).toBe(true);
+    const large = structuredClone(route(base));
+    const names = Array.from({ length: 30 }, (_, at) =>
+      `${String(at).padStart(3, "0")}-`.repeat(24),
+    );
+    large.steps = Array.from({ length: 40 }, () => ({ ...large.steps[0]!, fields: names }));
+    const size = JSON.stringify(large).length;
+    expect(size).toBeLessThan(MAX_FACT_BYTES);
+    let accepted = 0;
+    const next = () => ({ ...large, key: `r${accepted.toString(16).padStart(12, "0")}` });
+    while (accepted < 1_000 && collector.add("routes", [next()])) accepted += 1;
+    expect(accepted).toBe(Math.floor((MAX_ALL_FACT_BYTES - 1_000) / size));
   });
 
   it("refuses kinds out of order, repeated or unknown, and an answer without an end", () => {
