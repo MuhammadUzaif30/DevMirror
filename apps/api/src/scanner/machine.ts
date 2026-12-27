@@ -1096,7 +1096,11 @@ export class Machine {
   global: (name: string) => Val = (name) => lib("", [name]);
 
   #partOf(notes: Notes | undefined, name: string): Notes {
-    const isSent = notes?.part === "body" || notes?.part === "query" || notes?.part === "params";
+    const isSent =
+      notes?.about === "" ||
+      notes?.part === "body" ||
+      notes?.part === "query" ||
+      notes?.part === "params";
     return {
       steps: notes?.steps,
       auth:

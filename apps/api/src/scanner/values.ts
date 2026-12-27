@@ -34,7 +34,7 @@ export interface Notes {
   cmpOf?: string | undefined;
   /** It is true if they are different: `role !== "admin"`, `!isAdmin`. */
   isNot?: boolean | undefined;
-  /** The name of the property that it was read from. */
+  /** The name of the property that it was read from. "" and all that is in it: the request sent it. */
   about?: string | undefined;
   /** It says who is logged in: a session, a token, a header. */
   auth?: boolean | undefined;

@@ -263,6 +263,8 @@ class Assembly {
   readonly #websites: Website[] = [];
   readonly #apps: AppFact[] = [];
   readonly #routes: RouteFact[] = [];
+  /** Which `express()` a route belongs to: one folder can have several. */
+  readonly #serverOf = new Map<string, number>();
   readonly #cut = new Set<string>();
   #untraced = 0;
 
@@ -302,6 +304,7 @@ class Assembly {
 
     const knowledge: Knowledge = {
       routes: this.#routes,
+      serverOf: this.#serverOf,
       isPartial:
         servers.host.hasUnknownRoutes || this.#cut.size > 0 || (hasServer && server !== null),
       noServer,
@@ -325,7 +328,7 @@ class Assembly {
     const { host, machine, apps } = this.servers;
     const seen = new Map<string, number>();
     const folders = new Map<string, Spot>();
-    for (const { folder, place, routes } of apps) {
+    for (const [server, { folder, place, routes }] of apps.entries()) {
       const key = appKey("backend", folder);
       if (!folders.has(folder)) folders.set(folder, place);
       for (const found of routes) {
@@ -333,7 +336,9 @@ class Assembly {
         const id = `${key} ${found.method} ${found.path}`;
         const nth = seen.get(id) ?? 0;
         seen.set(id, nth + 1);
-        this.#routes.push(host.trace(found, key, nth));
+        const route = host.trace(found, key, nth);
+        this.#routes.push(route);
+        this.#serverOf.set(route.key, server);
       }
     }
 

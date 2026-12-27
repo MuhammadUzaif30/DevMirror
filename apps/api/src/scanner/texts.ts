@@ -56,9 +56,12 @@ export const isRoleName = (name: unknown): name is string =>
   name.length <= 40 &&
   !isSecretName(name);
 
-/** `user.isAdmin` names a role. `user.isActive` and `user.isRefunded` do not. */
+/**
+ * `user.isAdmin` names a role. `user.isActive` and `user.isRefunded` do not, and
+ * `isOwner` or `isAuthor` mostly asks whether something belongs to the user.
+ */
 const ROLE_FLAG =
-  /^is((?:Super)?(?:Admin|Administrator|User)|Owner|Seller|Vendor|Supplier|Doctor|Nurse|Patient|Teacher|Instructor|Tutor|Student|Moderator|Manager|Staff|Employee|Employer|Recruiter|Candidate|Driver|Captain|Rider|Host|Editor|Author|Creator|Organizer|Customer|Buyer|Agent|Librarian|Landlord|Tenant)$/;
+  /^is((?:Super)?(?:Admin|Administrator)|Seller|Vendor|Supplier|Doctor|Nurse|Patient|Teacher|Instructor|Tutor|Student|Moderator|Manager|Staff|Employee|Employer|Recruiter|Candidate|Driver|Captain|Rider|Editor|Customer|Buyer|Agent|Librarian|Landlord|Tenant)$/;
 
 /** The role in the name of a field: `isAdmin` is "admin". */
 export const roleOfFlag = (name: string): string | undefined =>

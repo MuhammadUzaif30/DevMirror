@@ -98,32 +98,37 @@ const takes = (route: RouteFact, method: string) =>
   method === "ANY" ||
   (method === "HEAD" && route.method === "GET");
 
+/** With a method that is not known, a route for GET does not keep the others from answering. */
+const isLast = (route: RouteFact, method: string) => method !== "ANY" || route.method === "ALL";
+
 /**
  * The routes that can answer, in their order. More than one only if the code
  * leaves it open. `isSure`: it is one route, and it fits whatever the unknown
  * values are. A single route that only can fit is still only possible.
  */
 function answering(
-  routes: readonly RouteFact[],
+  { routes, serverOf }: Pick<Knowledge, "routes" | "serverOf">,
   method: string,
   path: string,
 ): { possible: RouteFact[]; isSure: boolean } {
   const possible: RouteFact[] = [];
   /** Servers that surely answer. Nothing says which of several is asked. */
-  const over = new Set<string>();
+  const over = new Set<number | undefined>();
   for (const route of routes) {
-    if (route.purpose === "website" || over.has(route.app) || !takes(route, method)) continue;
+    const server = serverOf.get(route.key);
+    if (route.purpose === "website" || over.has(server) || !takes(route, method)) continue;
     const isFit = fits(route.path, path);
     if (isFit === false) continue;
     possible.push(route);
-    // With a method that is not known, a route for GET does not keep the others from answering.
-    if (isFit && (method !== "ANY" || route.method === "ALL")) over.add(route.app);
+    if (isFit && isLast(route, method)) over.add(server);
   }
   return { possible, isSure: possible.length === 1 && over.size === 1 };
 }
 
 export interface Knowledge {
   routes: readonly RouteFact[];
+  /** By the key of the route. */
+  serverOf: ReadonlyMap<string, number>;
   /** Routes may be missing: "no matching route" would be a guess. */
   isPartial: boolean;
   /** Why there is no route at all. */
@@ -132,11 +137,8 @@ export interface Knowledge {
   renamed: readonly string[];
 }
 
-export function targetsOf(
-  { routes, isPartial, noServer, renamed }: Knowledge,
-  method: string,
-  urls: readonly string[],
-): Target[] {
+export function targetsOf(knowledge: Knowledge, method: string, urls: readonly string[]): Target[] {
+  const { isPartial, noServer, renamed } = knowledge;
   const targets = new Map<string, Target>();
   const add = (target: Target) => {
     const known = targets.get(`${target.path}|${target.route?.key ?? ""}`);
@@ -155,14 +157,8 @@ export function targetsOf(
       add({ route: null, path, gap: isElsewhere ? "outside_request" : noServer, certain: !isOpen });
       continue;
     }
-    const { possible, isSure } = answering(routes, method, path);
-    // `${import.meta.env.VITE_API}/users/login`: the address may already contain "/api".
-    const longer = isOpen
-      ? routes.filter(
-          (route) =>
-            route.purpose !== "website" && takes(route, method) && endsWith(route.path, path),
-        )
-      : [];
+    const { possible, isSure } = answering(knowledge, method, path);
+    const longer = isOpen ? endingWith(knowledge, method, path, possible.length === 0) : [];
     if (possible.length > 0) {
       // Another machine can have the same path: nothing says that it is this server.
       const certain = isSure && !isElsewhere;
@@ -173,7 +169,7 @@ export function targetsOf(
 
     const start = renamed.find((one) => path.startsWith(`${one}/`));
     const inner =
-      start === undefined ? [] : answering(routes, method, path.slice(start.length)).possible;
+      start === undefined ? [] : answering(knowledge, method, path.slice(start.length)).possible;
     if (inner.length > 0) {
       for (const route of inner) add({ route, path, gap: null, certain: false });
       continue;
@@ -208,11 +204,33 @@ export function targetsOf(
     : found;
 }
 
-function endsWith(route: string, path: string): boolean {
-  const wanted = partsOf(route);
+/**
+ * `${import.meta.env.VITE_API}/users/login`: the address may already contain "/api".
+ * `isLoose`: also the routes that only can end like it.
+ */
+function endingWith(
+  { routes, serverOf }: Pick<Knowledge, "routes" | "serverOf">,
+  method: string,
+  path: string,
+  isLoose: boolean,
+): RouteFact[] {
   const parts = partsOf(path);
-  if (parts.length === 0 || wanted.length <= parts.length) return false;
-  const end = wanted.slice(-parts.length);
-  // At least one word has to be the same: `/answer/:id` does not end with "/answer".
-  return fits(end.join("/"), path) !== false && parts.some((part) => end.includes(part));
+  const found: RouteFact[] = [];
+  /** Beginnings after which a route surely answers: Express never comes to the next one. */
+  const over = new Set<string>();
+
+  for (const route of routes) {
+    const wanted = partsOf(route.path);
+    if (route.purpose === "website" || !takes(route, method)) continue;
+    if (parts.length === 0 || wanted.length <= parts.length) continue;
+    const end = wanted.slice(-parts.length);
+    const beginning = [serverOf.get(route.key), ...wanted.slice(0, -parts.length)].join("/");
+    // At least one word has to be the same: `/answer/:id` does not end with "/answer".
+    if (over.has(beginning) || !parts.some((part) => end.includes(part))) continue;
+    const isFit = fits(end.join("/"), path);
+    if (isFit === true || (isLoose && isFit === undefined)) found.push(route);
+    if (isFit && isLast(route, method)) over.add(beginning);
+  }
+
+  return found;
 }

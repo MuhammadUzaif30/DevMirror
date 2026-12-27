@@ -33,8 +33,9 @@ source. It may now also return, and nothing else:
    The worker checks the words again; it cannot see what they were compared with.
    The review before the merge made this stricter: a value that is only found with
    the role (`keys[user.role] !== "…"`) and fields that the request itself sends
-   (`req.body.type`) do not count. A name like `isAdmin` gives the role "admin", from
-   a fixed list of such names.
+   (`req.body.type`, headers, cookies, files) do not count. A name like `isAdmin`
+   gives the role "admin", from a fixed list of such names. `isOwner` is not in it:
+   it mostly asks whether something belongs to the user.
 
 A text that looks like a secret is dropped, not shortened: known shapes of keys,
 tokens and private keys, addresses with a password, addresses of databases,
@@ -72,7 +73,9 @@ text only.
    longer route ends the same way. An unknown beginning before a complete path
    (`${import.meta.env.VITE_API}/admin/login`) counts as this server. **Known limit:**
    nearly always this is a setting, but the analysis does not tell a setting from
-   another unknown value there, so `${id}/login` is certain for `/login`, too.
+   another unknown value there, so `${id}/login` is certain for `/login`, too. The
+   port of an address is not compared either: a route that only one of several servers
+   has is taken for the one that is meant.
 5. **What the code does decides about roles; names come second.**
    A check that cannot be read (a package, a missing file) is shown with the gap
    `check_unknown`. It may have left a user in the request, and whether the route
