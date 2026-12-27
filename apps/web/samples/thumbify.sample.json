@@ -2055,8 +2055,8 @@
         "fileId": "e9762021-5f5b-4d0b-8ed8-619d82105c49",
         "path": "client/src/data/navlinks.ts",
         "role": "other",
-        "detail": "helper",
-        "reason": "Other files use it.",
+        "detail": null,
+        "reason": "DevMirror did not see it being used by a page or a route.",
         "place": null
       },
       {
@@ -2400,7 +2400,7 @@
         "path": "server/services/usage.ts",
         "role": "service",
         "detail": null,
-        "reason": "getUsage calls it to do the work of a request.",
+        "reason": "generateThumbnail calls it to do the work of a request.",
         "place": null
       },
       {
@@ -4785,10 +4785,10 @@
           "trigger": "other",
           "sentence": "The Login page (/login) starts this request after something happens on the page.",
           "place": {
-            "fileId": "27685225-7212-483c-8ac2-9a1a1af6b0bf",
-            "path": "client/src/components/GoogleSignInButton.tsx",
-            "startLine": 84,
-            "endLine": 86
+            "fileId": "da1e41b4-9fad-4513-8b2e-70e877c2e32c",
+            "path": "client/src/components/Login.tsx",
+            "startLine": 219,
+            "endLine": 219
           },
           "steps": [
             {
@@ -4812,15 +4812,15 @@
             },
             {
               "id": "a1.s2",
-              "kind": "component",
+              "kind": "browser_function",
               "group": "page",
-              "name": "GoogleSignInButton",
-              "sentence": "GoogleSignInButton is a part of the page.",
+              "name": "handleGoogle",
+              "sentence": "handleGoogle runs in the browser.",
               "place": {
-                "fileId": "27685225-7212-483c-8ac2-9a1a1af6b0bf",
-                "path": "client/src/components/GoogleSignInButton.tsx",
-                "startLine": 57,
-                "endLine": 116
+                "fileId": "da1e41b4-9fad-4513-8b2e-70e877c2e32c",
+                "path": "client/src/components/Login.tsx",
+                "startLine": 112,
+                "endLine": 120
               },
               "calledAt": {
                 "fileId": "da1e41b4-9fad-4513-8b2e-70e877c2e32c",
@@ -4838,30 +4838,6 @@
               "id": "a1.s3",
               "kind": "browser_function",
               "group": "page",
-              "name": "handleGoogle",
-              "sentence": "handleGoogle runs in the browser.",
-              "place": {
-                "fileId": "da1e41b4-9fad-4513-8b2e-70e877c2e32c",
-                "path": "client/src/components/Login.tsx",
-                "startLine": 112,
-                "endLine": 120
-              },
-              "calledAt": {
-                "fileId": "27685225-7212-483c-8ac2-9a1a1af6b0bf",
-                "path": "client/src/components/GoogleSignInButton.tsx",
-                "startLine": 85,
-                "endLine": 85
-              },
-              "depth": 2,
-              "sometimes": false,
-              "fields": [],
-              "ifItFails": null,
-              "gap": null
-            },
-            {
-              "id": "a1.s4",
-              "kind": "browser_function",
-              "group": "page",
               "name": "loginWithGoogle",
               "sentence": "loginWithGoogle runs in the browser.",
               "place": {
@@ -4876,7 +4852,7 @@
                 "startLine": 115,
                 "endLine": 115
               },
-              "depth": 3,
+              "depth": 2,
               "sometimes": false,
               "fields": [],
               "ifItFails": null,
@@ -5110,7 +5086,7 @@
               "kind": "database",
               "group": "database",
               "name": "User.save",
-              "sentence": "Saves a User in the database.",
+              "sentence": "Saves a User in the database, using googleId.",
               "place": {
                 "fileId": "a7405220-a300-44d3-8da1-8c1e43513d95",
                 "path": "server/controllers/AuthControllers.ts",
@@ -5120,7 +5096,7 @@
               "calledAt": null,
               "depth": 1,
               "sometimes": true,
-              "fields": [],
+              "fields": ["googleId"],
               "ifItFails": {
                 "sentence": "If this goes wrong, the server could answer 500 “Internal server error”.",
                 "endingIds": ["t1.e9"],
@@ -5719,7 +5695,7 @@
               "kind": "page",
               "title": "Page",
               "sentence": "The Login page (/login) starts this request after something happens on the page.",
-              "stepIds": ["a1.s1", "a1.s2", "a1.s3", "a1.s4"],
+              "stepIds": ["a1.s1", "a1.s2", "a1.s3"],
               "endingIds": []
             },
             {
@@ -5857,6 +5833,88 @@
             },
             {
               "id": "a1.s3",
+              "kind": "browser_function",
+              "group": "page",
+              "name": "logout",
+              "sentence": "logout runs in the browser.",
+              "place": {
+                "fileId": "3a26678b-f545-4d9a-8cfa-bef4de72b3c2",
+                "path": "client/src/context/AuthContext.tsx",
+                "startLine": 77,
+                "endLine": 89
+              },
+              "calledAt": {
+                "fileId": "62e6f512-460d-4c4c-8ef8-223dbf28157e",
+                "path": "client/src/components/Navbar.tsx",
+                "startLine": 19,
+                "endLine": 19
+              },
+              "depth": 2,
+              "sometimes": false,
+              "fields": [],
+              "ifItFails": null,
+              "gap": null
+            }
+          ]
+        },
+        {
+          "id": "a2",
+          "pageId": null,
+          "sharedId": "s9217c924a598",
+          "trigger": "click",
+          "sentence": "Navbar, which is on every page, starts this request when the user clicks.",
+          "place": {
+            "fileId": "62e6f512-460d-4c4c-8ef8-223dbf28157e",
+            "path": "client/src/components/Navbar.tsx",
+            "startLine": 117,
+            "endLine": 120
+          },
+          "steps": [
+            {
+              "id": "a2.s1",
+              "kind": "shared_part",
+              "group": "page",
+              "name": "Navbar",
+              "sentence": "Navbar is on every page.",
+              "place": {
+                "fileId": "62e6f512-460d-4c4c-8ef8-223dbf28157e",
+                "path": "client/src/components/Navbar.tsx",
+                "startLine": 8,
+                "endLine": 140
+              },
+              "calledAt": null,
+              "depth": 0,
+              "sometimes": false,
+              "fields": [],
+              "ifItFails": null,
+              "gap": null
+            },
+            {
+              "id": "a2.s2",
+              "kind": "browser_function",
+              "group": "page",
+              "name": "handleLogout",
+              "sentence": "handleLogout runs in the browser.",
+              "place": {
+                "fileId": "62e6f512-460d-4c4c-8ef8-223dbf28157e",
+                "path": "client/src/components/Navbar.tsx",
+                "startLine": 18,
+                "endLine": 20
+              },
+              "calledAt": {
+                "fileId": "62e6f512-460d-4c4c-8ef8-223dbf28157e",
+                "path": "client/src/components/Navbar.tsx",
+                "startLine": 119,
+                "endLine": 119
+              },
+              "depth": 1,
+              "sometimes": false,
+              "fields": [],
+              "ifItFails": null,
+              "gap": null
+            },
+            {
+              "id": "a2.s3",
               "kind": "browser_function",
               "group": "page",
               "name": "logout",
@@ -7010,15 +7068,15 @@
         },
         {
           "id": "a4",
-          "pageId": "pd3ab6b5f6dad",
+          "pageId": "p710544677501",
           "sharedId": null,
-          "trigger": "load",
-          "sentence": "The Generate page (/generate/:id) starts this request when it opens.",
+          "trigger": "other",
+          "sentence": "The Generate page (/generate) starts this request after something happens on the page.",
           "place": {
-            "fileId": "a7eb9250-e9db-4d8f-8959-0d1b26c79463",
-            "path": "client/src/hooks/useUsage.ts",
-            "startLine": 31,
-            "endLine": 33
+            "fileId": "acd0b3c8-d71d-4c63-82b1-e64a0e41789f",
+            "path": "client/src/pages/Generate.tsx",
+            "startLine": 156,
+            "endLine": 156
           },
           "steps": [
             {
@@ -7044,19 +7102,19 @@
               "id": "a4.s2",
               "kind": "browser_function",
               "group": "page",
-              "name": "useUsage",
-              "sentence": "useUsage runs in the browser.",
+              "name": "handleKeyDown",
+              "sentence": "handleKeyDown runs in the browser.",
               "place": {
-                "fileId": "a7eb9250-e9db-4d8f-8959-0d1b26c79463",
-                "path": "client/src/hooks/useUsage.ts",
-                "startLine": 13,
-                "endLine": 36
+                "fileId": "acd0b3c8-d71d-4c63-82b1-e64a0e41789f",
+                "path": "client/src/pages/Generate.tsx",
+                "startLine": 86,
+                "endLine": 91
               },
               "calledAt": {
                 "fileId": "acd0b3c8-d71d-4c63-82b1-e64a0e41789f",
                 "path": "client/src/pages/Generate.tsx",
-                "startLine": 39,
-                "endLine": 39
+                "startLine": 156,
+                "endLine": 156
               },
               "depth": 1,
               "sometimes": false,
@@ -7068,6 +7126,30 @@
               "id": "a4.s3",
               "kind": "browser_function",
               "group": "page",
+              "name": "handleGenerate",
+              "sentence": "handleGenerate runs in the browser.",
+              "place": {
+                "fileId": "acd0b3c8-d71d-4c63-82b1-e64a0e41789f",
+                "path": "client/src/pages/Generate.tsx",
+                "startLine": 56,
+                "endLine": 83
+              },
+              "calledAt": {
+                "fileId": "acd0b3c8-d71d-4c63-82b1-e64a0e41789f",
+                "path": "client/src/pages/Generate.tsx",
+                "startLine": 89,
+                "endLine": 89
+              },
+              "depth": 2,
+              "sometimes": false,
+              "fields": [],
+              "ifItFails": null,
+              "gap": null
+            },
+            {
+              "id": "a4.s4",
+              "kind": "browser_function",
+              "group": "page",
               "name": "refresh",
               "sentence": "refresh runs in the browser.",
               "place": {
@@ -7077,12 +7159,12 @@
                 "endLine": 29
               },
               "calledAt": {
-                "fileId": "a7eb9250-e9db-4d8f-8959-0d1b26c79463",
-                "path": "client/src/hooks/useUsage.ts",
-                "startLine": 32,
-                "endLine": 32
+                "fileId": "acd0b3c8-d71d-4c63-82b1-e64a0e41789f",
+                "path": "client/src/pages/Generate.tsx",
+                "startLine": 81,
+                "endLine": 81
               },
-              "depth": 2,
+              "depth": 3,
               "sometimes": false,
               "fields": [],
               "ifItFails": null,
@@ -7092,10 +7174,10 @@
         },
         {
           "id": "a5",
-          "pageId": "p40ada3cf67b7",
+          "pageId": "pd3ab6b5f6dad",
           "sharedId": null,
           "trigger": "load",
-          "sentence": "The MyGeneration page (/my-generation) starts this request when it opens.",
+          "sentence": "The Generate page (/generate/:id) starts this request when it opens.",
           "place": {
             "fileId": "a7eb9250-e9db-4d8f-8959-0d1b26c79463",
             "path": "client/src/hooks/useUsage.ts",
@@ -7107,13 +7189,13 @@
               "id": "a5.s1",
               "kind": "page",
               "group": "page",
-              "name": "MyGeneration",
-              "sentence": "The MyGeneration page is open.",
+              "name": "Generate",
+              "sentence": "The Generate page is open.",
               "place": {
-                "fileId": "455117de-709b-41aa-8bf1-9bb4411e69aa",
-                "path": "client/src/pages/MyGeneration.tsx",
-                "startLine": 24,
-                "endLine": 324
+                "fileId": "acd0b3c8-d71d-4c63-82b1-e64a0e41789f",
+                "path": "client/src/pages/Generate.tsx",
+                "startLine": 21,
+                "endLine": 298
               },
               "calledAt": null,
               "depth": 0,
@@ -7135,10 +7217,10 @@
                 "endLine": 36
               },
               "calledAt": {
-                "fileId": "455117de-709b-41aa-8bf1-9bb4411e69aa",
-                "path": "client/src/pages/MyGeneration.tsx",
-                "startLine": 30,
-                "endLine": 30
+                "fileId": "acd0b3c8-d71d-4c63-82b1-e64a0e41789f",
+                "path": "client/src/pages/Generate.tsx",
+                "startLine": 39,
+                "endLine": 39
               },
               "depth": 1,
               "sometimes": false,
@@ -7174,10 +7256,10 @@
         },
         {
           "id": "a6",
-          "pageId": "pf14d96816d4f",
+          "pageId": "p40ada3cf67b7",
           "sharedId": null,
           "trigger": "load",
-          "sentence": "The Billing page (/billing) starts this request when it opens.",
+          "sentence": "The MyGeneration page (/my-generation) starts this request when it opens.",
           "place": {
             "fileId": "a7eb9250-e9db-4d8f-8959-0d1b26c79463",
             "path": "client/src/hooks/useUsage.ts",
@@ -7189,13 +7271,13 @@
               "id": "a6.s1",
               "kind": "page",
               "group": "page",
-              "name": "Billing",
-              "sentence": "The Billing page is open.",
+              "name": "MyGeneration",
+              "sentence": "The MyGeneration page is open.",
               "place": {
-                "fileId": "8ddf095f-63e1-459a-8924-2ccdccde30ae",
-                "path": "client/src/pages/Billing.tsx",
-                "startLine": 34,
-                "endLine": 217
+                "fileId": "455117de-709b-41aa-8bf1-9bb4411e69aa",
+                "path": "client/src/pages/MyGeneration.tsx",
+                "startLine": 24,
+                "endLine": 324
               },
               "calledAt": null,
               "depth": 0,
@@ -7217,10 +7299,10 @@
                 "endLine": 36
               },
               "calledAt": {
-                "fileId": "8ddf095f-63e1-459a-8924-2ccdccde30ae",
-                "path": "client/src/pages/Billing.tsx",
-                "startLine": 36,
-                "endLine": 36
+                "fileId": "455117de-709b-41aa-8bf1-9bb4411e69aa",
+                "path": "client/src/pages/MyGeneration.tsx",
+                "startLine": 30,
+                "endLine": 30
               },
               "depth": 1,
               "sometimes": false,
@@ -7258,13 +7340,13 @@
           "id": "a7",
           "pageId": "pf14d96816d4f",
           "sharedId": null,
-          "trigger": "timer",
-          "sentence": "The Billing page (/billing) starts this request again and again, on a timer.",
+          "trigger": "load",
+          "sentence": "The Billing page (/billing) starts this request when it opens.",
           "place": {
-            "fileId": "8ddf095f-63e1-459a-8924-2ccdccde30ae",
-            "path": "client/src/pages/Billing.tsx",
-            "startLine": 67,
-            "endLine": 82
+            "fileId": "a7eb9250-e9db-4d8f-8959-0d1b26c79463",
+            "path": "client/src/hooks/useUsage.ts",
+            "startLine": 31,
+            "endLine": 33
           },
           "steps": [
             {
@@ -7288,6 +7370,88 @@
             },
             {
               "id": "a7.s2",
+              "kind": "browser_function",
+              "group": "page",
+              "name": "useUsage",
+              "sentence": "useUsage runs in the browser.",
+              "place": {
+                "fileId": "a7eb9250-e9db-4d8f-8959-0d1b26c79463",
+                "path": "client/src/hooks/useUsage.ts",
+                "startLine": 13,
+                "endLine": 36
+              },
+              "calledAt": {
+                "fileId": "8ddf095f-63e1-459a-8924-2ccdccde30ae",
+                "path": "client/src/pages/Billing.tsx",
+                "startLine": 36,
+                "endLine": 36
+              },
+              "depth": 1,
+              "sometimes": false,
+              "fields": [],
+              "ifItFails": null,
+              "gap": null
+            },
+            {
+              "id": "a7.s3",
+              "kind": "browser_function",
+              "group": "page",
+              "name": "refresh",
+              "sentence": "refresh runs in the browser.",
+              "place": {
+                "fileId": "a7eb9250-e9db-4d8f-8959-0d1b26c79463",
+                "path": "client/src/hooks/useUsage.ts",
+                "startLine": 17,
+                "endLine": 29
+              },
+              "calledAt": {
+                "fileId": "a7eb9250-e9db-4d8f-8959-0d1b26c79463",
+                "path": "client/src/hooks/useUsage.ts",
+                "startLine": 32,
+                "endLine": 32
+              },
+              "depth": 2,
+              "sometimes": false,
+              "fields": [],
+              "ifItFails": null,
+              "gap": null
+            }
+          ]
+        },
+        {
+          "id": "a8",
+          "pageId": "pf14d96816d4f",
+          "sharedId": null,
+          "trigger": "timer",
+          "sentence": "The Billing page (/billing) starts this request again and again, on a timer.",
+          "place": {
+            "fileId": "8ddf095f-63e1-459a-8924-2ccdccde30ae",
+            "path": "client/src/pages/Billing.tsx",
+            "startLine": 67,
+            "endLine": 82
+          },
+          "steps": [
+            {
+              "id": "a8.s1",
+              "kind": "page",
+              "group": "page",
+              "name": "Billing",
+              "sentence": "The Billing page is open.",
+              "place": {
+                "fileId": "8ddf095f-63e1-459a-8924-2ccdccde30ae",
+                "path": "client/src/pages/Billing.tsx",
+                "startLine": 34,
+                "endLine": 217
+              },
+              "calledAt": null,
+              "depth": 0,
+              "sometimes": false,
+              "fields": [],
+              "ifItFails": null,
+              "gap": null
+            },
+            {
+              "id": "a8.s2",
               "kind": "browser_function",
               "group": "page",
               "name": "refresh",
@@ -7550,8 +7714,8 @@
                     "place": {
                       "fileId": "a7eb9250-e9db-4d8f-8959-0d1b26c79463",
                       "path": "client/src/hooks/useUsage.ts",
-                      "startLine": 24,
-                      "endLine": 24
+                      "startLine": 27,
+                      "endLine": 27
                     }
                   }
                 ],
@@ -7595,8 +7759,8 @@
                     "place": {
                       "fileId": "a7eb9250-e9db-4d8f-8959-0d1b26c79463",
                       "path": "client/src/hooks/useUsage.ts",
-                      "startLine": 24,
-                      "endLine": 24
+                      "startLine": 27,
+                      "endLine": 27
                     }
                   }
                 ],
@@ -7640,8 +7804,8 @@
                     "place": {
                       "fileId": "a7eb9250-e9db-4d8f-8959-0d1b26c79463",
                       "path": "client/src/hooks/useUsage.ts",
-                      "startLine": 24,
-                      "endLine": 24
+                      "startLine": 27,
+                      "endLine": 27
                     }
                   }
                 ],
@@ -7727,8 +7891,8 @@
                     "place": {
                       "fileId": "a7eb9250-e9db-4d8f-8959-0d1b26c79463",
                       "path": "client/src/hooks/useUsage.ts",
-                      "startLine": 24,
-                      "endLine": 24
+                      "startLine": 27,
+                      "endLine": 27
                     }
                   }
                 ],
@@ -7777,8 +7941,8 @@
                     "place": {
                       "fileId": "a7eb9250-e9db-4d8f-8959-0d1b26c79463",
                       "path": "client/src/hooks/useUsage.ts",
-                      "startLine": 24,
-                      "endLine": 24
+                      "startLine": 27,
+                      "endLine": 27
                     }
                   }
                 ],
@@ -8398,7 +8562,7 @@
               "kind": "database",
               "group": "database",
               "name": "Thumbnail.save",
-              "sentence": "Saves a Thumbnail in the database.",
+              "sentence": "Saves a Thumbnail in the database, using prompt_used, image_url and isGenerating.",
               "place": {
                 "fileId": "21dff623-abea-46d3-88e6-40d41d521f31",
                 "path": "server/controllers/ThumbnailController.ts",
@@ -8408,7 +8572,7 @@
               "calledAt": null,
               "depth": 1,
               "sometimes": false,
-              "fields": [],
+              "fields": ["prompt_used", "image_url", "isGenerating"],
               "ifItFails": {
                 "sentence": "If this goes wrong, the server could answer 500 “Internal server error”.",
                 "endingIds": ["t1.e10"],
@@ -13124,7 +13288,7 @@
               "kind": "database",
               "group": "database",
               "name": "User.save",
-              "sentence": "Saves a User in the database.",
+              "sentence": "Saves a User in the database, using stripeCustomerId.",
               "place": {
                 "fileId": "bac37f2e-92f2-4db7-8f56-ca7a3aef0ce1",
                 "path": "server/controllers/BillingController.ts",
@@ -13134,7 +13298,7 @@
               "calledAt": null,
               "depth": 1,
               "sometimes": true,
-              "fields": [],
+              "fields": ["stripeCustomerId"],
               "ifItFails": {
                 "sentence": "If this goes wrong, the server could answer 500 “Internal server error”.",
                 "endingIds": ["t1.e9"],

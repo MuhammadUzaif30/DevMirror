@@ -148,9 +148,9 @@ function Overview({
           <h1>{displayText(source.name)}</h1>
           <p className="truncate text-muted">{displayText(overview.sentence)}</p>
         </div>
-        <LooseEnds state={state} />
+        <Toolbar state={state} />
       </header>
-      <Toolbar state={state} />
+      <LooseEnds state={state} />
       {overview.reasons.length > 0 && (
         <p className="dp-reasons">
           {overview.reasons.map(({ sentence }) => displayText(sentence)).join(" ")}

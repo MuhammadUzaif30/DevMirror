@@ -7,7 +7,7 @@ import type {
   ProjectOverview,
   StartHereResponse,
 } from "./flows";
-import type { ProjectSource, SavedItem } from "./source";
+import type { ProjectSource, Purpose, SavedItem } from "./source";
 
 /**
  * Development only: main.tsx loads this file only there, so that a production build has
@@ -56,12 +56,15 @@ export function sampleSource(key: string): ProjectSource | undefined {
     name: sample.name,
     load: async () => {
       const { overview, flows, looseEnds, startHere } = await read();
+      // Written for these samples from the code of both projects. The real ones come from the API.
+      const purposes = (await load("purposes")) as Record<string, Purpose[]>;
       return {
         overview,
         flows: Object.values(flows ?? {}),
         looseEnds: looseEnds?.looseEnds ?? [],
         looseEndsNote: looseEnds?.note ?? null,
         startHere: startHere ?? null,
+        purposes: purposes[key] ?? [],
       };
     },
     changeCheck: async (fileId, symbol) => {

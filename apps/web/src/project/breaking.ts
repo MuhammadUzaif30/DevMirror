@@ -41,10 +41,10 @@ function linksOf(
 }
 
 /** The other websites that start one of these requests. */
-const elsewhere = ({ starts, sites, site }: ProjectMap, threads: ReadonlySet<string>) =>
+const elsewhere = ({ starts, sites, site, siteNames }: ProjectMap, threads: ReadonlySet<string>) =>
   sites
     .filter(({ id }) => id !== site && [...threads].some((one) => starts.get(one)?.has(id)))
-    .map(({ name }) => name);
+    .map(({ id, name }) => siteNames.get(id) ?? name);
 
 /** Follows the traced requests backwards: for code that has no answer of its own. */
 export function damageFrom(map: ProjectMap, item: Item, symbol: string | null): Damage {

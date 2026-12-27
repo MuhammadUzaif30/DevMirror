@@ -66,10 +66,10 @@ describe("the overview", () => {
     expect(screen.getByRole("button", { name: "Other files 39" })).toBeTruthy();
   });
 
-  it("has one territory open at a time, and shows the main ones first", async () => {
+  it("has one territory open at a time, and shows as many as fit first", async () => {
     await open("medislot");
     openLand("API");
-    expect(region("API").getAllByRole("listitem")).toHaveLength(8);
+    expect(region("API").getAllByRole("listitem").length).toBeLessThan(29);
     click(row("API", /^Show all 29$/));
     expect(region("API").getAllByRole("listitem")).toHaveLength(29);
     openLand("Models");
@@ -89,7 +89,7 @@ describe("the overview", () => {
     expect(region("Models").getAllByRole("listitem")).toHaveLength(2);
     expect(
       screen.getByText(
-        "usage.ts works together with 4 pages, 2 addresses, 2 controllers, 2 models and 3 shared parts.",
+        "usage.ts works together with 4 pages, 2 routes, 2 controllers, 2 models and 3 shared parts.",
       ),
     ).toBeTruthy();
     fireEvent.keyDown(document.body, { key: "Escape" });
@@ -106,20 +106,47 @@ describe("the overview", () => {
 
   it("says who may open a page", async () => {
     await open("medislot");
-    click(screen.getByRole("button", { name: "medislot-admin" }));
+    click(screen.getByRole("button", { name: "Admin website" }));
     openLand("Pages");
     expect(row("Pages", /^AddDoctor/).textContent).toContain("Only admin");
     expect(row("Pages", /^Profile/).textContent).toContain("Only doctor");
   });
 
-  it("starts with the files to read first, and goes only to those that are on the map", async () => {
+  it("explains what is selected: what it is for, who says so, and what it does", async () => {
     await open("thumbify");
-    click(screen.getByRole("button", { name: "Start here" }));
-    const first = screen.getByText(/1\. server\/server\.ts/).closest("li") as HTMLElement;
-    expect(within(first).queryByRole("button")).toBeNull();
-    click(screen.getByRole("button", { name: /client\/src\/components\/Login\.tsx/ }));
-    expect(row("Pages", /^Login/).getAttribute("aria-expanded")).toBe("true");
-    expect(screen.queryByText(/1\. server\/server\.ts/)).toBeNull();
+    openLand("Pages");
+    expect(region("Pages").getByText(/A page is one screen of the website/)).toBeTruthy();
+    click(row("Pages", /^YtPreview/));
+    const card = within(region("Pages").getByRole("region", { name: "About YtPreview" }));
+    expect(
+      card.getByText("Shows how your thumbnail and title would look on a YouTube page."),
+    ).toBeTruthy();
+    expect(card.getByText("Written by AI")).toBeTruthy();
+    expect(card.getByText("Who may open it")).toBeTruthy();
+    for (const name of ["Break this", "Add a note", "Hide"]) {
+      expect(card.getByRole("button", { name })).toBeTruthy();
+    }
+  });
+
+  it("shows the facts alone where nobody has written what it is for", async () => {
+    const load = async () => ({ ...(await source("thumbify").load()), purposes: [] });
+    await open("thumbify", { load });
+    openLand("Models");
+    click(row("Models", /^User/));
+    expect(region("Models").getByText("What is stored")).toBeTruthy();
+    expect(screen.queryByText("Written by AI")).toBeNull();
+    expect(document.querySelector(".dp-explain .dp-purpose")).toBeNull();
+  });
+
+  it("keeps the failures that every page has behind More", async () => {
+    await open("medislot");
+    openLand("Pages");
+    click(row("Pages", /^Appointments/));
+    const wrong = () => region("Pages").getByRole("region", { name: "What can go wrong" });
+    const before = within(wrong()).getAllByRole("listitem").length;
+    expect(before).toBeLessThanOrEqual(3);
+    click(within(wrong()).getByRole("button", { name: "More" }));
+    expect(within(wrong()).getAllByRole("listitem").length).toBeGreaterThan(before);
   });
 
   it("shows text from a repository as text", async () => {
@@ -137,6 +164,38 @@ describe("the overview", () => {
     if (all) click(all);
     expect(region("Pages").getByText("<img src=x onerror=alert(1)>\\u{202e}")).toBeTruthy();
     expect(document.querySelector("img")).toBeNull();
+  });
+});
+
+describe("the tour", () => {
+  const tour = () => within(screen.getByRole("region", { name: "Tour" }));
+  const title = () => tour().getByRole("heading").textContent;
+
+  it("goes through five stops with the buttons and the arrow keys, and closes", async () => {
+    await open("thumbify");
+    click(screen.getByRole("button", { name: "Give me a tour" }));
+    expect(title()).toContain("App.tsx");
+    expect(tour().getByText(/Stop 1 of 5/)).toBeTruthy();
+    click(tour().getByRole("button", { name: "Next" }));
+    expect(title()).toBe("Login");
+    fireEvent.keyDown(document.body, { key: "ArrowRight" });
+    expect(title()).toContain("server.ts");
+    fireEvent.keyDown(document.body, { key: "ArrowLeft" });
+    expect(title()).toBe("Login");
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(screen.queryByRole("region", { name: "Tour" })).toBeNull();
+  });
+
+  it("follows the selected website, and ends with one thing to look at", async () => {
+    await open("medislot");
+    click(screen.getByRole("button", { name: "Admin website" }));
+    click(screen.getByRole("button", { name: "Give me a tour" }));
+    expect(title()).toContain("admin/src/App.jsx");
+    for (let i = 0; i < 4; i += 1) fireEvent.keyDown(document.body, { key: "ArrowRight" });
+    expect(tour().getByText(/Stop 5 of 5/)).toBeTruthy();
+    click(tour().getByRole("button", { name: "Show me" }));
+    expect(screen.queryByRole("region", { name: "Tour" })).toBeNull();
+    expect(screen.getByRole("region", { name: /^About / })).toBeTruthy();
   });
 });
 
@@ -163,13 +222,14 @@ describe("Break this", () => {
     await open("thumbify");
     openLand("Services");
     click(row("Services", /^usage\.ts/));
-    click(row("Services", /^getDailyUsage$/));
+    click(row("Services", /^Break only getDailyUsage$/));
     expect(
       await screen.findByText("getDailyUsage could break 5 files and 2 requests."),
     ).toBeTruthy();
-    click(row("Services", /^Put it back$/));
+    click(row("Services", /^Put getDailyUsage back$/));
     click(row("Services", /^Break this$/));
     expect(await screen.findByText("usage.ts could break 8 parts.")).toBeTruthy();
+    click(screen.getByRole("button", { name: "How is this known?" }));
     expect(screen.getByText(/Worked out from the requests on this map/)).toBeTruthy();
     expect(region("Models").queryAllByRole("listitem")).toHaveLength(0);
     click(row("Services", /^Put it back$/));
@@ -190,7 +250,7 @@ describe("Break this", () => {
     await open("thumbify", { changeCheck: () => new Promise((done) => waiting.push(done)) });
     openLand("Services");
     click(row("Services", /^usage\.ts/));
-    click(row("Services", /^getDailyUsage$/));
+    click(row("Services", /^Break only getDailyUsage$/));
     click(row("Services", /^Break this$/));
     await act(async () => waiting[1]?.(null));
     await act(async () => waiting[0]?.(null));
@@ -238,7 +298,7 @@ describe("changing the map", () => {
 
   it("hides a whole territory", async () => {
     await withUser();
-    click(row("Models", /^Change how Models looks$/));
+    fireEvent.keyDown(document.body, { key: "Escape" });
     click(row("Models", /^Hide all of Models$/));
     expect(screen.queryByRole("region", { name: "Models" })).toBeNull();
     expect(screen.getByRole("button", { name: "1 hidden" })).toBeTruthy();
@@ -268,6 +328,9 @@ describe("changing the map", () => {
 
   it("moves and sizes a territory with the keyboard", async () => {
     const saved = await withUser();
+    // Next to an open territory, the others have their fixed place.
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    fireEvent.keyDown(document.body, { key: "Escape" });
     const head = region("Pages").getAllByRole("button")[0] as HTMLElement;
     fireEvent.keyDown(head, { key: "ArrowDown", shiftKey: true });
     expect(saved.at(-1)).toMatchObject([{ path: "", role: "page", size: null }]);

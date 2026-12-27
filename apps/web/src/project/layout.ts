@@ -37,19 +37,14 @@ const SWAY: Record<(typeof ROW)[number], number> = {
 export const clamp = (value: number, least: number, most: number) =>
   Math.max(least, Math.min(most, value));
 
-export function widthsFor({ left, right }: Frame, open: LandKey | undefined) {
-  const width = right - left;
-  const large = clamp(width * 0.31, 316, 460);
-  const isRow = open !== undefined && open !== "shared";
-  const rest = isRow ? (width - large - 4 * (width < 1150 ? 24 : 34)) / 4 : (width - 4 * 48) / 5;
-  return { open: large, closed: clamp(rest, 104, 236) };
-}
+/** On a very large screen they grow, too: otherwise they are lost in it. */
+export const widthFor = ({ left, right }: Frame) =>
+  clamp((right - left - 4 * 48) / 5, 104, Math.max(236, (right - left) * 0.135));
 
 /** Each in its place, from left to right in the order of a request, Shared below. */
 export function homes(
   frame: Frame,
   sizes: ReadonlyMap<LandKey, { w: number; h: number }>,
-  isSharedOpen: boolean,
 ): Map<LandKey, Box> {
   const boxes = new Map<LandKey, Box>();
   const row = ROW.flatMap((key) => {
@@ -66,8 +61,12 @@ export function homes(
 
   for (const { key, w, h } of row) {
     const lowest = frame.bottom - h / 2;
-    const y = isSharedOpen ? frame.top + HEAD + h / 2 : middle + SWAY[key];
-    boxes.set(key, { x: x + w / 2, y: clamp(y, frame.top + HEAD + h / 2, lowest), w, h });
+    boxes.set(key, {
+      x: x + w / 2,
+      y: clamp(middle + SWAY[key], frame.top + HEAD + h / 2, lowest),
+      w,
+      h,
+    });
     x += w + gap;
   }
   if (shared) {
@@ -82,29 +81,83 @@ export function homes(
   return boxes;
 }
 
-export function inside(frame: Frame, box: Box): Box {
-  const { x, y, w, h, head = HEAD, side = 0 } = box;
-  const [left, top] = [frame.left + side + w / 2, frame.top + head + h / 2];
-  return {
-    ...box,
-    x: clamp(x, left, Math.max(left, frame.right - w / 2)),
-    y: clamp(y, top, Math.max(top, frame.bottom - h / 2)),
+/** Above the open territory, and above the small ones next to it. */
+export const OPEN_HEAD = 44;
+const SMALL_HEAD = 28;
+
+/**
+ * One territory open: it covers most of the window. What comes before it in a request is
+ * on its left, what comes after it on its right, so that the lines still tell the story.
+ */
+export function around(frame: Frame, lands: readonly LandKey[], open: LandKey): Map<LandKey, Box> {
+  const row: LandKey[] = lands.filter((land) => land !== "shared");
+  const at = open === "shared" ? Math.ceil(row.length / 2) : row.indexOf(open);
+  const before = row.slice(0, at);
+  const after = row.slice(open === "shared" ? at : at + 1);
+  if (open !== "shared" && lands.includes("shared")) {
+    (before.length < after.length ? before : after).push("shared");
+  }
+  const width = frame.right - frame.left;
+  const small = clamp(width * 0.125, 128, 230);
+  const gap = clamp(width * 0.032, 34, 64);
+  const boxes = new Map<LandKey, Box>();
+  const column = (keys: readonly LandKey[], x: number) => {
+    const each = (frame.bottom - frame.top) / Math.max(1, keys.length);
+    const h = clamp(each - SMALL_HEAD - 14, 54, 190);
+    keys.forEach((key, i) => {
+      const y = frame.top + each * (i + 0.5) + SMALL_HEAD / 2;
+      boxes.set(key, { x, y, w: small, h, head: SMALL_HEAD });
+    });
   };
+  column(before, frame.left + small / 2);
+  column(after, frame.right - small / 2);
+  const left = frame.left + (before.length > 0 ? small + gap : 0);
+  const right = frame.right - (after.length > 0 ? small + gap : 0);
+  const h = Math.max(120, frame.bottom - frame.top - OPEN_HEAD);
+  boxes.set(open, {
+    x: (left + right) / 2,
+    y: frame.bottom - h / 2,
+    w: right - left,
+    h,
+    head: OPEN_HEAD,
+  });
+  return boxes;
 }
 
-function pushApart<K>(boxes: ReadonlyMap<K, Box>, held: ReadonlySet<K>, frame: Frame): Map<K, Box> {
-  const all = [...boxes].map(([key, box]) => ({
-    key,
-    isHeld: held.has(key),
-    ...(held.has(key) ? box : inside(frame, box)),
-  }));
+/** All of them, with their names. */
+export function boundsOf(boxes: Iterable<Box>): Frame | undefined {
+  let all: Frame | undefined;
+  for (const { x, y, w, h, head = HEAD, side = 0 } of boxes) {
+    const own = {
+      left: x - w / 2 - side,
+      top: y - h / 2 - head,
+      right: x + w / 2,
+      bottom: y + h / 2,
+    };
+    all = all
+      ? {
+          left: Math.min(all.left, own.left),
+          top: Math.min(all.top, own.top),
+          right: Math.max(all.right, own.right),
+          bottom: Math.max(all.bottom, own.bottom),
+        }
+      : own;
+  }
+  return all;
+}
 
-  for (let round = 0; round < 120; round += 1) {
+/**
+ * Moves territories apart until none covers another. What is held stays where it is. There
+ * is no edge: the map goes on in every direction.
+ */
+export function makeRoom<K>(boxes: ReadonlyMap<K, Box>, held?: K): Map<K, Box> {
+  const all = [...boxes].map(([key, box]) => ({ key, ...box }));
+
+  for (let round = 0; round < 80; round += 1) {
     let isMoved = false;
     for (let i = 0; i < all.length; i += 1) {
       for (let j = i + 1; j < all.length; j += 1) {
         const [a, b] = [all[i] as (typeof all)[number], all[j] as (typeof all)[number]];
-        if (a.isHeld && b.isHeld) continue;
         // With their names.
         const [ah, bh, as, bs] = [a.head ?? HEAD, b.head ?? HEAD, a.side ?? 0, b.side ?? 0];
         const dx = b.x - bs / 2 - (a.x - as / 2);
@@ -113,60 +166,21 @@ function pushApart<K>(boxes: ReadonlyMap<K, Box>, held: ReadonlySet<K>, frame: F
         const oy = (a.h + ah + b.h + bh) / 2 + 10 - Math.abs(dy);
         if (ox <= 0.5 || oy <= 0.5) continue;
         isMoved = true;
-        const share = a.isHeld ? 0 : b.isHeld ? 1 : 0.5;
-        const [toRight, toBottom] = [dx < 0 ? -1 : 1, dy < 0 ? -1 : 1];
-        // At the edge of the window there is no room: then they pass each other the other way.
-        const isTight = (axis: "x" | "y", way: number, by: number) => {
-          const free = (box: (typeof all)[number], to: number) => {
-            if (box.isHeld) return 0;
-            const far = inside(frame, { ...box, [axis]: to * 1e6 });
-            return Math.max(0, (far[axis] - box[axis]) * to);
-          };
-          return free(a, -way) + free(b, way) < by - 0.5;
-        };
-        const [tightX, tightY] = [isTight("x", toRight, ox), isTight("y", toBottom, oy)];
-        if (tightX === tightY ? ox < oy : tightY) {
-          a.x -= ox * toRight * share;
-          b.x += ox * toRight * (1 - share);
+        const share = a.key === held ? 0 : b.key === held ? 1 : 0.5;
+        if (ox < oy) {
+          const way = dx < 0 ? -ox : ox;
+          a.x -= way * share;
+          b.x += way * (1 - share);
         } else {
-          a.y -= oy * toBottom * share;
-          b.y += oy * toBottom * (1 - share);
+          const way = dy < 0 ? -oy : oy;
+          a.y -= way * share;
+          b.y += way * (1 - share);
         }
       }
     }
-    for (const box of all) if (!box.isHeld) Object.assign(box, inside(frame, box));
     if (!isMoved) break;
   }
   return new Map(all.map(({ key, x, y }) => [key, { ...(boxes.get(key) as Box), x, y }]));
-}
-
-const isFree = (boxes: ReadonlyMap<unknown, Box>) => {
-  const all = [...boxes.values()].map(({ x, y, w, h, head = HEAD, side = 0 }) => ({
-    left: x - w / 2 - side,
-    right: x + w / 2,
-    top: y - h / 2 - head,
-    bottom: y + h / 2,
-  }));
-  return all.every((a, i) =>
-    all
-      .slice(i + 1)
-      .every(
-        (b) => a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top,
-      ),
-  );
-};
-
-/**
- * Moves territories apart until none covers another. What is held stays where it is,
- * except where the others have no room to go to.
- */
-export function makeRoom<K>(
-  boxes: ReadonlyMap<K, Box>,
-  held: ReadonlySet<K>,
-  frame: Frame,
-): Map<K, Box> {
-  const moved = pushApart(boxes, held, frame);
-  return held.size === 0 || isFree(moved) ? moved : pushApart(moved, new Set(), frame);
 }
 
 const GOLDEN_ANGLE = 2.39996;

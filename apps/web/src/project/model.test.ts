@@ -25,7 +25,7 @@ const names = ({ byLand }: ProjectMap, land: Parameters<typeof byLand.get>[0]) =
 const get = ({ items }: ProjectMap, key: string) => items.get(key) as Item;
 
 describe("the map of a project", () => {
-  it("has every page, address and model once, in its territory", async () => {
+  it("has every page, route and model once, in its territory", async () => {
     const { data, map } = await sample("thumbify");
     expect(map.byLand.get("api")).toHaveLength(data.overview.routes.length);
     expect(names(map, "models").sort()).toEqual(["Thumbnail", "User"]);
@@ -34,7 +34,7 @@ describe("the map of a project", () => {
     expect(map.tests).toHaveLength(0);
   });
 
-  it("shows one page behind many addresses as one shape, with all of them", async () => {
+  it("shows one page behind many URLs as one shape, with all of them", async () => {
     const { data, map } = await sample("thumbify");
     const info = [...map.items.values()].filter(({ name }) => name === "InfoPage");
     expect(info).toHaveLength(1);
@@ -52,6 +52,21 @@ describe("the map of a project", () => {
     expect(names(second.map, "pages")).toContain("AddDoctor");
     expect(names(second.map, "pages")).not.toContain("DoctorDetail");
     expect(names(second.map, "api")).toEqual(names(first.map, "api"));
+  });
+
+  it("names the websites after who uses them, where the project says so", async () => {
+    const { map } = await sample("medislot");
+    expect([...map.siteNames.values()]).toEqual(["Patient website", "Admin website"]);
+  });
+
+  it("tells files with the same name apart, in all territories", async () => {
+    const { map } = await sample("medislot");
+    const all = [...map.items.values()].filter(({ land }) => land !== "pages" && land !== "api");
+    const same = all.map(({ name }) => name).filter((name, i, every) => every.indexOf(name) !== i);
+    expect(same).toEqual([]);
+    expect(all.map(({ name }) => name)).toEqual(
+      expect.arrayContaining(["auth.js (check)", "auth.js (service)", "payments.js (controller)"]),
+    );
   });
 
   it("tells shapes with the same name apart", async () => {
@@ -129,7 +144,7 @@ describe("what could break", () => {
     expect(damage.sentence).toBe("closeAppointment could break 9 files and 3 requests");
     expect(damage.items.get("controllers:backend/src/controllers/admin.js")).toBe(2);
     expect(damage.items.get("pages:frontend/src/pages/Appointments.jsx:Appointments")).toBe(4);
-    expect(damage.elsewhere).toEqual(["medislot-admin"]);
+    expect(damage.elsewhere).toEqual(["Admin website"]);
     expect(damage.basis).toContain(answer.unaffected.sentence);
     expect(damage.basis).toContain(answer.untraced.sentence);
     // Every affected file is on the map or named next to it.
@@ -163,7 +178,6 @@ describe("what a user changes", () => {
 });
 
 describe("making room", () => {
-  const frame = { left: 0, top: 0, right: 1384, bottom: 665 };
   const box = (x: number, y: number, w: number, h: number, more = {}): Box => ({
     x,
     y,
@@ -188,7 +202,7 @@ describe("making room", () => {
       ["held", box(500, 300, 230, 170)],
       ["other", box(600, 320, 230, 170)],
     ]);
-    const placed = makeRoom(boxes, new Set(["held"]), frame);
+    const placed = makeRoom(boxes, "held");
     expect(placed.get("held")).toMatchObject({ x: 500, y: 300 });
     expect(overlaps(placed)).toEqual([]);
   });
@@ -203,6 +217,6 @@ describe("making room", () => {
       ["shared", box(731, 594, 550, 78, { head: 0, side: 150 })],
     ]);
     expect(overlaps(boxes)).not.toEqual([]);
-    expect(overlaps(makeRoom(boxes, new Set(["services"]), frame))).toEqual([]);
+    expect(overlaps(makeRoom(boxes, "services"))).toEqual([]);
   });
 });

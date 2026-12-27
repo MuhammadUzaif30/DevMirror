@@ -18,13 +18,13 @@ export function lockWords(lock: AccessLock | null): string | null {
   }
 }
 
-/** "2 addresses, 1 model" */
+/** "2 routes and 1 model" */
 export function amounts(items: Iterable<Item>): string {
   const byLand = new Map<LandKey, number>();
   for (const { land } of items) byLand.set(land, (byLand.get(land) ?? 0) + 1);
   const NOUNS: Record<LandKey, string> = {
     pages: "page",
-    api: "address",
+    api: "route",
     controllers: "controller",
     services: "service",
     models: "model",
@@ -32,8 +32,7 @@ export function amounts(items: Iterable<Item>): string {
   };
   const parts = LANDS.flatMap((land) => {
     const n = byLand.get(land);
-    if (n === undefined) return [];
-    return n > 1 && land === "api" ? `${n} addresses` : count(n, NOUNS[land]);
+    return n === undefined ? [] : count(n, NOUNS[land]);
   });
   return parts.length < 2
     ? (parts[0] ?? "")

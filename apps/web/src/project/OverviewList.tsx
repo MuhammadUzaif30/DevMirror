@@ -1,14 +1,27 @@
 import { displayText } from "../analysis-text";
+import { useEffect, useRef } from "react";
+import { TourCard } from "./TourCard";
+import { Explanation, LandExplanation } from "./explanation";
 import { Icon } from "./icons";
 import { LANDS, LAND_TEXT } from "./model";
-import { ItemDetails, Messages } from "./parts";
-import { itemColor, landColor, landWho, personalOf, tint } from "./personal";
+import { Messages } from "./parts";
+import { itemColor, landColor, tint } from "./personal";
 import type { OverviewState } from "./use-overview";
 import { lockWords } from "./words";
 
 /** The same as on the map, for a small screen: one territory after the other. */
 export function OverviewList({ state }: { state: OverviewState }) {
-  const { damage, open, personal, selected, visible } = state;
+  const { damage, personal, stop, visible } = state;
+  const shown = stop?.item;
+  const open = stop ? shown?.land : state.open;
+  const selected = stop ? shown?.key : state.selected;
+  const root = useRef<HTMLDivElement>(null);
+
+  // The tour goes to each stop.
+  useEffect(() => {
+    if (shown) root.current?.querySelector(".is-selected")?.scrollIntoView?.({ block: "center" });
+  }, [shown]);
+
   const could = (key: string) => {
     if (damage?.key === key) return "Broken";
     const distance = damage?.items.get(key);
@@ -19,14 +32,13 @@ export function OverviewList({ state }: { state: OverviewState }) {
 
   return (
     <>
-      <div className="dp-phone">
+      <div className="dp-phone" ref={root}>
         {LANDS.filter((land) => !state.hiddenLands.includes(land)).map((land) => {
           const items = visible.byLand.get(land) ?? [];
           const { name, meaning } = LAND_TEXT[land];
           const isOpen = open === land;
           const hurt = items.filter(({ key }) => could(key) !== undefined).length;
           const limit = visible.limits.get(land);
-          const note = personalOf(personal, landWho(land))?.note ?? "";
           return (
             <section
               aria-label={name}
@@ -53,7 +65,6 @@ export function OverviewList({ state }: { state: OverviewState }) {
               </h2>
               {isOpen && (
                 <>
-                  {note !== "" && <p className="dp-land-note">{displayText(note)}</p>}
                   {items.length === 0 && <p className="p-3 text-muted">Nothing was found here.</p>}
                   <ul className="px-2 pb-2">
                     {items.map((item) => {
@@ -89,7 +100,7 @@ export function OverviewList({ state }: { state: OverviewState }) {
                               </span>
                             )}
                           </button>
-                          {isSelected && <ItemDetails item={item} showLinks state={state} />}
+                          {isSelected && !stop && <Explanation item={item} state={state} />}
                         </li>
                       );
                     })}
@@ -100,13 +111,17 @@ export function OverviewList({ state }: { state: OverviewState }) {
                       read.
                     </p>
                   )}
+                  {!items.some(({ key }) => key === selected) && (
+                    <LandExplanation land={land} state={state} />
+                  )}
                 </>
               )}
             </section>
           );
         })}
       </div>
-      <Messages hint="Tap a part of the project to open it." state={state} />
+      {!stop && <Messages hint="Tap a part of the project to open it." state={state} />}
+      {stop && <TourCard state={state} />}
     </>
   );
 }
