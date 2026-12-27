@@ -1,0 +1,718 @@
+/* Pitch black, whatever the system says: only what matters glows. */
+.dm-project {
+  color-scheme: dark;
+  --canvas: #000;
+  --surface: #0c0c0f;
+  --raised: #1a1a1f;
+  --line: #2a2a31;
+  --line-strong: #6d6d78;
+  --ink: #f2f2f5;
+  --muted: #a0a0ab;
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: var(--ink);
+  background: #000;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+.dm-project :focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.dp-header {
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+  padding: 0.9rem 1.5rem 0.3rem;
+}
+
+.dp-header h1 {
+  font-size: 1.125rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.dp-toolbar {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.45rem 1.5rem;
+}
+
+.dp-reasons {
+  padding: 0.2rem 1.5rem;
+  color: var(--muted);
+}
+
+.dp-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 2rem;
+  padding: 0 0.75rem;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.dp-button:hover:not(:disabled),
+.dp-button[aria-expanded="true"] {
+  color: var(--ink);
+  border-color: var(--line-strong);
+}
+
+.dp-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.dp-strong {
+  color: var(--ink);
+  background: var(--raised);
+}
+
+.dp-icon {
+  justify-content: center;
+  width: 2rem;
+  padding: 0;
+}
+
+.dp-switch {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 99px;
+}
+
+.dp-switch button {
+  min-height: 1.75rem;
+  padding: 0 0.8rem;
+  color: var(--muted);
+  border-radius: 99px;
+  cursor: pointer;
+}
+
+.dp-switch button[aria-pressed="true"] {
+  color: #000;
+  background: var(--ink);
+}
+
+.dp-popover {
+  position: absolute;
+  top: calc(100% + 0.4rem);
+  left: 0;
+  z-index: 5;
+  width: max-content;
+  max-width: min(26rem, calc(100vw - 2rem));
+  max-height: min(60vh, 28rem);
+  padding: 0.4rem;
+  overflow: auto;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  box-shadow: 0 1.2rem 3rem #000;
+}
+
+.dp-toolbar > :last-child .dp-popover {
+  right: 0;
+  left: auto;
+}
+
+.dp-files > li {
+  padding: 0.45rem 0.6rem;
+  overflow-wrap: anywhere;
+}
+
+.dp-file {
+  display: block;
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dp-ask {
+  display: grid;
+  gap: 0.75rem;
+  width: 18rem;
+  padding: 0.6rem;
+}
+
+.dp-path {
+  color: var(--muted);
+  font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+  font-size: 0.72rem;
+  overflow-wrap: anywhere;
+}
+
+.dp-main {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.dp-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  user-select: none;
+  touch-action: none;
+}
+
+.dp-stage.is-over {
+  cursor: grab;
+}
+
+.dp-stage.is-dragging,
+.dp-stage.is-dragging * {
+  cursor: grabbing !important;
+}
+
+/* The top of the shape is where its section begins. The name stands above it. */
+.dp-land {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  transition: opacity 0.2s;
+}
+
+.dp-land.is-dim {
+  opacity: 0.42;
+}
+
+.dp-head {
+  position: absolute;
+  right: -0.75rem;
+  bottom: calc(100% + 0.7rem);
+  left: -0.75rem;
+  display: flex;
+  justify-content: center;
+}
+
+/* Lines come from above: its name is on the left. */
+.is-shared .dp-head {
+  top: 0.9rem;
+  right: calc(100% + 1rem);
+  bottom: auto;
+  left: auto;
+  width: 8.5rem;
+  justify-content: flex-end;
+}
+
+.is-shared .dp-title {
+  text-align: right;
+}
+
+.is-shared .dp-head-tools {
+  top: 2.6rem;
+  right: 0.2rem;
+}
+
+.dp-title {
+  padding: 0 0.4rem;
+  text-align: center;
+  border-radius: 0.5rem;
+  pointer-events: auto;
+  cursor: grab;
+  touch-action: none;
+}
+
+/* Lines may pass behind it. A shadow around the letters would make opening stutter. */
+.dp-title {
+  background: rgb(0 0 0 / 0.6);
+}
+
+.dp-name {
+  display: block;
+  color: var(--own);
+  font-size: 1rem;
+  font-weight: 650;
+  line-height: 1.25;
+}
+
+.dp-count {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 450;
+}
+
+.dp-meaning {
+  display: block;
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.25;
+}
+
+.dp-head-tools {
+  position: absolute;
+  top: 0;
+  right: 0.75rem;
+  display: flex;
+  gap: 0.25rem;
+  pointer-events: auto;
+}
+
+.dp-round {
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  color: var(--muted);
+  border-radius: 99px;
+  cursor: pointer;
+}
+
+.dp-round:hover,
+.dp-round[aria-expanded="true"] {
+  color: var(--ink);
+  background: var(--raised);
+}
+
+.dp-body {
+  position: relative;
+  height: var(--h);
+  overflow: hidden;
+}
+
+.dp-list,
+.dp-near {
+  height: 100%;
+  padding: 18px;
+  pointer-events: auto;
+}
+
+/* A mask at its edges would look softer, but then opening stutters. */
+.dp-list {
+  height: calc(100% - 16px);
+  margin: 8px 0;
+  padding-block: 10px;
+  overflow-y: auto;
+  animation: dp-in 0.2s 0.14s backwards;
+  scrollbar-width: thin;
+  touch-action: pan-y;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+.dp-near {
+  height: auto;
+  animation: dp-in 0.25s 0.08s backwards;
+}
+
+.dp-near-list.is-wide {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.dp-rows.is-wide {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.dp-rows.is-wide > :has(.dp-details) {
+  grid-column: 1 / -1;
+}
+
+@keyframes dp-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.dp-row {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  width: 100%;
+  padding: 0.3rem 0.5rem;
+  text-align: left;
+  border-radius: 0.75rem;
+  cursor: pointer;
+  transition: color 0.25s;
+}
+
+.dp-row:hover {
+  background: rgb(255 255 255 / 0.07);
+}
+
+.dp-row.is-selected {
+  background: rgb(255 255 255 / 0.09);
+  border-radius: 0.75rem 0.75rem 0 0;
+}
+
+.dp-row.is-off {
+  opacity: 0.45;
+}
+
+.dp-row.is-hurt {
+  color: #ff7a82;
+}
+
+/* The canvas draws the shape here. */
+.dp-dot {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.dp-dot.is-drawn {
+  width: 10px;
+  height: 10px;
+  background: var(--own);
+  border-radius: 99px;
+}
+
+.dp-row-name {
+  display: block;
+  overflow: hidden;
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dp-near .dp-row {
+  padding: 0.22rem 0.3rem;
+}
+
+.dp-near .dp-row-name {
+  font-size: 0.78rem;
+}
+
+.dp-row-detail {
+  display: block;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.72rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dp-lock {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.25rem;
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+
+.dp-more {
+  display: block;
+  width: 100%;
+  padding: 0.3rem;
+  color: var(--muted);
+  font-size: 0.78rem;
+  text-align: center;
+  border-radius: 0.75rem;
+  cursor: pointer;
+}
+
+.dp-more:hover {
+  color: var(--ink);
+  background: rgb(255 255 255 / 0.07);
+}
+
+.dp-details {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.35rem 0.75rem 0.8rem 1.9rem;
+  background: rgb(255 255 255 / 0.09);
+  border-radius: 0 0 0.75rem 0.75rem;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+/* For screen readers. */
+.dp-spoken {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.dp-land-tools {
+  margin-bottom: 0.5rem;
+  padding: 0.75rem;
+  border-radius: 0.75rem;
+}
+
+.dp-addresses {
+  max-height: 8rem;
+  overflow: auto;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.dp-loose {
+  color: #ffb469;
+}
+
+.dp-note,
+.dp-land-note {
+  padding: 0.4rem 0.6rem;
+  text-align: left;
+  white-space: pre-wrap;
+  background: rgb(255 255 255 / 0.07);
+  border-left: 2px solid var(--own);
+  border-radius: 0.3rem;
+}
+
+.dp-land-note {
+  margin: 0 0 0.4rem;
+}
+
+.dp-field {
+  width: 100%;
+  padding: 0.45rem 0.6rem;
+  background: #000;
+  border: 1px solid var(--line-strong);
+  border-radius: 0.5rem;
+  resize: vertical;
+}
+
+.dp-small {
+  justify-self: start;
+  padding: 0.15rem 0.6rem;
+  color: var(--ink);
+  font-size: 0.75rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 99px;
+  cursor: pointer;
+}
+
+.dp-small:hover {
+  background: rgb(255 255 255 / 0.1);
+}
+
+.dp-break {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.25rem 0.75rem;
+  color: #ff8b92;
+  font-weight: 600;
+  border: 1px solid #ff4b55;
+  border-radius: 99px;
+  cursor: pointer;
+}
+
+.dp-break:hover {
+  color: #000;
+  background: #ff6b74;
+}
+
+.dp-chip {
+  padding: 0.1rem 0.5rem;
+  font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+  font-size: 0.7rem;
+  background: rgb(255 255 255 / 0.08);
+  border-radius: 99px;
+  cursor: pointer;
+}
+
+.dp-chip:hover,
+.dp-chip[aria-pressed="true"] {
+  color: #ff8b92;
+  background: rgb(255 75 85 / 0.18);
+}
+
+.dp-swatch {
+  width: 1.5rem;
+  height: 1.5rem;
+  display: grid;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 99px;
+  cursor: pointer;
+}
+
+/* Not a gradient: the first one stops the page for a moment. */
+.dp-swatch::before {
+  width: 0.8rem;
+  height: 0.8rem;
+  background: var(--own);
+  border-radius: 99px;
+  content: "";
+}
+
+.dp-swatch:hover,
+.dp-swatch[aria-pressed="true"] {
+  border-color: var(--own);
+}
+
+.dp-size {
+  position: absolute;
+  right: 0.5rem;
+  bottom: 0.4rem;
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  color: var(--own);
+  opacity: 0;
+  cursor: nwse-resize;
+}
+
+.dp-size.is-shown {
+  pointer-events: auto;
+  opacity: 0.9;
+}
+
+.dp-label {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 20rem;
+  padding: 0.35rem 0.75rem;
+  visibility: hidden;
+  color: var(--muted);
+  font-size: 0.74rem;
+  white-space: nowrap;
+  background: #101014;
+  border: 1px solid var(--line-strong);
+  border-radius: 0.75rem;
+  pointer-events: none;
+}
+
+.dp-label.is-shown {
+  visibility: visible;
+}
+
+.dp-label strong {
+  color: var(--ink);
+  font-size: 0.85rem;
+}
+
+/* One height, so that the map never jumps. */
+.dp-message {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.75rem;
+  width: min(60rem, calc(100% - 3rem));
+  min-height: 4.6rem;
+  margin: 0 auto 0.6rem;
+  padding: 0.5rem 1rem;
+  color: var(--muted);
+}
+
+.dp-message-red {
+  background: #14070a;
+  border: 1px solid #7a2a31;
+  border-radius: 1.1rem;
+  animation: dp-in 0.2s;
+}
+
+.dp-news {
+  position: absolute;
+  top: 0.8rem;
+  right: 1.5rem;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0.4rem 0.4rem 1rem;
+  background: #150d05;
+  border: 1px solid #a5662a;
+  border-radius: 99px;
+  animation: dp-in 0.3s;
+}
+
+.dp-basis {
+  display: -webkit-box;
+  max-height: 2.4rem;
+  overflow: auto;
+  font-size: 0.75rem;
+}
+
+.dp-phone {
+  display: grid;
+  flex: 1;
+  align-content: start;
+  gap: 0.6rem;
+  padding: 0.5rem 1rem;
+  overflow-y: auto;
+}
+
+.dp-phone-land {
+  border: 1px solid color-mix(in srgb, var(--own) 45%, transparent);
+  border-radius: 1.4rem;
+  background: color-mix(in srgb, var(--own) 7%, transparent);
+}
+
+.dp-phone-head {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 0.8rem 1.1rem;
+  cursor: pointer;
+}
+
+.dp-links {
+  color: var(--ink);
+}
+
+@media (width < 1024px) {
+  .dp-header {
+    flex-wrap: wrap;
+    gap: 0.6rem;
+    padding-inline: 1rem;
+  }
+
+  .dp-news {
+    position: static;
+  }
+
+  .dp-toolbar,
+  .dp-reasons {
+    padding-inline: 1rem;
+  }
+
+  .dp-toolbar .dp-popover {
+    position: fixed;
+    top: auto;
+    right: 1rem;
+    bottom: 1rem;
+    left: 1rem;
+    width: auto;
+    max-width: none;
+  }
+
+  .dp-ask {
+    width: auto;
+  }
+
+  .dp-message {
+    width: calc(100% - 2rem);
+    min-height: 3rem;
+    padding-inline: 0.75rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dm-project *,
+  .dm-project {
+    animation: none !important;
+    transition: none !important;
+  }
+}

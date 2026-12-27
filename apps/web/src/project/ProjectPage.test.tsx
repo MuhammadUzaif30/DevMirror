@@ -1,0 +1,318 @@
+// @vitest-environment jsdom
+
+import { act, cleanup, configure, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { PersonalItem } from "./flows";
+import ProjectPage from "./ProjectPage";
+import { sampleSource } from "./sample";
+import type { ProjectData, ProjectSource } from "./source";
+
+configure({ asyncUtilTimeout: 5_000 });
+vi.setConfig({ testTimeout: 20_000 });
+
+const HOSTILE = "<img src=x onerror=alert(1)>\u202e";
+let isWide: boolean;
+
+beforeEach(() => {
+  isWide = true;
+  localStorage.clear();
+  // jsdom draws nothing: the page must work without a picture.
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+  // Nor does it scroll.
+  Element.prototype.scrollBy = () => undefined;
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query.includes("min-width") && isWide,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }));
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+const source = (name: string, own: Partial<ProjectSource> = {}): ProjectSource => ({
+  ...(sampleSource(name) as ProjectSource),
+  ...own,
+});
+
+async function open(name: string, own: Partial<ProjectSource> = {}) {
+  render(<ProjectPage source={source(name, own)} />);
+  await screen.findByRole("region", { name: "Pages" });
+}
+const region = (name: string) => within(screen.getByRole("region", { name }));
+const click = (element: HTMLElement) => fireEvent.click(element);
+const openLand = (name: string) => click(region(name).getByRole("button", { expanded: false }));
+/** The rows of an open territory. */
+const row = (land: string, name: RegExp) => region(land).getByRole("button", { name });
+
+describe("the overview", () => {
+  it("names the five territories and Shared, with what each is", async () => {
+    await open("thumbify");
+    const heads = ["Pages", "API", "Controllers", "Services", "Models", "Shared"].map(
+      (name) => region(name).getByRole("button").textContent,
+    );
+    expect(heads).toEqual([
+      "Pages 10What people see",
+      "API 17Where pages send requests",
+      "Controllers 4Decide what happens",
+      "Services 2Do the detailed work",
+      "Models 2What gets saved",
+      "Shared 8Used in many places",
+    ]);
+    expect(screen.getByRole("button", { name: "Tests 0" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Other files 39" })).toBeTruthy();
+  });
+
+  it("has one territory open at a time, and shows the main ones first", async () => {
+    await open("medislot");
+    openLand("API");
+    expect(region("API").getAllByRole("listitem")).toHaveLength(8);
+    click(row("API", /^Show all 29$/));
+    expect(region("API").getAllByRole("listitem")).toHaveLength(29);
+    openLand("Models");
+    expect(region("API").queryAllByRole("listitem")).toHaveLength(0);
+    expect(region("Models").getAllByRole("listitem")).toHaveLength(3);
+  });
+
+  it("names what a selected shape is connected to in all the other territories", async () => {
+    await open("thumbify");
+    openLand("Services");
+    click(row("Services", /^usage\.ts/));
+    expect(
+      region("Controllers")
+        .getAllByRole("listitem")
+        .map((one) => one.textContent),
+    ).toEqual(["UserController.ts", "ThumbnailController.ts"]);
+    expect(region("Models").getAllByRole("listitem")).toHaveLength(2);
+    expect(
+      screen.getByText(
+        "usage.ts works together with 4 pages, 2 addresses, 2 controllers, 2 models and 3 shared parts.",
+      ),
+    ).toBeTruthy();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(region("Controllers").queryAllByRole("listitem")).toHaveLength(0);
+  });
+
+  it("goes from a connected shape to its own territory", async () => {
+    await open("thumbify");
+    openLand("Services");
+    click(row("Services", /^usage\.ts/));
+    click(row("Models", /^User$/));
+    expect(row("Models", /^User/).getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("says who may open a page", async () => {
+    await open("medislot");
+    click(screen.getByRole("button", { name: "medislot-admin" }));
+    openLand("Pages");
+    expect(row("Pages", /^AddDoctor/).textContent).toContain("Only admin");
+    expect(row("Pages", /^Profile/).textContent).toContain("Only doctor");
+  });
+
+  it("starts with the files to read first, and goes only to those that are on the map", async () => {
+    await open("thumbify");
+    click(screen.getByRole("button", { name: "Start here" }));
+    const first = screen.getByText(/1\. server\/server\.ts/).closest("li") as HTMLElement;
+    expect(within(first).queryByRole("button")).toBeNull();
+    click(screen.getByRole("button", { name: /client\/src\/components\/Login\.tsx/ }));
+    expect(row("Pages", /^Login/).getAttribute("aria-expanded")).toBe("true");
+    expect(screen.queryByText(/1\. server\/server\.ts/)).toBeNull();
+  });
+
+  it("shows text from a repository as text", async () => {
+    const load = async () => {
+      const data = await source("thumbify").load();
+      const [page, ...pages] = data.overview.pages;
+      return {
+        ...data,
+        overview: { ...data.overview, pages: [{ ...page, name: HOSTILE }, ...pages] },
+      } as ProjectData;
+    };
+    await open("thumbify", { load });
+    openLand("Pages");
+    const all = region("Pages").queryByRole("button", { name: /^Show all/ });
+    if (all) click(all);
+    expect(region("Pages").getByText("<img src=x onerror=alert(1)>\\u{202e}")).toBeTruthy();
+    expect(document.querySelector("img")).toBeNull();
+  });
+});
+
+describe("loose ends", () => {
+  it("are announced once, and only shown on the shape afterwards", async () => {
+    await open("thumbify");
+    click(screen.getByRole("button", { name: "Show me" }));
+    expect(row("Pages", /^Contact/).getAttribute("aria-expanded")).toBe("true");
+    expect(region("Pages").getByText("Possible loose end.")).toBeTruthy();
+    expect(screen.queryByText("1 possible loose end found")).toBeNull();
+    cleanup();
+    await open("thumbify");
+    expect(screen.queryByText("1 possible loose end found")).toBeNull();
+  });
+
+  it("are not mentioned when there are none", async () => {
+    await open("medislot");
+    expect(screen.queryByText(/loose end/)).toBeNull();
+  });
+});
+
+describe("Break this", () => {
+  it("says what could break and how that is known, and can be put back", async () => {
+    await open("thumbify");
+    openLand("Services");
+    click(row("Services", /^usage\.ts/));
+    click(row("Services", /^getDailyUsage$/));
+    expect(
+      await screen.findByText("getDailyUsage could break 5 files and 2 requests."),
+    ).toBeTruthy();
+    click(row("Services", /^Put it back$/));
+    click(row("Services", /^Break this$/));
+    expect(await screen.findByText("usage.ts could break 8 parts.")).toBeTruthy();
+    expect(screen.getByText(/Worked out from the requests on this map/)).toBeTruthy();
+    expect(region("Models").queryAllByRole("listitem")).toHaveLength(0);
+    click(row("Services", /^Put it back$/));
+    expect(screen.queryByText(/could break/)).toBeNull();
+  });
+
+  it("says so when the check fails, and claims nothing", async () => {
+    await open("thumbify", { changeCheck: () => Promise.reject(new Error("offline")) });
+    openLand("Services");
+    click(row("Services", /^usage\.ts/));
+    click(row("Services", /^Break this$/));
+    expect((await screen.findByRole("alert")).textContent).toContain("could not be checked");
+    expect(screen.queryByText(/could break/)).toBeNull();
+  });
+
+  it("drops an answer that comes after something else was asked", async () => {
+    const waiting: ((value: null) => void)[] = [];
+    await open("thumbify", { changeCheck: () => new Promise((done) => waiting.push(done)) });
+    openLand("Services");
+    click(row("Services", /^usage\.ts/));
+    click(row("Services", /^getDailyUsage$/));
+    click(row("Services", /^Break this$/));
+    await act(async () => waiting[1]?.(null));
+    await act(async () => waiting[0]?.(null));
+    expect(screen.getByText("usage.ts could break 8 parts.")).toBeTruthy();
+  });
+});
+
+describe("changing the map", () => {
+  async function withUser() {
+    const saved: (readonly PersonalItem[])[] = [];
+    await open("medislot", {
+      savePersonal: async (items) => {
+        saved.push(items);
+      },
+    });
+    openLand("Models");
+    click(row("Models", /^User/));
+    return saved;
+  }
+
+  it("keeps a note as plain text, and undoes and redoes it with the keyboard", async () => {
+    const saved = await withUser();
+    click(row("Models", /^Add a note$/));
+    const field = screen.getByRole("textbox", { name: "Note" });
+    fireEvent.change(field, { target: { value: "<b>people</b>" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(screen.getByRole("button", { name: "<b>people</b>" })).toBeTruthy();
+    expect(saved.at(-1)).toMatchObject([{ note: "<b>people</b>", role: "model" }]);
+    fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
+    expect(screen.queryByRole("button", { name: "<b>people</b>" })).toBeNull();
+    expect(saved.at(-1)).toEqual([]);
+    fireEvent.keyDown(document.body, { key: "z", ctrlKey: true, shiftKey: true });
+    expect(screen.getByRole("button", { name: "<b>people</b>" })).toBeTruthy();
+  });
+
+  it("says how many shapes are hidden, and brings them back", async () => {
+    await withUser();
+    click(row("Models", /^Hide$/));
+    expect(region("Models").queryByRole("button", { name: /^User/ })).toBeNull();
+    click(screen.getByRole("button", { name: "1 hidden" }));
+    click(screen.getByRole("button", { name: "Show User" }));
+    expect(row("Models", /^User/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /hidden$/ })).toBeNull();
+  });
+
+  it("hides a whole territory", async () => {
+    await withUser();
+    click(row("Models", /^Change how Models looks$/));
+    click(row("Models", /^Hide all of Models$/));
+    expect(screen.queryByRole("region", { name: "Models" })).toBeNull();
+    expect(screen.getByRole("button", { name: "1 hidden" })).toBeTruthy();
+  });
+
+  it("asks before it resets, and even that can be undone", async () => {
+    const saved = await withUser();
+    click(row("Models", /^pink$/));
+    click(screen.getByRole("button", { name: "Reset" }));
+    expect(saved.at(-1)).toHaveLength(1);
+    click(screen.getByRole("button", { name: "Keep it" }));
+    expect(saved.at(-1)).toHaveLength(1);
+    click(screen.getByRole("button", { name: "Reset" }));
+    click(screen.getByRole("button", { name: "Reset all" }));
+    expect(saved.at(-1)).toEqual([]);
+    click(screen.getByRole("button", { name: "Undo" }));
+    expect(saved.at(-1)).toHaveLength(1);
+  });
+
+  it("says when a change could not be saved", async () => {
+    await open("medislot", { savePersonal: () => Promise.reject(new Error("offline")) });
+    openLand("Models");
+    click(row("Models", /^User/));
+    click(row("Models", /^pink$/));
+    expect((await screen.findByRole("alert")).textContent).toContain("could not be saved");
+  });
+
+  it("moves and sizes a territory with the keyboard", async () => {
+    const saved = await withUser();
+    const head = region("Pages").getAllByRole("button")[0] as HTMLElement;
+    fireEvent.keyDown(head, { key: "ArrowDown", shiftKey: true });
+    expect(saved.at(-1)).toMatchObject([{ path: "", role: "page", size: null }]);
+    expect(saved.at(-1)?.[0]?.position).not.toBeNull();
+    fireEvent.keyDown(head, { key: "+" });
+    expect(saved.at(-1)?.[0]?.size).not.toBeNull();
+  });
+});
+
+describe("on a small screen", () => {
+  it("lists the same, with the connections in words", async () => {
+    isWide = false;
+    await open("thumbify");
+    openLand("Services");
+    click(row("Services", /^usage\.ts/));
+    expect(region("Services").getByText("Works together with:")).toBeTruthy();
+    expect(
+      region("Services").getByText(/ThumbnailController\.ts, UserController\.ts/),
+    ).toBeTruthy();
+    click(row("Services", /^Break this$/));
+    expect(await screen.findByText("usage.ts could break 8 parts.")).toBeTruthy();
+    expect(region("Controllers").getByText("2 could break")).toBeTruthy();
+    openLand("Controllers");
+    expect(row("Controllers", /^UserController/).textContent).toContain("Could break, 1 step away");
+  });
+});
+
+describe("a project that cannot be traced", () => {
+  it("says why, and keeps the folder map", async () => {
+    render(<ProjectPage folderMap={<a href="/map">Folder map</a>} source={source("next")} />);
+    expect(await screen.findByText(/Next\.js is not supported yet/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Folder map" })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Pages" })).toBeNull();
+  });
+
+  it("shows the reasons when only a part was traced", async () => {
+    await open("java");
+    expect(screen.getByText(/Java backend, not supported yet/)).toBeTruthy();
+  });
+
+  it("can be loaded again after a failure", async () => {
+    const real = source("thumbify");
+    const load = vi.fn(real.load).mockRejectedValueOnce(new Error("offline"));
+    render(<ProjectPage source={{ ...real, load }} />);
+    click(await screen.findByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("region", { name: "Pages" })).toBeTruthy();
+  });
+});
