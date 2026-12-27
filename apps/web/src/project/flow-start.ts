@@ -6,18 +6,19 @@ import {
   endingsOf,
   pagesOf,
   siteOf,
-  usualEnding,
 } from "./flow-choices";
 import type { Searchable } from "./flow-search";
 import type { AccessLock, FlowTarget } from "./flows";
-import { SIMPLE, layoutOf } from "./flow-layout";
-import { type Way, journeyOf } from "./journey";
 import { readable, sitesOf } from "./model";
 import type { ProjectData } from "./source";
 
 /** The start of "Request flow": everything that can be watched, in words that everybody reads. */
 
 export interface Entry extends Action, Searchable {
+  /** A few words: "Generate a thumbnail". */
+  label: string;
+  /** Every way to do the same on this page: a click, or Ctrl + Enter. */
+  keys: string[];
   /** The readable name of its page. */
   page: string;
   site: string | undefined;
@@ -54,6 +55,7 @@ function entryOf(data: ProjectData, action: Action, page: string, component: str
   const written = data.actions.find(
     (one) => one.flowId === flow.id && (one.startId === null || one.startId === start.id),
   );
+  const label = written?.label ?? flow.title;
   const about = written?.about ?? `${flow.sentence} ${start.sentence}`;
   const endings = flow.targets.flatMap((target) => endingsOf(data.flows, target));
   const said = (isCommon: boolean) =>
@@ -64,12 +66,14 @@ function entryOf(data: ProjectData, action: Action, page: string, component: str
   return {
     ...action,
     key: `${flow.id} ${start.id}`,
+    keys: [`${flow.id} ${start.id}`],
+    label,
     page,
     site: siteOf(data, start),
     about,
     isByAi: written?.about != null && written.writtenBy === "ai",
     texts: [
-      { text: `${words} ${flow.title}`, weight: 6 },
+      { text: `${label} ${words} ${flow.title}`, weight: 6 },
       { text: `${page} ${readable(component)}`, weight: 3 },
       { text: `${about} ${flow.sentence}`, weight: 2 },
       { text: `${flow.method} ${flow.paths.join(" ")}`, weight: 2 },
@@ -84,15 +88,16 @@ function groupsIn(data: ProjectData, site: string | undefined): EntryGroup[] {
   const pages = pagesOf(data, site);
   const names = new Map(pages.map(({ id, name }) => [id, name]));
   return placesOf(data, pages).map(({ ids, name }) => {
-    const seen = new Set<string>();
-    const entries = ids
-      .flatMap((id) =>
-        actionsOf(data, id).map((action) => entryOf(data, action, name, names.get(id) ?? "")),
-      )
-      .filter(({ flow, words }) => {
-        const own = `${flow.id} ${words}`;
-        return !seen.has(own) && seen.add(own);
-      })
+    const own = new Map<string, Entry>();
+    for (const id of ids) {
+      for (const action of actionsOf(data, id)) {
+        const entry = entryOf(data, action, name, names.get(id) ?? "");
+        const known = own.get(`${entry.flow.id} ${entry.label}`);
+        if (known) known.keys.push(entry.key);
+        else own.set(`${entry.flow.id} ${entry.label}`, entry);
+      }
+    }
+    const entries = [...own.values()]
       // What changes something comes before what only looks something up.
       .sort(
         (a, b) =>
@@ -121,12 +126,6 @@ export function regroup(entries: readonly Entry[]): EntryGroup[] {
   }
   return [...groups].map(([name, list]) => ({ name, entries: list }));
 }
-
-/** The way that the small picture shows: how it usually ends. */
-export const usualWay = ({ flow, start }: Action): Way => {
-  const target = flow.targets[0] as FlowTarget;
-  return { flow, start, target, ending: usualEnding(target) };
-};
 
 export type LoginNeed = "needed" | "open" | "unknown";
 
@@ -172,14 +171,5 @@ export function factsOf({ flow }: Action) {
     ),
     /** Two servers could be meant: somebody has to choose first. */
     targets: flow.targets.length,
-  };
-}
-
-/** Room for the largest of their pictures. */
-export function frameOf(actions: readonly Action[]): { width: number; rows: number } {
-  const all = actions.map((action) => layoutOf(journeyOf(usualWay(action), "simple"), SIMPLE));
-  return {
-    width: Math.max(1, ...all.map(({ width }) => width)),
-    rows: Math.max(1, ...all.map(({ rows }) => rows)),
   };
 }

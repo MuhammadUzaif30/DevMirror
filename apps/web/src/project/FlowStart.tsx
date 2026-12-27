@@ -1,16 +1,7 @@
-import {
-  type KeyboardEvent,
-  type PointerEvent,
-  useId,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-} from "react";
+import { type KeyboardEvent, type PointerEvent, useId, useLayoutEffect, useRef } from "react";
 import { displayText } from "../analysis-text";
 import { ByAi } from "./explanation";
-import { FlowPath, FlowPicture } from "./FlowPicture";
-import { type Entry, factsOf, usualWay } from "./flow-start";
-import type { Texts } from "./flow-text";
+import { type Entry, factsOf } from "./flow-start";
 import { Icon } from "./icons";
 import type { About, StartState } from "./use-start";
 
@@ -45,8 +36,8 @@ function usePointing(select: (key: string) => void) {
 }
 
 const HEADS = {
-  found: "What happens when someone...",
-  all: "What happens when someone...",
+  found: "Found",
+  all: "All actions",
   closest: "This project has no action like that",
   elsewhere: "Not on this website, but on another one",
 };
@@ -54,7 +45,6 @@ const HEADS = {
 /** Everything that can be watched, in one column. */
 export function ActionList({
   start,
-  texts,
   about,
   opened,
   isGone,
@@ -63,7 +53,6 @@ export function ActionList({
   onOpen,
 }: {
   start: StartState;
-  texts: Texts;
   about: About;
   /** The one that is on the stage now. */
   opened: string | undefined;
@@ -153,7 +142,7 @@ export function ActionList({
         <h2 id={id} role={shown === "closest" || shown === "elsewhere" ? "status" : undefined}>
           {isPart ? (
             <>
-              <bdi>{displayText(about.name)}</bdi> takes part when someone...
+              <bdi>{displayText(about.name)}</bdi> takes part in
             </>
           ) : (
             HEADS[shown]
@@ -185,7 +174,9 @@ export function ActionList({
                 return (
                   <li key={entry.key}>
                     <button
-                      aria-current={entry.key === opened ? "page" : undefined}
+                      aria-current={
+                        opened !== undefined && entry.keys.includes(opened) ? "page" : undefined
+                      }
                       aria-expanded={isWide ? undefined : isCurrent}
                       className="df-entry"
                       data-current={isCurrent ? "" : undefined}
@@ -202,17 +193,11 @@ export function ActionList({
                       tabIndex={isCurrent ? 0 : -1}
                       type="button"
                     >
-                      {displayText(entry.words)}
+                      {displayText(entry.label)}
                       {siteName !== undefined && <small> {displayText(siteName)}</small>}
                     </button>
                     {!isWide && isCurrent && (
-                      <Preview
-                        entry={entry}
-                        isWide={false}
-                        onOpen={onOpen}
-                        start={start}
-                        texts={texts}
-                      />
+                      <Preview entry={entry} isWide={false} onOpen={onOpen} />
                     )}
                   </li>
                 );
@@ -231,57 +216,43 @@ export function ActionList({
 /** What somebody wants to know before watching it. */
 export function Preview({
   entry,
-  start,
-  texts,
   isWide,
   onOpen,
 }: {
   entry: Entry;
-  start: StartState;
-  texts: Texts;
   isWide: boolean;
   onOpen: (entry: Entry) => void;
 }) {
-  const way = useMemo(() => usualWay(entry), [entry]);
   const facts = factsOf(entry);
   return (
     <section aria-label="Preview" className="df-preview">
-      <div className="df-said">
-        {isWide && (
-          <>
-            <p className="df-where">{displayText(entry.page)}</p>
-            <h2>When someone {displayText(entry.words)}</h2>
-          </>
-        )}
-        <p className="df-about">
-          {displayText(entry.about)} {entry.isByAi && <ByAi />}
-        </p>
-        <ul className="df-facts">
-          <li data-is={facts.need}>
-            <Icon name="lock" />
-            {displayText(facts.login)}
-          </li>
-          <li data-is={facts.isGoodKnown ? "good" : "unknown"}>{facts.good}</li>
-          <li data-is="bad">{facts.bad}</li>
-        </ul>
+      {isWide && (
+        <>
+          <p className="df-where">{displayText(entry.page)}</p>
+          <h2>{displayText(entry.label)}</h2>
+        </>
+      )}
+      <div className="df-about">
+        <p>{displayText(entry.about)}</p>
+        {entry.isByAi && <ByAi />}
       </div>
+      <ul className="df-facts">
+        <li data-is={facts.need}>
+          <Icon name="lock" />
+          {displayText(facts.login)}
+        </li>
+        <li data-is={facts.isGoodKnown ? "good" : "unknown"}>{facts.good}</li>
+        <li data-is="bad">{facts.bad}</li>
+      </ul>
       <div className="df-watch">
         <button className="dp-button df-go" onClick={() => onOpen(entry)} type="button">
           <Icon name="play" />
           Watch it happen
         </button>
         {facts.targets > 1 && (
-          <p className="text-muted">
-            The code allows {facts.targets} ways. You choose one next. The picture shows{" "}
-            {displayText(way.target.path)}.
-          </p>
+          <p className="text-muted">There are {facts.targets} versions. You choose one next.</p>
         )}
       </div>
-      {isWide ? (
-        <FlowPicture frame={start.frame} texts={texts} way={way} />
-      ) : (
-        <FlowPath texts={texts} way={way} />
-      )}
       <p className="df-basis">Read from the code. Nothing was run.</p>
     </section>
   );

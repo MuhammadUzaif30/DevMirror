@@ -1,11 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { changeAddress, changeSearch, flowAddress, flowSearch, tabOf } from "./address";
+import { flowAddress, flowSearch, tabOf } from "./address";
 import { PROBLEMS, endingsOf, pagesOf, siteOf, usualEnding } from "./flow-choices";
 import { DETAILED, SIMPLE, columnsFor, edgesOf, layoutOf } from "./flow-layout";
 import { messageAt, noteAt, placeWords, readingTime, screenText, textsOf } from "./flow-text";
 import type { FlowDetail, FlowEnding } from "./flows";
 import { type Journey, type View, type Way, journeyOf, lastShared, sameStop } from "./journey";
-import { nearerOf, ringsOf } from "./rings";
 import { sampleSource } from "./sample";
 import type { ProjectData, ProjectSource } from "./source";
 
@@ -290,36 +289,15 @@ describe("the address", () => {
       step: 3,
     });
     expect(flowAddress(flowSearch(flowAddress(search)))).toEqual(flowAddress(search));
-    const change = changeSearch({ path: "a b/c&d.ts", symbol: "x" });
-    expect(tabOf(change)).toBe("change");
-    expect(changeAddress(change)).toEqual({ path: "a b/c&d.ts", symbol: "x" });
   });
 
   it("does not trust what somebody typed", () => {
     expect(tabOf("?tab=nothing")).toBe("overview");
+    // A tab that existed once.
+    expect(tabOf("?tab=change&path=a.ts&symbol=x")).toBe("overview");
     expect(flowAddress("?tab=flow&flow=f1&step=-7&view=huge")).toMatchObject({
       step: 0,
       view: "simple",
     });
-  });
-});
-
-describe("the rings of a change", () => {
-  it("puts what uses a part behind it, further out", async () => {
-    const { fileId } = medislot.flows
-      .flatMap(({ targets }) => targets.flatMap(({ steps }) => steps))
-      .find(({ name }) => name === "bookAppointment")?.place as { fileId: string };
-    const check = await source("medislot").changeCheck(fileId, "closeAppointment");
-    const affected = check?.affected ?? [];
-    expect(affected).toHaveLength(11);
-    const { dots } = ringsOf(affected, 250);
-    expect(new Set(dots.map(({ key }) => key)).size).toBe(11);
-    dots.forEach((a, i) =>
-      dots
-        .slice(i + 1)
-        .forEach((b) => expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(18)),
-    );
-    const mine = affected.find(({ symbol }) => symbol === "cancelMine");
-    expect(mine && nearerOf(affected, mine)?.symbol).toBe("cancelAppointment");
   });
 });

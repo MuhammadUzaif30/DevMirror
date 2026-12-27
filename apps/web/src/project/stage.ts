@@ -47,6 +47,8 @@ export interface Lit {
   links: ReadonlyMap<string, number>;
   /** The shape that breaks: then red spreads from it. */
   broken?: string;
+  /** While something is broken: the shapes to look at. */
+  pointed?: ReadonlySet<string> | undefined;
   /** Of lines, from 0 to 1. A whole territory has many. */
   strength?: number;
   /** The dot that is pointed at: what lights up with it says its name, if it is not too much. */
@@ -247,6 +249,8 @@ export class Stage {
   #context: CanvasRenderingContext2D | null = null;
   #label: HTMLElement | null = null;
   #labelKey: string | undefined;
+  /** The card next to a shape, and how far its row reaches to both sides. */
+  #beside: { element: HTMLElement; key: string; left: number; right: number } | undefined;
   #names: ReadonlyMap<string, Name> = new Map();
   /** They appear softly. */
   #namesAt = 0;
@@ -314,6 +318,17 @@ export class Stage {
     this.#labelKey = key;
     this.#moveText();
   }
+
+  /** Keeps a card next to a shape, wherever that goes. */
+  beside(
+    card: { element: HTMLElement; key: string; left: number; right: number } | undefined,
+  ): void {
+    this.#beside = card;
+    this.#moveCard();
+  }
+
+  /** The card has become larger or smaller. */
+  readonly moveCard = (): void => this.#moveCard();
 
   resize(width: number, height: number, ratio: number): void {
     const canvas = this.#canvas;
@@ -448,13 +463,21 @@ export class Stage {
     this.#lit = lit;
     if (lit?.named !== before?.named) this.#names = new Map();
     this.#litAt = performance.now();
-    if (lit?.broken !== before?.broken) {
-      if (lit?.broken === undefined) this.#heal.to = 0;
-      else this.#break(lit.broken);
+    // Pointing at a part of it is not another wave.
+    const isSame = lit?.broken === before?.broken && lit?.links === before?.links;
+    if (lit?.broken !== undefined) {
+      if (!isSame) this.#break(lit.broken);
+    } else if (before?.broken !== undefined) {
+      // Everything flies back.
+      this.#heal.to = 0;
+      if (!this.#isStill) this.#ripple();
     }
     for (const line of this.#lines.values()) {
       const step = lit?.links.get(line.key);
-      const wasLit = before?.links.has(line.key) === true && before.broken === lit?.broken;
+      const wasLit =
+        before?.links.has(line.key) === true &&
+        before.broken === lit?.broken &&
+        (lit?.broken === undefined || isSame);
       if (step === undefined || !lit) continue;
       const [near, far] = [lit.items.get(line.from) ?? 0, lit.items.get(line.to) ?? 0];
       line.isReversed = near > far;
@@ -771,7 +794,10 @@ export class Stage {
     const lit = this.#lit;
     const isBroken = lit?.broken !== undefined;
     const now = performance.now();
-    const since = now - this.#litAt;
+    const since = now - (isBroken ? this.#breakAt : this.#litAt);
+    const pointed = isBroken ? lit?.pointed : undefined;
+    const isAside = (key: string) =>
+      pointed !== undefined && !pointed.has(key) && key !== lit?.broken;
     const reached = (step: number) => this.#isStill || since >= step * WAVE_MS;
     const lands = new Set<LandKey>();
     const hurt = new Set<LandKey>();
@@ -784,15 +810,17 @@ export class Stage {
         dot.x.to = land.x.at + dot.place.x;
         dot.y.to = land.y.at + dot.place.y - (dot.isRow ? land.h.at / 2 : 0);
       }
-      if (step !== undefined) lands.add(dot.land);
+      if (pointed ? pointed.has(dot.key) : step !== undefined) lands.add(dot.land);
       if (isHurt) hurt.add(dot.land);
       dot.hurt.to = isHurt ? 1 : 0;
       dot.light.to = dot.isOut
         ? 0
         : isBroken
-          ? isHurt || !dot.isQuiet
-            ? 1
-            : 0.5
+          ? isAside(dot.key)
+            ? 0.22
+            : isHurt || !dot.isQuiet
+              ? 1
+              : 0.5
           : lit
             ? step === undefined
               ? 0.16
@@ -801,7 +829,11 @@ export class Stage {
               ? 0.34
               : 0.86;
       dot.halo.to = isHurt
-        ? 1
+        ? pointed
+          ? pointed.has(dot.key)
+            ? 1.7
+            : 0
+          : 1
         : isBroken
           ? 0.35
           : step === undefined
@@ -816,7 +848,11 @@ export class Stage {
       land.glow.to = land.isOut
         ? 0
         : isBroken
-          ? 0.62
+          ? pointed
+            ? lands.has(land.key)
+              ? 1
+              : 0.25
+            : 0.62
           : lit
             ? lands.has(land.key)
               ? 1
@@ -831,7 +867,8 @@ export class Stage {
     for (const line of this.#lines.values()) {
       const step = lit?.links.get(line.key);
       const isOn = step !== undefined && now >= line.since;
-      line.light.to = isOn ? (lit?.strength ?? 1) : 0;
+      const isFar = pointed && !pointed.has(line.from) && !pointed.has(line.to);
+      line.light.to = isOn ? (isFar ? 0.12 : (lit?.strength ?? 1)) : 0;
       line.hurt.to = isBroken && isOn ? 1 : 0;
     }
   }
@@ -1081,7 +1118,27 @@ export class Stage {
     return isMoving;
   }
 
+  #moveCard(): void {
+    const own = this.#beside;
+    const dot = own && this.#dots.get(own.key);
+    if (!own || !dot) return;
+    const { x: ox, y: oy, z } = this.#view;
+    const [x, y] = [dot.x.at * z.at + ox.at, dot.y.at * z.at + oy.at];
+    const { offsetHeight: h, offsetWidth: w } = own.element;
+    const { height, width } = this.#size;
+    const room = { right: x + own.right * z.at + 16, left: x - own.left * z.at - 16 - w };
+    // What uses it stands to its left, mostly.
+    const isRight = room.right + w <= width - 8 || room.left < 8;
+    const at = clamp(isRight ? room.right : room.left, 8, Math.max(8, width - w - 8));
+    const top = clamp(y - 56, 8, Math.max(8, height - h - 8));
+    const { style, dataset } = own.element;
+    dataset["side"] = isRight ? "right" : "left";
+    style.setProperty("--tip", `${clamp(y - top, 24, Math.max(24, h - 24)).toFixed(1)}px`);
+    style.transform = `translate3d(${Math.round(at)}px, ${Math.round(top)}px, 0)`;
+  }
+
   #moveText(): void {
+    this.#moveCard();
     const view = this.#view;
     const z = view.z.at;
     const isViewResting = view.x.v === 0 && view.y.v === 0 && view.z.v === 0;

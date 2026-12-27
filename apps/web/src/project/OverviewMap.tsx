@@ -25,6 +25,7 @@ import {
   widthFor,
 } from "./layout";
 import { TourCard } from "./TourCard";
+import { DamageCard } from "./DamageCard";
 import { Explanation, LandExplanation } from "./explanation";
 import { type Item, LANDS, LAND_TEXT, type LandKey, focusOn, focusOnLand } from "./model";
 import { Messages } from "./parts";
@@ -108,6 +109,7 @@ export function OverviewMap({ state }: { state: OverviewState }) {
   const { heights, measure } = useHeights();
   const root = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const card = useRef<HTMLElement>(null);
   const drag = useRef<Drag | undefined>(undefined);
   const wasDragged = useRef(false);
 
@@ -122,6 +124,7 @@ export function OverviewMap({ state }: { state: OverviewState }) {
     [damage, focus, stop],
   );
 
+  const lookAt = state.pointed;
   const tallest = frame.bottom - frame.top - HEAD;
   /** How tall a territory of the row may get, so that Shared has its place below. */
   const above = tallest - (state.hiddenLands.includes("shared") ? 0 : 118);
@@ -175,6 +178,11 @@ export function OverviewMap({ state }: { state: OverviewState }) {
             ? Math.max(1, room - 1)
             : room;
         const rows = isOpen ? main : byDistance.slice(0, most);
+        // What is pointed at in the card is never only one of "and 2 more".
+        const wanted = lookAt && byDistance.find(({ key }) => lookAt.has(key));
+        if (!isOpen && wanted && !rows.some(({ key }) => lookAt?.has(key))) {
+          rows.splice(-1, 1, wanted);
+        }
         return {
           land,
           items,
@@ -186,7 +194,7 @@ export function OverviewMap({ state }: { state: OverviewState }) {
           isLit: items.length > 0 && (!near || damage !== undefined || lit.length > 0),
         };
       }),
-    [all, damage, named, near, open, opened, selected, state.hiddenLands, stop, visible],
+    [all, damage, lookAt, named, near, open, opened, selected, state.hiddenLands, stop, visible],
   );
 
   /* ------------------------------------------------ Where each territory is */
@@ -339,6 +347,24 @@ export function OverviewMap({ state }: { state: OverviewState }) {
     stage.update(landInputs, dots, visible.links, visible.site);
   });
 
+  /** The card stands next to the row of the broken shape. */
+  useLayoutEffect(() => {
+    const element = card.current;
+    if (!element || !damage) return stage.beside(undefined);
+    const dot = [...(root.current?.querySelectorAll<HTMLElement>("[data-dot]") ?? [])].find(
+      ({ dataset }) => dataset["dot"] === damage.key,
+    );
+    const list = dot?.closest<HTMLElement>(".dp-list, .dp-near");
+    let [left, right] = [20, 20];
+    if (dot && list) {
+      const [own, all] = [dot.getBoundingClientRect(), list.getBoundingClientRect()];
+      const scale = all.width / list.offsetWidth || 1;
+      const x = own.left + own.width / 2;
+      [left, right] = [(x - all.left) / scale, (all.right - x) / scale];
+    }
+    stage.beside({ element, key: damage.key, left, right });
+  });
+
   const follow = (land: LandKey) => stage.scroll(placesIn(land));
 
   /* ------------------------------------------------------------------ The view */
@@ -373,6 +399,7 @@ export function OverviewMap({ state }: { state: OverviewState }) {
     const element = root.current;
     if (!element || opened) return;
     const onWheel = (event: WheelEvent) => {
+      if ((event.target as HTMLElement).closest(".dp-damage")) return;
       event.preventDefault();
       const { left, top } = element.getBoundingClientRect();
       const unit = event.deltaMode === 1 ? 32 : 1;
@@ -406,6 +433,7 @@ export function OverviewMap({ state }: { state: OverviewState }) {
         items: new Map([[damage.key, 0], ...damage.items]),
         links: damage.links,
         broken: damage.key,
+        pointed: lookAt,
       };
     }
     if (isDragging && pointed.dot === undefined) return stop?.lit ?? focus;
@@ -415,7 +443,7 @@ export function OverviewMap({ state }: { state: OverviewState }) {
     return pointed.land && pointed.land !== open
       ? { ...focusOnLand(visible, pointed.land), strength: 0.4 }
       : undefined;
-  }, [damage, focus, isDragging, open, pointed, stop, visible]);
+  }, [damage, focus, isDragging, lookAt, open, pointed, stop, visible]);
 
   useLayoutEffect(() => stage.light(lit), [lit, stage]);
 
@@ -444,6 +472,8 @@ export function OverviewMap({ state }: { state: OverviewState }) {
 
   const find = (event: PointerEvent): Pointed => {
     const target = event.target as HTMLElement;
+    // What is behind the card is not meant.
+    if (target.closest(".dp-damage")) return {};
     const row = target.closest<HTMLElement>("[data-row]")?.dataset.row;
     if (row !== undefined) return { dot: row, isRow: true };
     const head = target.closest<HTMLElement>("[data-land]")?.dataset.land as LandKey | undefined;
@@ -464,7 +494,8 @@ export function OverviewMap({ state }: { state: OverviewState }) {
       if (box) drag.current = { ...base, kind: "size", key: sized, dx: box.w, dy: box.h };
       return;
     }
-    if (target.closest("button:not([data-drag], [data-row]), textarea, .dp-open")) return;
+    if (target.closest("button:not([data-drag], [data-row]), textarea, .dp-open, .dp-damage"))
+      return;
     const from = stage.toMap(x, y);
     const near = target.closest<HTMLElement>("[data-near]")?.dataset.near as LandKey | undefined;
     const { dot, land } = near ? { dot: undefined, land: near } : find(event);
@@ -573,7 +604,8 @@ export function OverviewMap({ state }: { state: OverviewState }) {
 
   const onClick = (event: PointerEvent) => {
     if (wasDragged.current) return;
-    if ((event.target as HTMLElement).closest("button, textarea, .dp-open, .dp-view")) return;
+    if ((event.target as HTMLElement).closest("button, textarea, .dp-open, .dp-view, .dp-damage"))
+      return;
     const { x, y } = at(event);
     const { dot, land } = stage.pick(x, y);
     const item = dot === undefined ? undefined : visible.items.get(dot);
@@ -644,6 +676,9 @@ export function OverviewMap({ state }: { state: OverviewState }) {
   };
   const isHurt = (key: string) =>
     damage !== undefined && (damage.key === key || damage.items.has(key));
+  const look = (key: string) =>
+    lookAt === undefined || key === damage?.key ? "" : lookAt.has(key) ? "is-pointed" : "is-aside";
+  const broken = damage && state.isSettled ? visible.items.get(damage.key) : undefined;
 
   return (
     <>
@@ -709,7 +744,7 @@ export function OverviewMap({ state }: { state: OverviewState }) {
               </div>
               <div className="dp-body" data-body={land} data-height={box.h}>
                 {isOpen && (
-                  <div className="dp-open">
+                  <div className={`dp-open ${broken?.land === land ? "has-card" : ""}`}>
                     <div className="dp-list" onScroll={() => follow(land)}>
                       {items.length === 0 && (
                         <p className="p-3 text-center text-muted">Nothing was found here.</p>
@@ -724,7 +759,7 @@ export function OverviewMap({ state }: { state: OverviewState }) {
                               <button
                                 aria-controls={isSelected ? about : undefined}
                                 aria-expanded={isSelected}
-                                className={`dp-row ${isSelected ? "is-selected" : ""} ${isOff ? "is-off" : ""} ${isHurt(item.key) ? "is-hurt" : ""}`}
+                                className={`dp-row ${isSelected ? "is-selected" : ""} ${isOff ? "is-off" : ""} ${isHurt(item.key) ? "is-hurt" : ""} ${look(item.key)}`}
                                 data-row={item.key}
                                 onClick={() => state.select(item)}
                                 onFocus={() => setPointed({ dot: item.key, isRow: true })}
@@ -781,7 +816,7 @@ export function OverviewMap({ state }: { state: OverviewState }) {
                         {rows.map((item) => (
                           <li key={item.key}>
                             <button
-                              className={`dp-row ${isHurt(item.key) ? "is-hurt" : ""}`}
+                              className={`dp-row ${isHurt(item.key) ? "is-hurt" : ""} ${look(item.key)}`}
                               data-row={item.key}
                               onClick={() => !wasDragged.current && state.select(item)}
                               onFocus={() => setPointed({ dot: item.key, isRow: true })}
@@ -840,6 +875,16 @@ export function OverviewMap({ state }: { state: OverviewState }) {
             </>
           )}
         </div>
+        {damage && broken && (
+          <DamageCard
+            damage={damage}
+            isBrief={opened !== undefined && open !== broken.land}
+            key={`${damage.key} ${damage.symbol}`}
+            onGrow={stage.moveCard}
+            ref={card}
+            state={state}
+          />
+        )}
         {!opened && (
           <div aria-label="View" className="dp-view" role="group">
             <button
@@ -868,7 +913,7 @@ export function OverviewMap({ state }: { state: OverviewState }) {
           </div>
         )}
       </div>
-      <Messages hint={hint} state={state} />
+      <Messages hasCard={broken !== undefined} hint={hint} state={state} />
       {stop && <TourCard state={state} />}
     </>
   );

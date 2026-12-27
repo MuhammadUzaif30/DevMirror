@@ -82,7 +82,7 @@ const ICONS: Partial<Record<StopKind, string>> = {
 
 export function StepIcon({ kind }: { kind: StopKind }) {
   return kind === "check" || kind === "checks" ? (
-    <svg aria-hidden="true" className="df-icon df-gate" height={16} width={16} viewBox="0 0 16 16">
+    <svg aria-hidden="true" className="df-icon df-gate" viewBox="0 0 16 16">
       <path d="M1.500 2v12M14.500 2v12" />
       <path className="df-leaf" d="M2 4.500h5.500v7H2" />
       <path className="df-leaf is-right" d="M14 4.500H8.500v7H14" />

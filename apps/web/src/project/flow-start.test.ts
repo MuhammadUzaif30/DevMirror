@@ -54,15 +54,26 @@ describe("the list of actions", () => {
     }
   });
 
-  it("says in one or two sentences what every action does", () => {
-    for (const { about, isByAi } of [...entriesOf(thumbify), ...entriesOf(medislot)]) {
-      expect(about.split(/[.!?](?:\s|$)/).filter(Boolean).length).toBeLessThanOrEqual(2);
+  it("has a short name for every action, and says in a few sentences what it is for", () => {
+    for (const { about, isByAi, label } of [...entriesOf(thumbify), ...entriesOf(medislot)]) {
+      expect(label.split(" ").length, label).toBeLessThanOrEqual(6);
+      const sentences = about.split(/[.!?](?:\s|$)/).filter(Boolean).length;
+      expect(sentences, about).toBeGreaterThanOrEqual(2);
+      expect(sentences, about).toBeLessThanOrEqual(5);
       expect(isByAi).toBe(true);
     }
     // Without them: the sentences of the contract, and nobody is named as their writer.
     const [plain] = entriesOf({ ...thumbify, actions: [] });
     expect(plain?.about).toContain(plain?.flow.sentence);
     expect(plain?.isByAi).toBe(false);
+  });
+
+  it("has the same thing on one page only once, whichever way it is started", () => {
+    const generate = groupsOf(thumbify)[0]?.find(({ name }) => name === "Make a thumbnail");
+    const own = generate?.entries.filter(({ label }) => label === "Generate a thumbnail");
+    expect(own).toHaveLength(1);
+    // The click and Ctrl + Enter.
+    expect(own?.[0]?.keys.length).toBeGreaterThan(1);
   });
 
   it("counts how it can end, and says what is not known", () => {
@@ -89,7 +100,7 @@ describe("the search", () => {
       "clicks Delete on a thumbnail",
     );
     expect((await find(thumbify, "my plan")).found).toContain("clicks Manage subscription");
-    expect((await find(thumbify, "scrambled password")).found).toContain("creates an account");
+    expect((await find(thumbify, "shared computer")).found).toContain("clicks Log out");
     expect((await find(medislot, "/api/payments/verify")).found[0]).toBe("comes back from paying");
     expect((await find(medislot, "someone just booked that time")).found).toContain(
       "clicks Book an appointment",

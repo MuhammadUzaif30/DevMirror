@@ -34,7 +34,9 @@ export interface ActionText {
   /** Null: for every way to start it. */
   startId: string | null;
   text: string;
-  /** What happens then, in one or two sentences. */
+  /** The same in a few words, for a list: "Log in". Null: the title of the request. */
+  label: string | null;
+  /** What it is for, in two to four sentences without technical words. */
   about: string | null;
   writtenBy: "ai" | "person";
 }
@@ -77,8 +79,6 @@ export interface ProjectSource {
   load: () => Promise<ProjectData>;
   /** Null: there is no answer for this code. */
   changeCheck: (fileId: string, symbol: string | null) => Promise<ChangeCheckResponse | null>;
-  /** What `changeCheck` has an answer for, if it has not all of them. */
-  suggested: readonly { path: string; symbol: string | undefined }[];
   /** Null: this source does not have the file. */
   code: (place: { fileId: string; path: string }) => Promise<string | null>;
   /** "owner/name" on GitHub, or null if it is not known. */

@@ -348,44 +348,28 @@ export function Toolbar({ state, isAway = false }: { state: OverviewState; isAwa
 }
 
 /** One place for everything the page has to say, so that nothing covers the map. */
-export function Messages({ state, hint }: { state: OverviewState; hint: string }) {
+export function Messages({
+  state,
+  hint,
+  hasCard,
+}: {
+  state: OverviewState;
+  hint: string;
+  /** The card next to the broken shape is there: it says more. */
+  hasCard: boolean;
+}) {
   const { damage } = state;
   if (damage) {
-    const hidden = [...damage.items.keys()].filter((key) => !state.visible.items.has(key)).length;
-    const broken = state.map.items.get(damage.key);
-    const isDamaged = damage.items.size > 0 || damage.files.length > 0;
     return (
       <div className="dp-message dp-message-red" role="status">
-        <div className="min-w-0 grow">
-          <p className="text-[0.95rem] font-semibold text-[#ff7a82]">
-            {displayText(damage.sentence)}.
-          </p>
-        </div>
-        <Popover label="How is this known?">
-          {() => (
-            <p className="dp-basis">
-              {isDamaged && "No connection to the other parts was found. "}
-              {damage.elsewhere.length > 0 &&
-                `Pages of the ${damage.elsewhere.map(displayText).join(" and the ")} could break, too. `}
-              {damage.files.length > 0 &&
-                `Not on this map: ${damage.files.map(({ path }) => displayText(path)).join(", ")}. `}
-              {hidden > 0 && `${count(hidden, "of them")} you have hidden. `}
-              {displayText(damage.basis)}
-            </p>
-          )}
-        </Popover>
-        {state.onList && broken?.path && (
-          <button
-            className="dp-button"
-            onClick={() => state.onList?.(broken, damage.symbol)}
-            type="button"
-          >
-            Show the list
+        <p className="min-w-0 grow">
+          <strong>{displayText(damage.name)}</strong> is broken. What turns red could be affected.
+        </p>
+        {!hasCard && (
+          <button className="dp-button dp-strong" onClick={state.heal} type="button">
+            Repair
           </button>
         )}
-        <button className="dp-button dp-strong" onClick={state.heal} type="button">
-          Put it back
-        </button>
       </div>
     );
   }
