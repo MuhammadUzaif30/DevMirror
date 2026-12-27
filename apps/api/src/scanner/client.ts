@@ -1,5 +1,6 @@
 import { connect } from "node:net";
 import { ScanError } from "./errors.js";
+import type { FlowFacts } from "./facts.js";
 import { ResultCollector, SCANNER_SOCKET_PATH, encodeRequest } from "./protocol.js";
 import type { Links } from "./relations.js";
 import type { ScanRequest, ScannedFile, ScanSummary } from "./scan.js";
@@ -11,6 +12,8 @@ export interface ScanResult {
   parse: ParseSummary;
   /** How the files belong together; every position in it was checked. */
   links: Links;
+  /** Pages, requests and routes, every one of them checked. */
+  facts: FlowFacts;
 }
 
 export interface ScannerClientOptions extends ScanRequest {

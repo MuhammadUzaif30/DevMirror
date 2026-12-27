@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { allLines, traceApp, traceSources } from "./flow-code.js";
+import { traceProject } from "../src/scanner/trace.js";
+import { allLines, inputOf, traceApp, traceSources } from "./flow-code.js";
 
 const page = (body: string, more = "") => `import { useEffect, useState } from "react";
 import axios from "axios";
@@ -431,5 +432,17 @@ export default function Home() { return <Card>{label(useItems().length)}</Card>;
     expect(uses).toContain("web/src/Home.jsx#Home > web/src/useItems.js#useItems");
     expect(uses).toContain("web/src/Home.jsx#Home > web/src/label.js#label");
     expect(uses).toContain("web/src/main.jsx# > web/src/Home.jsx#Home");
+  });
+
+  it("never says that there is nothing when not everything was read", () => {
+    const input = inputOf({ "a.js": "export const a = 1;" });
+    const reasons = [{ code: "limit_reached", detail: "code" }];
+    expect(traceProject(input).project).toMatchObject({ state: "unsupported", reasons: [] });
+    for (const short of [{ isCut: true }, { isLate: () => true }]) {
+      expect(traceProject({ ...input, ...short }).project).toMatchObject({
+        state: "partial",
+        reasons,
+      });
+    }
   });
 });
