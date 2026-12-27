@@ -148,6 +148,15 @@ describe("what a user changed", () => {
     expect(JSON.parse(init?.body as string)).toEqual({ version: 3, items: [item] });
   });
 
+  it("sends a whole territory with a path that the API accepts", async () => {
+    const land = { ...item, path: "" };
+    answers[PERSONAL] = () => json({ version: 1, items: [{ ...land, path: "/", missing: true }] });
+    await source().savePersonal(0, [land]);
+    const { init } = asked.at(-1) ?? {};
+    expect(JSON.parse(init?.body as string)).toMatchObject({ items: [{ path: "/" }] });
+    expect((await source().loadPersonal()).items).toMatchObject([{ path: "", note: "hello" }]);
+  });
+
   it("is not saved over the change of somebody else", async () => {
     answers[PERSONAL] = () => problem("PERSONALIZATION_CHANGED", 409);
     expect(await errorOf(source().savePersonal(3, [item]))).toMatchObject({

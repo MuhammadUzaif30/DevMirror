@@ -40,9 +40,15 @@ export async function ask<T>(path: string, init: RequestInit = {}): Promise<T> {
   });
 }
 
+/**
+ * A whole territory has no path, and the API does not accept an empty one. No file of a repository
+ * is called like this.
+ */
+const TERRITORY = "/";
+
 /** Exactly what the contract allows: nothing else is accepted. */
 const itemOf = ({ path, role, position, size, color, hidden, note }: PersonalItem) => ({
-  path,
+  path: path === "" ? TERRITORY : path,
   role,
   position,
   size,
@@ -109,7 +115,8 @@ export function apiSource({
     },
     loadPersonal: async () => {
       const { items, version } = await ask<PersonalizationResponse>(personal);
-      return { items, version };
+      const own = items.map((item) => (item.path === TERRITORY ? { ...item, path: "" } : item));
+      return { items: own, version };
     },
     savePersonal: async (version, items, isLast = false) => {
       const wanted: PersonalizationRequest = { version, items: items.map(itemOf) };

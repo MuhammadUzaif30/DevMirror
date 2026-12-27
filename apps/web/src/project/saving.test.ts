@@ -1,0 +1,191 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { PersonalItem } from "@devmirror/shared";
+import { type Personal, change, fitting, repeatOn, toPersonal } from "./personal";
+import { SAVE_AFTER_MS, type SaveTrouble, Saver } from "./saving";
+import { SourceError } from "./source";
+
+const A = { path: "a.ts", role: "page" } as const;
+const B = { path: "b.ts", role: "model" } as const;
+const none: Personal = new Map();
+const notes = (all: Iterable<PersonalItem>) =>
+  Object.fromEntries([...all].map(({ note, path }) => [path, note]));
+
+describe("the changes of two tabs", () => {
+  const base = change(change(none, A, { note: "old", color: "blue" }), B, { hidden: true });
+
+  it("are both kept, field by field", () => {
+    const mine = change(base, A, { note: "mine" });
+    const theirs = change(change(base, A, { color: "green" }), B, { note: "theirs" });
+    const both = repeatOn(theirs, base, mine);
+    expect([...both.values()]).toMatchObject([
+      { path: "a.ts", note: "mine", color: "green" },
+      { path: "b.ts", note: "theirs", hidden: true },
+    ]);
+  });
+
+  it("include what was taken back", () => {
+    const mine = change(base, B, { hidden: false });
+    const theirs = change(base, A, { note: "theirs" });
+    const both = repeatOn(theirs, base, mine);
+    expect(notes(both.values())).toEqual({ "a.ts": "theirs" });
+  });
+});
+
+describe("what the API accepts", () => {
+  it("is kept to its limits", () => {
+    const own = change(change(none, A, { note: `a\u0000b\n${"x".repeat(3_000)}` }), B, {
+      position: { x: 9e9, y: 1.23456 },
+      size: { width: 0.2, height: 5 },
+    });
+    const { items, left } = fitting(own);
+    expect(left).toBe(0);
+    expect(items[0]?.note).toHaveLength(2_000);
+    expect(items[0]?.note.startsWith("ab\nx")).toBe(true);
+    expect(items[1]).toMatchObject({
+      position: { x: 1_000_000, y: 1.23 },
+      size: { width: 1, height: 5 },
+    });
+  });
+
+  it("is a thousand things, one megabyte, and names that can be stored", () => {
+    const many = (count: number, note: string) =>
+      toPersonal(
+        Array.from({ length: count }, (_, n) => ({
+          ...A,
+          path: `${n}.ts`,
+          position: null,
+          size: null,
+          color: null,
+          hidden: true,
+          note,
+        })),
+      );
+    expect(fitting(many(1_003, "")).left).toBe(3);
+    const { items, left } = fitting(many(900, "\u4e2d".repeat(500)));
+    expect(left).toBeGreaterThan(0);
+    expect(new Blob([JSON.stringify({ version: 1, items })]).size).toBeLessThan(1_000_000);
+    expect(fitting(change(none, { ...A, path: "a\nb.ts" }, { hidden: true })).left).toBe(1);
+  });
+});
+
+describe("saving", () => {
+  /** What the API has, and another tab may change. */
+  let stored: { version: number; items: Personal };
+  let puts: number;
+  let broken: SourceError | undefined;
+  let troubles: (SaveTrouble | null)[];
+
+  const source = {
+    loadPersonal: async () => ({
+      version: stored.version,
+      items: [...stored.items.values()].map((item) => ({ ...item, missing: false })),
+    }),
+    savePersonal: async (version: number, items: readonly PersonalItem[]) => {
+      puts += 1;
+      if (broken) throw broken;
+      if (version !== stored.version) throw new SourceError({ code: "PERSONALIZATION_CHANGED" });
+      stored = { version: version + 1, items: toPersonal(items) };
+      return stored.version;
+    },
+  };
+  /** A page: what it shows is changed by a merge, too. */
+  function page() {
+    const own = { shown: stored.items, saver: new Saver(source, { ...stored }) };
+    own.saver.listen({
+      onMerge: (repeat) => {
+        own.shown = repeat(own.shown);
+        own.saver.change(own.shown);
+      },
+      onTrouble: (trouble) => troubles.push(trouble),
+    });
+    return {
+      edit: (
+        ...what: Parameters<typeof change> extends [unknown, ...infer Rest] ? Rest : never
+      ) => {
+        own.shown = change(own.shown, ...what);
+        own.saver.change(own.shown);
+      },
+      own,
+    };
+  }
+  const later = () => vi.advanceTimersByTimeAsync(SAVE_AFTER_MS + 1);
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    stored = { version: 0, items: none };
+    puts = 0;
+    broken = undefined;
+    troubles = [];
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("waits until nobody changes anything any more, and saves once", async () => {
+    const { edit } = page();
+    edit(A, { note: "1" });
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS / 2);
+    edit(A, { note: "2" });
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS / 2);
+    expect(puts).toBe(0);
+    await later();
+    expect(puts).toBe(1);
+    expect(notes(stored.items.values())).toEqual({ "a.ts": "2" });
+  });
+
+  it("sends nothing for a change that was taken back", async () => {
+    const { edit } = page();
+    edit(A, { note: "1" });
+    edit(A, { note: "" });
+    await later();
+    expect(puts).toBe(0);
+  });
+
+  it("repeats its change on top of another tab's, and loses neither", async () => {
+    const one = page();
+    const two = page();
+    one.edit(A, { note: "one" });
+    await later();
+    two.edit(B, { note: "two" });
+    await later();
+    expect(notes(stored.items.values())).toEqual({ "a.ts": "one", "b.ts": "two" });
+    // This page shows both from now on, and its next change goes through at once.
+    expect(notes(two.own.shown.values())).toEqual({ "a.ts": "one", "b.ts": "two" });
+    await later();
+    puts = 0;
+    two.edit(B, { note: "" });
+    await later();
+    expect(puts).toBe(1);
+    expect(notes(stored.items.values())).toEqual({ "a.ts": "one" });
+    expect(troubles.at(-1)).toBeNull();
+  });
+
+  it("says when nobody answers, keeps the change, and saves it with the next try", async () => {
+    const { edit, own } = page();
+    broken = new SourceError({ isOffline: true });
+    edit(A, { note: "1" });
+    await later();
+    expect(troubles).toEqual(["failed"]);
+    broken = undefined;
+    await own.saver.save();
+    expect(troubles.at(-1)).toBeNull();
+    expect(notes(stored.items.values())).toEqual({ "a.ts": "1" });
+  });
+
+  it("says when the project is gone", async () => {
+    const { edit } = page();
+    broken = new SourceError({ code: "NOT_FOUND" });
+    edit(A, { note: "1" });
+    await later();
+    expect(troubles).toEqual(["gone"]);
+  });
+
+  it("does not go on forever when somebody else always comes first", async () => {
+    const { edit } = page();
+    broken = new SourceError({ code: "PERSONALIZATION_CHANGED" });
+    edit(A, { note: "1" });
+    await later();
+    expect(puts).toBe(4);
+    expect(troubles).toEqual(["failed"]);
+  });
+});
