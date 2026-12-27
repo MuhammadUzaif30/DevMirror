@@ -3,6 +3,12 @@ import { describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
 import type { GraphService } from "../src/analysis/graph.js";
 import type { AnalysisService } from "../src/analysis/service.js";
+import type { FlowService } from "../src/flows/service.js";
+import {
+  MAX_NOTE_LENGTH,
+  MAX_PERSONAL_ITEMS,
+  type PersonalService,
+} from "../src/flows/personal.js";
 import { loadAuthConfig } from "../src/auth/config.js";
 import { createSessionService } from "../src/auth/session-service.js";
 import type { SourceRequest, SourceResult } from "../src/source/protocol.js";
@@ -21,7 +27,22 @@ const ID = "00000000-0000-4000-8000-0000000000aa";
 const FILE_ID = "00000000-0000-4000-8000-0000000000bb";
 const symbols = { parseStatus: "parsed", total: 1, symbols: [{ name: "a" }] };
 const FILE = { path: "src/<b>.ts", commitSha: "c".repeat(40), repository: "octo/hello" };
-const run = { id: ID, status: "COMPLETED", summary: { relations: {} } as object };
+const run = {
+  id: ID,
+  status: "COMPLETED",
+  repositoryId: ID as string | null,
+  summary: { relations: {}, flows: {} } as object,
+};
+const FLOW = "f0123456789ab";
+const item = {
+  path: "src/a.ts",
+  role: "page",
+  position: { x: -1.5, y: 2 },
+  size: null,
+  color: "blue",
+  hidden: false,
+  note: "Ünï <b>\n\ttext",
+};
 
 /** Every route, with a request the service would accept. */
 const ROUTES = [
@@ -38,6 +59,13 @@ const ROUTES = [
   ["get", `/api/v1/analysis/${ID}/neighbors?file=${FILE_ID}`, undefined],
   ["get", `/api/v1/analysis/${ID}/routes`, undefined],
   ["get", `/api/v1/analysis/${ID}/source?file=${FILE_ID}`, undefined],
+  ["get", `/api/v1/analysis/${ID}/overview`, undefined],
+  ["get", `/api/v1/analysis/${ID}/flows/${FLOW}`, undefined],
+  ["get", `/api/v1/analysis/${ID}/loose-ends`, undefined],
+  ["get", `/api/v1/analysis/${ID}/start-here`, undefined],
+  ["get", `/api/v1/analysis/${ID}/change-check?file=${FILE_ID}`, undefined],
+  ["get", `/api/v1/repositories/${ID}/personalization?analysis=${ID}`, undefined],
+  ["put", `/api/v1/repositories/${ID}/personalization?analysis=${ID}`, { version: 0, items: [] }],
 ] as const;
 
 async function setup({ probeRedis = async () => undefined, configured = true } = {}) {
@@ -66,7 +94,23 @@ async function setup({ probeRedis = async () => undefined, configured = true } =
     neighbors: vi.fn(async () => found as typeof found | undefined),
     routes: vi.fn(async () => found as typeof found | undefined),
   };
-  const methods = { ...service, ...graph };
+  const flows = {
+    overview: vi.fn(async () => found as typeof found | undefined),
+    flow: vi.fn(async () => found as typeof found | undefined),
+    looseEnds: vi.fn(async () => found as typeof found | undefined),
+    startHere: vi.fn(async () => found as typeof found | undefined),
+    change: vi.fn(async () => found as typeof found | null | undefined),
+    roles: vi.fn(async () => new Set(["page\0src/a.ts"]) as Set<string> | undefined),
+  };
+  const personal = {
+    load: vi.fn(
+      async () =>
+        ({ version: 3, items: [item, { ...item, path: "gone.ts" }] }) as
+          { version: number; items: unknown[] } | undefined,
+    ),
+    save: vi.fn(async () => 4 as number | undefined),
+  };
+  const methods = { ...service, ...graph, ...flows, ...personal };
   const source = vi.fn<(request: SourceRequest, signal: AbortSignal) => Promise<SourceResult>>(
     async () => ({ kind: "ok", bytes: Buffer.from("ü <script>\n"), matches: true }),
   );
@@ -77,6 +121,8 @@ async function setup({ probeRedis = async () => undefined, configured = true } =
     analysis: {
       service: service as unknown as AnalysisService,
       graph: graph as unknown as GraphService,
+      flows: flows as unknown as FlowService,
+      personal: personal as unknown as PersonalService,
       source,
     },
   });
@@ -91,7 +137,7 @@ async function setup({ probeRedis = async () => undefined, configured = true } =
     [method, path, body]: readonly [string, string, unknown],
     overrides: Record<string, string | undefined> = {},
   ) => {
-    let pending = request(app)[method as "get" | "post" | "delete"](path);
+    let pending = request(app)[method as "get" | "post" | "put" | "delete"](path);
     for (const [name, value] of Object.entries({ ...good, ...overrides })) {
       if (value !== undefined) pending = pending.set(name, value);
     }
@@ -102,7 +148,7 @@ async function setup({ probeRedis = async () => undefined, configured = true } =
   const untouched = () =>
     [...Object.values(methods), source].every((method) => method.mock.calls.length === 0);
 
-  return { send, service, graph, source, methods, untouched };
+  return { send, service, graph, flows, personal, source, methods, untouched };
 }
 
 describe("every analysis route is behind the whole guard chain", () => {
@@ -235,7 +281,9 @@ describe("IDs, pages and conflicts", () => {
     expect(t.service.symbols).not.toHaveBeenCalled();
     expect(t.service.file).not.toHaveBeenCalled();
     expect(t.source).not.toHaveBeenCalled();
-    expect(Object.values(t.graph).every((method) => method.mock.calls.length === 0)).toBe(true);
+    for (const methods of [t.graph, t.flows, t.personal]) {
+      expect(Object.values(methods).every((method) => method.mock.calls.length === 0)).toBe(true);
+    }
   });
 
   it("symbols: one file by its ID, pages 1 to 20, 404 for a file of something else", async () => {
@@ -506,4 +554,200 @@ describe("GET /api/v1/analysis/:id/source", () => {
       expect(Date.parse(retryAt) - Date.now()).toBeGreaterThan(50_000);
     },
   );
+});
+
+describe("flows", () => {
+  const base = `/api/v1/analysis/${ID}`;
+  const OF_FLOWS = ROUTES.filter(([, path]) =>
+    /overview|flows|loose|start-here|change-check|personalization/.test(path),
+  );
+
+  it("409 for a result from before flows, and for an unfinished one", async () => {
+    const t = await setup();
+    expect(OF_FLOWS).toHaveLength(7);
+    for (const [change, code] of [
+      [{ summary: { relations: {} } }, "FLOWS_NOT_SUPPORTED"],
+      [{ status: "RUNNING" }, "ANALYSIS_NOT_COMPLETED"],
+    ] as const) {
+      t.service.get.mockResolvedValue({ ...run, ...change });
+      for (const route of OF_FLOWS) {
+        const response = await t.send(route);
+        expect([response.status, response.body.error.code], route[1]).toEqual([409, code]);
+      }
+    }
+    expect(Object.values({ ...t.flows, ...t.personal }).flatMap(({ mock }) => mock.calls)).toEqual(
+      [],
+    );
+  });
+
+  it("404 for a flow that does not exist, without asking for one that cannot", async () => {
+    const t = await setup();
+    for (const key of ["x", "r0123456789ab", FLOW + "0", FLOW.toUpperCase(), "%00"]) {
+      expect((await t.send(["get", `${base}/flows/${key}`, undefined])).status, key).toBe(404);
+    }
+    expect(t.flows.flow).not.toHaveBeenCalled();
+    t.flows.flow.mockResolvedValue(undefined);
+    expect((await t.send(["get", `${base}/flows/${FLOW}`, undefined])).status).toBe(404);
+    expect(t.flows.flow).toHaveBeenCalledWith(OWNER_USER_ID, ID, FLOW);
+  });
+
+  it("change check: a file, and one name in it", async () => {
+    const t = await setup();
+    const get = (query: string) => t.send(["get", `${base}/change-check${query}`, undefined]);
+    for (const query of [
+      "",
+      "?file=x",
+      `?file=${FILE_ID}&file=${FILE_ID}`,
+      `?file=${FILE_ID}&symbol=`,
+      `?file=${FILE_ID}&symbol=a&symbol=b`,
+      `?file=${FILE_ID}&symbol=%00`,
+      `?file=${FILE_ID}&symbol=${"a".repeat(513)}`,
+    ]) {
+      const response = await get(query);
+      expect([response.status, response.body.error?.code], query).toEqual([
+        400,
+        "INVALID_CHANGE_QUERY",
+      ]);
+    }
+    expect(t.flows.change).not.toHaveBeenCalled();
+    expect((await get(`?file=${FILE_ID}&symbol=A.b`)).status).toBe(200);
+    expect(t.flows.change).toHaveBeenCalledWith(OWNER_USER_ID, ID, FILE_ID, "A.b");
+    for (const nothing of [null, undefined]) {
+      t.flows.change.mockResolvedValue(nothing);
+      expect((await get(`?file=${FILE_ID}`)).status).toBe(404);
+    }
+  });
+});
+
+describe("personalization", () => {
+  const path = `/api/v1/repositories/${ID}/personalization?analysis=${ID}`;
+
+  it("says which items the analysis does not have", async () => {
+    const t = await setup();
+    const { status, body } = await t.send(["get", path, undefined]);
+    expect([status, body]).toEqual([
+      200,
+      {
+        repositoryId: ID,
+        version: 3,
+        items: [
+          { ...item, missing: false },
+          { ...item, path: "gone.ts", missing: true },
+        ],
+      },
+    ]);
+  });
+
+  it("belongs to the repository of the analysis", async () => {
+    const t = await setup();
+    for (const repositoryId of [FILE_ID, null]) {
+      t.service.get.mockResolvedValue({ ...run, repositoryId });
+      for (const [method, body] of [
+        ["get", undefined],
+        ["put", { version: 3, items: [] }],
+      ] as const) {
+        expect((await t.send([method, path, body])).status).toBe(404);
+      }
+    }
+    expect(t.personal.load).not.toHaveBeenCalled();
+    expect(t.personal.save).not.toHaveBeenCalled();
+    for (const analysis of ["", "?analysis=", "?analysis=x"]) {
+      const response = await t.send(["get", path.replace(/\?.*/, analysis), undefined]);
+      expect([response.status, response.body.error.code]).toEqual([400, "INVALID_ANALYSIS"]);
+    }
+  });
+
+  it("saves all of it, or says that somebody else did", async () => {
+    const t = await setup();
+    const body = { version: 3, items: [item, { ...item, role: "service" }] };
+    const saved = await t.send(["put", path, body]);
+    expect([saved.status, saved.body.version]).toEqual([200, 4]);
+    expect(saved.body.items.map(({ missing }: { missing: boolean }) => missing)).toEqual([
+      false,
+      true,
+    ]);
+    expect(t.personal.save).toHaveBeenCalledWith(OWNER_USER_ID, ID, body);
+    t.personal.save.mockResolvedValue(undefined);
+    const late = await t.send(["put", path, body]);
+    expect([late.status, late.body]).toEqual([409, { error: { code: "PERSONALIZATION_CHANGED" } }]);
+  });
+
+  const all = (count: number, note: string) =>
+    Array.from({ length: count }, (_, at) => ({ ...item, path: `${at}`, note }));
+
+  it("takes what is allowed", async () => {
+    const t = await setup();
+    for (const items of [
+      all(MAX_PERSONAL_ITEMS, ""),
+      all(1, "a".repeat(MAX_NOTE_LENGTH)),
+      all(400, "a".repeat(MAX_NOTE_LENGTH)),
+      [{ ...item, position: null, size: { width: 1, height: 10_000 }, color: null, note: "" }],
+    ]) {
+      expect((await t.send(["put", path, { version: 0, items }])).status).toBe(200);
+    }
+  });
+
+  it.each<[string, unknown]>([
+    ["no object", []],
+    ["no version", { items: [] }],
+    ["a version that is no number", { version: "1", items: [] }],
+    ["a version that is not whole", { version: 1.5, items: [] }],
+    ["a version below 0", { version: -1, items: [] }],
+    ["a version that no database can count", { version: 2 ** 31 - 1, items: [] }],
+    ["more fields", { version: 0, items: [], userId: ID }],
+    ["no list", { version: 0, items: {} }],
+    ["too many items", { version: 0, items: all(MAX_PERSONAL_ITEMS + 1, "") }],
+    ["the same item twice", { version: 0, items: [item, item] }],
+    ...Object.entries({
+      "an unknown field": { ...item, html: "<b>" },
+      "a missing field": { ...item, note: undefined },
+      "no path": { ...item, path: "" },
+      "a long path": { ...item, path: "a".repeat(1_025) },
+      "a path with a line break": { ...item, path: "a\nb" },
+      "half a character in the path": { ...item, path: "a\ud800" },
+      "an unknown role": { ...item, role: "admin" },
+      "an unknown color": { ...item, color: "red;background:url(x)" },
+      "a position of one number": { ...item, position: { x: 1 } },
+      "a position far away": { ...item, position: { x: 1_000_001, y: 0 } },
+      "a position that is text": { ...item, position: { x: "1", y: 0 } },
+      "a size of nothing": { ...item, size: { width: 0, height: 1 } },
+      "a size too large": { ...item, size: { width: 10_001, height: 1 } },
+      "hidden as text": { ...item, hidden: "yes" },
+      "a long note": { ...item, note: "a".repeat(MAX_NOTE_LENGTH + 1) },
+      "a note with hidden characters": { ...item, note: "a\u0000" },
+      "a note that is no text": { ...item, note: 5 },
+    }).map(([name, one]): [string, unknown] => [name, { version: 0, items: [one] }]),
+  ])("400 for %s", async (_name, body) => {
+    const t = await setup();
+    const response = await t.send(["put", path, body]);
+    expect([response.status, response.body.error.code]).toEqual([400, "INVALID_PERSONALIZATION"]);
+    expect(t.untouched()).toBe(true);
+  });
+
+  it("400 above one megabyte, and numbers that are none", async () => {
+    const t = await setup();
+    const large = await t.send(["put", path, { version: 0, items: all(600, "a".repeat(2_000)) }]);
+    expect([large.status, large.body.error.code]).toEqual([400, "INVALID_JSON"]);
+    const text = JSON.stringify({ version: 0, items: [item] }).replace("-1.5", "1e999");
+    const infinite = await t.send(["put", path, text]);
+    expect([infinite.status, infinite.body.error.code]).toEqual([400, "INVALID_PERSONALIZATION"]);
+    expect(t.untouched()).toBe(true);
+  });
+
+  it("no other route takes a large body, and none before the guards", async () => {
+    const t = await setup();
+    const body = { version: 0, items: all(10, "a".repeat(200)) };
+    for (const [method, other] of [
+      ["post", "/api/v1/repositories"],
+      ["post", `/api/v1/repositories/${ID}/personalization`],
+      ["delete", `/api/v1/repositories/${ID}`],
+      ["post", `/api/v1/analysis/${ID}/again`],
+    ] as const) {
+      const response = await t.send([method, other, body]);
+      expect([response.status, response.body.error.code]).toEqual([400, "INVALID_JSON"]);
+    }
+    const stranger = await t.send(["put", path, "{" + "a".repeat(5_000)], { Cookie: undefined });
+    expect([stranger.status, stranger.body.error.code]).toEqual([401, "UNAUTHENTICATED"]);
+    expect(t.untouched()).toBe(true);
+  });
 });

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
+import { insertInsights, summarizeFlows } from "../flows/store.js";
 import type { ScanResult } from "../scanner/client.js";
 import type { ScannedFile } from "../scanner/scan.js";
 import type { Links, RelationFact, TargetKind } from "../scanner/relations.js";
@@ -465,8 +466,8 @@ export function createAnalysisStore(pool: Pool) {
     },
 
     /**
-     * Publishes the result: COMPLETED, every file, symbol and relation in one
-     * transaction, or nothing. The run is completed last, so the row stays
+     * Publishes the result: COMPLETED, every file, symbol, relation and flow in
+     * one transaction, or nothing. The run is completed last, so the row stays
      * free for a cancellation while the rows are written, and that last
      * statement decides the race: if a cancel was committed first it matches
      * nothing and everything is rolled back; a cancel that comes later waits
@@ -479,7 +480,7 @@ export function createAnalysisStore(pool: Pool) {
      */
     async publish(
       { runId, claim }: Claim,
-      { files, summary, parse, links }: ScanResult,
+      { files, summary, parse, links, facts }: ScanResult,
       signal?: AbortSignal,
     ): Promise<boolean> {
       const mine = `${MINE} AND cancel_requested_at IS NULL`;
@@ -505,8 +506,20 @@ export function createAnalysisStore(pool: Pool) {
           }
 
           await insertLinks(client, runId, links, fileIds, checkpoint);
+          await insertInsights(
+            client,
+            runId,
+            facts,
+            new Map(files.map(({ path }, index) => [path, fileIds[index] as string])),
+            checkpoint,
+          );
           checkpoint();
-          const result = JSON.stringify({ ...summary, parse, relations: summarizeLinks(links) });
+          const result = JSON.stringify({
+            ...summary,
+            parse,
+            relations: summarizeLinks(links),
+            flows: summarizeFlows(facts),
+          });
 
           if (run.rows[0]?.replaces_run_id) {
             await replaceEarlier(client, runId, result);
@@ -712,6 +725,17 @@ export function createAnalysisStore(pool: Pool) {
           (await deleted(
             `DELETE FROM external_packages WHERE id IN (
                SELECT id FROM external_packages WHERE analysis_id IN (${runs}) LIMIT $2)`,
+            [id, DELETE_ROWS],
+          )) ||
+          (await deleted(
+            `DELETE FROM symbol_uses WHERE (analysis_id, position) IN (
+               SELECT analysis_id, position FROM symbol_uses WHERE analysis_id IN (${runs}) LIMIT $2)`,
+            [id, DELETE_ROWS],
+          )) ||
+          (await deleted(
+            `DELETE FROM insight_items WHERE (analysis_id, kind, position) IN (
+               SELECT analysis_id, kind, position FROM insight_items
+               WHERE analysis_id IN (${runs}) LIMIT $2)`,
             [id, DELETE_ROWS],
           )) ||
           // Their symbols and routes go with them.

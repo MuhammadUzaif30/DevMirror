@@ -27,9 +27,13 @@ const STATEMENTS: Record<string, (table: string, column: string) => string> = {
   TRUNCATE: (table) => `TRUNCATE ${table}`,
 };
 const FIRST_COLUMN: Record<string, string> = {
+  insight_items: "position",
+  insights: "analysis_id",
   oauth_transactions: "id_hash",
+  personalizations: "user_id",
   relations: "position",
   sessions: "id_hash",
+  symbol_uses: "position",
   worker_probe_results: "probe_id",
 };
 
@@ -91,6 +95,12 @@ describe.skipIf(!shouldRun)("PostgreSQL least-privilege roles", { timeout: 30_00
       "GRANT UPDATE ON relations TO devmirror_worker",
       "GRANT DELETE ON routes TO devmirror_worker",
       "REVOKE SELECT ON relations FROM devmirror_api",
+      "GRANT SELECT ON personalizations TO devmirror_worker",
+      "GRANT DELETE ON personalizations TO devmirror_api",
+      "GRANT UPDATE (user_id) ON personalizations TO devmirror_api",
+      "GRANT UPDATE ON insight_items TO devmirror_worker",
+      "GRANT INSERT ON insights TO devmirror_api",
+      "REVOKE SELECT ON symbol_uses FROM devmirror_api",
       "GRANT UPDATE ON symbols TO devmirror_worker",
       "REVOKE SELECT ON symbols FROM devmirror_api",
       "GRANT INSERT (commit_sha) ON analysis_runs TO devmirror_api",
@@ -197,6 +207,27 @@ describe.skipIf(!shouldRun)("PostgreSQL least-privilege roles", { timeout: 30_00
       await run("relations SELECT", `SELECT * FROM relations WHERE analysis_id = ${id}`, 0);
       await run("routes SELECT", `SELECT * FROM routes WHERE id = ${id}`, 0);
       await run("external_packages SELECT", "SELECT * FROM external_packages WHERE name = '-'", 0);
+      await run("insights SELECT", `SELECT * FROM insights WHERE analysis_id = ${id}`, 0);
+      await run("insight_items SELECT", `SELECT * FROM insight_items WHERE key = '-'`, 0);
+      await run("symbol_uses SELECT", `SELECT * FROM symbol_uses WHERE analysis_id = ${id}`, 0);
+      await run("personalizations SELECT", "SELECT * FROM personalizations WHERE version = 0", 0);
+      // Real rows, with their repository, are written in analysis-flows.integration.test.ts.
+      await run(
+        "personalizations INSERT",
+        `INSERT INTO personalizations (user_id, repository_id, version, items)
+         SELECT owner_user_id, id, 1, '[]' FROM repositories WHERE id = ${id}`,
+        0,
+      );
+      await run(
+        "personalizations.items devmirror_api UPDATE",
+        `UPDATE personalizations SET version = 2, items = '[]', updated_at = now()
+         WHERE user_id = ${id}`,
+        0,
+      );
+      used.push(
+        "personalizations.updated_at devmirror_api UPDATE",
+        "personalizations.version devmirror_api UPDATE",
+      );
       await api.query("SELECT * FROM access_allowlist");
       used.push("access_allowlist SELECT");
     } finally {
@@ -211,16 +242,20 @@ describe.skipIf(!shouldRun)("PostgreSQL least-privilege roles", { timeout: 30_00
   it("api: every column of runs and repositories it was not given is refused (42501)", async () => {
     const columns = await clients.admin.query<{ table: string; name: string }>(
       `SELECT attrelid::regclass::text AS table, attname::text AS name FROM pg_attribute
-       WHERE attrelid IN ('analysis_runs'::regclass, 'repositories'::regclass)
+       WHERE attrelid IN ('analysis_runs'::regclass, 'repositories'::regclass,
+                          'personalizations'::regclass)
          AND attnum > 0 AND NOT attisdropped`,
     );
     const allowed: string[] = [];
+    // A right on the whole table is in the matrix, not in the list of columns.
+    const whole = new Set(granted("devmirror_api"));
 
     for (const { table, name } of columns.rows) {
       for (const [privilege, sql] of [
         ["INSERT", `INSERT INTO ${table} (${name}) VALUES (DEFAULT)`],
         ["UPDATE", `UPDATE ${table} SET ${name} = DEFAULT WHERE false`],
       ] as const) {
+        if (whole.has(`${table} ${privilege}`)) continue;
         if ((await outcome(clients.api, sql)) !== DENIED) {
           allowed.push(`${table}.${name} devmirror_api ${privilege}`);
         }
@@ -273,6 +308,10 @@ describe.skipIf(!shouldRun)("PostgreSQL least-privilege roles", { timeout: 30_00
       "external_packages DELETE",
       "external_packages INSERT",
       "external_packages SELECT",
+      "insight_items DELETE",
+      "insight_items INSERT",
+      "insight_items SELECT",
+      "insights INSERT",
       "relations DELETE",
       "relations INSERT",
       "relations SELECT",
@@ -281,6 +320,9 @@ describe.skipIf(!shouldRun)("PostgreSQL least-privilege roles", { timeout: 30_00
       "repositories SELECT",
       "repositories UPDATE",
       "routes INSERT",
+      "symbol_uses DELETE",
+      "symbol_uses INSERT",
+      "symbol_uses SELECT",
       "symbols INSERT",
       "symbols SELECT",
       "usage_records INSERT",

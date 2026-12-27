@@ -121,12 +121,13 @@ export function isRetryable(
   engineVersion: string | null,
   summary: AnalysisRun["summary"],
 ): boolean {
-  const { parse, relations } = summary ?? {};
+  const { parse, relations, flows } = summary ?? {};
   return (
     engineVersion === ENGINE_VERSION &&
     ((parse !== undefined &&
       parse.files.timed_out + parse.files.not_parsed + parse.files.limit_reached > 0) ||
-      (relations !== undefined && relations.files.timed_out + relations.files.limit_reached > 0))
+      (relations !== undefined && relations.files.timed_out + relations.files.limit_reached > 0) ||
+      flows?.limited === true)
   );
 }
 

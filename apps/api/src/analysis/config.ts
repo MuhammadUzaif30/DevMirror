@@ -5,7 +5,7 @@ import { GITHUB_ARCHIVE_TOTAL_TIMEOUT_MS } from "../config/timeouts.js";
  * would give a different result; stored results are reused only within one
  * version.
  */
-export const ENGINE_VERSION = "scan-3";
+export const ENGINE_VERSION = "scan-4";
 
 /** One attempt, from claim to publish (PROJECT_CONTEXT.md Section 13). */
 export const JOB_TIMEOUT_MS = 300_000;
@@ -14,8 +14,8 @@ export const DOWNLOAD_TIMEOUT_MS = GITHUB_ARCHIVE_TOTAL_TIMEOUT_MS;
 /** Rows per INSERT; between two of them a publish can be stopped. */
 export const BATCH_SIZE = 5_000;
 /**
- * What one step of a background delete removes at most: rows of relations or
- * packages, or files with all their symbols (2,000 each) and routes.
+ * What one step of a background delete removes at most: rows of relations,
+ * packages, uses or items of the flows, or files with all their symbols (2,000 each) and routes.
  */
 export const DELETE_ROWS = 5_000;
 export const DELETE_FILES = 5;

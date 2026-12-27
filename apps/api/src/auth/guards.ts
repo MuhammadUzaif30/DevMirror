@@ -17,7 +17,7 @@ export interface GuardDependencies {
   sessions?: SessionService | undefined;
 }
 
-/** JSON bodies are tiny: {} or a repository name. */
+/** JSON bodies are tiny: {} or a repository name. Exceptions name their route (addBodyParsers). */
 const JSON_BODY_LIMIT = "1kb";
 
 /** The session requireSession attached; the routes run only after it. */
@@ -48,6 +48,8 @@ export function createGuardedRouter(
     config: Extract<AuthConfig, { ok: true }>,
     sessions: SessionService,
   ) => void,
+  /** Reads larger bodies of single routes, once every guard has passed. */
+  addBodyParsers?: (router: Router) => void,
 ): Router {
   const router = express.Router();
 
@@ -70,6 +72,8 @@ export function createGuardedRouter(
   router.use(requireSession(auth.sessions));
   router.use(requireCsrfToken);
   router.use(requireJsonBody);
+  addBodyParsers?.(router);
+  // Leaves a body alone that was read already.
   router.use(express.json({ limit: JSON_BODY_LIMIT, strict: true }));
 
   addRoutes(router, auth.sessions);

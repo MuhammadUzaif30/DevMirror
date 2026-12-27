@@ -17,29 +17,7 @@ import { traceCode } from "../src/scanner/tracing.js";
 import { medislot } from "./flow-samples/medislot.js";
 import { thumbify } from "./flow-samples/thumbify.js";
 import { inputOf, traceApp } from "./flow-code.js";
-
-/** Every file that the facts name, long enough for their lines. */
-function linesOf(facts: FlowFacts): Map<string, number> {
-  const lines = new Map<string, number>();
-  const visit = (value: unknown): void => {
-    if (Array.isArray(value)) {
-      const [path, , end] = value as unknown[];
-      if (value.length === 3 && typeof path === "string" && typeof end === "number") {
-        lines.set(path, Math.max(lines.get(path) ?? 1, end));
-      } else {
-        for (const one of value) visit(one);
-      }
-    } else if (typeof value === "object" && value !== null) {
-      for (const one of Object.values(value)) visit(one);
-    }
-  };
-  visit(facts);
-  for (const { path } of facts.roles) if (!lines.has(path)) lines.set(path, 1);
-  for (const { from, to } of facts.uses) {
-    for (const [path] of [from, to]) if (!lines.has(path)) lines.set(path, 1);
-  }
-  return lines;
-}
+import { linesOf } from "./flow-files.js";
 
 function collect(facts: FlowFacts, lines = linesOf(facts)): FlowFacts | undefined {
   const collector = new FactCollector(lines);

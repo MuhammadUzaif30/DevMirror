@@ -5,7 +5,7 @@ import type { ScanResult } from "../src/scanner/client.js";
 import { extractFile } from "../src/scanner/extract.js";
 import { SCAN_LIMITS, type ScanLimits } from "../src/scanner/limits.js";
 import { Linker } from "../src/scanner/link.js";
-import { unfinishedFacts } from "../src/scanner/factcheck.js";
+import { emptyFacts } from "../src/scanner/factcheck.js";
 import {
   ResultCollector,
   encodeFacts,
@@ -49,7 +49,10 @@ export async function linkSources(
   );
   const links = linker.link(isLate);
   for (const line of encodeLinks(links)) send(line);
-  for (const line of encodeFacts(unfinishedFacts())) send(line);
+  for (const line of encodeFacts(
+    emptyFacts({ state: "empty", reasons: [], evidence: [], apps: [] }),
+  ))
+    send(line);
   send(
     encodeMessage({
       t: "done",
