@@ -9,7 +9,8 @@ import {
 } from "../analysis-text";
 import { Link } from "../Link";
 import { mapPath } from "../map/address";
-import { HOME_PATH, navigate } from "../navigation";
+import { navigate } from "../navigation";
+import { type Account, AccountLinks } from "./AccountLinks";
 import { projectPath } from "./address";
 import { apiSource, ask } from "./api-source";
 import { LoadFailure, Notice } from "./Notice";
@@ -18,12 +19,6 @@ import { SourceError } from "./source";
 import "./project.css";
 
 const POLL_INTERVAL_MS = 2_000;
-
-export interface Account {
-  displayName: string;
-  onSignOut: () => void;
-  signOutFailed: boolean;
-}
 
 /** An analysis of the user (/project/<analysis ID>): the project, or why there is none yet. */
 export default function AnalysisPage({ runId, account }: { runId: string; account: Account }) {
@@ -76,18 +71,7 @@ export default function AnalysisPage({ runId, account }: { runId: string; accoun
           Folder map
         </Link>
       )}
-      <Link className="dp-button" to={HOME_PATH}>
-        Your analyses
-      </Link>
-      <button
-        className="dp-button"
-        onClick={account.onSignOut}
-        title={`Signed in as ${displayText(account.displayName)}`}
-        type="button"
-      >
-        Sign out
-      </button>
-      {account.signOutFailed && <p role="alert">Sign-out failed. Please try again.</p>}
+      <AccountLinks {...account} />
     </>
   );
   const folderMap = (
