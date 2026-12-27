@@ -24,10 +24,14 @@ import {
   spread,
   widthFor,
 } from "./layout";
+import { importantOf } from "./labels";
+import { Guide } from "./Guide";
 import { TourCard } from "./TourCard";
 import { DamageCard } from "./DamageCard";
 import { Explanation, LandExplanation } from "./explanation";
+import { EDGE, inside, spotFor } from "./card-place";
 import { type Item, LANDS, LAND_TEXT, type LandKey, focusOn, focusOnLand } from "./model";
+import { leave } from "./leave";
 import { Messages } from "./parts";
 import { HEX, itemColor, itemWho, landColor, landWho, personalOf, tint } from "./personal";
 import { type DotInput, type LandInput, type Lit, Stage, WAVE_MS } from "./stage";
@@ -35,7 +39,7 @@ import type { OverviewState } from "./use-overview";
 import { connected, lockWords } from "./words";
 
 /** The height of a name in an open territory. More than fit are shown when asked for. */
-const ROW = 45;
+const ROW = 47;
 /** The height of a name in another one. */
 const LOW_ROW = 23;
 /** Named shapes in a territory that is not open. */
@@ -44,11 +48,22 @@ const NEAR = 6;
 const REST = 44;
 const PAD = 18;
 const DRAG_FROM = 5;
+
+/** Where the card about what could be affected is. */
+interface CardAt {
+  x: number;
+  y: number;
+  /** The damage, the open territory and the size of the map that it was placed for. */
+  damage?: unknown;
+  opened?: unknown;
+  frame?: unknown;
+  /** The map has moved aside for it. */
+  isAside: boolean;
+  /** The user has put it there. */
+  isOwn: boolean;
+}
 /** What the card of the tour covers. */
 const TOUR_CARD = 165;
-
-const HINT =
-  "A request runs from left to right: a page calls a route, a controller decides, a service does the work, and a model keeps the data.";
 
 interface Pointed {
   land?: LandKey;
@@ -110,6 +125,7 @@ export function OverviewMap({ state }: { state: OverviewState }) {
   const root = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const card = useRef<HTMLElement>(null);
+  const cardAt = useRef<CardAt>({ x: 0, y: 0, isAside: false, isOwn: false });
   const drag = useRef<Drag | undefined>(undefined);
   const wasDragged = useRef(false);
 
@@ -126,7 +142,7 @@ export function OverviewMap({ state }: { state: OverviewState }) {
 
   const lookAt = state.pointed;
   const tallest = frame.bottom - frame.top - HEAD;
-  /** How tall a territory of the row may get, so that Shared has its place below. */
+  /** How tall a territory of the row may get, so that Shared UI has its place below. */
   const above = tallest - (state.hiddenLands.includes("shared") ? 0 : 118);
   /** In a low window there is room for fewer names. */
   const named = clamp(Math.floor((above - 2 * PAD - REST - 28) / 26), 1, NEAR);
@@ -197,6 +213,16 @@ export function OverviewMap({ state }: { state: OverviewState }) {
     [all, damage, lookAt, named, near, open, opened, selected, state.hiddenLands, stop, visible],
   );
 
+  const { startHere } = state.data;
+  const ranks = useMemo(
+    () => importantOf(visible, new Set(startHere?.files.map(({ path }) => path))),
+    [startHere, visible],
+  );
+  const lines = useMemo(
+    () => visible.links.map((link) => ({ ...link, isHidden: link.threads.size === 0 })),
+    [visible],
+  );
+
   /* ------------------------------------------------ Where each territory is */
 
   /** Where they are when none is open: that is where the user put them. */
@@ -214,7 +240,7 @@ export function OverviewMap({ state }: { state: OverviewState }) {
             : widthFor(frame);
         const plain = isShared
           ? 78
-          : clamp(150 + (items.length * 2100) / Math.max(120, w), Math.max(170, w * 0.72), 340);
+          : clamp(150 + (items.length * 2100) / Math.max(120, w), Math.max(170, w * 0.72), 420);
         const content = heights.get(land) ?? rows.length * 28 + 20;
         const h =
           rows.length > 0 && !opened
@@ -266,7 +292,8 @@ export function OverviewMap({ state }: { state: OverviewState }) {
     const body = root.current?.querySelector<HTMLElement>(`[data-body="${land}"]`);
     const places = new Map<string, { x: number; y: number; isGone: boolean }>();
     if (!body) return places;
-    const own = body.getBoundingClientRect();
+    // While it grows, its content stays at the left edge: that is what counts.
+    const own = (body.querySelector(".dp-open, .dp-near") ?? body).getBoundingClientRect();
     // The map may be seen from further away.
     const scale = own.width / body.offsetWidth || 1;
     for (const mark of body.querySelectorAll<HTMLElement>("[data-dot]")) {
@@ -329,6 +356,7 @@ export function OverviewMap({ state }: { state: OverviewState }) {
           color: HEX[itemColor(personal, item)],
           isQuiet: item.threads.size === 0,
           isLoose: item.looseEnds.length > 0,
+          isChosen: item.key === selected,
         };
         if (row) dots.push({ ...base, ...row, r: 5.5, isRow: true });
         else if (spot) {
@@ -338,31 +366,14 @@ export function OverviewMap({ state }: { state: OverviewState }) {
             y: spot.y + (hasList && !isSmall ? (box.h - REST) / 2 - 6 : 0),
             r: hasList ? 3.5 : isSmall ? 4 : size(item),
             isRow: false,
+            rank: hasList || isSmall ? undefined : ranks.get(item.key),
             // There, the names need all the room.
             isGone: isSmall && hasList,
           });
         }
       }
     }
-    stage.update(landInputs, dots, visible.links, visible.site);
-  });
-
-  /** The card stands next to the row of the broken shape. */
-  useLayoutEffect(() => {
-    const element = card.current;
-    if (!element || !damage) return stage.beside(undefined);
-    const dot = [...(root.current?.querySelectorAll<HTMLElement>("[data-dot]") ?? [])].find(
-      ({ dataset }) => dataset["dot"] === damage.key,
-    );
-    const list = dot?.closest<HTMLElement>(".dp-list, .dp-near");
-    let [left, right] = [20, 20];
-    if (dot && list) {
-      const [own, all] = [dot.getBoundingClientRect(), list.getBoundingClientRect()];
-      const scale = all.width / list.offsetWidth || 1;
-      const x = own.left + own.width / 2;
-      [left, right] = [(x - all.left) / scale, (all.right - x) / scale];
-    }
-    stage.beside({ element, key: damage.key, left, right });
+    stage.update(landInputs, dots, lines, visible.site);
   });
 
   const follow = (land: LandKey) => stage.scroll(placesIn(land));
@@ -382,8 +393,117 @@ export function OverviewMap({ state }: { state: OverviewState }) {
       const part = boundsOf(own ? [own] : places.values());
       const into = { ...frame, top: frame.top + 14, bottom: frame.bottom - TOUR_CARD };
       if (part) stage.show(stage.viewOf(part, into, own ? 1.45 : 1), false);
-    } else stage.giveBack();
-  }, [frame, opened, places, stage, stop]);
+    } else if (!damage || !cardAt.current.isAside) stage.giveBack();
+  }, [damage, frame, opened, places, stage, stop]);
+
+  const putCard = useCallback(
+    (x: number, y: number, isGliding = false) => {
+      const element = card.current;
+      if (!element) return;
+      // It goes to another place by itself: the eye can follow it there.
+      element.toggleAttribute("data-gliding", isGliding);
+      const own = { width: element.offsetWidth, height: element.offsetHeight };
+      const at = inside({ x, y }, own, size);
+      Object.assign(cardAt.current, at);
+      element.style.transform = `translate3d(${Math.round(at.x)}px, ${Math.round(at.y)}px, 0)`;
+    },
+    [size],
+  );
+  const float = useMemo(
+    () => ({
+      at: () => ({ x: cardAt.current.x, y: cardAt.current.y }),
+      to: (x: number, y: number) => {
+        cardAt.current.isOwn = true;
+        putCard(x, y);
+      },
+      keep: () => putCard(cardAt.current.x, cardAt.current.y),
+    }),
+    [putCard],
+  );
+
+  /**
+   * The card never hides what it is about. It takes the place where it covers nothing that could
+   * be affected. If there is none, the map moves aside. Then it stays there, until the user moves it.
+   */
+  useLayoutEffect(() => {
+    const own = cardAt.current;
+    const element = card.current;
+    if (!damage) {
+      cardAt.current = { x: 0, y: 0, isAside: false, isOwn: false };
+      return;
+    }
+    if (opened) own.isAside = false;
+    if (!element) return;
+    if (own.damage === damage && own.opened === opened && own.frame === frame) return;
+    const wasThere = own.damage === damage;
+    if (!wasThere) own.isOwn = false;
+    Object.assign(own, { damage, opened, frame });
+    if (own.isOwn) return putCard(own.x, own.y);
+
+    const hurt = new Set(
+      [damage.key, ...damage.items.keys()].map((key) => visible.items.get(key)?.land),
+    );
+    const parts = [...boxes].flatMap(([land, box]) => {
+      const all = boundsOf([box]);
+      if (!all) return [];
+      // Of the open one, the list is what matters. The rest of it is free for the card.
+      const list = land === open && root.current?.querySelector<HTMLElement>(".dp-list");
+      const isHurt = hurt.has(land);
+      if (!list) return [{ all, isHurt }];
+      const isOwner = visible.items.get(damage.key)?.land === land;
+      const right = isOwner ? all.left + list.offsetWidth : all.right;
+      return [
+        { all: { ...all, right }, isHurt: true },
+        // The name of what is open.
+        { all: { ...all, bottom: all.top + (box.head ?? HEAD) }, isHurt: true },
+      ];
+    });
+    const isRed = (key: string) => damage.links.has(key);
+    const wires = visible.links.flatMap((link) => {
+      const [from, to] = [stage.pointOf(link.from), stage.pointOf(link.to)];
+      if (!isRed(link.key) || !from || !to) return [];
+      return [0.2, 0.35, 0.5, 0.65, 0.8].map((part) => ({
+        x: from.x + (to.x - from.x) * part,
+        y: from.y + (to.y - from.y) * part,
+      }));
+    });
+    const base = root.current?.getBoundingClientRect();
+    const tools = [...(root.current?.querySelectorAll(".dp-view") ?? [])].map((tool) => {
+      const { left, top, right, bottom } = tool.getBoundingClientRect();
+      const [x, y] = [base?.left ?? 0, base?.top ?? 0];
+      return { left: left - x, top: top - y, right: right - x, bottom: bottom - y };
+    });
+    const ownSize = { width: element.offsetWidth, height: element.offsetHeight };
+    const spotIn = ({ x, y, z }: { x: number; y: number; z: number }) => {
+      const point = (one: { x: number; y: number }) => ({ x: one.x * z + x, y: one.y * z + y });
+      const seen = ({ all }: { all: Frame }): Frame => ({
+        left: all.left * z + x,
+        top: all.top * z + y,
+        right: all.right * z + x,
+        bottom: all.bottom * z + y,
+      });
+      return spotFor(ownSize, size, {
+        affected: [...parts.filter(({ isHurt }) => isHurt).map(seen), ...tools],
+        others: parts.filter(({ isHurt }) => !isHurt).map(seen),
+        lines: wires.map(point),
+        from: point(stage.pointOf(damage.key) ?? { x: 0, y: 0 }),
+      });
+    };
+    const now = opened ? { x: 0, y: 0, z: 1 } : stage.aim;
+    let spot = spotIn(now);
+    const part = boundsOf([...boxes].flatMap(([land, box]) => (hurt.has(land) ? [box] : [])));
+    if (!spot.isFree && !opened && part) {
+      // There is no room: the map makes some, on the side that is further away.
+      const isRight = ((part.left + part.right) / 2) * now.z + now.x <= size.width / 2 + 40;
+      const wide = ownSize.width + EDGE + 20;
+      const into = isRight ? { ...frame, right: size.width - wide } : { ...frame, left: wide };
+      const view = stage.viewOf(part, into, Math.min(1, now.z));
+      own.isAside = true;
+      stage.show(view, false);
+      spot = spotIn(view);
+    }
+    putCard(spot.x, spot.y, wasThere);
+  });
 
   // After a reset, everything is at its place: also what is seen of it.
   const { resets } = state;
@@ -499,6 +619,7 @@ export function OverviewMap({ state }: { state: OverviewState }) {
     const from = stage.toMap(x, y);
     const near = target.closest<HTMLElement>("[data-near]")?.dataset.near as LandKey | undefined;
     const { dot, land } = near ? { dot: undefined, land: near } : find(event);
+    if (land && land !== open) stage.poke(x, y);
     // What is still on its way is caught. That is not a click.
     if (stage.hold(land)) wasDragged.current = true;
     if (dot !== undefined) {
@@ -531,6 +652,11 @@ export function OverviewMap({ state }: { state: OverviewState }) {
     if (!own) {
       const next = find(event);
       if (next.dot !== pointed.dot || next.land !== pointed.land) setPointed(next);
+      // Over text and buttons, nothing behind them moves.
+      const isOver = (event.target as HTMLElement).closest(".dp-damage, .dp-open, .dp-view");
+      const { x, y } = at(event);
+      if (isOver) stage.leave();
+      else stage.brush(x, y);
       return;
     }
     const [mx, my] = [event.clientX - own.startX, event.clientY - own.startY];
@@ -649,8 +775,10 @@ export function OverviewMap({ state }: { state: OverviewState }) {
       // Another tab is in front.
       if (root.current?.closest("[data-behind]")) return;
       if (event.key === "Escape" && !isTyping) {
-        if (state.damage) state.heal();
-        else if (state.selected !== undefined) state.select(undefined);
+        if (state.damage) {
+          leave(card.current);
+          state.heal();
+        } else if (state.selected !== undefined) state.select(undefined);
         else state.close();
       }
     };
@@ -660,11 +788,13 @@ export function OverviewMap({ state }: { state: OverviewState }) {
 
   /* ---------------------------------------------------------------- The page */
 
-  const labelled =
-    pointed.isRow || pointed.dot === undefined ? undefined : visible.items.get(pointed.dot);
+  const under = visible.items.get(pointed.dot ?? "");
+  // In a list its name is next to it already.
+  const labelled = pointed.isRow || under?.land === open ? undefined : under;
   const spoken = visible.items.get(pointed.dot ?? selected ?? "");
+  /** Empty while nothing is pointed at. Its line stays, so that the map does not jump. */
   const hint = useMemo(
-    () => (spoken ? connected(visible, spoken, focusOn(visible, spoken.key)) : HINT),
+    () => (spoken ? connected(visible, spoken, focusOn(visible, spoken.key)) : ""),
     [spoken, visible],
   );
   /** Rows turn red when the wave arrives. */
@@ -687,7 +817,10 @@ export function OverviewMap({ state }: { state: OverviewState }) {
         onClick={onClick as never}
         onPointerCancel={onPointerEnd}
         onPointerDown={onPointerDown}
-        onPointerLeave={() => !drag.current && setPointed({})}
+        onPointerLeave={() => {
+          stage.leave();
+          if (!drag.current) setPointed({});
+        }}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerEnd}
         ref={root}
@@ -768,7 +901,9 @@ export function OverviewMap({ state }: { state: OverviewState }) {
                               >
                                 <span className="dp-dot" data-dot={item.key} />
                                 <span className="min-w-0 grow">
-                                  <span className="dp-row-name">{displayText(item.name)}</span>
+                                  <span className="dp-row-name" title={displayText(item.name)}>
+                                    {displayText(item.name)}
+                                  </span>
                                   <span className="dp-row-detail">{displayText(item.detail)}</span>
                                 </span>
                                 {words !== null && (
@@ -824,7 +959,9 @@ export function OverviewMap({ state }: { state: OverviewState }) {
                               type="button"
                             >
                               <span className="dp-dot" data-dot={item.key} />
-                              <span className="dp-row-name">{displayText(item.name)}</span>
+                              <span className="dp-row-name" title={displayText(item.name)}>
+                                {displayText(item.name)}
+                              </span>
                             </button>
                           </li>
                         ))}
@@ -880,7 +1017,7 @@ export function OverviewMap({ state }: { state: OverviewState }) {
             damage={damage}
             isBrief={opened !== undefined && open !== broken.land}
             key={`${damage.key} ${damage.symbol}`}
-            onGrow={stage.moveCard}
+            float={float}
             ref={card}
             state={state}
           />
@@ -913,6 +1050,7 @@ export function OverviewMap({ state }: { state: OverviewState }) {
           </div>
         )}
       </div>
+      <Guide state={state} />
       <Messages hasCard={broken !== undefined} hint={hint} state={state} />
       {stop && <TourCard state={state} />}
     </>

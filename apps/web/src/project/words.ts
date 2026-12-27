@@ -25,6 +25,7 @@ export function amounts(items: Iterable<Item>): string {
   const NOUNS: Record<LandKey, string> = {
     pages: "page",
     api: "route",
+    checks: "check",
     controllers: "controller",
     services: "service",
     models: "model",

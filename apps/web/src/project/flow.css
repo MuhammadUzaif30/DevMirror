@@ -49,7 +49,7 @@
 .df-basis {
   flex: none;
   color: var(--muted);
-  font-size: 0.75rem;
+  font-size: var(--t-xs);
 }
 
 .df-list {
@@ -62,7 +62,7 @@
 .df-list h3 {
   padding: 0.6rem 0.6rem 0.2rem;
   color: var(--muted);
-  font-size: 0.75rem;
+  font-size: var(--t-xs);
 }
 
 .df-option {
@@ -92,7 +92,7 @@
 
 .df-option small {
   color: var(--muted);
-  font-size: 0.75rem;
+  font-size: var(--t-xs);
 }
 
 .df-option > span > small {
@@ -141,7 +141,7 @@
 }
 
 .df-welcome h2 {
-  font-size: 1.6rem;
+  font-size: var(--t-2xl);
   font-weight: 650;
   letter-spacing: -0.015em;
   text-align: center;
@@ -150,7 +150,7 @@
 .df-targets .df-option {
   align-items: center;
   padding: 0.7rem 1.1rem;
-  font-size: 0.95rem;
+  font-size: var(--t-md);
   background: #0b0d14;
   border: 1px solid #2c3550;
   border-radius: 1rem;
@@ -236,7 +236,7 @@
   height: 100%;
   padding-top: 0.85rem;
   color: var(--muted);
-  font-size: 0.8125rem;
+  font-size: var(--t-sm);
   border-right: 1px solid var(--line);
   cursor: pointer;
   transition:
@@ -271,13 +271,13 @@
 
 .df-ask .dp-field {
   padding: 0.75rem 1.05rem;
-  font-size: 1rem;
+  font-size: var(--t-lg);
   border-radius: 1rem;
 }
 
 .df-ask h2 {
   color: var(--muted);
-  font-size: 0.95rem;
+  font-size: var(--t-md);
   font-weight: 500;
 }
 
@@ -303,7 +303,7 @@
   top: 0;
   z-index: 1;
   padding: 0.6rem 0.75rem 0.5rem;
-  font-size: 1.3rem;
+  font-size: var(--t-xl);
   font-weight: 700;
   line-height: 1.25;
   letter-spacing: -0.015em;
@@ -315,12 +315,21 @@
   padding: 0.6rem 0.75rem;
   scroll-margin: 3.4rem 0 1rem;
   color: #c3c7d6;
-  font-size: 1.05rem;
+  font-size: var(--t-lg);
   line-height: 1.35;
   text-align: left;
   overflow-wrap: anywhere;
   border-radius: 0.75rem;
   cursor: pointer;
+  transition:
+    color 0.16s,
+    background-color 0.16s;
+}
+
+/* It can be clicked. Its details come only then. */
+.df-entry:hover:not([data-current]) {
+  color: #fff;
+  background: rgb(255 255 255 / 0.06);
 }
 
 .df-entry small {
@@ -346,13 +355,13 @@
 
 .df-where {
   color: #7aa5ff;
-  font-size: 1.05rem;
+  font-size: var(--t-lg);
   font-weight: 600;
 }
 
 .df-preview h2 {
   margin-top: 0.35rem;
-  font-size: 2.5rem;
+  font-size: var(--t-3xl);
   font-weight: 700;
   line-height: 1.15;
   letter-spacing: -0.025em;
@@ -368,7 +377,7 @@
 
 .df-about p {
   color: #dcdfea;
-  font-size: 1.2rem;
+  font-size: var(--t-xl);
   line-height: 1.6;
 }
 
@@ -378,7 +387,7 @@
   gap: 0.4rem 1.75rem;
   margin-top: 1.4rem;
   color: var(--muted);
-  font-size: 1rem;
+  font-size: var(--t-lg);
 }
 
 .df-facts li {
@@ -429,11 +438,11 @@
   min-height: 3.2rem;
   padding: 0 1.75rem;
   color: #000;
-  font-size: 1.1rem;
+  font-size: var(--t-lg);
   font-weight: 650;
   background: var(--ink);
   border-color: var(--ink);
-  box-shadow: 0 0 34px rgb(122 165 255 / 0.32);
+  box-shadow: 0 0 26px rgb(122 165 255 / 0.25);
 }
 
 .dp-button.df-go:hover {
@@ -498,14 +507,14 @@
 
 .df-area h3 {
   color: var(--own);
-  font-size: 15px;
+  font-size: var(--t-lg);
   font-weight: 650;
-  line-height: 19px;
+  line-height: 20px;
 }
 
 .df-area p {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--t-sm);
   line-height: 16px;
   white-space: nowrap;
 }
@@ -542,7 +551,7 @@
   position: absolute;
   inset: 6px;
   border-radius: 99px;
-  box-shadow: 0 0 26px 7px color-mix(in srgb, var(--own) 62%, transparent);
+  box-shadow: 0 0 22px 5px color-mix(in srgb, var(--own) 52%, transparent);
   opacity: 0;
   transition: opacity 0.35s;
   content: "";
@@ -616,7 +625,8 @@
     [data-kind="component"],
     [data-kind="shared_part"],
     [data-kind="screen"],
-    [data-kind="database"]
+    [data-kind="database"],
+    [data-kind="outside"]
   )
   .df-step-text {
   padding-top: 5px;
@@ -646,6 +656,7 @@
 
 .df-step-text small {
   color: var(--muted);
+  font-size: var(--t-xs);
 }
 
 [data-look="done"] .df-push {
@@ -769,12 +780,12 @@
   gap: 0.45rem;
   padding: 0.3rem 0.75rem;
   color: #0a0d18;
-  font-size: 0.8125rem;
+  font-size: var(--t-sm);
   font-weight: 600;
   line-height: 1.3;
   background: #dfe4ff;
   border-radius: 0.8rem;
-  box-shadow: 0 0 20px 1px rgb(200 212 255 / 0.55);
+  box-shadow: 0 0 16px rgb(200 212 255 / 0.43);
 }
 
 .df-card-face small {
@@ -783,13 +794,13 @@
 
 .is-good > .df-card-face {
   background: #c9f5e1;
-  box-shadow: 0 0 20px 1px rgb(86 214 162 / 0.55);
+  box-shadow: 0 0 16px rgb(86 214 162 / 0.43);
 }
 
 .is-bad > .df-card-face {
   color: #fff;
   background: #a3202b;
-  box-shadow: 0 0 22px 2px rgb(255 75 85 / 0.6);
+  box-shadow: 0 0 18px 1px rgb(255 75 85 / 0.47);
 }
 
 /* Two halves of the same card. */
@@ -845,7 +856,7 @@
 .df-note {
   padding: 0.65rem 0.95rem 0.7rem;
   color: var(--ink);
-  font-size: 0.84rem;
+  font-size: var(--t-md);
   line-height: 1.42;
   background: #111116;
   border: 1px solid #3b3b46;
@@ -874,7 +885,7 @@
   flex-wrap: wrap;
   align-items: baseline;
   gap: 0 0.6rem;
-  font-size: 0.95rem;
+  font-size: var(--t-md);
   font-weight: 650;
 }
 
@@ -882,7 +893,7 @@
 .df-panel header code {
   color: var(--muted);
   font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
-  font-size: 0.74rem;
+  font-size: var(--t-xs);
   font-weight: 400;
 }
 
@@ -926,7 +937,7 @@
   color: #14161f;
   background: #f4f6fc;
   border-radius: 0.7rem;
-  box-shadow: 0 0 26px rgb(122 165 255 / 0.4);
+  box-shadow: 0 0 20px rgb(122 165 255 / 0.31);
   animation: df-lit 0.4s ease-out;
 }
 
@@ -944,7 +955,7 @@
   margin: 0;
   padding: 0.3rem 0.6rem;
   color: #596079;
-  font-size: 0.7rem;
+  font-size: var(--t-xs);
   background: #dfe4f3;
 }
 
@@ -964,7 +975,7 @@
 }
 
 .df-screen-message {
-  font-size: 0.95rem;
+  font-size: var(--t-md);
   font-weight: 650;
 }
 
@@ -1091,7 +1102,7 @@
 .df-panel h2 {
   padding-right: 2rem;
   color: var(--own);
-  font-size: 1.25rem;
+  font-size: var(--t-xl);
   font-weight: 650;
   line-height: 1.3;
 }
@@ -1108,7 +1119,7 @@
 
 .df-panel-text {
   margin-top: 0.35rem;
-  font-size: 0.92rem;
+  font-size: var(--t-md);
 }
 
 .df-gap-text {
@@ -1155,7 +1166,7 @@
   position: relative;
   margin: 0;
   font:
-    12px/19px ui-monospace,
+    0.75rem/19px ui-monospace,
     "Cascadia Mono",
     Menlo,
     Consolas,
@@ -1168,7 +1179,7 @@
   left: 0;
   z-index: 1;
   padding: 0 0.6rem 0 0.8rem;
-  color: #6d6d78;
+  color: #858593;
   text-align: right;
   background: #000;
   user-select: none;
@@ -1236,7 +1247,7 @@
 
 .df-title {
   padding: 1.1rem 2rem 0;
-  font-size: 1.5rem;
+  font-size: var(--t-2xl);
   font-weight: 650;
   text-align: center;
 }
@@ -1253,19 +1264,19 @@
 .df-stage.is-large .df-note {
   width: 34rem;
   padding: 1rem 1.4rem;
-  font-size: 1.2rem;
+  font-size: var(--t-xl);
 }
 
 .is-large .df-note h3 {
-  font-size: 1.35rem;
+  font-size: var(--t-2xl);
 }
 
 .is-large .df-note code {
-  font-size: 1rem;
+  font-size: var(--t-lg);
 }
 
 .is-large .df-screen-message {
-  font-size: 1.35rem;
+  font-size: var(--t-2xl);
 }
 
 .is-large .df-message {
@@ -1274,7 +1285,7 @@
 
 .is-large .df-card-face {
   padding: 0.45rem 1.1rem;
-  font-size: 1.15rem;
+  font-size: var(--t-xl);
 }
 
 /* ------------------------------------------------------------ The phone story */
@@ -1326,7 +1337,7 @@
 
 .df-story-step b {
   display: block;
-  font-size: 1.05rem;
+  font-size: var(--t-lg);
 }
 
 .df-story-step small {
@@ -1393,7 +1404,7 @@
   }
 
   .df-about p {
-    font-size: 1.05rem;
+    font-size: var(--t-lg);
   }
 
   .df-watch {

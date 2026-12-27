@@ -9,6 +9,8 @@ import { siteOf } from "./flow-choices";
 import { FlowTab } from "./FlowTab";
 import { Glide } from "./Glide";
 import { Icon } from "./icons";
+import { Inventory } from "./Inventory";
+import { Menu } from "./Menu";
 import { type Item, flowsOf, itemFor } from "./model";
 import { move, slide } from "./motion";
 import { LooseEnds, SiteSwitch, Toolbar } from "./parts";
@@ -17,7 +19,7 @@ import type { ProjectData, ProjectSource } from "./source";
 import { useOverview } from "./use-overview";
 import "./project.css";
 
-/** Five territories next to each other need this much. Below it, the list takes their place. */
+/** Six territories next to each other need this much. Below it, the list takes their place. */
 const ROOMY = "(min-width: 1024px)";
 
 type Loaded =
@@ -92,23 +94,12 @@ export default function ProjectPage({
   );
 }
 
-/** Which project this is, always in sight. */
-function Opened({ name, sentence }: { name: string; sentence?: string }) {
-  return (
-    <div className="dp-who">
-      <span aria-hidden="true" className="dp-folder">
-        <Icon className="size-5" name="folder" />
-      </span>
-      <div className="min-w-0">
-        <div className="dp-opened">
-          <p>Opened project:</p>
-          <h1>{displayText(name)}</h1>
-        </div>
-        {sentence !== undefined && <p className="dp-sentence">{displayText(sentence)}</p>}
-      </div>
-    </div>
-  );
-}
+/** Which project this is. */
+const Name = ({ name }: { name: string }) => (
+  <h1 className="dp-who" title={displayText(name)}>
+    {displayText(name)}
+  </h1>
+);
 
 /** Nothing to trace: the page says why, and the folder map stays. */
 function NotTraced({
@@ -124,7 +115,7 @@ function NotTraced({
   return (
     <>
       <header className="dp-header">
-        <Opened name={name} />
+        <Name name={name} />
       </header>
       <main className="m-auto grid max-w-xl gap-3 p-6 text-center">
         <p className="text-lg font-semibold">{displayText(overview.sentence)}</p>
@@ -146,6 +137,13 @@ const TAB_NAMES: Record<Tab, string> = {
 
 const goTo = (search: string) => navigate(window.location.pathname + search);
 
+const ARROWS: Record<string, number> = {
+  ArrowDown: 1,
+  ArrowRight: 1,
+  ArrowUp: -1,
+  ArrowLeft: -1,
+};
+
 /** Real tabs: arrows go from one to the next. */
 function Tabs({ tab, onChoose }: { tab: Tab; onChoose: (tab: Tab) => void }) {
   return (
@@ -153,7 +151,7 @@ function Tabs({ tab, onChoose }: { tab: Tab; onChoose: (tab: Tab) => void }) {
       aria-label="Views of the project"
       className="dp-tabs"
       onKeyDown={(event) => {
-        const by = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+        const by = ARROWS[event.key] ?? 0;
         const next =
           event.key === "Home"
             ? TABS[0]
@@ -236,6 +234,16 @@ function Project({
     },
     onFlow: openFlow,
   });
+  /** Open, and maybe at one file. */
+  const [inventory, setInventory] = useState<{ path?: string | undefined } | null>(null);
+  const closeInventory = () => {
+    setInventory(null);
+    document.querySelector<HTMLElement>(".dp-dots")?.focus({ preventScroll: true });
+  };
+  const choose = (one: Tab) => {
+    setInventory(null);
+    goTo(kept[one]);
+  };
   const isWide = useMedia(ROOMY);
   const { overview } = data;
   const { undo, redo } = state;
@@ -300,26 +308,46 @@ function Project({
   return (
     <>
       <header className="dp-header">
-        <Opened name={source.name} sentence={overview.sentence} />
-        <SiteSwitch
-          map={state.map}
-          onChoose={(site) => {
-            if (site === state.map.site) return;
-            state.chooseSite(site);
-            setAbout(null);
-            // A request of the other website is not here.
-            if (flowSite !== undefined && flowSite !== site) {
-              if (tab === "flow") goTo("?tab=flow");
-              else setKept({ ...kept, flow: "?tab=flow" });
-            }
-          }}
-          site={state.map.site}
-        />
+        <Name name={source.name} />
+        <Tabs onChoose={choose} tab={tab} />
+        <div className="dp-end">
+          {/* It keeps its room next to a request, so that nothing else moves. */}
+          <button
+            aria-label="Help"
+            aria-pressed={state.isGuideOpen}
+            className={`dp-help ${isOverview ? "" : "invisible"}`}
+            onClick={state.isGuideOpen ? state.closeGuide : state.openGuide}
+            title="How to read this map"
+            type="button"
+          >
+            <Icon name="help" />
+          </button>
+          <SiteSwitch
+            map={state.map}
+            onChoose={(site) => {
+              if (site === state.map.site) return;
+              state.chooseSite(site);
+              setAbout(null);
+              // A request of the other website is not here.
+              if (flowSite !== undefined && flowSite !== site) {
+                if (tab === "flow") goTo("?tab=flow");
+                else setKept({ ...kept, flow: "?tab=flow" });
+              }
+            }}
+            site={state.map.site}
+          />
+          <Menu>
+            {(close) => (
+              <Toolbar
+                close={close}
+                isOverview={isOverview}
+                onInventory={() => setInventory({})}
+                state={state}
+              />
+            )}
+          </Menu>
+        </div>
       </header>
-      <div className="dp-bar">
-        <Tabs onChoose={(one) => goTo(kept[one])} tab={tab} />
-        <Toolbar isAway={!isOverview} state={state} />
-      </div>
       {overview.reasons.length > 0 && (
         <p className="dp-reasons">
           {overview.reasons.map(({ sentence }) => displayText(sentence)).join(" ")}
@@ -345,13 +373,26 @@ function Project({
               onSite={state.chooseSite}
               onOverview={(wanted) => {
                 const item = itemFor(state.map, wanted);
-                if (item) showItem(item);
+                if (item) return showItem(item);
+                // It has no dot: then it is at least one of the other files.
+                if (state.map.others.some(({ path }) => path === wanted.path)) {
+                  goTo(kept.overview);
+                  setInventory({ path: wanted.path });
+                }
               }}
               search={kept.flow}
               site={state.map.site}
               source={source}
             />
           </div>
+        )}
+        {inventory && (
+          <Inventory
+            key={inventory.path ?? ""}
+            onClose={closeInventory}
+            path={inventory.path}
+            state={state}
+          />
         )}
       </main>
     </>

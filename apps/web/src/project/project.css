@@ -7,7 +7,22 @@
   --line: #2a2a31;
   --line-strong: #6d6d78;
   --ink: #f2f2f5;
-  --muted: #a0a0ab;
+  --muted: #adadb9;
+  /* Seven sizes for all text. What is smaller than the first one cannot be read. */
+  /* One way to move for all of the page: off quickly, and softly to rest. */
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  /* The same with a little life at the end. */
+  --spring: cubic-bezier(0.3, 1.16, 0.4, 1);
+
+  --t-xs: 0.75rem;
+  --t-sm: 0.8125rem;
+  --t-md: 0.875rem;
+  --t-lg: 1rem;
+  --t-xl: 1.25rem;
+  --t-2xl: 1.5rem;
+  --t-3xl: 2.25rem;
+  --display:
+    "Segoe UI Variable Display", "SF Pro Display", Inter, system-ui, "Segoe UI", sans-serif;
   position: fixed;
   inset: 0;
   display: flex;
@@ -15,7 +30,8 @@
   overflow: hidden;
   color: var(--ink);
   background: #000;
-  font-size: 0.8125rem;
+  font-family: "Segoe UI Variable Text", "SF Pro Text", Inter, system-ui, "Segoe UI", sans-serif;
+  font-size: var(--t-md);
   line-height: 1.45;
 }
 
@@ -26,101 +42,189 @@
 
 .dp-header {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 1.5rem;
-  padding: 0.85rem 1.5rem 0.45rem;
-}
-
-.dp-header > :first-child {
-  flex: 0 1 auto;
-}
-
-.dp-header {
-  justify-content: space-between;
+  min-height: 3.5rem;
+  padding: 0.45rem 1.5rem 0.35rem;
 }
 
 .dp-who {
-  display: flex;
-  align-items: center;
-  gap: 0.85rem;
-  min-width: 0;
-}
-
-.dp-folder {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 2.75rem;
-  height: 2.75rem;
-  color: #7aa5ff;
-  background: #0b1020;
-  border: 1px solid #2c3a63;
-  border-radius: 0.85rem;
-}
-
-.dp-opened {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 0.55rem;
-}
-
-.dp-opened p {
-  color: var(--muted);
-  font-size: 1.05rem;
-}
-
-.dp-opened h1 {
-  font-size: 1.55rem;
-  font-weight: 700;
-  line-height: 1.2;
-  letter-spacing: -0.02em;
-  overflow-wrap: anywhere;
-}
-
-.dp-sentence {
+  min-width: 4rem;
+  padding-bottom: 0.15em;
   overflow: hidden;
-  color: var(--muted);
-  font-size: 0.85rem;
+  font-family: var(--display);
+  font-size: var(--t-2xl);
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.03em;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* The tabs, and the tools of the Overview next to them. */
-.dp-bar {
-  position: relative;
-  z-index: 5;
-  display: flex;
-  align-items: center;
-  gap: 1.5rem;
-  padding: 0.1rem 1.5rem 0;
+.dp-help {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  cursor: pointer;
+  transition:
+    color 0.2s,
+    border-color 0.2s;
 }
 
+.dp-help:hover,
+.dp-help[aria-pressed="true"] {
+  color: var(--ink);
+  border-color: var(--line-strong);
+}
+
+/* What is needed less often, at the far end. The menu has its place in this line, too. */
+.dp-end {
+  position: relative;
+  display: flex;
+  flex: 1 0 auto;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 1rem;
+}
+
+.dp-menu {
+  flex: none;
+  width: 2.75rem;
+  height: 2.75rem;
+}
+
+.dp-dots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: 100%;
+  height: 100%;
+  color: var(--muted);
+  border-radius: 99px;
+  cursor: pointer;
+  transition: color 0.2s;
+}
+
+.dp-dots:hover,
+.dp-dots:focus-visible,
+.dp-dots[aria-expanded="true"] {
+  color: var(--ink);
+}
+
+/* Only the flow is on the screen while somebody presents. */
+.dm-project:has(.is-presenting) .dp-menu {
+  display: none;
+}
+
+/* One after the other rises a little and sinks again: a wave, and nothing else. */
+.dp-dots i {
+  width: 9px;
+  height: 9px;
+  background: currentcolor;
+  border-radius: 99px;
+  animation: dp-wave 2.6s var(--late) ease-in-out infinite;
+}
+
+@keyframes dp-wave {
+  0%,
+  50%,
+  100% {
+    transform: none;
+  }
+  25% {
+    transform: translateY(-7px);
+  }
+}
+
+.dp-tip {
+  position: absolute;
+  top: calc(100% + 0.2rem);
+  right: 0;
+  z-index: 40;
+  padding: 0.2rem 0.6rem;
+  visibility: hidden;
+  color: var(--ink);
+  font-size: var(--t-sm);
+  background: #101014;
+  border: 1px solid var(--line-strong);
+  border-radius: 0.6rem;
+  opacity: 0;
+  transition: opacity 0.15s;
+  pointer-events: none;
+}
+
+.dp-menu[data-is="closed"]:hover .dp-tip,
+.dp-menu[data-is="closed"]:has(.dp-dots:focus-visible) .dp-tip {
+  visibility: visible;
+  opacity: 1;
+}
+
+/*
+ * It grows out of the dots to the left and stays in the line of the header: a list below them
+ * would cover the models. Only if there is no room for one line, it takes a second one.
+ */
+.dp-menu-panel {
+  position: absolute;
+  top: 0;
+  right: 3.1rem;
+  z-index: 40;
+  width: max-content;
+  max-width: calc(100% - 3.1rem);
+  padding: 0.2rem 0.3rem;
+  visibility: hidden;
+  background: #0a0b12;
+  border: 1px solid #2d3657;
+  border-radius: 1.4rem;
+  opacity: 0;
+  scale: 0.86 1;
+  transform-origin: 100% 50%;
+  transition:
+    scale 0.2s ease-in,
+    opacity 0.16s,
+    visibility 0s 0.2s;
+}
+
+.dp-menu:not([data-is="closed"]) .dp-menu-panel {
+  visibility: visible;
+  opacity: 1;
+  scale: 1;
+  transition:
+    scale 0.4s var(--spring),
+    opacity 0.2s,
+    visibility 0s;
+}
+
+/* The views of the project: always in sight, and larger than any other switch. */
 .dp-tabs {
   position: relative;
   display: flex;
   flex: none;
-  gap: 1.4rem;
+  gap: 0.2rem;
+  margin-right: auto;
 }
 
 .dp-tabs button {
   position: relative;
-  min-height: 2.25rem;
+  min-height: 2.4rem;
+  padding: 0 1.05rem;
   color: var(--muted);
-  font-size: 0.9rem;
+  font-family: var(--display);
+  font-size: var(--t-lg);
   font-weight: 600;
+  white-space: nowrap;
+  border-radius: 99px;
   cursor: pointer;
   transition: color 0.25s;
 }
 
-.dp-tabs button:active {
-  transform: scale(0.96);
-}
-
-.dp-tabs button:hover {
-  color: var(--ink);
-}
-
+.dp-tabs button:hover,
 .dp-tabs button[aria-selected="true"] {
   color: var(--ink);
 }
@@ -133,22 +237,23 @@
   pointer-events: none;
 }
 
-.dp-mark[data-way="right"] {
+.dp-mark[data-way="on"] {
   transition:
-    right 0.24s cubic-bezier(0.3, 0.9, 0.4, 1),
-    left 0.46s cubic-bezier(0.34, 1.3, 0.5, 1);
+    right 0.3s var(--ease),
+    left 0.5s var(--ease);
 }
 
-.dp-mark[data-way="left"] {
+.dp-mark[data-way="back"] {
   transition:
-    left 0.24s cubic-bezier(0.3, 0.9, 0.4, 1),
-    right 0.46s cubic-bezier(0.34, 1.3, 0.5, 1);
+    left 0.3s var(--ease),
+    right 0.5s var(--ease);
 }
 
 .dp-tabs .dp-mark {
-  bottom: 0.1rem;
-  height: 2px;
-  box-shadow: 0 0 10px rgb(255 255 255 / 0.55);
+  top: 0;
+  bottom: 0;
+  background: #1a2340;
+  box-shadow: inset 0 0 0 1px #4a5fa3;
 }
 
 .dp-switch .dp-mark {
@@ -184,24 +289,45 @@
 }
 
 .dp-toolbar {
-  position: relative;
-  z-index: 5;
   display: flex;
-  flex: 1 0 auto;
-  align-items: center;
-  gap: 0.4rem;
-  transition:
-    opacity 0.3s,
-    transform 0.42s cubic-bezier(0.22, 1, 0.36, 1),
-    visibility 0s;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.1rem;
 }
 
-/* The tools belong to the Overview and leave with it. */
-.dp-toolbar[data-away] {
-  opacity: 0;
-  visibility: hidden;
-  transform: translateX(-0.9rem);
-  transition-delay: 0s, 0s, 0.3s;
+.dp-toolbar .dp-button:not(.dp-popover *) {
+  gap: 0.6rem;
+  justify-content: space-between;
+  min-height: 2.25rem;
+  padding: 0 0.85rem;
+  font-size: var(--t-md);
+  border-color: transparent;
+}
+
+.dp-toolbar .dp-button:not(.dp-popover *):hover:not(:disabled),
+.dp-toolbar .dp-button:not(.dp-popover *)[aria-expanded="true"] {
+  background: rgb(255 255 255 / 0.07);
+}
+
+.dp-toolbar .dp-popover {
+  top: calc(100% + 0.6rem);
+  right: 0;
+  left: auto;
+  max-height: min(50vh, 26rem);
+}
+
+.dp-keys {
+  display: inline-flex;
+  gap: 0.25rem;
+}
+
+.dp-keys kbd {
+  padding: 0.05rem 0.4rem;
+  font: inherit;
+  font-size: var(--t-xs);
+  border: 1px solid #3a3f55;
+  border-bottom-width: 2px;
+  border-radius: 0.4rem;
 }
 
 .dp-reasons {
@@ -225,42 +351,12 @@
     border-color 0.2s,
     opacity 0.3s,
     background-color 0.2s,
-    transform 0.35s cubic-bezier(0.34, 1.7, 0.5, 1);
+    transform 0.35s var(--spring);
 }
 
 .dp-button:active:not(:disabled) {
-  transform: scale(0.92);
+  transform: scale(0.95);
   transition-duration: 0.2s, 0.2s, 0.3s, 0.2s, 0.08s;
-}
-
-/* There is something to undo now: it says so once. */
-.dp-tool:not(:disabled) {
-  color: var(--ink);
-  border-color: var(--line-strong);
-  animation: dp-ready 0.55s cubic-bezier(0.34, 1.5, 0.5, 1);
-}
-
-.dp-tool svg {
-  transition: transform 0.35s cubic-bezier(0.34, 1.7, 0.5, 1);
-}
-
-.dp-tool[data-way="back"]:hover:not(:disabled) svg {
-  transform: translateX(-2px) rotate(-18deg);
-}
-
-.dp-tool[data-way="on"]:hover:not(:disabled) svg {
-  transform: translateX(2px) rotate(18deg);
-}
-
-@keyframes dp-ready {
-  from {
-    transform: scale(0.8);
-    box-shadow: 0 0 0 0 rgb(255 255 255 / 0.5);
-  }
-  to {
-    transform: none;
-    box-shadow: 0 0 0 12px rgb(255 255 255 / 0);
-  }
 }
 
 .dp-button:hover:not(:disabled),
@@ -325,11 +421,7 @@
   border: 1px solid var(--line);
   border-radius: 1rem;
   box-shadow: 0 1.2rem 3rem #000;
-}
-
-.dp-toolbar > :last-child .dp-popover {
-  right: 0;
-  left: auto;
+  animation: dp-rise 0.26s var(--ease);
 }
 
 .dp-files > li {
@@ -354,7 +446,7 @@
 .dp-path {
   color: var(--muted);
   font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
-  font-size: 0.72rem;
+  font-size: var(--t-xs);
   overflow-wrap: anywhere;
 }
 
@@ -391,17 +483,25 @@
   left: 0;
   transform-origin: 50% 0;
   pointer-events: none;
-  transition: opacity 0.2s;
+  opacity: var(--seen, 0);
+  transition: opacity 0.3s;
 }
 
 .dp-land.is-dim {
-  opacity: 0.42;
+  opacity: calc(0.6 * var(--seen, 0));
+}
+
+/* These have another place afterwards: they come back there. */
+.dp-land.is-below .dp-head,
+.dp-land:not(.is-open) .dp-meaning {
+  opacity: var(--room, 1);
 }
 
 .dp-head {
   position: absolute;
   right: -0.75rem;
-  bottom: calc(100% + 0.7rem);
+  /* A tall shape swells more: it must not reach its own name. */
+  bottom: calc(103.5% + 0.5rem);
   left: -0.75rem;
   display: flex;
   justify-content: center;
@@ -461,32 +561,32 @@
 }
 
 .is-open .dp-name {
-  font-size: 1.15rem;
+  font-size: var(--t-xl);
 }
 
 /* Lines may pass behind it. A shadow around the letters would make opening stutter. */
 .dp-title {
-  background: rgb(0 0 0 / 0.6);
+  background: rgb(0 0 0 / calc(0.6 * var(--room, 1)));
 }
 
 .dp-name {
   display: block;
   color: var(--own);
-  font-size: 1rem;
+  font-size: var(--t-lg);
   font-weight: 650;
   line-height: 1.25;
 }
 
 .dp-count {
   color: var(--muted);
-  font-size: 0.8125rem;
+  font-size: var(--t-sm);
   font-weight: 450;
 }
 
 .dp-meaning {
   display: block;
   color: var(--muted);
-  font-size: 0.78rem;
+  font-size: var(--t-sm);
   line-height: 1.25;
 }
 
@@ -507,6 +607,9 @@
   color: var(--muted);
   border-radius: 99px;
   cursor: pointer;
+  transition:
+    color 0.2s,
+    background-color 0.2s;
 }
 
 .dp-round:hover,
@@ -529,7 +632,9 @@
   padding: 0.75rem 1rem 0.75rem 0.75rem;
   pointer-events: auto;
   cursor: default;
-  animation: dp-in 0.25s 0.2s backwards;
+  /* The engine says when there is room for it, and where the left edge is on the way. */
+  opacity: var(--room, 1);
+  translate: calc((100% - var(--w, 100%)) / 2) 0;
 }
 
 .dp-list {
@@ -544,7 +649,8 @@
 .dp-near {
   padding: 18px;
   pointer-events: auto;
-  animation: dp-in 0.25s 0.08s backwards;
+  opacity: var(--room, 1);
+  translate: calc((100% - var(--w, 100%)) / 2) 0;
 }
 
 .has-open .dp-near {
@@ -574,6 +680,11 @@
   user-select: text;
 }
 
+/* Another one was chosen: its text comes up, the frame around it stays. */
+.dp-open .dp-explain > * {
+  animation: dp-rise 0.34s var(--ease) backwards;
+}
+
 .dp-explain-head {
   display: grid;
   flex: none;
@@ -583,7 +694,7 @@
 
 .dp-explain h3 {
   color: var(--own);
-  font-size: 1.35rem;
+  font-size: var(--t-xl);
   font-weight: 650;
   line-height: 1.25;
   letter-spacing: -0.01em;
@@ -607,7 +718,7 @@
 .dp-purpose {
   max-width: 46rem;
   margin-top: 0.45rem;
-  font-size: 1.05rem;
+  font-size: var(--t-lg);
   line-height: 1.45;
 }
 
@@ -619,7 +730,7 @@
 .dp-ai {
   white-space: nowrap;
   color: var(--muted);
-  font-size: 0.72rem;
+  font-size: var(--t-xs);
 }
 
 .dp-facts {
@@ -654,7 +765,7 @@
   break-after: avoid;
   padding-bottom: 0.3rem;
   color: var(--muted);
-  font-size: 0.78rem;
+  font-size: var(--t-sm);
   font-weight: 550;
 }
 
@@ -674,7 +785,7 @@
 
 .dp-fact-more {
   color: var(--muted);
-  font-size: 0.76rem;
+  font-size: var(--t-xs);
 }
 
 .dp-group.is-failure .dp-fact {
@@ -765,6 +876,7 @@
   gap: 0.25rem;
   background: #000;
   border-radius: 99px;
+  animation: dp-in 0.4s 0.15s backwards;
 }
 
 .dp-view .is-calling {
@@ -786,7 +898,7 @@
   border: 1px solid var(--line-strong);
   border-radius: 1.2rem;
   transform: translateX(-50%);
-  animation: dp-in 0.25s;
+  animation: dp-rise 0.38s var(--ease);
 }
 
 .dp-tour-text {
@@ -799,7 +911,7 @@
 }
 
 .dp-tour h2 {
-  font-size: 1.2rem;
+  font-size: var(--t-xl);
   font-weight: 650;
   line-height: 1.3;
 }
@@ -807,7 +919,7 @@
 .dp-tour .dp-purpose {
   max-width: none;
   margin: 0;
-  font-size: 0.95rem;
+  font-size: var(--t-md);
 }
 
 .dp-tour-next {
@@ -830,6 +942,13 @@
   display: none;
 }
 
+@keyframes dp-rise {
+  from {
+    opacity: 0;
+    translate: 0 0.5rem;
+  }
+}
+
 @keyframes dp-in {
   from {
     opacity: 0;
@@ -845,7 +964,10 @@
   text-align: left;
   border-radius: 0.75rem;
   cursor: pointer;
-  transition: color 0.25s;
+  transition:
+    color 0.25s,
+    opacity 0.25s,
+    background-color 0.18s;
 }
 
 .dp-row:hover {
@@ -891,14 +1013,14 @@
 }
 
 .dp-near .dp-row-name {
-  font-size: 0.78rem;
+  font-size: var(--t-sm);
 }
 
 .dp-row-detail {
   display: block;
   overflow: hidden;
   color: var(--muted);
-  font-size: 0.72rem;
+  font-size: var(--t-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -909,7 +1031,7 @@
   align-items: center;
   gap: 0.25rem;
   color: var(--muted);
-  font-size: 0.72rem;
+  font-size: var(--t-xs);
 }
 
 .dp-more {
@@ -917,7 +1039,7 @@
   width: 100%;
   padding: 0.3rem;
   color: var(--muted);
-  font-size: 0.78rem;
+  font-size: var(--t-sm);
   text-align: center;
   border-radius: 0.75rem;
   cursor: pointer;
@@ -959,7 +1081,7 @@
   justify-self: start;
   padding: 0.15rem 0.6rem;
   color: var(--ink);
-  font-size: 0.75rem;
+  font-size: var(--t-xs);
   border: 1px solid var(--line-strong);
   border-radius: 99px;
   cursor: pointer;
@@ -1040,21 +1162,29 @@
   padding: 0.35rem 0.75rem;
   visibility: hidden;
   color: var(--muted);
-  font-size: 0.74rem;
+  font-size: var(--t-xs);
   white-space: nowrap;
   background: #101014;
   border: 1px solid var(--line-strong);
   border-radius: 0.75rem;
+  opacity: 0;
+  scale: 0.95;
   pointer-events: none;
 }
 
+/* It is there at once, and only its last bit is soft. */
 .dp-label.is-shown {
   visibility: visible;
+  opacity: 1;
+  scale: 1;
+  transition:
+    opacity 0.14s,
+    scale 0.24s var(--ease);
 }
 
 .dp-label strong {
   color: var(--ink);
-  font-size: 0.85rem;
+  font-size: var(--t-md);
 }
 
 /* One height, so that the map never jumps. */
@@ -1094,6 +1224,11 @@
   animation: dp-in 0.3s;
 }
 
+/* An open territory has its close button there. It comes back with the map. */
+.dm-project:has(.has-open, .dp-damage) .dp-news {
+  display: none;
+}
+
 /* Next to the broken shape. It says what could be affected. */
 .dp-damage {
   position: absolute;
@@ -1104,15 +1239,20 @@
   flex-direction: column;
   gap: 0.7rem;
   width: min(24rem, calc(100% - 1rem));
-  max-height: calc(100% - 1rem);
+  /* The close button above it or the zoom below it stays free. */
+  max-height: calc(100% - 4.75rem);
   padding: 1rem 1.1rem;
   overflow-wrap: anywhere;
   background: #12080a;
   border: 1px solid #8a3038;
   border-radius: 1.25rem;
-  box-shadow: 0 0 44px rgb(255 75 85 / 0.2);
+  box-shadow: 0 0 34px rgb(255 75 85 / 0.16);
   cursor: default;
-  animation: dp-beside 0.32s cubic-bezier(0.2, 0.9, 0.3, 1);
+  animation: dp-beside 0.42s var(--ease);
+}
+
+.dp-damage[data-gliding] {
+  transition: transform 0.55s var(--ease);
 }
 
 @keyframes dp-beside {
@@ -1122,26 +1262,25 @@
   }
 }
 
-/* It points at its shape. */
-.dp-damage[data-side]::before {
-  position: absolute;
-  top: calc(var(--tip) - 0.45rem);
-  width: 0.9rem;
-  height: 0.9rem;
-  content: "";
-  background: #12080a;
-  border: solid #8a3038;
-  border-width: 0 0 1px 1px;
-  rotate: 45deg;
+/* Held here, it can be moved. */
+.dp-damage-top {
+  display: flex;
+  flex: none;
+  gap: 0.5rem;
+  align-items: flex-start;
+  justify-content: space-between;
 }
 
-.dp-damage[data-side="right"]::before {
-  left: calc(-0.45rem - 1px);
+.dp-damage-top.is-loose {
+  margin: -1rem -1.1rem 0;
+  padding: 1rem 0.8rem 0 1.1rem;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
 }
 
-.dp-damage[data-side="left"]::before {
-  right: calc(-0.45rem - 1px);
-  rotate: 225deg;
+.dp-damage-top.is-loose:active {
+  cursor: grabbing;
 }
 
 .dp-damage header p {
@@ -1150,7 +1289,7 @@
 
 .dp-damage h3 {
   color: #ff7a82;
-  font-size: 1.2rem;
+  font-size: var(--t-xl);
   font-weight: 700;
   line-height: 1.3;
   outline: none;
@@ -1184,7 +1323,7 @@
 .dp-damage-list li:not(.dp-damage-line) {
   margin-top: 0.4rem;
   color: var(--muted);
-  font-size: 0.85rem;
+  font-size: var(--t-md);
 }
 
 .dp-damage-line {
@@ -1249,7 +1388,7 @@
 
 .dp-damage-line small {
   color: var(--muted);
-  font-size: 0.8rem;
+  font-size: var(--t-sm);
   line-height: 1.35;
 }
 
@@ -1258,7 +1397,7 @@
   gap: 0.2rem;
   padding-top: 0.6rem;
   color: var(--muted);
-  font-size: 0.8rem;
+  font-size: var(--t-sm);
   line-height: 1.4;
   border-top: 1px solid #3a1a1f;
 }
@@ -1322,6 +1461,237 @@
   cursor: pointer;
 }
 
+/* ------------------------------------------------------------ How to read it */
+
+.dp-guide {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  flex: none;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.75rem 1.75rem;
+  width: min(80rem, calc(100% - 3rem));
+  margin: 0 auto;
+  padding: 0.7rem 0.9rem 0.7rem 1.1rem;
+  background: #080a11;
+  border: 1px solid #2c3550;
+  border-radius: 1.25rem;
+  animation: dp-rise 0.42s var(--ease);
+}
+
+.dp-guide ul {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.5rem 1.25rem;
+}
+
+.dp-guide-way {
+  font-size: var(--t-md);
+}
+
+.dp-guide li {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  color: var(--muted);
+  font-size: var(--t-sm);
+  line-height: 1.4;
+}
+
+.dp-guide strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.dp-guide-mark {
+  flex: none;
+  width: 2.1rem;
+  fill: #7aa5ff;
+}
+
+.dp-guide-mark path {
+  fill: none;
+  stroke: #7aa5ff;
+  stroke-width: 1.6;
+}
+
+.dp-guide-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.4rem;
+  max-width: 15rem;
+}
+
+.dp-guide-end p {
+  flex: 1 0 100%;
+  color: var(--muted);
+  font-size: var(--t-xs);
+  text-align: right;
+}
+
+.dp-phone .dp-guide {
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+}
+
+.dp-phone .dp-guide ul {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.dp-phone .dp-guide-end {
+  justify-content: flex-start;
+  max-width: none;
+}
+
+.dp-phone .dp-guide-end p {
+  text-align: left;
+}
+
+/* ------------------------------------------------------- The files without a dot */
+
+/* A sheet of its own next to the map, not a part of it. */
+.dp-inventory {
+  position: absolute;
+  inset: 0 0 0 auto;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  width: 28rem;
+  max-width: 100%;
+  background: #0b0b0f;
+  border-left: 1px solid var(--line);
+  animation: dp-sheet 0.42s var(--ease);
+}
+
+.dm-project .dp-inventory:focus {
+  outline: none;
+}
+
+@keyframes dp-sheet {
+  from {
+    opacity: 0;
+    transform: translateX(2.5rem);
+  }
+}
+
+.dp-inventory header {
+  display: flex;
+  flex: none;
+  gap: 1rem;
+  padding: 1.1rem 1rem 0.9rem 1.4rem;
+}
+
+.dp-inventory header h2 {
+  font-size: var(--t-xl);
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.dp-inventory header p {
+  margin-top: 0.2rem;
+  color: var(--muted);
+}
+
+.dp-inventory-list {
+  flex: 1;
+  min-height: 0;
+  padding: 0 0.75rem 1.5rem;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+.dp-inventory-head {
+  margin-top: 1rem;
+  padding: 0.4rem 0.65rem;
+  color: var(--muted);
+}
+
+.dp-inventory h3 button {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0 0.65rem;
+  font-size: var(--t-lg);
+  font-weight: 600;
+  border-radius: 0.75rem;
+  cursor: pointer;
+}
+
+.dp-inventory h3 svg {
+  color: var(--muted);
+  transition: rotate 0.2s;
+}
+
+.dp-inventory h3 button:hover,
+.dp-inventory-file:hover,
+.dp-inventory-file[aria-expanded="true"] {
+  background: rgb(255 255 255 / 0.06);
+}
+
+.dp-inventory-group ul {
+  animation: dp-in 0.2s;
+}
+
+.dp-inventory-file {
+  display: block;
+  width: 100%;
+  padding: 0.5rem 0.65rem 0.55rem 2.25rem;
+  text-align: left;
+  border-radius: 0.75rem;
+  cursor: pointer;
+}
+
+.dp-inventory-file > span {
+  display: block;
+}
+
+.dp-inventory-file > .dp-inventory-name {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+}
+
+.dp-inventory-name strong {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dp-inventory-name > span {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--t-xs);
+}
+
+.dp-inventory-reason {
+  color: var(--muted);
+  font-size: var(--t-sm);
+}
+
+.dp-inventory-note {
+  padding: 0.35rem 0.65rem 0.6rem 2.25rem;
+  color: var(--muted);
+  font-size: var(--t-sm);
+}
+
+.dp-inventory-code {
+  padding: 0.4rem 0.65rem 0.8rem 2.25rem;
+}
+
+/* One sentence does not need the room of a file. */
+.dp-inventory-code .df-code-empty {
+  min-height: 0;
+  height: auto;
+  padding: 1rem;
+}
+
 /* A low window: the usual list fits without scrolling. */
 @media (height < 780px) {
   .dp-list .dp-row {
@@ -1339,46 +1709,81 @@
 @media (width < 1024px) {
   .dp-header {
     flex-wrap: wrap;
-    gap: 0.6rem;
-    padding-inline: 1rem;
+    gap: 0.4rem 1rem;
+    padding: 0.4rem 1rem 0.5rem;
+  }
+
+  .dp-who {
+    max-width: 9rem;
+  }
+
+  /* Its parts stand in the header themselves, so that each can have its own line. */
+  .dp-end {
+    display: contents;
+  }
+
+  .dp-menu {
+    position: relative;
+    order: 1;
+  }
+
+  /* There is no map here, only a list: the menu can open below the dots. */
+  .dp-menu-panel {
+    top: calc(100% + 0.2rem);
+    right: 0;
+    width: 16.5rem;
+    max-width: calc(100vw - 2rem);
+    padding: 0.6rem;
+    box-shadow: 0 1.5rem 3rem #000;
+    scale: 0.5;
+    transform-origin: 100% 0;
+  }
+
+  .dp-toolbar {
+    display: grid;
+    justify-content: stretch;
+  }
+
+  .dp-toolbar .dp-button:not(.dp-popover *) {
+    width: 100%;
+    min-height: 2.75rem;
+  }
+
+  .dp-help {
+    order: 1;
+    margin-left: auto;
+  }
+
+  .dp-tabs {
+    order: 0;
+    margin-right: 0;
+  }
+
+  .dp-switch {
+    order: 1;
+  }
+
+  .dp-inventory {
+    width: 100%;
+    border: 0;
   }
 
   .dp-news {
     position: static;
-  }
-
-  .dp-sentence {
-    white-space: normal;
-  }
-
-  .dp-bar {
-    flex-wrap: wrap;
-    gap: 0.4rem;
-    padding-inline: 1rem;
-  }
-
-  .dp-toolbar {
-    flex: 1 1 100%;
-    flex-wrap: wrap;
-  }
-
-  /* No empty line where the tools were. */
-  .dp-toolbar[data-away] {
-    display: none;
+    margin-inline: 1rem;
   }
 
   .dp-reasons {
     padding-inline: 1rem;
   }
 
+  /* Below its button: there is no room beside it. */
   .dp-toolbar .dp-popover {
-    position: fixed;
-    top: auto;
-    right: 1rem;
-    bottom: 1rem;
-    left: 1rem;
+    position: static;
     width: auto;
     max-width: none;
+    max-height: 40vh;
+    margin: 0.3rem 0;
   }
 
   /* Always in sight, here too. */
@@ -1424,5 +1829,38 @@
   .dm-project {
     animation: none !important;
     transition: none !important;
+  }
+}
+
+/* One below the other, each as wide as the screen. The dots stay at the end of the first. */
+@media (width < 800px) {
+  .dp-who {
+    flex: 1;
+    max-width: none;
+  }
+
+  .dp-tabs,
+  .dp-switch {
+    order: 2;
+    width: 100%;
+  }
+
+  .dp-tabs button,
+  .dp-switch button {
+    flex: 1;
+    min-height: 2.5rem;
+  }
+}
+
+/* Then the menu needs the room for its words. */
+@media (1024px <= width < 1280px) {
+  .dp-toolbar .dp-button:not(.dp-popover *) {
+    padding-inline: 0.55rem;
+  }
+}
+
+@media (width < 1280px) {
+  .dp-keys {
+    display: none;
   }
 }

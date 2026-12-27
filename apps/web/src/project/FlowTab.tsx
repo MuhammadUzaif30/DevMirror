@@ -169,7 +169,7 @@ export function FlowTab({
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as Element | null;
       if (event.ctrlKey || event.metaKey || event.altKey || isTyping(target)) return;
-      if (target?.closest("[role=tablist], .dp-popover, .df-drawer")) return;
+      if (target?.closest(".dp-tabs, .dp-menu, .dp-inventory, .dp-popover, .df-drawer")) return;
       const last = (state.journey?.visits.length ?? 1) - 1;
       const stop = (to: number) => {
         state.pause();

@@ -6,14 +6,22 @@ import type { LandKey } from "./model";
 import { type LandInput, Stage } from "./stage";
 
 const FRAME = { left: 20, top: 20, right: 1340, bottom: 560 };
-const LANDS: readonly LandKey[] = ["pages", "api", "controllers", "services", "models", "shared"];
+const LANDS: readonly LandKey[] = [
+  "pages",
+  "api",
+  "checks",
+  "controllers",
+  "services",
+  "models",
+  "shared",
+];
 
 describe("the layout around an open territory", () => {
   it("keeps the order of a request, inside the window, and nothing covers another", () => {
     for (const open of LANDS) {
       const boxes = around(FRAME, LANDS, open);
       const all = [...boxes].map(([key, box]) => ({ key, all: boundsOf([box]) }));
-      expect(all).toHaveLength(6);
+      expect(all).toHaveLength(7);
       const big = boxes.get(open) as Box;
       expect(big.w * big.h).toBeGreaterThan(0.55 * 1320 * 540);
       for (const { key, all: one } of all) {

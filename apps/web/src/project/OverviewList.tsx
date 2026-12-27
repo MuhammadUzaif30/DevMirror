@@ -1,6 +1,7 @@
 import { displayText } from "../analysis-text";
 import { useEffect, useRef } from "react";
 import { DamageCard } from "./DamageCard";
+import { Guide } from "./Guide";
 import { TourCard } from "./TourCard";
 import { Explanation, LandExplanation } from "./explanation";
 import { Icon } from "./icons";
@@ -37,6 +38,7 @@ export function OverviewList({ state }: { state: OverviewState }) {
   return (
     <>
       <div className="dp-phone" ref={root}>
+        <Guide isList state={state} />
         {LANDS.filter((land) => !state.hiddenLands.includes(land)).map((land) => {
           const items = visible.byLand.get(land) ?? [];
           const { name, meaning } = LAND_TEXT[land];

@@ -14,8 +14,16 @@ import type {
 } from "./flows";
 import type { ProjectData, Purpose } from "./source";
 
-/** The territories, in the order of a request, and the box for what many of them use. */
-export const LANDS = ["pages", "api", "controllers", "services", "models", "shared"] as const;
+/** The territories, in the order of a request, and beside them what is on every page. */
+export const LANDS = [
+  "pages",
+  "api",
+  "checks",
+  "controllers",
+  "services",
+  "models",
+  "shared",
+] as const;
 export type LandKey = (typeof LANDS)[number];
 
 export interface LandText {
@@ -30,6 +38,7 @@ export interface LandText {
 export const LAND_TEXT: Record<LandKey, LandText> = {
   pages: { name: "Pages", meaning: "What people see", one: "page", role: "page" },
   api: { name: "API", meaning: "Where pages send requests", one: "route", role: "api_route" },
+  checks: { name: "Checks", meaning: "Can stop a request", one: "check", role: "check" },
   controllers: {
     name: "Controllers",
     meaning: "Decide what happens",
@@ -38,7 +47,7 @@ export const LAND_TEXT: Record<LandKey, LandText> = {
   },
   services: { name: "Services", meaning: "Do the detailed work", one: "file", role: "service" },
   models: { name: "Models", meaning: "What gets saved", one: "model", role: "model" },
-  shared: { name: "Shared", meaning: "Used in many places", one: "part", role: "shared" },
+  shared: { name: "Shared UI", meaning: "On every page", one: "part", role: "shared" },
 };
 
 export interface Address {
@@ -74,18 +83,26 @@ export interface Item {
   looseEnds: readonly LooseEnd[];
 }
 
-/** `from` uses `to`. */
+/**
+ * Two shapes next to each other in a request. That is not the same as using each other: a check
+ * comes before the controller, but it works without it.
+ */
 export interface Link {
   key: string;
   from: string;
   to: string;
+  /** The requests that go on from one to the other. None: then it is not a line of the map. */
   threads: ReadonlySet<string>;
+  /** The requests in which `from` needs `to`: if that breaks, `from` could, too. */
+  uses: ReadonlySet<string>;
 }
 
 export interface ProjectMap {
   items: ReadonlyMap<string, Item>;
   byLand: ReadonlyMap<LandKey, readonly Item[]>;
   links: readonly Link[];
+  /** By request: its route, its checks in the order in which they run, and its controller. */
+  paths: ReadonlyMap<string, readonly string[]>;
   /** Websites that can be chosen. */
   sites: readonly ProjectApp[];
   /** By request: the websites that start it. */
@@ -187,13 +204,41 @@ const purposes: Record<RouteSummary["purpose"], string> = {
   website: "It answers with a text or a page.",
 };
 
+/**
+ * The way of every request through its checks. What is hidden is left out, and the way goes on
+ * behind it: a hidden check does not tear a request apart.
+ */
+export function followPaths(
+  links: readonly Link[],
+  paths: ReadonlyMap<string, readonly string[]>,
+  isShown: (key: string) => boolean,
+): Link[] {
+  const all = new Map(links.map((link) => [link.key, { ...link, threads: new Set(link.threads) }]));
+  for (const [thread, path] of paths) {
+    const shown = path.filter(isShown);
+    for (const [i, to] of shown.entries()) {
+      const from = shown[i - 1];
+      if (from === undefined || from === to) continue;
+      const key = `${from}\0${to}`;
+      const link = all.get(key) ?? { key, from, to, threads: new Set<string>(), uses: new Set() };
+      link.threads.add(thread);
+      all.set(key, link);
+    }
+  }
+  return [...all.values()];
+}
+
 /** The map of one website and of all of the server. */
 export function buildMap(data: ProjectData, chosen?: string): ProjectMap {
   const { overview, flows, looseEnds } = data;
   const sites = sitesOf(overview);
   const site = sites.find(({ id }) => id === chosen)?.id ?? sites[0]?.id;
   const items = new Map<string, Draft>();
-  const links = new Map<string, { from: string; to: string; threads: Set<string> }>();
+  const links = new Map<
+    string,
+    { key: string; from: string; to: string; threads: Set<string>; uses: Set<string> }
+  >();
+  const paths = new Map<string, readonly string[]>();
 
   const purposeOf = ({ personal: { path, role }, name }: Plain) =>
     data.purposes.find(
@@ -261,7 +306,7 @@ export function buildMap(data: ProjectData, chosen?: string): ProjectMap {
     else if (role.role === "service") ofFile("services", role);
   }
 
-  // Shared: what is on every page of the website, and what the server checks first.
+  // Shared UI: what is on every page of the website.
   const sharedKeys = new Map<string, string>();
   for (const part of overview.shared) {
     if (part.appId !== site) continue;
@@ -285,8 +330,8 @@ export function buildMap(data: ProjectData, chosen?: string): ProjectMap {
   }
   for (const role of overview.roles) {
     if (role.role !== "check") continue;
-    ofFile("shared", role).detail =
-      role.detail === null ? "Checks requests first" : readable(role.detail);
+    ofFile("checks", role).detail =
+      role.detail === null ? "Runs before the controller" : readable(role.detail);
   }
 
   for (const model of overview.models) {
@@ -312,16 +357,26 @@ export function buildMap(data: ProjectData, chosen?: string): ProjectMap {
       ? undefined
       : (items.get(`controllers:${path}`) ??
         items.get(`services:${path}`) ??
-        items.get(`shared:${path}`));
-  const join = (from: Draft, to: Draft, thread: string) => {
-    if (from === to) return;
+        items.get(`checks:${path}`));
+  const need = (from: Draft, to: Draft, thread: string) => {
+    if (from === to) return undefined;
     const key = `${from.key}\0${to.key}`;
-    const link = links.get(key) ?? { from: from.key, to: to.key, threads: new Set<string>() };
-    link.threads.add(thread);
+    const link = links.get(key) ?? {
+      key,
+      from: from.key,
+      to: to.key,
+      threads: new Set<string>(),
+      uses: new Set<string>(),
+    };
+    link.uses.add(thread);
     links.set(key, link);
     from.threads.add(thread);
     to.threads.add(thread);
+    return link;
   };
+  /** The request goes from one to the other, because one calls the other. */
+  const join = (from: Draft, to: Draft, thread: string) =>
+    void need(from, to, thread)?.threads.add(thread);
   const runs = (item: Draft, name: string, thread: string) => {
     if (name === "") return;
     item.threads.add(thread);
@@ -367,17 +422,22 @@ export function buildMap(data: ProjectData, chosen?: string): ProjectMap {
         );
       }
       for (const start of starts) join(start, item, thread);
+      // The route needs all of them. The request passes one after the other.
+      const path = [item.key];
       for (const { name, place } of route.checks) {
         const check = byFile(place?.path);
         if (check) {
-          join(item, check, thread);
+          need(item, check, thread);
           runs(check, name, thread);
+          path.push(check.key);
         }
       }
       if (controller) {
-        join(item, controller, thread);
+        need(item, controller, thread);
+        path.push(controller.key);
         runs(controller, route.controller?.name ?? "", thread);
       }
+      paths.set(thread, path);
       const target = details
         .get(flow?.id ?? "")
         ?.targets.find(({ routeId }) => routeId === route.id);
@@ -420,7 +480,8 @@ export function buildMap(data: ProjectData, chosen?: string): ProjectMap {
   return {
     items,
     byLand,
-    links: [...links].map(([key, link]) => ({ key, ...link })),
+    links: followPaths([...links.values()], paths, () => true),
+    paths,
     sites,
     starts: startedBy,
     site,
@@ -535,7 +596,7 @@ const shares = (a: ReadonlySet<string>, b: ReadonlySet<string>) => {
   return false;
 };
 
-/** Shared parts are in nearly every request: only the lines of what is meant are drawn. */
+/** Shared UI is on every page: only the lines of what is meant are drawn. */
 const isClear = ({ from, to }: Link, key: string) =>
   from === key || to === key || !(from.startsWith("shared:") || to.startsWith("shared:"));
 
@@ -544,7 +605,9 @@ export function focusOn({ items, links }: Pick<ProjectMap, "items" | "links">, k
   const start = items.get(key);
   const near = new Map<string, number>(start ? [[key, 0]] : []);
   if (!start) return { items: near, links: new Map() };
-  const own = links.filter(({ threads }) => shares(threads, start.threads));
+  const own = links.filter(
+    ({ threads, uses }) => shares(threads, start.threads) || shares(uses, start.threads),
+  );
   for (let step = 0, wave = [key]; wave.length > 0; step += 1) {
     const next: string[] = [];
     for (const { from, to } of own) {
@@ -564,7 +627,7 @@ export function focusOn({ items, links }: Pick<ProjectMap, "items" | "links">, k
     items: near,
     links: new Map(
       own
-        .filter((link) => isClear(link, key))
+        .filter((link) => isClear(link, key) && shares(link.threads, start.threads))
         .map(({ key: link, from, to }) => [link, Math.min(near.get(from) ?? 0, near.get(to) ?? 0)]),
     ),
   };
@@ -577,7 +640,9 @@ export function focusOnLand(
 ): Focus {
   const near = new Map<string, number>();
   for (const item of items.values()) if (item.land === land) near.set(item.key, 0);
-  const own = links.filter(({ from, to }) => near.get(from) === 0 || near.get(to) === 0);
+  const own = links.filter(
+    ({ from, to, threads }) => threads.size > 0 && (near.get(from) === 0 || near.get(to) === 0),
+  );
   for (const { from, to } of own) {
     for (const key of [from, to]) if (!near.has(key)) near.set(key, 1);
   }

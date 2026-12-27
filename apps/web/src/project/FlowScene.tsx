@@ -211,6 +211,7 @@ export function FlowScene({
                   "--own": colorOf(place),
                 } as CSSProperties
               }
+              title={displayText(detail === "" ? words.name : `${words.name}, ${detail}`)}
               type="button"
             >
               <span className="df-push">
@@ -218,18 +219,10 @@ export function FlowScene({
                 {place.kind !== "lost" && <StepIcon kind={place.kind} />}
                 {!isBare && (
                   <span className="df-step-text">
-                    <b style={{ fontSize: fitting(words.name, room, view === "simple" ? 15 : 14) }}>
+                    <b style={{ fontSize: fitting(words.name, room, view === "simple" ? 16 : 14) }}>
                       {displayText(words.name)}
                     </b>
-                    {detail !== "" && (
-                      <small
-                        style={{
-                          fontSize: fitting(detail, room, view === "simple" ? 12 : 11.5, 8.5),
-                        }}
-                      >
-                        {displayText(detail)}
-                      </small>
-                    )}
+                    {detail !== "" && <small>{displayText(detail)}</small>}
                   </span>
                 )}
               </span>

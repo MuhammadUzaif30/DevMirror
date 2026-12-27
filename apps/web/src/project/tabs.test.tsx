@@ -97,6 +97,50 @@ describe("the tabs", () => {
     expect(await screen.findByRole("region", { name: "Pages" })).toBeTruthy();
   });
 
+  it("are always in the header, and only the tools are behind the dots", async () => {
+    await open("thumbify");
+    const header = within(document.querySelector("header") as HTMLElement);
+    expect(header.getAllByRole("tab")).toHaveLength(2);
+    const bar = screen.getByRole("navigation", { name: "Menu" });
+    const dots = within(bar).getByRole("button", { name: "Menu" });
+    expect(bar.dataset["is"]).toBe("closed");
+    fireEvent.pointerEnter(bar, { pointerType: "mouse" });
+    await waitFor(() => expect(bar.dataset["is"]).toBe("near"));
+    expect(within(bar).queryByRole("tab")).toBeNull();
+    for (const name of [
+      "Repository inventory 39",
+      "Reset dashboard",
+      "Undo",
+      "Redo",
+      "Give me a tour",
+    ]) {
+      expect(within(bar).getByRole("button", { name })).toBeTruthy();
+    }
+    fireEvent.pointerLeave(bar, { pointerType: "mouse" });
+    await waitFor(() => expect(bar.dataset["is"]).toBe("closed"));
+
+    // Without a mouse: the keyboard goes into it, and comes back out.
+    click(dots);
+    expect(dots.getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement?.textContent).toMatch(/^Repository inventory/);
+    fireEvent.keyDown(document.activeElement as Element, { key: "Escape" });
+    expect(bar.dataset["is"]).toBe("closed");
+    expect(document.activeElement).toBe(dots);
+    click(screen.getByRole("tab", { name: "Request flow" }));
+    expect(within(bar).queryByRole("button", { name: "Reset dashboard" })).toBeNull();
+    expect(within(bar).getByRole("button", { name: /^Repository inventory/ })).toBeTruthy();
+  });
+
+  it("stand next to the name of the project, without a sentence about it", async () => {
+    await open("medislot");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("MediSlot");
+    const chosen = () => screen.getByRole("tab", { selected: true }).textContent;
+    expect(chosen()).toBe("Overview");
+    expect(document.body.textContent).not.toContain("A MERN project");
+    click(screen.getByRole("tab", { name: "Request flow" }));
+    expect(chosen()).toBe("Request flow");
+  });
+
   it("are not there for a project that cannot be traced", async () => {
     render(<ProjectPage source={sampleSource("next") as ProjectSource} />);
     await waitFor(() => expect(document.body.textContent).toMatch(/Next\.js/));
@@ -124,6 +168,9 @@ describe("choosing a request", () => {
     expect(heading()).toBe("Count doctors by field");
     expect(screen.getByRole("region", { name: "On every page" })).toBeTruthy();
     click(button(/^Book an appointment/));
+    expect(heading()).toBe("Book an appointment");
+    expect(search().get("flow")).toBeNull();
+    click(button("Watch it happen"));
     expect(count(container)).toBe("1 of 7");
     expect(document.activeElement).toBe(button(/Play/));
     expect(screen.getByText("Read from the code. Nothing was run.")).toBeTruthy();
@@ -183,26 +230,25 @@ describe("the start", () => {
   const press = (name: string) =>
     fireEvent.keyDown(document.activeElement as Element, { key: name });
 
-  it("shows the action that is pointed at, and keeps the last one", async () => {
+  it("shows the action that is clicked, and does not play it yet", async () => {
     const container = await open("thumbify", "tab=flow");
-    point(/^Delete a thumbnail/);
+    click(button(/^Delete a thumbnail/));
+    expect(button(/^Delete a thumbnail/).getAttribute("aria-pressed")).toBe("true");
     expect(heading()).toBe("Delete a thumbnail");
     const preview = container.querySelector(".df-preview") as HTMLElement;
     for (const text of ["My thumbnails", "Needs a login", "1 way to succeed", "8 ways to fail"]) {
       expect(preview.textContent).toContain(text);
     }
-    fireEvent.pointerLeave(container.querySelector(".df-scroll") as HTMLElement);
-    expect(heading()).toBe("Delete a thumbnail");
     expect(search().get("flow")).toBeNull();
     click(button("Watch it happen"));
     expect(search().get("flow")).toBe("f8b56ba9b04a2");
   });
 
-  it("does not count what the pointer crosses on its way to the preview", async () => {
+  it("does not change when the pointer only passes over other actions", async () => {
     await open("thumbify", "tab=flow");
-    point(/^Delete a thumbnail/, 100, 300);
-    point(/^See all thumbnails/, 160, 310);
-    fireEvent.pointerLeave(document.querySelector(".df-scroll") as HTMLElement);
+    click(button(/^Delete a thumbnail/));
+    point(/^See all thumbnails/, 100, 300);
+    point(/^See all thumbnails/, 100, 310);
     await act(async () => new Promise((done) => setTimeout(done, 250)));
     expect(heading()).toBe("Delete a thumbnail");
   });
@@ -246,6 +292,7 @@ describe("the start", () => {
     await ask("add doctor");
     expect(screen.getByText("Not on this website, but on another one")).toBeTruthy();
     click(button(/^Add a doctor/));
+    click(button("Watch it happen"));
     expect(button("Admin website").getAttribute("aria-pressed")).toBe("true");
     expect(search().get("flow")).toBe("f118f8873468b");
   });

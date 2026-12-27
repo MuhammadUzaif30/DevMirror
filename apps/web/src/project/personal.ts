@@ -47,21 +47,26 @@ export function change(personal: Personal, who: Who, what: Change): Personal {
 export const COLORS = ["blue", "purple", "pink", "yellow", "green", "gray"] as const;
 export type OwnColor = (typeof COLORS)[number];
 
+/** Checks start with a color that nobody else has. Only the others can be chosen and saved. */
+export type LandColor = OwnColor | "cyan";
+
 /** On black, as bright as each other. The drawing uses them, too. */
-export const HEX: Record<OwnColor, string> = {
+export const HEX: Record<LandColor, string> = {
   blue: "#7aa5ff",
   purple: "#b794ff",
   pink: "#f58ae0",
   yellow: "#f7d36b",
   green: "#56d6a2",
   gray: "#a9adb8",
+  cyan: "#5fd0e6",
 };
 
-export const tint = (color: OwnColor) => ({ "--own": HEX[color] }) as CSSProperties;
+export const tint = (color: LandColor) => ({ "--own": HEX[color] }) as CSSProperties;
 
-const STARTING: Record<LandKey, OwnColor> = {
+export const STARTING: Record<LandKey, LandColor> = {
   pages: "blue",
   api: "purple",
+  checks: "cyan",
   controllers: "pink",
   services: "green",
   models: "yellow",
@@ -71,10 +76,10 @@ const STARTING: Record<LandKey, OwnColor> = {
 const own = (color: PersonalColor | null | undefined): OwnColor | undefined =>
   color === "red" ? "pink" : color === "orange" ? "yellow" : (color ?? undefined);
 
-export const landColor = (personal: Personal, land: LandKey): OwnColor =>
+export const landColor = (personal: Personal, land: LandKey): LandColor =>
   own(personalOf(personal, landWho(land))?.color) ?? STARTING[land];
 
-export const itemColor = (personal: Personal, item: Item): OwnColor =>
+export const itemColor = (personal: Personal, item: Item): LandColor =>
   own(personalOf(personal, itemWho(item))?.color) ?? landColor(personal, item.land);
 
 /* ------------------------------------------------------------- Undo and redo */

@@ -4,7 +4,16 @@ import { type Fact, type FactGroup, explain } from "./explain";
 import { Icon } from "./icons";
 import { type Item, LANDS, LAND_TEXT, type LandKey, focusOn, flowsOf } from "./model";
 import { Note, Swatches } from "./parts";
-import { type Change, itemColor, itemWho, landColor, landWho, personalOf, tint } from "./personal";
+import {
+  type Change,
+  itemColor,
+  itemWho,
+  STARTING,
+  landColor,
+  landWho,
+  personalOf,
+  tint,
+} from "./personal";
 import type { OverviewState } from "./use-overview";
 import { lockWords } from "./words";
 
@@ -24,8 +33,10 @@ const ABOUT: Record<LandKey, string> = {
     "A service does one kind of work, such as counting, paying or sending an email. Controllers call it, so that the same work is not written twice.",
   models:
     "A model describes one kind of data that the project keeps in its database: for example, what is saved about each user.",
+  checks:
+    "A check runs before the controller and can stop a request: for example when nobody is logged in, or when something is missing. Each route has its own checks, and some have none.",
   shared:
-    "Parts that many others use. Some are on every page, such as the menu. Others check a request before it gets through, for example whether somebody is logged in.",
+    "Parts of the website that are on every page, such as the menu. They run in the browser, next to the page.",
 };
 
 function FactLine({ fact, item, state }: { fact: Fact; item: Item; state: OverviewState }) {
@@ -225,6 +236,7 @@ export function Explanation({
         <Swatches
           label={`Color of ${item.name}`}
           onChoose={(color) => save({ color })}
+          start={landColor(personal, item.land)}
           value={itemColor(personal, item)}
         />
         {state.breakFailed && (
@@ -249,7 +261,7 @@ export function LandExplanation({ state, land }: { state: OverviewState; land: L
         <p className="dp-purpose">{ABOUT[land]}</p>
       </header>
       <div className="dp-facts">
-        <p className="text-[0.95rem]">
+        <p>
           {isEmpty
             ? "Nothing was found here in this project."
             : "Choose one from the list. Then you see here what it is for."}
@@ -274,6 +286,7 @@ export function LandExplanation({ state, land }: { state: OverviewState; land: L
         <Swatches
           label={`Color of ${name}`}
           onChoose={(color) => edit(landWho(land), { color })}
+          start={STARTING[land]}
           value={landColor(personal, land)}
         />
       </footer>
