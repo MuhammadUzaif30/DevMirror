@@ -162,6 +162,29 @@ describe("a finished analysis", () => {
     expect(asked.some(({ request }) => request.includes("/flows/"))).toBe(false);
   });
 
+  it("saves a note that is still being typed when the tab is closed", async () => {
+    open();
+    await ready();
+    await settle();
+    const models = within(screen.getByRole("region", { name: "Models" }));
+    fireEvent.click(models.getByRole("button", { expanded: false }));
+    fireEvent.click(models.getByRole("button", { name: /^User/ }));
+    fireEvent.click(models.getByRole("button", { name: "Add a note" }));
+    api[`PUT ${PERSONAL}`] = { repositoryId: REPOSITORY, version: 3, items: [] };
+    fireEvent.change(models.getByRole("textbox", { name: "Note" }), {
+      target: { value: "Not finished" },
+    });
+    fireEvent(window, new Event("pagehide"));
+    await settle();
+    const sent = asked.filter(({ request }) => request === `PUT ${PERSONAL}`);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.init.keepalive).toBe(true);
+    expect(JSON.parse(sent[0]?.init.body as string)).toMatchObject({
+      version: 2,
+      items: [{ role: "model", note: "Not finished" }],
+    });
+  });
+
   it("saves a change with the version, repeats it after a 409, and keeps both", async () => {
     open();
     await ready();
