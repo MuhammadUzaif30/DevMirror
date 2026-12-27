@@ -116,3 +116,7 @@ All texts from the repository are plain text. Never put them into the page as HT
 Later changes only add fields, codes or files. They are listed here.
 
 - 2026-12-27: first version.
+- 2026-12-27: the format is the same, but the samples had mistakes that the
+  analysis found: fields of `document.save()`, field errors next to their inputs, a
+  few ranges of lines, three more ways to start a flow, two file roles in Thumbify
+  (`navlinks.ts` is not used by anything) and the place of three messages.

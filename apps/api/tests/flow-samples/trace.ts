@@ -247,6 +247,7 @@ export class Trace {
                 route: null,
                 path: "",
                 gap: options.gap ?? "path_unknown",
+                certain: true,
                 screens: [],
                 offline,
               },
@@ -257,6 +258,7 @@ export class Trace {
                 route: route?.key ?? null,
                 path,
                 gap: route === undefined ? (options.gap ?? "no_matching_route") : null,
+                certain: targets.length === 1,
                 screens: route?.endings.map((ending) => screens(ending, route)) ?? [],
                 offline,
               };

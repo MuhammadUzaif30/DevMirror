@@ -144,6 +144,8 @@ export interface TargetFact {
   route: string | null;
   path: string;
   gap: GapCode | null;
+  /** False if the address of the server is not known, and only the end of the path fits. */
+  certain: boolean;
   /** One for every ending of the route, in the same order. */
   screens: ScreenFact[];
   /** When the server cannot be reached. */

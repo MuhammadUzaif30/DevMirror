@@ -163,7 +163,7 @@ const saveImage = (at: string, sometimes: boolean) => [
 const savingFails = ["cloudinary.uploader.upload_stream", "mkdir", "writeFile"];
 const removeImage = (at: string) => [
   service("removeImage", `${IMAGES}:53-59`, at, { sometimes: true, fields: ["url"] }),
-  library("unlink", `${IMAGES}:56-58`, { depth: 2, sometimes: true }),
+  library("unlink", `${IMAGES}:56`, { depth: 2, sometimes: true }),
 ];
 
 const signToken = (at: string, depth = 1) => [
@@ -456,7 +456,7 @@ function routes(trace: Trace): void {
       validate(`${userRoutes}:16`),
       controller("updateMe", `${users}:25-38`, `${userRoutes}:16`, { fields: ["address", "dob"] }),
       ...saveImage(`${users}:33`, true),
-      database("User.save", `${users}:35`),
+      database("User.save", `${users}:35`, { fields: ["address", "dob", "image"] }),
       ...removeImage(`${users}:36`),
     ],
     [
@@ -708,12 +708,12 @@ function routes(trace: Trace): void {
       refuse(409, paid, `${PAY}:66`, ["startCheckout", "Appointment.findById"]),
       noStripe,
       stripeDown(RETRIEVE, CREATE),
-      refuse(409, paid, `${PAY}:75`, ["startCheckout", RETRIEVE]),
+      refuse(409, paid, `${PAY}:75`, ["startCheckout", "Appointment.findById", RETRIEVE]),
       refuse(
         409,
         "Your payment is still being processed. Check back in a little while.",
         `${PAY}:79`,
-        ["startCheckout", RETRIEVE],
+        ["startCheckout", "Appointment.findById", RETRIEVE],
       ),
       refuse(502, "The payment page couldn’t be opened. Please try again.", `${PAY}:110`, [
         "startCheckout",
@@ -930,7 +930,7 @@ function routes(trace: Trace): void {
       ...asDoctor,
       validate(`${deskRoutes}:17`),
       controller("updateMe", `${desk}:51-58`, `${deskRoutes}:17`, { fields: ["address"] }),
-      database("Doctor.save", `${desk}:56`),
+      database("Doctor.save", `${desk}:56`, { fields: ["address"] }),
     ],
     [
       operators,
@@ -1041,20 +1041,14 @@ function routes(trace: Trace): void {
         fields: ["id", "available"],
       }),
       ...findDoctor(`${staff}:36`),
-      database("Doctor.save", `${staff}:38`),
+      database("Doctor.save", `${staff}:38`, { fields: ["available"] }),
     ],
     [
       operators,
       ...refused(false),
       invalid,
       noDoctor,
-      ok(
-        200,
-        ["… is now available.", "… is now unavailable."],
-        `${staff}:40`,
-        "setAvailability",
-        "doctor",
-      ),
+      ok(200, "… is now ….", `${staff}:40`, "setAvailability", "doctor"),
       crash("find doctor", "Doctor.save"),
     ],
   );
@@ -1144,6 +1138,11 @@ const textOf = (ending: EndingFact) =>
 
 const says = (place: string, ending: EndingFact, certain = true): EffectFact =>
   effect("message", place, { text: textOf(ending), certain });
+/** The rules refuse several fields: each message stands next to its field. */
+const saysAt = (file: string, root: number, fields: number[], ending: EndingFact): EffectFact[] =>
+  ending.more
+    ? [root, ...fields].map((line) => says(`${file}:${line}`, ending, false))
+    : [says(`${file}:${root}`, ending)];
 const offline = (place: string, ...more: EffectFact[]): ScreenFact =>
   screen(effect("message", place, { text: OFFLINE }), ...more);
 const shows = (place: string) => effect("update", place);
@@ -1235,7 +1234,7 @@ function siteFlows(trace: Trace): void {
     ],
     (ending) =>
       ending.ok
-        ? screen(shows(`${detail}:155`))
+        ? screen(shows(`${detail}:155-160`))
         : [400, 404].includes(ending.status ?? 0)
           ? screen(effect("message", `${detail}:119`, { text: "We couldn’t find that doctor" }))
           : screen(says(`${detail}:142`, ending)),
@@ -1306,7 +1305,7 @@ function siteFlows(trace: Trace): void {
     line: string,
     path: string,
     fields: string[],
-    shown: (ending: EndingFact) => EffectFact,
+    shown: (ending: EndingFact) => EffectFact[],
     done: EffectFact[],
     root: string,
   ) => {
@@ -1325,7 +1324,7 @@ function siteFlows(trace: Trace): void {
         },
       ],
       [path],
-      (ending) => (ending.ok ? screen(shows(`${auth}:9`), ...done) : screen(shown(ending))),
+      (ending) => (ending.ok ? screen(shows(`${auth}:9`), ...done) : screen(...shown(ending))),
       offline(root),
     );
   };
@@ -1338,8 +1337,7 @@ function siteFlows(trace: Trace): void {
     "13",
     "/api/users/login",
     ["email", "password"],
-    // A rejected form gets its messages next to the fields.
-    (ending) => says(`${S}/pages/Login.jsx:74`, ending, !ending.more),
+    (ending) => saysAt(`${S}/pages/Login.jsx`, 74, [81, 88], ending),
     [effect("go_to", `${S}/pages/Login.jsx:45`, { text: "/appointments", certain: false })],
     `${S}/pages/Login.jsx:74`,
   );
@@ -1353,8 +1351,8 @@ function siteFlows(trace: Trace): void {
     ["name", "email", "password"],
     (ending) =>
       ending.status === 409
-        ? says(`${S}/pages/Register.jsx:94`, ending)
-        : says(`${S}/pages/Register.jsx:79`, ending, !ending.more),
+        ? [says(`${S}/pages/Register.jsx:94`, ending)]
+        : saysAt(`${S}/pages/Register.jsx`, 79, [85, 94, 102], ending),
     [
       effect("message", `${S}/pages/Register.jsx:56`),
       effect("go_to", `${S}/pages/Register.jsx:49`, { text: "/doctors", certain: false }),
@@ -1454,15 +1452,16 @@ function siteFlows(trace: Trace): void {
       ending.ok
         ? screen(
             effect("reload", `${notice}:27`, { certain: false }),
-            effect("update", `${notice}:63`),
+            effect("update", `${notice}:63-66`),
           )
         : screen(
-            effect("message", `${notice}:91`, {
+            effect("message", `${notice}:90-92`, {
+              certain: false,
               text: textOf(ending) === null ? null : `${textOf(ending)} ${CHARGED}`,
             }),
             ...toLogin(ending),
           ),
-    screen(effect("message", `${notice}:91`, { text: `${OFFLINE} ${CHARGED}` })),
+    screen(effect("message", `${notice}:90-92`, { text: `${OFFLINE} ${CHARGED}`, certain: false })),
   );
 
   const form = `${S}/components/profile/ProfileForm.jsx`;
@@ -1489,9 +1488,9 @@ function siteFlows(trace: Trace): void {
           )
         : screen(
             // Problems with the photo are shown next to it.
-            ending.fields.includes("errors") && !ending.more
-              ? says(`${form}:56`, ending)
-              : says(`${form}:53`, ending, !ending.more),
+            ...(ending.fields.includes("errors") && !ending.more
+              ? [says(`${form}:56`, ending)]
+              : saysAt(form, 53, [56, 67, 86, 93, 110, 119, 127], ending)),
             ...toLogin(ending),
           ),
     offline(`${form}:53`),
@@ -1521,7 +1520,7 @@ function panelFlows(trace: Trace): void {
     (ending) =>
       ending.ok
         ? screen(effect("go_to", `${login}:85`, { certain: false }))
-        : screen(says(`${login}:125`, ending, !ending.more)),
+        : screen(...saysAt(login, 125, [132, 139], ending)),
     offline(`${login}:125`),
   );
 
@@ -1629,7 +1628,11 @@ function panelFlows(trace: Trace): void {
     "Doctors",
     `${A}/pages/Doctors.jsx:50`,
     ["available"],
-    [{ page: "/admin/doctors", trigger: "click", place: `${A}/pages/Doctors.jsx:102` }],
+    [102, 144].map((line) => ({
+      page: "/admin/doctors",
+      trigger: "click" as const,
+      place: `${A}/pages/Doctors.jsx:${line}`,
+    })),
     ["/api/admin/doctors/…/availability"],
     flip,
     flipOffline,
@@ -1672,7 +1675,7 @@ function panelFlows(trace: Trace): void {
     (ending) =>
       ending.ok
         ? screen(shows(`${profile}:89`), effect("message", `${profile}:91`))
-        : screen(says(`${profile}:112`, ending, !ending.more), ...toLogin(ending)),
+        : screen(...saysAt(profile, 112, [120, 128, 135, 144], ending), ...toLogin(ending)),
     offline(`${profile}:112`),
   );
 
@@ -1703,11 +1706,11 @@ function panelFlows(trace: Trace): void {
             effect("go_to", `${add}:47`, { text: "/admin/doctors" }),
           )
         : screen(
-            ending.status === 409
-              ? says(`${add}:89`, ending)
+            ...(ending.status === 409
+              ? [says(`${add}:89`, ending)]
               : ending.fields.includes("errors") && !ending.more
-                ? says(`${add}:70`, ending)
-                : says(`${add}:78`, ending, !ending.more),
+                ? [says(`${add}:70`, ending)]
+                : saysAt(add, 78, [70, 87, 89, 93, 97, 105, 106, 107, 111, 116, 122], ending)),
             ...toLogin(ending),
           ),
     offline(`${add}:78`),

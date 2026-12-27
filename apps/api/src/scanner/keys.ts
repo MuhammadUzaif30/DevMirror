@@ -21,4 +21,10 @@ export const flowKey = (
   addresses: readonly string[],
   nth = 0,
 ) =>
-  short("f", [path, name, method, ...[...addresses].sort(), ...(nth === 0 ? [] : [String(nth)])]);
+  short("f", [
+    path,
+    name,
+    method,
+    ...addresses.filter((address) => address !== "").sort(),
+    ...(nth === 0 ? [] : [String(nth)]),
+  ]);
