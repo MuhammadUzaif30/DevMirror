@@ -1,4 +1,5 @@
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { count, displayText } from "../analysis-text";
 import { Glide } from "./Glide";
 import { LAND_TEXT, type ProjectMap } from "./model";
@@ -118,6 +119,26 @@ const MAX_NOTE = 500;
 export function Note({ value, onChange }: { value: string; onChange: (note: string) => void }) {
   const [isEditing, setIsEditing] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
+  const onLeave = useEffectEvent(() => {
+    const text = field.current?.value.trim();
+    if (text !== undefined && text !== value) flushSync(() => onChange(text));
+  });
+
+  // Whoever closes the tab while typing has never left the field. This comes before the saving,
+  // which listens to the same events, but not on their way down.
+  useEffect(() => {
+    if (!isEditing) return;
+    const onHidden = () => {
+      if (document.visibilityState === "hidden") onLeave();
+    };
+    const onHide = () => onLeave();
+    window.addEventListener("pagehide", onHide, true);
+    window.addEventListener("visibilitychange", onHidden, true);
+    return () => {
+      window.removeEventListener("pagehide", onHide, true);
+      window.removeEventListener("visibilitychange", onHidden, true);
+    };
+  }, [isEditing]);
 
   if (!isEditing) {
     return value === "" ? (
