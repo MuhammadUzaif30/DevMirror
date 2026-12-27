@@ -9,8 +9,15 @@ import type {
   StepFact,
 } from "./facts.js";
 import { modelKey, routeKey } from "./keys.js";
-import { type Host, type Machine, Machine as Tracer } from "./machine.js";
-import { isDirectStep, isModelWork, isQuietCall, isSetup, kindOf } from "./packages.js";
+import { type Host, type Machine, Machine as Tracer, sourceName } from "./machine.js";
+import {
+  isDirectStep,
+  isModelWork,
+  isQuietCall,
+  isSetup,
+  kindOf,
+  makesClient,
+} from "./packages.js";
 import { textAllowed } from "./texts.js";
 import {
   type Control,
@@ -26,7 +33,9 @@ import {
   type Where,
   FALSE,
   HOLE,
+  NO_BODY,
   NULL,
+  PAGE,
   TRUE,
   UNDEF,
   arr,
@@ -82,6 +91,8 @@ interface FoundRoute {
 interface Answer {
   status: Val;
   body: Val | null;
+  /** What the website gets if the code gives no body. */
+  instead: Val;
   where: Where;
   via: { thrown: Thrown; handler: Spot | null } | null;
 }
@@ -227,6 +238,8 @@ export class Backend implements Host {
         return last === "validationResult" || last === "matchedData"
           ? unk({ truthy: true })
           : lib(pkg, chain);
+      case "util":
+        return last === "promisify" ? this.#promisify(args[0], site, machine) : unk();
       case "http-errors":
         return this.#httpError(args, last);
       case "passport":
@@ -241,6 +254,7 @@ export class Backend implements Host {
     const kind = isQuietCall(pkg, name) ? null : kindOf(pkg);
     if (kind === null)
       return isSetup(pkg) && args.length <= 1 && chain.length === 0 ? lib(pkg, ["()"]) : unk();
+    if (makesClient(last)) return lib(pkg, chain, { data: value.data });
     const callback = args.findLast((one) => isCallable(one));
 
     if (callback && !/\.(on|once|addListener|use|pipe)$/.test(name)) {
@@ -264,6 +278,14 @@ export class Backend implements Host {
     }
 
     return lib(pkg, chain, { pending: { name, place: site.place }, data: value.data });
+  }
+
+  /** `promisify(jwt.verify)(token)` is a call to `jwt.verify`. */
+  #promisify(target: Val | undefined, { code }: Site, machine: Machine): Val {
+    if (target?.k !== "lib") return unk();
+    const [written] = code[0] === K.Call ? (code[4] as Code[]) : [];
+    const name = written ? sourceName(written) : "";
+    return nat("promisify", (args, site) => machine.call(target, args, { ...site, name }));
   }
 
   make(value: Lib | Obj, args: Val[], site: Site, machine: Machine): Val | undefined {
@@ -1000,13 +1022,13 @@ export class Backend implements Host {
 
   /* ------------------------------------------------------------ One route */
 
-  #answer(status: Val, body: Val | null, where: Where): void {
+  #answer(status: Val, body: Val | null, where: Where, instead: Val = PAGE): void {
     const { seen } = this.#machine;
     const codes = optionsOf(status).filter(isNum);
     if (codes.length > 0 && codes.every(({ v }) => v >= 400)) seen.bad += 1;
     else if (saysNo(body)) seen.bad += 1;
     else seen.good += 1;
-    this.#answers.push({ status, body: body && snapshot(body), where, via: this.#via });
+    this.#answers.push({ status, body: body && snapshot(body), instead, where, via: this.#via });
   }
 
   #response(): Obj {
@@ -1015,10 +1037,10 @@ export class Backend implements Host {
       { statusCode: prim(200), headersSent: FALSE, locals: obj({}, { open: true }) },
       { tag: "res" },
     );
-    const send = (body: Val | null, status?: Val): Val => {
+    const send = (body: Val | null, status?: Val, instead?: Val): Val => {
       if (truth(res.props.get("headersSent") as Val) !== true) {
         const own = status ?? (res.props.get("statusCode") as Val);
-        this.#answer(own, body, machine.where());
+        this.#answer(own, body, machine.where(), instead);
         machine.write(res.props, "headersSent", TRUE);
       }
       return res;
@@ -1044,11 +1066,11 @@ export class Backend implements Host {
     );
     add(
       "send",
-      at(([first, second]) => send(second ?? first ?? null, second ? first : undefined)),
+      at(([first, second]) => send(second ?? first ?? null, second ? first : undefined, NO_BODY)),
     );
     add(
       "end",
-      at(([body]) => send(body && !isCallable(body) ? body : null)),
+      at(([body]) => send(body && !isCallable(body) ? body : null, undefined, NO_BODY)),
     );
     add(
       "sendStatus",
@@ -1056,7 +1078,7 @@ export class Backend implements Host {
     );
     add(
       "redirect",
-      at(([first, second]) => send(null, second && first ? first : prim(302))),
+      at(([first, second]) => send(null, second && first ? first : prim(302), unk())),
     );
     for (const name of ["render", "sendFile", "download", "sendfile"])
       add(
@@ -1439,7 +1461,7 @@ export class Backend implements Host {
     const bodies = new Map<string, Val>();
     const locks: { control: Control[]; status: number | null; node: StepNode | null }[] = [];
 
-    for (const { status, body, where, via } of this.#answers) {
+    for (const { status, body, instead, where, via } of this.#answers) {
       const own = via
         ? via.thrown.where
           ? decided(via.thrown.where)
@@ -1474,7 +1496,7 @@ export class Backend implements Host {
         const key = JSON.stringify([place, via?.handler ?? null, code, messages, ok]);
         const known = endings.get(key);
         const before = bodies.get(key);
-        const own = body ?? UNDEF;
+        const own = body ?? instead;
         bodies.set(key, before ? join(before, own) : own);
 
         if (known) {
@@ -1663,6 +1685,9 @@ function read(body: Val | null): Pick<EndingFact, "messages" | "more" | "fields"
 const ROLE_NAME =
   /^is(?!Log|Auth|Valid|Active|Block|Bann|Verif|Email|Approv|Delet|Enabl|Disabl|Expir|Empty|Array|Match|Equal|Own|Same|Premium|Subscri|Password|Online|Allowed|Correct)([A-Z][a-zA-Z]{1,30})$/;
 
+/** What says which role somebody has: `user.role`, `req.user.userType`. */
+const ROLE_FIELD = /^((user|account|member)?_?(roles?|type)|rank)$/i;
+
 function lockOf(
   answers: readonly { control: Control[]; status: number | null; node: StepNode | null }[],
   fact: RouteFact,
@@ -1683,7 +1708,8 @@ function lockOf(
     if ((isAuth || status === 403) && last?.holds === (last?.isNot === true)) {
       const named = [...(last?.names ?? [])].map((name) => ROLE_NAME.exec(name)?.[1]).find(Boolean);
       const known = last?.cmp ?? named?.toLowerCase();
-      if (known !== undefined && /^[\w -]{1,60}$/.test(known) && (status === 403 || named)) {
+      const isRole = status === 403 || named !== undefined || ROLE_FIELD.test(last?.cmpOf ?? "");
+      if (known !== undefined && /^[\w -]{1,60}$/.test(known) && isRole) {
         role ??= known;
         place ??= step.place;
       }

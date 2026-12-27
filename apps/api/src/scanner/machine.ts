@@ -287,7 +287,9 @@ export class Machine {
   /* ------------------------------------------------------------ Changes */
 
   write(store: Store, name: string, value: Val): void {
-    if (this.goal?.reached && this.lasting.has(store)) this.#note(store, name, value);
+    if (this.goal?.reached && !this.isEarly && this.lasting.has(store)) {
+      this.#note(store, name, value);
+    }
     this.#put(store, name, value);
   }
 
@@ -463,6 +465,33 @@ export class Machine {
     }
   }
 
+  /** What is kept about the time: it belongs to each way through the code. */
+  readonly #time: Store = new Map();
+
+  /**
+   * The request was sent, but nobody has waited for its answer yet:
+   * `send(); close();` closes at once, whatever the answer is.
+   */
+  get isEarly(): boolean {
+    const early = this.#time.get("early");
+    return early?.k === "prim" && early.v === true;
+  }
+
+  early(isEarly: boolean): void {
+    if (this.goal?.reached && this.isEarly !== isEarly)
+      this.#put(this.#time, "early", bool(isEarly));
+  }
+
+  /** Runs something that others do not wait for: what comes after it does not come later. */
+  unwaited<T>(run: () => T): T {
+    const { goal } = this;
+    if (!goal) return run();
+    const wasEarly = !goal.reached || this.isEarly;
+    const value = run();
+    this.early(wasEarly);
+    return value;
+  }
+
   /** What happens now happens every time, once the request was sent. */
   get isCertain(): boolean {
     return this.open <= (this.goal?.base ?? 0) && !this.frames.some(({ maybe }) => maybe);
@@ -602,6 +631,7 @@ export class Machine {
 
     if (value.k === "lib" && value.pending) return this.settle(this.host.settle(value, this));
     if (value.k !== "prom") return value;
+    this.early(false);
     for (const error of value.errors) this.mayFail(error);
 
     if (value.value === null) {
@@ -924,7 +954,13 @@ export class Machine {
         );
       case "unk":
         this.#read(value, name);
-        return this.builtin(value, name) ?? unk(this.#partOf(value, name));
+        return (
+          this.builtin(value, name) ??
+          // `answer.message`, when the answer is a page and not JSON.
+          (value.type === "string" && value.told !== undefined && !isTextMember(name)
+            ? { ...UNDEF, told: value.told }
+            : unk(this.#partOf(value, name)))
+        );
       case "elem":
         return name === "props" ? value.props : unk();
       case "prim":
@@ -992,10 +1028,13 @@ export class Machine {
     return undefined;
   }
 
-  index(value: Val, key: Val): Val {
+  index(value: Val, key: Val, isOptional = false): Val {
     if (value.k === "any") {
       const real = value.options.filter((one) => !isNullish(one));
-      return real.length === 0 ? UNDEF : join(...real.map((one) => this.index(one, key)));
+      const found = real.map((one) => this.index(one, key));
+      const missing = isOptional ? value.options.find(isNullish) : undefined;
+      if (missing) found.push({ ...UNDEF, told: missing.told });
+      return found.length === 0 ? UNDEF : join(...found);
     }
 
     if (key.k === "any") return join(...key.options.map((one) => this.index(value, one)));
@@ -1175,6 +1214,18 @@ export class Machine {
     site: Site,
     self: Val | undefined,
     kind: StepNode["kind"] | null = null,
+  ): Val {
+    return ((fn.code[6] as number) & F.Async) !== 0
+      ? this.unwaited(() => this.#invoke(fn, args, site, self, kind))
+      : this.#invoke(fn, args, site, self, kind);
+  }
+
+  #invoke(
+    fn: Fn,
+    args: readonly Val[],
+    site: Site,
+    self: Val | undefined,
+    kind: StepNode["kind"] | null,
   ): Val {
     this.tick();
     const { code } = fn;
@@ -2027,11 +2078,18 @@ export class Machine {
         );
         return join(...made);
       }
-      case K.Member:
-        return this.get(this.evaluate(node[1] as Code, scope), node[2] as string, node[3] === 1);
+      case K.Member: {
+        const holder = this.evaluate(node[1] as Code, scope);
+        return (
+          cutOff(holder, node[3] as number) ?? this.get(holder, node[2] as string, node[3] === 1)
+        );
+      }
       case K.Index: {
         const holder = this.evaluate(node[1] as Code, scope);
-        return this.index(holder, this.evaluate(node[2] as Code, scope));
+        return (
+          cutOff(holder, node[3] as number) ??
+          this.index(holder, this.evaluate(node[2] as Code, scope), node[3] === 1)
+        );
       }
       case K.Unary:
         return this.#unary(node[1] as string, node[2] as Code, scope);
@@ -2050,8 +2108,11 @@ export class Machine {
         );
       case K.Assign:
         return this.#assignment(node, scope);
-      case K.Await:
-        return this.settle(this.evaluate(node[1] as Code, scope));
+      case K.Await: {
+        const value = this.evaluate(node[1] as Code, scope);
+        this.early(false);
+        return this.settle(value);
+      }
       case K.Seq: {
         let value: Val = UNDEF;
         for (const one of node[1] as Code[]) value = this.evaluate(one, scope);
@@ -2211,16 +2272,21 @@ export class Machine {
         callee = (parent?.k === "cls" && this.#method(parent, target[2] as string, self)) || unk();
       } else {
         self = this.evaluate(target[1] as Code, scope);
-        if (target[3] === 1 && self.k !== "any" && isNullish(self)) return UNDEF;
+        const cut = cutOff(self, target[3] as number);
+        if (cut) return cut;
         callee = this.get(self, target[2] as string, target[3] === 1);
       }
     } else if (target[0] === K.Index) {
       self = this.evaluate(target[1] as Code, scope);
-      callee = this.index(self, this.evaluate(target[2] as Code, scope));
+      const cut = cutOff(self, target[3] as number);
+      if (cut) return cut;
+      callee = this.index(self, this.evaluate(target[2] as Code, scope), target[3] === 1);
     } else {
       callee = this.evaluate(target, scope);
     }
 
+    const cut = cutOff(callee, node[5] as number);
+    if (cut) return cut;
     const args = this.#arguments(node[4] as Code[], scope);
     const place = this.#here(node[1] as number, node[2] as number);
     const value = this.call(callee, args, { place, name: sourceName(target), code: node }, self);
@@ -2635,6 +2701,14 @@ function flat(value: Val | null, errors: readonly Thrown[]): Val {
     ...promises.flatMap((one) => one.errors),
   ]);
 }
+
+/** What a chain gives if there is nothing before the `?.`, or undefined if it goes on. */
+function cutOff(value: Val, chain: number): Val | undefined {
+  if (chain === 0 || !isNullish(value) || (chain === 2 && !value.cut)) return undefined;
+  return { ...UNDEF, told: value.told, cut: true };
+}
+
+const isTextMember = (name: string) => name in String.prototype || /^\d+$/.test(name);
 
 /** True, false, or undefined if it depends. */
 function sameValue(a: Val, b: Val, isLoose: boolean): boolean | undefined {

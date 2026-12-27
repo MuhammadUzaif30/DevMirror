@@ -4,6 +4,11 @@
 import ts from "typescript";
 import { type Code, F, K, MAX_CODE_BYTES, MAX_CODE_TEXT } from "./code.js";
 
+/** 1: `a?.b`, 2: `.c` in `a?.b.c`, which is not read either if there is no `a`. */
+const chainOf = (
+  node: ts.PropertyAccessExpression | ts.ElementAccessExpression | ts.CallExpression,
+): number => (node.questionDotToken ? 1 : ts.isOptionalChain(node) ? 2 : 0);
+
 const UNDEFINED: Code = [K.Const, 0];
 const UNKNOWN: Code = [K.Unknown];
 
@@ -353,7 +358,7 @@ export function lowerFile(file: ts.SourceFile, lineAt: (offset: number) => numbe
     if (ts.isStringLiteralLike(own)) return text(own.text);
     if (ts.isNumericLiteral(own)) return [K.Num, Number(own.text)];
     if (ts.isPropertyAccessExpression(own)) {
-      return [K.Member, expression(own.expression), own.name.text, own.questionDotToken ? 1 : 0];
+      return [K.Member, expression(own.expression), own.name.text, chainOf(own)];
     }
 
     if (ts.isElementAccessExpression(own)) {
@@ -361,7 +366,7 @@ export function lowerFile(file: ts.SourceFile, lineAt: (offset: number) => numbe
         K.Index,
         expression(own.expression),
         expression(own.argumentExpression),
-        own.questionDotToken ? 1 : 0,
+        chainOf(own),
       ];
     }
 
@@ -382,7 +387,7 @@ export function lowerFile(file: ts.SourceFile, lineAt: (offset: number) => numbe
         endOf(own),
         expression(own.expression),
         argumentsOf(own.arguments),
-        own.questionDotToken ? 1 : 0,
+        chainOf(own),
         // Where each argument is, if they are not all on one line.
         ...(startOf(own) === endOf(own)
           ? []

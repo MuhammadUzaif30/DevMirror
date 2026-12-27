@@ -21,7 +21,7 @@ import {
   type StepFact,
   TRIGGERS,
 } from "./facts.js";
-import { isMessage, looksSecret } from "./texts.js";
+import { isMessage, isSecretName } from "./texts.js";
 
 /**
  * The limits of the flow facts, and the check of every one of them (ADR 0008).
@@ -84,7 +84,7 @@ const isPlain = (value: unknown, max: number): value is string =>
   value.length <= max &&
   !CONTROL_CHARACTERS.test(value) &&
   Buffer.from(value, "utf8").toString("utf8") === value &&
-  !looksSecret(value);
+  !isSecretName(value);
 
 const isName = (value: unknown): value is string => isPlain(value, FACT_LIMITS.name);
 const isAddress = (value: unknown): value is string => isPlain(value, FACT_LIMITS.path);

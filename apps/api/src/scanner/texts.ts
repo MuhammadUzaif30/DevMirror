@@ -23,15 +23,31 @@ const SECRETS: readonly RegExp[] = [
 ];
 
 /** Long runs of letters and digits without a blank are keys, not words. */
-function looksRandom(text: string): boolean {
-  return (text.match(/[A-Za-z\d+/_=-]{20,}/g) ?? []).some((run) => {
+const randomRuns = (text: string): string[] =>
+  (text.match(/[A-Za-z\d+/_=-]{20,}/g) ?? []).filter((run) => {
     const kinds = [/[a-z]/, /[A-Z]/, /\d/].filter((kind) => kind.test(run)).length;
     return run.length >= 32 ? kinds >= 2 || /^[\da-f]+$/i.test(run) : kinds === 3;
   });
+
+const hasShape = (text: string): boolean => SECRETS.some((pattern) => pattern.test(text));
+
+export const looksSecret = (text: string): boolean => hasShape(text) || randomRuns(text).length > 0;
+
+/**
+ * Names in code and paths have no blanks: `/teachers/changeApprovalStatus/:id` is as
+ * long as a key, but made of words. The words of a random text have two or three
+ * letters on average.
+ */
+const MIN_WORD = 3.6;
+
+function isMadeOfWords(run: string): boolean {
+  const words = run.match(/[A-Z]?[a-z]+|[A-Z]+|\d+/g) ?? [];
+  return words.join("").length >= MIN_WORD * words.length;
 }
 
-export const looksSecret = (text: string): boolean =>
-  SECRETS.some((pattern) => pattern.test(text)) || looksRandom(text);
+/** The same question for a name in code, or the path of a page or a route. */
+export const isSecretName = (name: string): boolean =>
+  hasShape(name) || randomRuns(name).some((run) => !isMadeOfWords(run));
 
 /** True for a text that may be stored and shown. */
 export const isMessage = (text: unknown): text is string =>
