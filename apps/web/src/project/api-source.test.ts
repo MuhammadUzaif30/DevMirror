@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PersonalItem } from "@devmirror/shared";
 import { CSRF_HEADER, UNAUTHENTICATED_EVENT, setCsrfToken } from "../api";
 import { apiSource } from "./api-source";
+import { inOrder } from "./order";
 import { sampleSource } from "./sample";
 import { SourceError } from "./source";
 
@@ -49,14 +50,15 @@ afterEach(() => {
 
 describe("a real analysis", () => {
   it("gives the overview, the loose ends and where to start, without any written text", async () => {
+    const { overview } = (await sampleSource("medislot")!.load())!;
     answers = {
-      [`${BASE}/overview`]: () => json({ analysisId: RUN, state: "ready" }),
+      [`${BASE}/overview`]: () => json(overview),
       [`${BASE}/loose-ends`]: () => json({ looseEnds: [{ id: "l1" }], note: "One was not read." }),
       [`${BASE}/start-here`]: () => json({ files: [], rule: "By use." }),
     };
     const data = await source().load();
     expect(data).toEqual({
-      overview: { analysisId: RUN, state: "ready" },
+      overview: inOrder(overview),
       flows: [],
       looseEnds: [{ id: "l1" }],
       looseEndsNote: "One was not read.",
