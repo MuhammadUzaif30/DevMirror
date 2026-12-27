@@ -55,6 +55,8 @@ export interface Prim {
   /** The text as it is written: every inserted value is a hole, even a known one. */
   raw?: string | undefined;
   told?: number | undefined;
+  /** Undefined because a chain ended early: `a?.b.c` without `a`. */
+  cut?: boolean | undefined;
   /** A text of the browser's own code that was put on the screen because of an answer. */
   own?: boolean | undefined;
   from?: Spot | undefined;
@@ -231,6 +233,9 @@ export interface Thrown {
 }
 
 export const prim = (v: Prim["v"]): Prim => ({ k: "prim", v });
+/** An answer without a body, and one that is a page or a plain text of Express. */
+export const NO_BODY: Prim = { k: "prim", v: "" };
+export const PAGE: Prim = { k: "prim", v: HOLE };
 export const UNDEF = prim(undefined);
 export const NULL = prim(null);
 export const TRUE = prim(true);

@@ -15,6 +15,8 @@ import {
   type Thrown,
   type Val,
   HOLE,
+  NO_BODY,
+  PAGE,
   NULL,
   UNDEF,
   arr,
@@ -251,7 +253,7 @@ export class Browser {
 
   /** `isShown`: the change is something that a reader of the page notices. */
   change(cell: Cell, value: Val, site: Site, names = [cell.name], isShown = true): void {
-    if (this.isReached && this.goal && !this.isDone) {
+    if (this.isReached && this.goal && !this.isDone && !this.machine.isEarly) {
       if (isShown && !this.machine.frames.some(({ late }) => late)) {
         this.changes.push({
           cell,
@@ -311,7 +313,7 @@ export class Browser {
   /* ------------------------------------------------------------- Effects */
 
   effect(kind: EffectFact["kind"], place: Spot, rest: Partial<EffectFact> = {}): void {
-    if (!this.goal || !this.isReached || this.isDone) return;
+    if (!this.goal || !this.isReached || this.isDone || this.machine.isEarly) return;
     const known = this.effects.find(
       (one) =>
         one.kind === kind &&
@@ -421,7 +423,9 @@ export class Browser {
       machine.reach();
       this.effects = [];
       this.changes = [];
-      return this.#answer(goal.reply, kind);
+      const answer = this.#answer(goal.reply, kind);
+      machine.early(true);
+      return answer;
     }
 
     if (!this.sent.some((one) => one.sign === sign)) {
@@ -462,7 +466,7 @@ export class Browser {
     return this.#response(kind, unk({ part: "answer", truthy: true }), unk({ type: "number" }));
   }
 
-  #response(kind: "axios" | "fetch", data: Val, status: Val, isOk?: boolean): Val {
+  #response(kind: "axios" | "fetch", data: Val, status: Val, isOk?: boolean, isText = false): Val {
     const open = unk({ truthy: true, type: "object" });
     if (kind === "axios") {
       return obj(
@@ -470,10 +474,17 @@ export class Browser {
         { site: "response" },
       );
     }
-    const read = nat("json", () => prom(data));
+    const { machine } = this;
+    const text = nat("text", () => prom(data));
+    const message = unk({ type: "string", truthy: true, told: ANSWER });
+    const read = nat("json", () =>
+      isText
+        ? prom(null, [{ value: machine.error("SyntaxError", { message }), where: null, steps: [] }])
+        : prom(data),
+    );
     const ok = isOk === undefined ? unk({ type: "boolean" }) : bool(isOk);
     const response: Obj = obj(
-      { ok, status, statusText: unk({ type: "string" }), headers: open, json: read, text: read },
+      { ok, status, statusText: unk({ type: "string" }), headers: open, json: read, text },
       { site: "response", open: true },
     );
     response.props.set(
@@ -527,7 +538,11 @@ export class Browser {
     const isRefused = ending.status === null ? !ending.ok : ending.status >= 400;
     const status = ending.status === null ? unk({ type: "number" }) : prim(ending.status);
     const data = toldValue(body);
-    if (kind === "fetch") return prom(this.#response(kind, data, status, !isRefused));
+    if (kind === "fetch") {
+      return prom(
+        this.#response(kind, data, status, !isRefused, body === NO_BODY || body === PAGE),
+      );
+    }
     return isRefused
       ? prom(null, [this.#refusal(kind, { status, data })])
       : prom(this.#response(kind, data, status));
@@ -637,7 +652,11 @@ export class Browser {
     const query = own.get("params");
     if (data) request.body = data;
     if (query) request.query = query;
-    return this.#intercepted(instance, this.send(request, "axios"), site);
+    const answer = this.send(request, "axios");
+    return this.machine.unwaited(() => {
+      this.machine.early(false);
+      return this.#intercepted(instance, answer, site);
+    });
   }
 
   /** `api.interceptors.response.use((r) => r.data, (error) => …)` */
@@ -947,8 +966,11 @@ export class Browser {
     const result = isCallable(promise) ? machine.call(promise, [], site) : promise;
     if (result.k !== "prom") return result;
     if (this.isReached) {
-      if (result.value) say("success", result.value);
-      for (const { value } of result.errors) say("error", value);
+      machine.unwaited(() => {
+        machine.early(false);
+        if (result.value) say("success", result.value);
+        for (const { value } of result.errors) say("error", value);
+      });
     }
     return result;
   }

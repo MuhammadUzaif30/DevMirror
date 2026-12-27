@@ -1,5 +1,6 @@
 import type { Browser, Cell, Instance } from "./browser.js";
 import type { Spot } from "./facts.js";
+import type { Machine } from "./machine.js";
 import type { React } from "./react.js";
 import {
   type Elem,
@@ -66,7 +67,15 @@ export function kits(browser: Browser, react: React): Kit {
   /** Follows the good way and the bad ones, as far as each of them is possible. */
   function outcome(work: () => Val, good: (value: Val) => void, bad: (error: Val) => void): Prom {
     const { machine } = browser;
-    const { value, errors } = machine.guard(work);
+    return machine.unwaited(() => outcomeOf(machine.guard(work), good, bad));
+  }
+
+  function outcomeOf(
+    { value, errors }: ReturnType<Machine["guard"]>,
+    good: (value: Val) => void,
+    bad: (error: Val) => void,
+  ): Prom {
+    const { machine } = browser;
     const ways: (() => Val)[] = [];
     if (value) {
       ways.push(() => {
@@ -562,6 +571,11 @@ export function kits(browser: Browser, react: React): Kit {
       return action;
     }
 
+    return machine.unwaited(() => runThunk(action, site));
+  });
+
+  function runThunk(action: Obj, site: Site): Val {
+    const { machine } = browser;
     const { type, fn, arg } = action.data as { type: string; fn: Val; arg: Val };
     const say = (end: string, props: Record<string, Val>) => {
       const own = obj({
@@ -620,7 +634,7 @@ export function kits(browser: Browser, react: React): Kit {
       ...rejected.map((one) => ({ value: one, where: null, steps: [] })),
     ]);
     return promise;
-  });
+  }
 
   function slice([options]: Val[], site: Site): Val {
     const name = textOf(has(options, "name") ?? prim(""));

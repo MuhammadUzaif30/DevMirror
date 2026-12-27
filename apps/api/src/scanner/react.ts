@@ -1,3 +1,4 @@
+import { K } from "./code.js";
 import {
   type Browser,
   type Cell,
@@ -240,9 +241,22 @@ export class React implements Host {
     const from = frames.findLastIndex(
       ({ node }) => node?.kind === "component" && node === this.instance?.node,
     );
-    const path = frames.slice(from + 1).map(({ site: at }) => at?.place.join(":") ?? "");
-    return [this.instance?.id ?? "", ...path, site.place.join(":")].join(">");
+    const path = frames.slice(from + 1).map(({ site: at }) => (at ? this.#nameOf(at) : ""));
+    return [this.instance?.id ?? "", ...path, this.#nameOf(site)].join(">");
   }
+
+  /** Several calls can be on one line: `const [a, setA] = useState(); const [b, …`. */
+  #nameOf({ place, code }: Site): string {
+    const name = place.join(":");
+    if (code[0] !== K.Call) return name;
+    const calls = this.#sameLine.get(name) ?? [];
+    let at = calls.indexOf(code);
+    if (at === -1) at = calls.push(code) - 1;
+    this.#sameLine.set(name, calls);
+    return at === 0 ? name : `${name}#${at}`;
+  }
+
+  readonly #sameLine = new Map<string, unknown[]>();
 
   cell(site: Site, initial: () => Val, name = "", extra = ""): Cell {
     return this.browser.cell(this.keyOf(site) + extra, initial, name, this.instance);

@@ -63,6 +63,12 @@ export function isDirectStep(pkg: string, name: string): boolean {
   }
 }
 
+/** They make the object that is used later, and ask nobody: `nodemailer.createTransport()`. */
+export const makesClient = (name: string) =>
+  /^(create(Transport|Transporter|Client|Connection|Pool|App|Instance)|initialize\w*|config(ure|uration)?|get(Auth|Storage|Messaging|App|GenerativeModel)|v[1-9]|from\w*Credentials|fromEnv)$/.test(
+    name,
+  );
+
 /** Reading files is not a step, and neither is asking whether they are there. */
 export const isQuietCall = (pkg: string, name: string) =>
   (pkg === "fs" || pkg === "fs/promises" || pkg === "fs-extra") && !isDirectStep(pkg, name);

@@ -25,13 +25,13 @@ export const K = {
   Fn: 8,
   /** [line, end, name, super | 0, [name | expression, value | 0, isStatic][]] */
   Class: 9,
-  /** [line, end, callee, arguments, isOptional, (line, end)[] of the arguments if needed] */
+  /** [line, end, callee, arguments, chain, (line, end)[] of the arguments if needed] */
   Call: 10,
   /** [line, end, callee, arguments] */
   New: 11,
-  /** [object, name, isOptional] */
+  /** [object, name, chain: 1 for `?.`, 2 for what follows it] */
   Member: 12,
-  /** [object, expression, isOptional] */
+  /** [object, expression, chain] */
   Index: 13,
   /** [operator, expression] */
   Unary: 14,

@@ -354,12 +354,21 @@ export function installBuiltins(machine: Machine): void {
     return prom(value, [...others, ...errors]);
   };
 
+  /** `promise.then(…)`: the function runs with the answer, the code below it before that. */
+  const later = (name: string, run: Nat["call"]): Nat =>
+    nat(name, (args, site, self) =>
+      machine.unwaited(() => {
+        machine.early(false);
+        return run(args, site, self);
+      }),
+    );
+
   function promiseMethod(value: Val & { k: "prom" }, name: string): Val | undefined {
     switch (name) {
       case "unwrap":
         return nat(name, () => value.inner ?? value);
       case "then":
-        return nat(name, ([good, bad], site) => {
+        return later(name, ([good, bad], site) => {
           const hasBad = bad !== undefined && isCallable(bad);
           const after =
             value.value === null
@@ -372,7 +381,7 @@ export function installBuiltins(machine: Machine): void {
           return join(next, ...rescue(value.errors, bad, site));
         });
       case "catch":
-        return nat(name, ([bad], site) => {
+        return later(name, ([bad], site) => {
           const good = prom(value.value);
           if (!bad || !isCallable(bad) || value.errors.length === 0) {
             return bad && isCallable(bad) ? good : value;
@@ -384,7 +393,7 @@ export function installBuiltins(machine: Machine): void {
           );
         });
       case "finally":
-        return nat(name, ([fn], site) => {
+        return later(name, ([fn], site) => {
           call(fn, [], site);
           return value;
         });
