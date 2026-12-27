@@ -3,6 +3,7 @@ import { count, displayText } from "../analysis-text";
 import { Glide } from "./Glide";
 import { LAND_TEXT, type ProjectMap } from "./model";
 import { COLORS, type LandColor, type OwnColor, itemWho, tint } from "./personal";
+import type { SaveTrouble } from "./saving";
 import type { OverviewState } from "./use-overview";
 
 /** A button with a list under it. It closes with Escape and with a click next to it. */
@@ -356,6 +357,12 @@ function MapTools({ state, close: closeMenu }: { state: OverviewState; close: ()
   );
 }
 
+const SAVE_TROUBLE: Record<SaveTrouble, string> = {
+  failed: "Your last change could not be saved.",
+  gone: "This project was deleted, so your changes cannot be saved.",
+  full: "Some of your changes are not saved: there are too many, or a name cannot be stored.",
+};
+
 /** One place for everything the page has to say, so that nothing covers the map. */
 export function Messages({
   state,
@@ -395,7 +402,16 @@ export function Messages({
           </button>
         </p>
       )}
-      {state.saveFailed && <p role="alert">Your last change could not be saved.</p>}
+      {state.saveTrouble && (
+        <p role="alert">
+          {SAVE_TROUBLE[state.saveTrouble]}{" "}
+          {state.saveTrouble === "failed" && (
+            <button className="dp-small" onClick={state.saveAgain} type="button">
+              Try again
+            </button>
+          )}
+        </p>
+      )}
     </div>
   );
 }

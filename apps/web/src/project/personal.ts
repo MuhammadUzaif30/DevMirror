@@ -19,8 +19,14 @@ export const itemWho = ({ personal }: Item): Who => personal;
 const isPlain = ({ position, size, color, hidden, note }: PersonalItem) =>
   position === null && size === null && color === null && !hidden && note === "";
 
+/** Exactly the fields of the contract: `missing` belongs to one answer only. */
 export const toPersonal = (items: readonly PersonalItem[]): Personal =>
-  new Map(items.map((item) => [keyOf(item), item]));
+  new Map(
+    items.map(({ path, role, position, size, color, hidden, note }) => [
+      keyOf({ path, role }),
+      { path, role, position, size, color, hidden, note },
+    ]),
+  );
 
 export const personalOf = (personal: Personal, who: Who): PersonalItem | undefined =>
   personal.get(keyOf(who));
@@ -41,6 +47,79 @@ export function change(personal: Personal, who: Who, what: Change): Personal {
   if (isPlain(item)) next.delete(keyOf(who));
   else next.set(keyOf(who), item);
   return next;
+}
+
+const FIELDS = ["position", "size", "color", "hidden", "note"] as const;
+const isSame = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+export const samePersonal = (a: Personal, b: Personal) =>
+  a === b ||
+  (a.size === b.size &&
+    [...a].every(([key, item]) => {
+      const other = b.get(key);
+      return other !== undefined && FIELDS.every((field) => isSame(item[field], other[field]));
+    }));
+
+/** What was changed from `base` to `mine`, repeated on what somebody else has saved. */
+export function repeatOn(theirs: Personal, base: Personal, mine: Personal): Personal {
+  let result = theirs;
+  for (const key of new Set([...base.keys(), ...mine.keys()])) {
+    const who = mine.get(key) ?? base.get(key);
+    if (!who) continue;
+    const plain = { position: null, size: null, color: null, hidden: false, note: "" };
+    const before = base.get(key) ?? plain;
+    const after = mine.get(key) ?? plain;
+    const what = Object.fromEntries(
+      FIELDS.flatMap((field) =>
+        isSame(before[field], after[field]) ? [] : [[field, after[field]]],
+      ),
+    ) as Change;
+    if (Object.keys(what).length > 0) result = change(result, who, what);
+  }
+  return result;
+}
+
+/** Of the contract. The text that is sent has a few characters more than the items. */
+const MAX_ITEMS = 1_000;
+const MAX_BYTES = 990_000;
+const MAX_PATH_BYTES = 1_024;
+const MAX_NOTE_LENGTH = 2_000;
+// eslint-disable-next-line no-control-regex
+const CONTROL = /[\u0000-\u001f\u007f-\u009f]|\p{Cs}/u;
+// eslint-disable-next-line no-control-regex
+const NOTE_CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]|\p{Cs}/gu;
+
+const bytes = (text: string) => new TextEncoder().encode(text).length;
+const between = (least: number, value: number, most: number) =>
+  Math.round(Math.min(most, Math.max(least, value)) * 100) / 100;
+
+/** What the API accepts. One thing too much, and it would refuse all of it. */
+export function fitting(personal: Personal): { items: PersonalItem[]; left: number } {
+  const items: PersonalItem[] = [];
+  let size = 0;
+  for (const { note, position, size: own, ...item } of personal.values()) {
+    const fit: PersonalItem = {
+      ...item,
+      position: position && {
+        x: between(-1_000_000, position.x, 1_000_000),
+        y: between(-1_000_000, position.y, 1_000_000),
+      },
+      size: own && {
+        width: between(1, own.width, 10_000),
+        height: between(1, own.height, 10_000),
+      },
+      note: note
+        .replace(NOTE_CONTROL, "")
+        .slice(0, MAX_NOTE_LENGTH)
+        .replace(/\p{Cs}/gu, ""),
+    };
+    const more = bytes(JSON.stringify(fit)) + 1;
+    const isTooMuch = items.length === MAX_ITEMS || size + more > MAX_BYTES;
+    if (isTooMuch || CONTROL.test(item.path) || bytes(item.path) > MAX_PATH_BYTES) continue;
+    size += more;
+    items.push(fit);
+  }
+  return { items, left: personal.size - items.length };
 }
 
 /** Red and orange are not offered: on this map they mean something. */
@@ -113,3 +192,8 @@ export function redo(history: History): History {
     ? history
     : { past: [...history.past, history.now], now: after, future };
 }
+
+export const mapHistory = (
+  { past, now, future }: History,
+  what: (state: Personal) => Personal,
+): History => ({ past: past.map(what), now: what(now), future: future.map(what) });

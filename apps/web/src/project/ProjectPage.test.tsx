@@ -338,7 +338,13 @@ describe("changing the map", () => {
     });
     openLand("Models");
     click(row("Models", /^User/));
-    return saved;
+    /** What is saved when the page goes away: then nobody has to wait for it. */
+    return async () => {
+      await act(async () => {
+        fireEvent(window, new Event("pagehide"));
+      });
+      return saved.at(-1);
+    };
   }
 
   it("keeps a note as plain text, and undoes and redoes it with the keyboard", async () => {
@@ -348,10 +354,10 @@ describe("changing the map", () => {
     fireEvent.change(field, { target: { value: "<b>people</b>" } });
     fireEvent.keyDown(field, { key: "Enter" });
     expect(screen.getByRole("button", { name: "<b>people</b>" })).toBeTruthy();
-    expect(saved.at(-1)).toMatchObject([{ note: "<b>people</b>", role: "model" }]);
+    expect(await saved()).toMatchObject([{ note: "<b>people</b>", role: "model" }]);
     fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
     expect(screen.queryByRole("button", { name: "<b>people</b>" })).toBeNull();
-    expect(saved.at(-1)).toEqual([]);
+    expect(await saved()).toEqual([]);
     fireEvent.keyDown(document.body, { key: "z", ctrlKey: true, shiftKey: true });
     expect(screen.getByRole("button", { name: "<b>people</b>" })).toBeTruthy();
   });
@@ -378,14 +384,14 @@ describe("changing the map", () => {
     const saved = await withUser();
     click(row("Models", /^pink$/));
     click(screen.getByRole("button", { name: "Reset" }));
-    expect(saved.at(-1)).toHaveLength(1);
+    expect(await saved()).toHaveLength(1);
     click(screen.getByRole("button", { name: "Keep it" }));
-    expect(saved.at(-1)).toHaveLength(1);
+    expect(await saved()).toHaveLength(1);
     click(screen.getByRole("button", { name: "Reset" }));
     click(screen.getByRole("button", { name: "Reset all" }));
-    expect(saved.at(-1)).toEqual([]);
+    expect(await saved()).toEqual([]);
     click(screen.getByRole("button", { name: "Undo" }));
-    expect(saved.at(-1)).toHaveLength(1);
+    expect(await saved()).toHaveLength(1);
   });
 
   it("says when a change could not be saved", async () => {
@@ -393,6 +399,7 @@ describe("changing the map", () => {
     openLand("Models");
     click(row("Models", /^User/));
     click(row("Models", /^pink$/));
+    fireEvent(window, new Event("pagehide"));
     expect((await screen.findByRole("alert")).textContent).toContain("could not be saved");
   });
 
@@ -403,10 +410,10 @@ describe("changing the map", () => {
     fireEvent.keyDown(document.body, { key: "Escape" });
     const head = region("Pages").getAllByRole("button")[0] as HTMLElement;
     fireEvent.keyDown(head, { key: "ArrowDown", shiftKey: true });
-    expect(saved.at(-1)).toMatchObject([{ path: "", role: "page", size: null }]);
-    expect(saved.at(-1)?.[0]?.position).not.toBeNull();
+    expect(await saved()).toMatchObject([{ path: "", role: "page", size: null }]);
+    expect((await saved())?.[0]?.position).not.toBeNull();
     fireEvent.keyDown(head, { key: "+" });
-    expect(saved.at(-1)?.[0]?.size).not.toBeNull();
+    expect((await saved())?.[0]?.size).not.toBeNull();
   });
 });
 

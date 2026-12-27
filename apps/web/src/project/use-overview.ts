@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { type Damage, damageFrom, damageOf } from "./breaking";
 import {
   type Item,
@@ -15,12 +15,14 @@ import {
   change,
   itemWho,
   landWho,
+  mapHistory,
   personalOf,
   record,
   redo,
   startHistory,
   undo,
 } from "./personal";
+import { type SavedState, useSaving } from "./saving";
 import type { ProjectData, ProjectSource } from "./source";
 import { tourOf } from "./tour";
 import type { Requests } from "./use-flows";
@@ -61,11 +63,11 @@ export interface Links {
 export function useOverview(
   source: ProjectSource,
   data: ProjectData,
-  { items: saved, version }: { items: Personal; version: number },
+  saved: SavedState,
   links: Links = {},
 ) {
   const [site, setSite] = useState(links.site);
-  const [history, setHistory] = useState(() => startHistory(saved));
+  const [history, setHistory] = useState(() => startHistory(saved.items));
   const [open, setOpen] = useState<LandKey | undefined>(undefined);
   const [selected, setSelected] = useState<string | undefined>(undefined);
   const [broken, setBroken] = useState<Damage | undefined>(undefined);
@@ -73,16 +75,19 @@ export function useOverview(
   /** The shapes of the line that is pointed at. */
   const [pointed, setPointed] = useState<ReadonlySet<string> | undefined>(undefined);
   const [breakFailed, setBreakFailed] = useState(false);
-  const [saveFailed, setSaveFailed] = useState(false);
   const [tourAt, setTourAt] = useState<number | undefined>(undefined);
   /** Counts how often the map was put back: then it is shown from the start, too. */
   const [resets, setResets] = useState(0);
   const [isNew, setIsNew] = useState(() => !wasSeen(looseEndsKey(data.overview.analysisId)));
   const [isGuideOpen, setIsGuideOpen] = useState(() => !wasSeen(GUIDE_KEY));
   const asked = useRef(0);
-  const kept = useRef(saved);
-  const savedVersion = useRef(version);
   const personal = history.now;
+  // Somebody else saved in between: also what Undo goes back to has their changes.
+  const onMerge = useCallback(
+    (repeat: (own: Personal) => Personal) => setHistory((before) => mapHistory(before, repeat)),
+    [],
+  );
+  const { trouble, saveAgain } = useSaving(source, saved, personal, onMerge);
   const map = useMemo(() => buildMap(data, site), [data, site]);
 
   /** Without what the user has hidden. */
@@ -122,19 +127,6 @@ export function useOverview(
 
   // What is hidden cannot be broken.
   const damage = broken && visible.items.has(broken.key) ? broken : undefined;
-
-  // What the user changed is kept, whichever way it was changed.
-  useEffect(() => {
-    if (personal === kept.current) return;
-    kept.current = personal;
-    source.savePersonal(savedVersion.current, [...personal.values()]).then(
-      (now) => {
-        savedVersion.current = now;
-        setSaveFailed(false);
-      },
-      () => setSaveFailed(true),
-    );
-  }, [personal, source]);
 
   const select = useCallback((item: Item | undefined) => {
     setTourAt(undefined);
@@ -228,7 +220,8 @@ export function useOverview(
       [],
     ),
     breakFailed,
-    saveFailed,
+    saveTrouble: trouble,
+    saveAgain,
     hiddenLands,
     hiddenItems,
     hiddenCount: hiddenLands.length + hiddenItems.length,

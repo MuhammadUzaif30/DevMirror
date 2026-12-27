@@ -45,16 +45,7 @@ export default function ProjectPage({
     Promise.all([source.load(), source.loadPersonal()]).then(
       ([data, { items, version }]) => {
         if (isOld) return;
-        const saved = items.map(({ path, role, position, size, color, hidden, note }) => ({
-          path,
-          role,
-          position,
-          size,
-          color,
-          hidden,
-          note,
-        }));
-        setLoaded({ kind: "ready", data, saved: toPersonal(saved), version });
+        setLoaded({ kind: "ready", data, saved: toPersonal(items), version });
       },
       () => {
         if (!isOld) setLoaded({ kind: "failed" });
