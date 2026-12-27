@@ -163,6 +163,36 @@ export function namesIn(code: Code): ReadonlySet<string> {
   return names;
 }
 
+/**
+ * The field that a value comes from: `req.user?.role.trim()` is "role". What only
+ * takes part is none: `keys[user.role]` and `check(user.role)` are other values.
+ */
+function fieldsIn(code: Code): string[] {
+  switch (code[0]) {
+    case K.Id:
+      return [code[1] as string];
+    case K.Member:
+      return [code[2] as string];
+    case K.Index: {
+      const name = code[2] as Code;
+      return name[0] === K.Str ? [name[1] as string] : [];
+    }
+    case K.Call: {
+      const callee = code[3] as Code;
+      return callee[0] === K.Member &&
+        /^(to(Lower|Upper)Case|toString|trim|valueOf)$/.test(callee[2] as string)
+        ? fieldsIn(callee[1] as Code)
+        : [];
+    }
+    case K.Logic:
+      return [...fieldsIn(code[2] as Code), ...fieldsIn(code[3] as Code)];
+    case K.Await:
+      return fieldsIn(code[1] as Code);
+    default:
+      return [];
+  }
+}
+
 /** `stripe.customers.create` as it is written; "" if it is something else. */
 export function sourceName(code: Code): string {
   switch (code[0]) {
@@ -1066,6 +1096,7 @@ export class Machine {
   global: (name: string) => Val = (name) => lib("", [name]);
 
   #partOf(notes: Notes | undefined, name: string): Notes {
+    const isSent = notes?.part === "body" || notes?.part === "query" || notes?.part === "params";
     return {
       steps: notes?.steps,
       auth:
@@ -1074,7 +1105,8 @@ export class Machine {
         undefined,
       part: notes?.part === "event" || notes?.part === "answer" ? notes.part : undefined,
       told: notes?.told,
-      about: name || undefined,
+      // What somebody sends says nothing about who they are: `req.body.type !== "invoice"`.
+      about: isSent ? "" : name || undefined,
     };
   }
 
@@ -2462,7 +2494,11 @@ export class Machine {
       const same = this.compare(operator.length === 3 ? "===" : "==", left, right);
       // `session.role === role` with a role of this page
       if (same.k === "unk" && same.cmp !== undefined) {
-        same.cmpOf ??= [...namesIn(node)].join(" ").slice(0, 200);
+        const isText = (value: Val) => isStr(value) && !value.v.includes(HOLE);
+        same.cmpOf ??= [isText(left) ? [] : node[2], isText(right) ? [] : node[3]]
+          .flatMap((side) => fieldsIn(side as Code))
+          .join(" ")
+          .slice(0, 200);
       }
       if (operator.startsWith("=")) return same;
       const known = truth(same);

@@ -27,10 +27,14 @@ source. It may now also return, and nothing else:
 2. **Names of the fields** that a request or an answer carries. Never their values.
 3. **Paths of pages and of routes.**
 4. **Names of roles** in a lock ("Needs a login as admin"; **confirmed by the owner,
-   2026-12-27**, exactly as built). A compared text counts as a role only if it is compared with a
-   field that holds one (`role`, `userType`, `rank`, …) and is one to four plain
-   words of at most 40 characters that do not look like a secret. The worker checks
-   the words again.
+   2026-12-27**). A compared text counts as a role only if it is compared with a
+   field that holds one (`role`, `type`, `userType`, `rank`, `permissions`, …) and is
+   one to four plain words of at most 40 characters that do not look like a secret.
+   The worker checks the words again; it cannot see what they were compared with.
+   The review before the merge made this stricter: a value that is only found with
+   the role (`keys[user.role] !== "…"`) and fields that the request itself sends
+   (`req.body.type`) do not count. A name like `isAdmin` gives the role "admin", from
+   a fixed list of such names.
 
 A text that looks like a secret is dropped, not shortened: known shapes of keys,
 tokens and private keys, addresses with a password, addresses of databases,
@@ -63,9 +67,12 @@ text only.
    Exactly one route is not enough to call it certain. It has to fit whatever the
    unknown parts are: `/${role}/login` can only _possibly_ mean `/admin/login`, also
    if there is no other route like it. The same is true for an address on another
-   machine, for one of several addresses, and if the beginning is unknown and a longer
-   route ends the same way. A setting before a complete path
-   (`${import.meta.env.VITE_API}/admin/login`) counts as this server.
+   machine, for one of several addresses, for a method that is not known, if two
+   servers of the repository have the route, and if the beginning is unknown and a
+   longer route ends the same way. An unknown beginning before a complete path
+   (`${import.meta.env.VITE_API}/admin/login`) counts as this server. **Known limit:**
+   nearly always this is a setting, but the analysis does not tell a setting from
+   another unknown value there, so `${id}/login` is certain for `/login`, too.
 5. **What the code does decides about roles; names come second.**
    A check that cannot be read (a package, a missing file) is shown with the gap
    `check_unknown`. It may have left a user in the request, and whether the route

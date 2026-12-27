@@ -17061,7 +17061,7 @@
           "routeId": "r369d145ff134",
           "path": "/api/admin/login",
           "certainty": "possible",
-          "sentence": "The server receives it at POST /api/admin/login.",
+          "sentence": "The server can receive it at POST /api/admin/login.",
           "lock": {
             "login": "not_required",
             "role": null,
@@ -17606,7 +17606,7 @@
           "routeId": "r8cad4c4a27a7",
           "path": "/api/doctor/login",
           "certainty": "possible",
-          "sentence": "The server receives it at POST /api/doctor/login.",
+          "sentence": "The server can receive it at POST /api/doctor/login.",
           "lock": {
             "login": "not_required",
             "role": null,
@@ -23929,7 +23929,7 @@
           "routeId": "rd16578176042",
           "path": "/api/doctor/appointments/…/cancel",
           "certainty": "possible",
-          "sentence": "The server receives it at PATCH /api/doctor/appointments/:id/cancel.",
+          "sentence": "The server can receive it at PATCH /api/doctor/appointments/:id/cancel.",
           "lock": {
             "login": "required",
             "role": "doctor",
@@ -25194,7 +25194,7 @@
           "routeId": "rcf4a55faac16",
           "path": "/api/doctor/appointments/…/complete",
           "certainty": "possible",
-          "sentence": "The server receives it at PATCH /api/doctor/appointments/:id/complete.",
+          "sentence": "The server can receive it at PATCH /api/doctor/appointments/:id/complete.",
           "lock": {
             "login": "required",
             "role": "doctor",
@@ -30853,14 +30853,14 @@
         "fileId": "a0c16403-adf5-4534-8fd3-8d57140ed519",
         "path": "backend/src/controllers/admin.js",
         "role": "controller",
-        "reason": "Its functions answer the most requests of the pages: 7."
+        "reason": "Its functions answer the most requests of the pages: 6."
       },
       {
         "order": 5,
         "fileId": "32507467-c811-4fd2-8ced-32c9a917fb0f",
         "path": "backend/src/models/Doctor.js",
         "role": "model",
-        "reason": "The data that the most requests use: 16."
+        "reason": "The data that the most requests use: 14."
       }
     ],
     "rule": "At most five files: where the server starts, where the pages are listed, then the page, the controller and the model that take part in the most requests."

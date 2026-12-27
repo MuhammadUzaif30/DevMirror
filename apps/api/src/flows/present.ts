@@ -100,7 +100,7 @@ export type FlowOutline = Pick<
   "key" | "app" | "method" | "name" | "place" | "fields" | "more"
 > & {
   starts: { page: string | null; shared: string | null }[];
-  targets: Pick<TargetFact, "route" | "path" | "gap">[];
+  targets: Pick<TargetFact, "route" | "path" | "gap" | "certain">[];
 };
 
 export interface OverviewFacts {
@@ -532,7 +532,7 @@ function presentTarget(
             target.gap ?? "no_matching_route",
             project.reasons.find(({ code }) => code === target.gap)?.detail,
           )
-        : `The server receives it at ${route.method} ${route.path}.`,
+        : `The server ${certain ? "receives" : "can receive"} it at ${route.method} ${route.path}.`,
     lock: route === undefined ? null : lockOf(route.lock, place),
     steps,
     endings: answers,
@@ -796,10 +796,11 @@ export function startHere(
   };
 
   const routes = new Map(facts.routes.map((route) => [route.key, route]));
+  // A route that can answer, but may not, is no reason to read a file first.
   const reached = facts.flows.map((flow) => ({
     flow,
     routes: known(
-      flow.targets.map(({ route }) => route),
+      flow.targets.filter(({ certain }) => certain).map(({ route }) => route),
       new Set(routes.keys()),
     ).map((key) => routes.get(key) as RouteOutline),
   }));

@@ -38,7 +38,7 @@ export function outlineOfFlow({ starts, targets, ...flow }: FlowFact): FlowOutli
   return {
     ...flow,
     starts: starts.map(({ page, shared }) => ({ page, shared })),
-    targets: targets.map(({ route, path, gap }) => ({ route, path, gap })),
+    targets: targets.map(({ route, path, gap, certain }) => ({ route, path, gap, certain })),
   };
 }
 

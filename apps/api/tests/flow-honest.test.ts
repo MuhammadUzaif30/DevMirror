@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { codeOfFlow, withinBytes } from "../src/flows/change.js";
 import { MAX_PERSONAL_ITEMS, parsePersonalization } from "../src/flows/personal.js";
+import { presentLooseEnds, startHere } from "../src/flows/present.js";
+import { outlineOfFlow, outlineOfRoute } from "../src/flows/store.js";
 import { FACT_LIMITS, FactCollector } from "../src/scanner/factcheck.js";
+import type { FlowFacts } from "../src/scanner/facts.js";
 import { isRoleName } from "../src/scanner/texts.js";
 import { linesOf } from "./flow-files.js";
 import { medislot } from "./flow-samples/medislot.js";
@@ -45,6 +48,31 @@ const guard = (req, res, next) => {
 app.get("/x", guard, (req, res) => { res.json({}); });`;
     expect(lockOf(guard("admin"))).toMatchObject({ login: "required", role: "admin" });
     expect(lockOf(guard("sk_live_abcdefgh12345678"))?.role).toBeNull();
+  });
+
+  it.each([
+    // The text is compared with a key, not with the role that finds it.
+    [`keys[req.user.role] !== "swordfish"`, null],
+    [`check(req.user.role, req.body.code) !== "approved"`, null],
+    // What is sent does not say who sends it.
+    [`req.body.type !== "invoice"`, null],
+    [`req.query.role !== "secretword"`, null],
+    [`!req.user.isRefunded`, null],
+    [`req.user?.role?.toLowerCase() !== "admin"`, "admin"],
+    [`(req.user.role || "guest") !== "admin"`, "admin"],
+    [`req.user["role"] !== "admin"`, "admin"],
+    [`req.user.type !== "seller"`, "seller"],
+    [`!["admin", "owner"].includes(req.user.role)`, "admin or owner"],
+    [`!req.user.isAdmin`, "admin"],
+  ])("takes a role only from a field of the user: %s", (condition, role) => {
+    const lock = lockOf(`import { keys, check, sessions } from "./unknown.js";
+const guard = (req, res, next) => {
+  req.user = sessions.get(req.headers.authorization);
+  if (${condition}) return res.status(403).end();
+  next();
+};
+app.get("/x", guard, (req, res) => { res.json({}); });`);
+    expect(lock?.role).toBe(role);
   });
 
   it("accepts only names as roles", () => {
@@ -118,7 +146,13 @@ app.get("/x", (req, res) => { res.json({}); });`)[0]?.lock.login;
 });
 
 describe("which route answers", () => {
-  const targets = (path: string, routes: string[]) =>
+  const loose = (facts: FlowFacts) =>
+    presentLooseEnds(
+      { ...facts, routes: facts.routes.map(outlineOfRoute), flows: facts.flows.map(outlineOfFlow) },
+      () => "1",
+    ).map(({ kind }) => kind);
+
+  const traced = (path: string, routes: string[]) =>
     traceApp(
       `import axios from "axios";
 import { useParams } from "react-router-dom";
@@ -130,7 +164,10 @@ export default function App() {
 const app = express();
 ${routes.map((one) => `app.get(${JSON.stringify(one)}, (req, res) => { res.json({}); });`).join("\n")}
 app.listen(4000);`,
-    ).flows[0]?.targets.map(
+    );
+
+  const targets = (path: string, routes: string[]) =>
+    traced(path, routes).flows[0]?.targets.map(
       ({ route, certain }) => `${route === null ? "none" : "route"}${certain ? "" : " possibly"}`,
     );
 
@@ -191,8 +228,99 @@ app.listen(4000);`,
     expect(targets(path, ["/admin/login"])).toEqual(["route possibly"]);
     expect(targets(path, ["/admin/logout"])).toEqual(["none possibly"]);
     // The end of this one is a value, not the word "login".
-    expect(targets(path, ["/login", "/login/:id"])).toEqual(["route"]);
-    expect(targets(path, ["/login/:id"])).toEqual(["none possibly"]);
+    const setting = "`${import.meta.env.VITE_API}/login`";
+    expect(targets(setting, ["/login", "/login/:id"])).toEqual(["route"]);
+    expect(targets(setting, ["/login/:id"])).toEqual(["none possibly"]);
+    // Both the beginning and a part of the end are open.
+    const open = "`${import.meta.env.VITE_API}/${id}/login`";
+    expect(targets(open, ["/api/admin/login", "/api/user/login"])).toEqual(both);
+  });
+
+  it("compares both ends of a part that is put together", () => {
+    expect(targets("`/api/${id}-report`", ["/api/sales-list"])).toEqual(["none"]);
+    expect(targets("`/api/Sales-${id}`", ["/api/sales-report"])).toEqual(["route possibly"]);
+  });
+
+  it("does not take the first route if the method is not known", () => {
+    const flows = (method: string, routes: string) =>
+      traceApp(
+        `import { useParams } from "react-router-dom";
+export default function App() {
+  const { id } = useParams();
+  return <button onClick={() => fetch("/api/x", { method: ${method} })}>x</button>;
+}`,
+        `import express from "express";
+const app = express();
+${routes}
+app.listen(4000);`,
+      );
+    const each = ["get", "post", "put"]
+      .map((name) => `app.${name}("/api/x", (req, res) => { res.json({}); });`)
+      .join("\n");
+    for (const method of [`id ? "PUT" : "POST"`, "id"]) {
+      const facts = flows(method, each);
+      expect(facts.flows[0]?.targets.map(({ certain }) => certain)).toEqual([false, false, false]);
+      expect(loose(facts)).toEqual([]);
+    }
+    const all = flows("id", `app.all("/api/x", (req, res) => { res.json({}); });`);
+    expect(all.flows[0]?.targets).toMatchObject([{ certain: true }]);
+  });
+
+  it("does not choose between two servers with the same route", () => {
+    const server = (port: number) => `import express from "express";
+const app = express();
+app.get("/api/list", (req, res) => { res.json({}); });
+app.listen(${port});`;
+    const facts = traceSources({
+      "web/package.json": JSON.stringify({
+        dependencies: { react: "19", "react-dom": "19", axios: "1" },
+      }),
+      "web/src/main.jsx": `import { createRoot } from "react-dom/client";
+import axios from "axios";
+const App = () => <button onClick={() => axios.get("http://localhost:5001/api/list")}>x</button>;
+createRoot(document.getElementById("root")).render(<App />);`,
+      "users/package.json": JSON.stringify({ dependencies: { express: "5" } }),
+      "users/server.js": server(5001),
+      "orders/package.json": JSON.stringify({ dependencies: { express: "5" } }),
+      "orders/server.js": server(5002),
+    });
+    expect(facts.flows[0]?.targets.map(({ certain }) => certain)).toEqual([false, false]);
+    expect(loose(facts)).toEqual([]);
+  });
+
+  it("says that there are more routes than it lists", () => {
+    const names = Array.from({ length: 12 }, (_, at) => `r${at}`);
+    for (const [path, routes] of [
+      ["`${import.meta.env.VITE_API}/list`", names.map((name) => `/api/${name}/list`)],
+      ["`/api/${id}`", names.map((name) => `/api/${name}`)],
+    ] as const) {
+      const facts = traced(path, [...routes]);
+      const all = facts.flows[0]?.targets ?? [];
+      expect(all).toHaveLength(FACT_LIMITS.targets);
+      expect(all.at(-1)).toMatchObject({ route: null, gap: "limit_reached", certain: false });
+      expect(loose(facts)).toEqual([]);
+    }
+  });
+
+  it("does not let a route that only can answer decide what to read first", () => {
+    const project = traceApp(
+      `import axios from "axios";
+export default function App() {
+  const go = () => axios.get(\`\${import.meta.env.VITE_API}/login\`);
+  return <button onClick={go}>x</button>;
+}`,
+      {
+        "server.js": `import express from "express";
+import { admin } from "./admin.js";
+const app = express();
+app.get("/admin/login", admin);
+app.listen(1);`,
+        "admin.js": `export const admin = (req, res) => { res.json({}); };`,
+      },
+    );
+    const facts = { ...project, flows: project.flows.map(outlineOfFlow) };
+    expect(project.flows[0]?.targets).toMatchObject([{ certain: false }]);
+    expect(startHere(facts, () => "1").map(({ role }) => role)).not.toContain("controller");
   });
 });
 

@@ -25,7 +25,7 @@ import type {
 } from "./facts.js";
 import { flowKey, pageKey, sharedKey } from "./keys.js";
 import { Machine } from "./machine.js";
-import { isRoleField, isRoleName } from "./texts.js";
+import { isRoleField, isRoleName, roleOfFlag } from "./texts.js";
 import {
   type Page,
   type React,
@@ -762,15 +762,12 @@ export class Walk {
 
 const ROLE = /^(?!.*(log|sign|auth|true|false|null|undefined))[a-z][a-z _-]{1,30}$/i;
 
-const ROLE_NAME =
-  /^is((?:Super)?(?:Admin|Owner|Seller|Vendor|Doctor|Teacher|Instructor|Student|Moderator|Manager|Staff|Employee|Employer|Recruiter|Driver|Host|Editor|Author))$/;
-
 /** `user.role === "admin"`, `user.isAdmin` */
 function roleIn({ cmp, cmpOf, names, holds, isNot }: Control): string | undefined {
   // Whoever has this role is the one that is sent away.
   if (holds !== (isNot === true)) return undefined;
   if (cmp !== undefined && ROLE.test(cmp) && isRoleName(cmp) && isRoleField(cmpOf)) return cmp;
-  return [...names].map((name) => ROLE_NAME.exec(name)?.[1]?.toLowerCase()).find(Boolean);
+  return [...names].map(roleOfFlag).find(Boolean);
 }
 
 /** What a value looks like, without what is in it. */
