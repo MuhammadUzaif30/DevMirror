@@ -1,0 +1,208 @@
+import { describe, expect, it } from "vitest";
+import { damageFrom, damageOf } from "./breaking";
+import { HEAD, type Box, makeRoom } from "./layout";
+import { type Item, type ProjectMap, buildMap, focusOn } from "./model";
+import {
+  change,
+  itemWho,
+  personalOf,
+  record,
+  redo,
+  startHistory,
+  toPersonal,
+  undo,
+} from "./personal";
+import { sampleSource } from "./sample";
+import type { ProjectSource } from "./source";
+
+async function sample(name: string, site?: string) {
+  const source = sampleSource(name) as ProjectSource;
+  const data = await source.load();
+  return { source, data, map: buildMap(data, site) };
+}
+const names = ({ byLand }: ProjectMap, land: Parameters<typeof byLand.get>[0]) =>
+  (byLand.get(land) ?? []).map(({ name }) => name);
+const get = ({ items }: ProjectMap, key: string) => items.get(key) as Item;
+
+describe("the map of a project", () => {
+  it("has every page, address and model once, in its territory", async () => {
+    const { data, map } = await sample("thumbify");
+    expect(map.byLand.get("api")).toHaveLength(data.overview.routes.length);
+    expect(names(map, "models").sort()).toEqual(["Thumbnail", "User"]);
+    expect(names(map, "services").sort()).toEqual(["session.ts", "usage.ts"]);
+    expect(map.others).toHaveLength(39);
+    expect(map.tests).toHaveLength(0);
+  });
+
+  it("shows one page behind many addresses as one shape, with all of them", async () => {
+    const { data, map } = await sample("thumbify");
+    const info = [...map.items.values()].filter(({ name }) => name === "InfoPage");
+    expect(info).toHaveLength(1);
+    expect(info[0]?.addresses.map(({ path }) => path)).toEqual(
+      data.overview.pages.filter(({ name }) => name === "InfoPage").map(({ path }) => path),
+    );
+  });
+
+  it("shows the pages of one website at a time, and always the whole server", async () => {
+    const first = await sample("medislot");
+    const other = first.map.sites.find(({ id }) => id !== first.map.site);
+    const second = await sample("medislot", other?.id);
+    expect(first.map.sites).toHaveLength(2);
+    expect(names(first.map, "pages")).toContain("DoctorDetail");
+    expect(names(second.map, "pages")).toContain("AddDoctor");
+    expect(names(second.map, "pages")).not.toContain("DoctorDetail");
+    expect(names(second.map, "api")).toEqual(names(first.map, "api"));
+  });
+
+  it("tells shapes with the same name apart", async () => {
+    const { map } = await sample("medislot");
+    expect(names(map, "api")).toEqual(
+      expect.arrayContaining(["Cancel (admin)", "Cancel (doctorPanel)", "Cancel mine"]),
+    );
+    expect(new Set(names(map, "api")).size).toBe(names(map, "api").length);
+  });
+
+  it("connects a service with what calls it and with what it saves, from the traced steps", async () => {
+    const { map } = await sample("thumbify");
+    const usage = "services:server/services/usage.ts";
+    const users = map.links.filter(({ to }) => to === usage).map(({ from }) => from);
+    const used = map.links.filter(({ from }) => from === usage).map(({ to }) => to);
+    expect(users.sort()).toEqual([
+      "controllers:server/controllers/ThumbnailController.ts",
+      "controllers:server/controllers/UserController.ts",
+    ]);
+    expect(used.sort()).toEqual(["models:Thumbnail", "models:User"]);
+  });
+
+  it("lights up only what shares a request, with the distance", async () => {
+    const { map } = await sample("thumbify");
+    const { items } = focusOn(map, "api:POST /api/auth/login");
+    expect(items.get("pages:client/src/components/Login.tsx:Login")).toBe(1);
+    expect(items.get("models:User")).toBe(2);
+    expect(items.has("models:Thumbnail")).toBe(false);
+    expect(items.has("api:POST /api/auth/register")).toBe(false);
+  });
+
+  it("puts a loose end on its page", async () => {
+    const { data, map } = await sample("thumbify");
+    const marked = [...map.items.values()].filter(({ looseEnds }) => looseEnds.length > 0);
+    expect(marked.map(({ name }) => name)).toEqual(["Contact"]);
+    expect(marked[0]?.looseEnds).toEqual(data.looseEnds);
+  });
+
+  it("keeps what was cut from a large project", async () => {
+    const { map } = await sample("large");
+    expect(map.limits.get("pages")).toMatchObject({ shown: 2, total: 240 });
+  });
+});
+
+describe("what could break", () => {
+  it("follows the requests backwards, never to what is only used", async () => {
+    const { map } = await sample("thumbify");
+    const { items, sentence } = damageFrom(
+      map,
+      get(map, "services:server/services/usage.ts"),
+      null,
+    );
+    expect(items.get("controllers:server/controllers/UserController.ts")).toBe(1);
+    expect(items.get("api:GET /api/user/usage")).toBe(2);
+    expect(items.get("pages:client/src/pages/Billing.tsx:Billing")).toBe(3);
+    expect([...items.keys()].filter((key) => key.startsWith("models:"))).toEqual([]);
+    expect(sentence).toContain("could break");
+  });
+
+  it("says so when nothing uses it", async () => {
+    const { map } = await sample("thumbify");
+    const login = get(map, "pages:client/src/components/Login.tsx:Login");
+    const { items, requests, sentence } = damageFrom(map, login, null);
+    expect([items.size, requests]).toEqual([0, 0]);
+    expect(sentence).toBe("Nothing was found that could break with Login");
+  });
+
+  it("takes the answer of the change check where there is one", async () => {
+    const { source, map } = await sample("medislot");
+    const item = get(map, "services:backend/src/services/appointments.js");
+    const answer = await source.changeCheck(item.fileId as string, "closeAppointment");
+    expect(await source.changeCheck(item.fileId as string, "bookAppointment")).toBeNull();
+    if (!answer) throw new Error("The sample has no answer.");
+    const damage = damageOf(map, item, answer);
+    expect(damage.sentence).toBe("closeAppointment could break 9 files and 3 requests");
+    expect(damage.items.get("controllers:backend/src/controllers/admin.js")).toBe(2);
+    expect(damage.items.get("pages:frontend/src/pages/Appointments.jsx:Appointments")).toBe(4);
+    expect(damage.elsewhere).toEqual(["medislot-admin"]);
+    expect(damage.basis).toContain(answer.unaffected.sentence);
+    expect(damage.basis).toContain(answer.untraced.sentence);
+    // Every affected file is on the map or named next to it.
+    for (const { path } of answer.affected) {
+      const isShown = [...damage.items.keys()].some((key) => map.items.get(key)?.path === path);
+      const isNamed = damage.files.some((file) => file.path === path);
+      expect(isShown || isNamed || path === item.path, path).toBe(true);
+    }
+  });
+});
+
+describe("what a user changes", () => {
+  it("is found by path and role, and gone when nothing is left of it", async () => {
+    const { map } = await sample("thumbify");
+    const who = itemWho(get(map, "models:User"));
+    const noted = change(toPersonal([]), who, { note: "People" });
+    expect(personalOf(noted, who)).toMatchObject({ note: "People", hidden: false, color: null });
+    expect(change(noted, who, { note: "" }).size).toBe(0);
+  });
+
+  it("can be undone and redone, until something else is changed", () => {
+    const who = { path: "a.js", role: "service" } as const;
+    const one = change(new Map(), who, { note: "one" });
+    const two = change(one, who, { note: "two" });
+    const history = record(record(startHistory(new Map()), one), two);
+    expect(undo(history).now).toBe(one);
+    expect(redo(undo(history)).now).toBe(two);
+    expect(undo(undo(undo(history))).now.size).toBe(0);
+    expect(redo(record(undo(history), new Map())).now.size).toBe(0);
+  });
+});
+
+describe("making room", () => {
+  const frame = { left: 0, top: 0, right: 1384, bottom: 665 };
+  const box = (x: number, y: number, w: number, h: number, more = {}): Box => ({
+    x,
+    y,
+    w,
+    h,
+    ...more,
+  });
+  const overlaps = (boxes: ReadonlyMap<string, Box>) => {
+    const all = [...boxes];
+    return all.flatMap(([a, one], i) =>
+      all.slice(i + 1).flatMap(([b, two]) => {
+        const [ha, hb] = [one.head ?? HEAD, two.head ?? HEAD];
+        const x = (one.w + two.w) / 2 - Math.abs(one.x - two.x);
+        const y = (one.h + two.h + ha + hb) / 2 - Math.abs(one.y - ha / 2 - (two.y - hb / 2));
+        return x > 1 && y > 1 ? [`${a} ${b}`] : [];
+      }),
+    );
+  };
+
+  it("leaves what is held where it is, and moves the others out of the way", () => {
+    const boxes = new Map([
+      ["held", box(500, 300, 230, 170)],
+      ["other", box(600, 320, 230, 170)],
+    ]);
+    const placed = makeRoom(boxes, new Set(["held"]), frame);
+    expect(placed.get("held")).toMatchObject({ x: 500, y: 300 });
+    expect(overlaps(placed)).toEqual([]);
+  });
+
+  it("finds a place for everything after a drop into a crowd", () => {
+    const boxes = new Map([
+      ["pages", box(117, 282, 236, 240)],
+      ["api", box(404, 312, 230, 310)],
+      ["controllers", box(692, 240, 236, 180)],
+      ["services", box(556, 505, 230, 170)],
+      ["models", box(1266, 287, 236, 170)],
+      ["shared", box(731, 594, 550, 78, { head: 0, side: 150 })],
+    ]);
+    expect(overlaps(boxes)).not.toEqual([]);
+    expect(overlaps(makeRoom(boxes, new Set(["services"]), frame))).toEqual([]);
+  });
+});
