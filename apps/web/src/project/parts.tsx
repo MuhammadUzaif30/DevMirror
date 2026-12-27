@@ -386,6 +386,15 @@ export function Messages({
       <p className={`grow text-center ${state.stop || damage ? "invisible" : ""}`}>
         {displayText(hint)}
       </p>
+      {!state.requests?.isLoading && (state.requests?.missing.size ?? 0) > 0 && (
+        <p role="status">
+          {count(state.requests?.missing.size ?? 0, "request")} could not be loaded, so some lines
+          may be missing.{" "}
+          <button className="dp-small" onClick={state.requests?.retry} type="button">
+            Try again
+          </button>
+        </p>
+      )}
       {state.saveFailed && <p role="alert">Your last change could not be saved.</p>}
     </div>
   );

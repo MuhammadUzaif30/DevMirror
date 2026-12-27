@@ -1241,6 +1241,17 @@
   scrollbar-color: var(--line-strong) transparent;
 }
 
+.df-late {
+  padding: 0.75rem;
+  color: var(--muted);
+}
+
+.df-code-note {
+  margin: 0 0 0.375rem;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
 .df-code-empty {
   display: grid;
   place-content: center;

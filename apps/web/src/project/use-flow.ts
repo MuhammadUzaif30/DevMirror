@@ -14,6 +14,7 @@ import { messageAt, noteAt, readingTime, screenText, spoken, textsOf } from "./f
 import type { FlowDetail, FlowStep } from "@devmirror/shared";
 import { type View, type Way, journeyOf, lastShared, sameStop } from "./journey";
 import type { ProjectData } from "./source";
+import type { Requests } from "./use-flows";
 
 export const SPEEDS = [0.5, 1, 2] as const;
 
@@ -42,7 +43,13 @@ const go = (address: FlowAddress, isStep = false) =>
   navigate(window.location.pathname + flowSearch(address), { replace: isStep });
 
 /** Which request is shown, how far it is, and everything that can be done with it. */
-export function useFlow(data: ProjectData, search: string, isShown: boolean, isStill: boolean) {
+export function useFlow(
+  data: ProjectData,
+  search: string,
+  isShown: boolean,
+  isStill: boolean,
+  { isLoading, missing }: Pick<Requests, "isLoading" | "missing">,
+) {
   const address = useMemo(() => flowAddress(search), [search]);
   const chosen = useMemo(() => choose(data, address), [data, address]);
   const way = chosen?.way ?? null;
@@ -207,7 +214,15 @@ export function useFlow(data: ProjectData, search: string, isShown: boolean, isS
     message,
     opened: journey?.places.has(opened?.place ?? "") ? opened : null,
     words: journey && note ? spoken(journey, landed, note, screen) : "",
-    isGone: address.flow !== undefined && chosen === null,
+    /** Why the request of the address is not shown. */
+    absence:
+      address.flow === undefined || chosen !== null
+        ? undefined
+        : !missing.has(address.flow)
+          ? ("gone" as const)
+          : isLoading
+            ? ("loading" as const)
+            : ("failed" as const),
     setSpeed,
     moveTo,
     onLanded,

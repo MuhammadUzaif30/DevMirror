@@ -16,6 +16,7 @@ import { Glide } from "./Glide";
 import { Icon } from "./icons";
 import { namesOf } from "./naming";
 import type { ProjectData, ProjectSource } from "./source";
+import type { Requests } from "./use-flows";
 import { type About, useStart } from "./use-start";
 import { SPEEDS, type FlowState, useChoices, useFlow } from "./use-flow";
 import "./flow.css";
@@ -77,6 +78,7 @@ export function FlowTab({
   onForget,
   onSite,
   onOverview,
+  requests,
 }: {
   source: ProjectSource;
   data: ProjectData;
@@ -90,10 +92,11 @@ export function FlowTab({
   onSite: (site: string) => void;
   /** Shows a part of the project in the Overview. */
   onOverview: (wanted: Wanted) => void;
+  requests: Requests;
 }) {
   const isStill = useMedia(REDUCED);
   // A phone has no stage: nothing travels there.
-  const state = useFlow(data, search, isShown, isStill || !isWide);
+  const state = useFlow(data, search, isShown, isStill || !isWide, requests);
   const choices = useChoices(data, site, state);
   const root = useRef<HTMLDivElement>(null);
   const scene = useRef<SceneHandle>(null);
@@ -399,11 +402,12 @@ export function FlowTab({
           )}
           <ActionList
             about={about}
-            isGone={state.isGone}
+            absence={state.absence}
             isWide={isWide}
             onForget={onForget}
             onOpen={watch}
             opened={opening}
+            requests={requests}
             start={beginning}
           />
         </div>

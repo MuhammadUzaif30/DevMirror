@@ -5,7 +5,7 @@ import { navigate, useSearch } from "../navigation";
 import { OverviewList } from "./OverviewList";
 import { OverviewMap } from "./OverviewMap";
 import { TABS, type Tab, flowAddress, flowSearch, tabOf } from "./address";
-import { siteOf } from "./flow-choices";
+import { siteOf, siteOfRequest } from "./flow-choices";
 import { FlowTab } from "./FlowTab";
 import { Glide } from "./Glide";
 import { Icon } from "./icons";
@@ -16,6 +16,7 @@ import { move, slide } from "./motion";
 import { LooseEnds, SiteSwitch, Toolbar } from "./parts";
 import { type Personal, toPersonal } from "./personal";
 import type { ProjectData, ProjectSource } from "./source";
+import { useFlows } from "./use-flows";
 import { useOverview } from "./use-overview";
 import "./project.css";
 
@@ -194,7 +195,7 @@ function Tabs({ tab, onChoose }: { tab: Tab; onChoose: (tab: Tab) => void }) {
 
 function Project({
   source,
-  data,
+  data: base,
   saved,
   version,
 }: {
@@ -215,11 +216,12 @@ function Project({
   if (kept[tab] !== search) setKept({ ...kept, [tab]: search });
   const [visited, setVisited] = useState<ReadonlySet<Tab>>(new Set([tab]));
   if (!visited.has(tab)) setVisited(new Set([...visited, tab]));
+  const { data, requests } = useFlows(source, base, flowAddress(kept.flow).flow);
   /** "See what happens" of something that takes part in several requests. */
   const [about, setAbout] = useState<{ name: string; flows: ReadonlySet<string> } | null>(null);
 
   const siteOfFlow = (id: string | undefined) =>
-    siteOf(data, data.flows.find((flow) => flow.id === id)?.starts[0]);
+    siteOf(data, data.flows.find((flow) => flow.id === id)?.starts[0]) ?? siteOfRequest(data, id);
   const flowSite = siteOfFlow(flowAddress(kept.flow).flow);
 
   const openFlow = (id: string) => {
@@ -228,7 +230,7 @@ function Project({
     const flow = data.flows.find((one) => one.id === id);
     const start =
       flow?.starts.find((one) => siteOf(data, one) === state.map.site) ?? flow?.starts[0];
-    const site = siteOf(data, start);
+    const site = start ? siteOf(data, start) : siteOfRequest(data, id);
     if (site !== undefined && site !== state.map.site) state.chooseSite(site);
     goTo(flowSearch({ ...flowAddress(""), flow: id, start: start?.id }));
   };
@@ -239,6 +241,7 @@ function Project({
     { items: saved, version },
     {
       site: flowSite,
+      requests,
       onFlows: (item) => {
         const flows = flowsOf(item);
         const [only, ...others] = flows;
@@ -389,6 +392,7 @@ function Project({
               isShown={tab === "flow"}
               isWide={isWide}
               onForget={() => setAbout(null)}
+              requests={requests}
               onSite={state.chooseSite}
               onOverview={(wanted) => {
                 const item = itemFor(state.map, wanted);
