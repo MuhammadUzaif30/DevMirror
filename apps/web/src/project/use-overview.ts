@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useMedia } from "../map/media";
 import { type Damage, damageFrom, damageOf } from "./breaking";
 import {
   type Item,
@@ -23,7 +22,6 @@ import {
   undo,
 } from "./personal";
 import type { ProjectData, ProjectSource } from "./source";
-import { WAVE_MS } from "./stage";
 import { tourOf } from "./tour";
 
 type Who = ReturnType<typeof itemWho>;
@@ -70,10 +68,8 @@ export function useOverview(
   const [selected, setSelected] = useState<string | undefined>(undefined);
   const [broken, setBroken] = useState<Damage | undefined>(undefined);
   /** The one whose wave has arrived everywhere. */
-  const [settled, setSettled] = useState<Damage | undefined>(undefined);
   /** The shapes of the line that is pointed at. */
   const [pointed, setPointed] = useState<ReadonlySet<string> | undefined>(undefined);
-  const isStill = useMedia("(prefers-reduced-motion: reduce)");
   const [breakFailed, setBreakFailed] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
   const [tourAt, setTourAt] = useState<number | undefined>(undefined);
@@ -123,12 +119,6 @@ export function useOverview(
 
   // What is hidden cannot be broken.
   const damage = broken && visible.items.has(broken.key) ? broken : undefined;
-  useEffect(() => {
-    if (!damage) return;
-    const steps = Math.max(0, ...damage.items.values()) + 1;
-    const timer = setTimeout(() => setSettled(damage), isStill ? 0 : steps * WAVE_MS + 150);
-    return () => clearTimeout(timer);
-  }, [damage, isStill]);
 
   // What the user changed is kept, whichever way it was changed.
   useEffect(() => {
@@ -225,8 +215,6 @@ export function useOverview(
     selected: current,
     focus,
     damage,
-    /** The wave is over: now there is time to read. */
-    isSettled: damage !== undefined && settled === damage,
     pointed: damage && pointed,
     point: useCallback(
       (keys: readonly string[] | undefined) => setPointed(keys && new Set(keys)),

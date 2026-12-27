@@ -154,7 +154,7 @@ export function damageFrom(map: ProjectMap, item: Item, symbol: string | null): 
     items,
     links: linksOf(map, item.key, items, threads),
     sentence: sentenceOf(pagesIn(map, items), flows.size, items.size),
-    parts: tellApart(parts, ({ land }) => `in ${LAND_TEXT[land].name}`),
+    parts: tellApart(parts, ({ land }) => `(${LAND_TEXT[land].name})`),
     flows: [...flows].map((id) => ({
       id,
       title: undefined,

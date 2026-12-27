@@ -20,7 +20,7 @@ export function OverviewList({ state }: { state: OverviewState }) {
   const selected = stop ? shown?.key : state.selected;
   const root = useRef<HTMLDivElement>(null);
   /** The card stands below its row, if that is there. */
-  const broken = damage && state.isSettled ? visible.items.get(damage.key) : undefined;
+  const broken = damage ? visible.items.get(damage.key) : undefined;
   const hasCard = broken !== undefined && !stop && open === broken.land;
 
   // The tour goes to each stop.

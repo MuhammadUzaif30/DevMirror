@@ -358,7 +358,11 @@ function Project({
           <div {...panel("overview")}>
             <LooseEnds state={state} />
             <div aria-label="Overview" className="dp-main" role="group">
-              {isWide ? <OverviewMap state={state} /> : <OverviewList state={state} />}
+              {isWide ? (
+                <OverviewMap isNarrow={inventory !== null} state={state} />
+              ) : (
+                <OverviewList state={state} />
+              )}
             </div>
           </div>
         )}

@@ -217,6 +217,8 @@ describe("loose ends", () => {
   });
 });
 
+const LANDS = /^(Pages|API|Checks|Controllers|Services|Models|Shared UI)$/;
+
 describe("Break this", () => {
   const card = (name: string) => within(screen.getByRole("region", { name }));
   const breakUsage = (what: RegExp) => {
@@ -225,25 +227,30 @@ describe("Break this", () => {
     click(row("Services", what));
   };
 
-  it("lets the wave arrive, says what could be affected and why, and can be repaired", async () => {
+  it("says at once what could be affected and why, and can be repaired", async () => {
     await open("thumbify");
     breakUsage(/^Break only getDailyUsage$/);
-    expect(await screen.findByText(/What turns red could be affected/)).toBeTruthy();
-    expect(screen.queryByRole("heading", { name: /Could affect/ })).toBeNull();
     await screen.findByRole("heading", { name: "Could affect 4 pages and 2 flows" });
+    // The card says it. There is no second message.
+    expect(screen.queryByText(/What turns red could be affected/)).toBeNull();
     const own = card("What getDailyUsage could affect");
-    expect(own.getAllByRole("listitem")).toHaveLength(5);
-    expect(own.getAllByText("It uses getDailyUsage directly.")).toHaveLength(2);
+    expect(own.getAllByRole("listitem")).toHaveLength(6);
+    // First what people do, in the words of the Request flow. The reason is said once.
+    expect(own.getAllByRole("button", { name: /thumbnail/i })[0]?.textContent).toMatch(
+      /^Generate a thumbnail/,
+    );
+    expect(own.getAllByText("All of them go through getDailyUsage.")).toHaveLength(1);
+    expect(own.getAllByText("They use getDailyUsage directly.")).toHaveLength(1);
     expect(own.getByText(/64 other files and 13 other flows/)).toBeTruthy();
     expect(own.getByText("What DevMirror cannot see:")).toBeTruthy();
     expect(own.queryByRole("checkbox")).toBeNull();
     click(own.getByRole("button", { name: "Show all 11" }));
     expect(own.getAllByRole("heading", { level: 4 }).map((one) => one.textContent)).toEqual([
-      "Parts, nearest first",
-      "Flows",
+      "What users notice first",
+      "In the code, nearest first",
       "Tests to run",
     ]);
-    expect(own.getAllByRole("listitem")).toHaveLength(12);
+    expect(own.getAllByRole("listitem")).toHaveLength(11);
     expect(own.getByText("No test covers this.")).toBeTruthy();
     click(own.getByRole("button", { name: "Repair" }));
     expect(screen.queryByRole("heading", { name: /Could affect/ })).toBeNull();
@@ -253,6 +260,21 @@ describe("Break this", () => {
     await screen.findByRole("heading", { name: "Could affect 4 pages and 2 flows" });
     expect(card("What usage.ts could affect").getByText(/requests on this map/)).toBeTruthy();
     expect(region("Models").queryAllByRole("listitem")).toHaveLength(0);
+  });
+
+  it("keeps every territory beside the card, and every dot a dot on the closed map", async () => {
+    await open("thumbify");
+    breakUsage(/^Break this$/);
+    await screen.findByRole("heading", { name: /Could affect/ });
+    const stage = document.querySelector<HTMLElement>(".dp-stage");
+    const taken = Number.parseFloat(stage?.style.getPropertyValue("--taken") ?? "");
+    expect(taken).toBeGreaterThan(280);
+    click(screen.getByRole("button", { name: "Close Services" }));
+    // No names in between that the red lines could run through.
+    expect(document.querySelectorAll(".dp-land .dp-row")).toHaveLength(0);
+    expect(screen.getAllByRole("region", { name: LANDS })).toHaveLength(7);
+    click(screen.getByRole("button", { name: "Repair" }));
+    expect(stage?.style.getPropertyValue("--taken")).toBe("0px");
   });
 
   it("lights up the shape of the line that is pointed at", async () => {
@@ -300,8 +322,8 @@ describe("Break this", () => {
     click(row("Services", /^Break this$/));
     await act(async () => waiting[1]?.(null));
     await act(async () => waiting[0]?.(null));
-    const said = screen.getByText(/What turns red could be affected/);
-    expect(said.textContent).toMatch(/^usage\.ts is broken/);
+    expect(screen.getByText("If usage.ts breaks")).toBeTruthy();
+    expect(screen.queryByText("If getDailyUsage breaks")).toBeNull();
   });
 });
 
@@ -398,7 +420,6 @@ describe("on a small screen", () => {
       region("Services").getByText(/ThumbnailController\.ts, UserController\.ts/),
     ).toBeTruthy();
     click(row("Services", /^Break this$/));
-    expect(await screen.findByText(/What turns red could be affected/)).toBeTruthy();
     const card = await screen.findByRole("region", { name: "What usage.ts could affect" });
     // Below its row.
     expect(card.previousElementSibling?.textContent).toContain("usage.ts");
