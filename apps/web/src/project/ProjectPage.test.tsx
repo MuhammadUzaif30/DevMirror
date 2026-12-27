@@ -2,7 +2,7 @@
 
 import { act, cleanup, configure, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { PersonalItem } from "./flows";
+import type { PersonalItem } from "@devmirror/shared";
 import ProjectPage from "./ProjectPage";
 import { sampleSource } from "./sample";
 import type { ProjectData, ProjectSource } from "./source";

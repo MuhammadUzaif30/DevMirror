@@ -7,7 +7,7 @@ import {
   siteOf,
 } from "./flow-choices";
 import type { Searchable } from "./flow-search";
-import type { AccessLock, FlowTarget } from "./flows";
+import type { AccessLock, FlowTarget } from "@devmirror/shared";
 import { byImportance, isOnPurpose } from "./importance";
 import { sitesOf } from "./model";
 import { readable } from "./naming";

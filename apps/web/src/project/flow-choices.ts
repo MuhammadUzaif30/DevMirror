@@ -1,4 +1,4 @@
-import type { FlowDetail, FlowEnding, FlowStart, FlowStep, FlowTarget } from "./flows";
+import type { FlowDetail, FlowEnding, FlowStart, FlowStep, FlowTarget } from "@devmirror/shared";
 import { sitesOf } from "./model";
 import { inside, namesOf } from "./naming";
 import type { ProjectData } from "./source";

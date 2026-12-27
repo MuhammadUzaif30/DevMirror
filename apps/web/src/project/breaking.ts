@@ -1,5 +1,5 @@
 import { count } from "../analysis-text";
-import type { AffectedCode, ChangeCheckResponse } from "./flows";
+import type { AffectedCode, ChangeCheckResponse } from "@devmirror/shared";
 import { type Item, LAND_TEXT, type LandKey, type ProjectMap, fileName } from "./model";
 
 /** One part that could be affected, and why. */

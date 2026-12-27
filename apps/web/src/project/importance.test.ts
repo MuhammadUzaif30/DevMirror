@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { FlowDetail, FlowStart } from "./flows";
+import type { FlowDetail, FlowStart } from "@devmirror/shared";
 import { byImportance, isOnPurpose } from "./importance";
 
 const flow = (method: string, path: string, title: string, steps = 1) =>

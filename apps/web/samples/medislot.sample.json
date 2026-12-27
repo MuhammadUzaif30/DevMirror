@@ -8898,7 +8898,7 @@
               },
               "stepIds": ["t1.s3"],
               "screen": {
-                "sentence": "The user could see a message. The user could see a message. The user could see a message.",
+                "sentence": "The user could see a message.",
                 "effects": [
                   {
                     "kind": "message",
@@ -9584,7 +9584,7 @@
               },
               "stepIds": ["t1.s2"],
               "screen": {
-                "sentence": "The user could see a message. The user could see a message. The user could see a message. The user could see a message.",
+                "sentence": "The user could see a message.",
                 "effects": [
                   {
                     "kind": "message",
@@ -15839,11 +15839,7 @@
               "depth": 0,
               "sometimes": false,
               "fields": [],
-              "ifItFails": {
-                "sentence": "If this goes wrong, the server could answer 400 “Image must be 2 MB or smaller.”, 400 “Upload a single image in the “image” field.” or 400 “The form couldn’t be read. Check it and try again.”",
-                "endingIds": ["t1.e6", "t1.e7", "t1.e8"],
-                "gap": null
-              },
+              "ifItFails": null,
               "gap": null
             },
             {
@@ -16439,7 +16435,7 @@
                 "startLine": 27,
                 "endLine": 36
               },
-              "stepIds": ["t1.s6", "t1.s7"],
+              "stepIds": ["t1.s7"],
               "screen": {
                 "sentence": "The user sees “Image must be 2 MB or smaller.”",
                 "effects": [
@@ -16481,7 +16477,7 @@
                 "startLine": 27,
                 "endLine": 36
               },
-              "stepIds": ["t1.s6", "t1.s7"],
+              "stepIds": ["t1.s7"],
               "screen": {
                 "sentence": "The user sees “Upload a single image in the “image” field.”",
                 "effects": [
@@ -16523,7 +16519,7 @@
                 "startLine": 27,
                 "endLine": 36
               },
-              "stepIds": ["t1.s6", "t1.s7"],
+              "stepIds": ["t1.s7"],
               "screen": {
                 "sentence": "The user sees “The form couldn’t be read. Check it and try again.”",
                 "effects": [
@@ -16651,7 +16647,7 @@
               },
               "stepIds": ["t1.s10"],
               "screen": {
-                "sentence": "The user could see a message. The user could see a message. The user could see a message. The user could see a message. The user could see a message. The user could see a message. The user could see a message. The user could see a message.",
+                "sentence": "The user could see a message.",
                 "effects": [
                   {
                     "kind": "message",
@@ -17065,7 +17061,7 @@
           "routeId": "r369d145ff134",
           "path": "/api/admin/login",
           "certainty": "possible",
-          "sentence": "The server receives it at POST /api/admin/login.",
+          "sentence": "The server can receive it at POST /api/admin/login.",
           "lock": {
             "login": "not_required",
             "role": null,
@@ -17360,7 +17356,7 @@
               },
               "stepIds": ["t1.s3"],
               "screen": {
-                "sentence": "The user could see a message. The user could see a message. The user could see a message.",
+                "sentence": "The user could see a message.",
                 "effects": [
                   {
                     "kind": "message",
@@ -17610,7 +17606,7 @@
           "routeId": "r8cad4c4a27a7",
           "path": "/api/doctor/login",
           "certainty": "possible",
-          "sentence": "The server receives it at POST /api/doctor/login.",
+          "sentence": "The server can receive it at POST /api/doctor/login.",
           "lock": {
             "login": "not_required",
             "role": null,
@@ -17951,7 +17947,7 @@
               },
               "stepIds": ["t2.s3"],
               "screen": {
-                "sentence": "The user could see a message. The user could see a message. The user could see a message.",
+                "sentence": "The user could see a message.",
                 "effects": [
                   {
                     "kind": "message",
@@ -23933,7 +23929,7 @@
           "routeId": "rd16578176042",
           "path": "/api/doctor/appointments/…/cancel",
           "certainty": "possible",
-          "sentence": "The server receives it at PATCH /api/doctor/appointments/:id/cancel.",
+          "sentence": "The server can receive it at PATCH /api/doctor/appointments/:id/cancel.",
           "lock": {
             "login": "required",
             "role": "doctor",
@@ -25198,7 +25194,7 @@
           "routeId": "rcf4a55faac16",
           "path": "/api/doctor/appointments/…/complete",
           "certainty": "possible",
-          "sentence": "The server receives it at PATCH /api/doctor/appointments/:id/complete.",
+          "sentence": "The server can receive it at PATCH /api/doctor/appointments/:id/complete.",
           "lock": {
             "login": "required",
             "role": "doctor",
@@ -29089,7 +29085,7 @@
               },
               "stepIds": ["t1.s6"],
               "screen": {
-                "sentence": "The user could see a message. The user could see a message. The user could see a message. The user could see a message. The user could see a message.",
+                "sentence": "The user could see a message.",
                 "effects": [
                   {
                     "kind": "message",
@@ -29584,11 +29580,7 @@
               "depth": 0,
               "sometimes": false,
               "fields": [],
-              "ifItFails": {
-                "sentence": "If this goes wrong, the server could answer 400 “Image must be 2 MB or smaller.”, 400 “Upload a single image in the “image” field.” or 400 “The form couldn’t be read. Check it and try again.”",
-                "endingIds": ["t1.e5", "t1.e6", "t1.e7"],
-                "gap": null
-              },
+              "ifItFails": null,
               "gap": null
             },
             {
@@ -30176,7 +30168,7 @@
                 "startLine": 27,
                 "endLine": 36
               },
-              "stepIds": ["t1.s5", "t1.s6"],
+              "stepIds": ["t1.s6"],
               "screen": {
                 "sentence": "The user sees “Image must be 2 MB or smaller.”",
                 "effects": [
@@ -30218,7 +30210,7 @@
                 "startLine": 27,
                 "endLine": 36
               },
-              "stepIds": ["t1.s5", "t1.s6"],
+              "stepIds": ["t1.s6"],
               "screen": {
                 "sentence": "The user sees “Upload a single image in the “image” field.”",
                 "effects": [
@@ -30260,7 +30252,7 @@
                 "startLine": 27,
                 "endLine": 36
               },
-              "stepIds": ["t1.s5", "t1.s6"],
+              "stepIds": ["t1.s6"],
               "screen": {
                 "sentence": "The user sees “The form couldn’t be read. Check it and try again.”",
                 "effects": [
@@ -30388,7 +30380,7 @@
               },
               "stepIds": ["t1.s9"],
               "screen": {
-                "sentence": "The user could see a message. The user could see a message. The user could see a message. The user could see a message. The user could see a message. The user could see a message. The user could see a message. The user could see a message. The user could see a message. The user could see a message. The user could see a message. The user could see a message.",
+                "sentence": "The user could see a message.",
                 "effects": [
                   {
                     "kind": "message",
@@ -30861,14 +30853,14 @@
         "fileId": "a0c16403-adf5-4534-8fd3-8d57140ed519",
         "path": "backend/src/controllers/admin.js",
         "role": "controller",
-        "reason": "Its functions answer the most requests of the pages: 7."
+        "reason": "Its functions answer the most requests of the pages: 6."
       },
       {
         "order": 5,
         "fileId": "32507467-c811-4fd2-8ced-32c9a917fb0f",
         "path": "backend/src/models/Doctor.js",
         "role": "model",
-        "reason": "The data that the most requests use: 16."
+        "reason": "The data that the most requests use: 14."
       }
     ],
     "rule": "At most five files: where the server starts, where the pages are listed, then the page, the controller and the model that take part in the most requests."

@@ -8,7 +8,7 @@ import type {
   FlowStep,
   FlowStepKind,
   FlowTarget,
-} from "./flows";
+} from "@devmirror/shared";
 
 /**
  * The way of one request, as the contract tells it: which shapes there are, and in which

@@ -6,7 +6,7 @@ import type {
   PersonalItem,
   ProjectOverview,
   StartHereResponse,
-} from "./flows";
+} from "@devmirror/shared";
 
 /**
  * What something is for, in one or two plain sentences. It is not in the contract yet: see

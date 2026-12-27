@@ -15,7 +15,7 @@ import { FlowStage, AREA_COLOR, type CameraState, type Point } from "./flow-stag
 import { colorOf, fitting, lookOf } from "./flow-look";
 import { AREA_TEXT, areaMeaning, placeWords } from "./flow-text";
 import { MessageCard, NoteBody, Shape, StepIcon } from "./FlowParts";
-import type { FlowGroupKind } from "./flows";
+import type { FlowGroupKind } from "@devmirror/shared";
 import { type Journey, ANSWER, SCREEN } from "./journey";
 import type { FlowState } from "./use-flow";
 

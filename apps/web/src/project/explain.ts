@@ -6,7 +6,7 @@ import type {
   FlowStep,
   FlowTarget,
   RouteSummary,
-} from "./flows";
+} from "@devmirror/shared";
 import { type Item, type ProjectMap, urlOf } from "./model";
 import { inside, namesOf, one, readable, several } from "./naming";
 import type { ProjectData } from "./source";

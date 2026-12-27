@@ -1,4 +1,4 @@
-import type { FileRole } from "./flows";
+import type { FileRole } from "@devmirror/shared";
 import { fileName } from "./model";
 
 export interface FileGroup {

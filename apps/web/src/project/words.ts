@@ -1,4 +1,4 @@
-import type { AccessLock } from "./flows";
+import type { AccessLock } from "@devmirror/shared";
 import { type Item, LAND_TEXT, type LandKey } from "./model";
 
 /** In two or three words, for a row. Null: nothing to say. */

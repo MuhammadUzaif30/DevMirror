@@ -1,4 +1,4 @@
-import type { FlowSummary, PageSummary, RouteSummary, SharedPart } from "./flows";
+import type { FlowSummary, PageSummary, RouteSummary, SharedPart } from "@devmirror/shared";
 import type { ProjectData } from "./source";
 
 /**

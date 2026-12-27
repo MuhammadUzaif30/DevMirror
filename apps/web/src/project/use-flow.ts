@@ -11,7 +11,7 @@ import {
   usualEnding,
 } from "./flow-choices";
 import { messageAt, noteAt, readingTime, screenText, spoken, textsOf } from "./flow-text";
-import type { FlowDetail, FlowStep } from "./flows";
+import type { FlowDetail, FlowStep } from "@devmirror/shared";
 import { type View, type Way, journeyOf, lastShared, sameStop } from "./journey";
 import type { ProjectData } from "./source";
 

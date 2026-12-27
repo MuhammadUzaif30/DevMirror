@@ -10,7 +10,7 @@ import {
   linesWithin,
   pieces,
 } from "../map/source-text";
-import type { CodePlace } from "./flows";
+import type { CodePlace } from "@devmirror/shared";
 import type { ProjectSource } from "./source";
 
 /** In pixels, and the same in flow.css: the bar behind the marked lines depends on it. */

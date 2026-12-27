@@ -6,7 +6,7 @@ import { endingsOf } from "./flow-choices";
 import { AREA_TEXT, placeWords, shortName, textFor } from "./flow-text";
 import { colorOf } from "./flow-look";
 import { StepIcon } from "./FlowParts";
-import type { CodePlace, FlowStep } from "./flows";
+import type { CodePlace, FlowStep } from "@devmirror/shared";
 import { Icon } from "./icons";
 import type { Place } from "./journey";
 import type { ProjectSource } from "./source";
