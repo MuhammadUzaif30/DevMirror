@@ -131,6 +131,17 @@ const open = (search = "?in=") => {
 };
 const address = () => new URLSearchParams(window.location.search);
 const box = (name: RegExp | string) => screen.findByRole("button", { name });
+/** Until it is shown. While the map is still being laid out, it forgets what is under the mouse. */
+const hover = async (one: HTMLElement, seen: () => Element | null) => {
+  for (let left = 3; ; left -= 1) {
+    fireEvent.mouseEnter(one);
+    try {
+      return await waitFor(() => expect(seen()).toBeTruthy(), { timeout: 900 });
+    } catch (error) {
+      if (left === 0) throw error;
+    }
+  }
+};
 const key = (name: string, more = {}) =>
   fireEvent.keyDown(document.activeElement ?? document.body, { key: name, ...more });
 const find = async () => {
@@ -259,8 +270,9 @@ describe("what a change reaches", () => {
 describe("on the map", () => {
   it("the card next to the mouse shows names as text, and what is not resolved", async () => {
     const { container } = open();
-    fireEvent.mouseEnter(await box(new RegExp(`^File ${displayText("<img src=x")}`)));
-    await waitFor(() => expect(container.querySelector(".dm-card")).toBeTruthy());
+    await hover(await box(new RegExp(`^File ${displayText("<img src=x")}`)), () =>
+      container.querySelector(".dm-card"),
+    );
     const text = container.querySelector(".dm-card")?.textContent ?? "";
     expect(text).toContain(displayText(HOSTILE));
     expect(text).toContain("Used bya.ts1 import");
@@ -297,8 +309,9 @@ describe("on the map", () => {
         }),
       );
     const { container } = open();
-    fireEvent.mouseEnter(await box(/^File main\.ts, uses 0 files, used by 20 files/));
-    await waitFor(() => expect(container.querySelector(".dm-card")).toBeTruthy());
+    await hover(await box(/^File main\.ts, uses 0 files, used by 20 files/), () =>
+      container.querySelector(".dm-card"),
+    );
     expect(container.querySelector(".dm-card")?.textContent).toContain(
       "Used by20 filesf0 2f1 2f2 2f3 2and 6 more folders",
     );
@@ -330,8 +343,7 @@ describe("on the map", () => {
     expect(screen.getByRole("note").textContent).toContain(
       "4,900 less frequent relationships with the outside are missing here",
     );
-    fireEvent.mouseEnter(lonely);
-    await waitFor(() => expect(container.querySelector(".dm-card")).toBeTruthy());
+    await hover(lonely, () => container.querySelector(".dm-card"));
     const text = container.querySelector(".dm-card")?.textContent ?? "";
     expect(text).toContain("Used bynone loaded, there can be more");
     expect(text).toContain("Usesnone loaded, there can be more");
@@ -511,8 +523,9 @@ describe("on the map", () => {
         }),
       );
     const { container } = open();
-    fireEvent.mouseEnter(await box(/^File f0\.ts, uses 63 files/));
-    await waitFor(() => expect(container.querySelector(".dm-more")).toBeTruthy());
+    await hover(await box(/^File f0\.ts, uses 63 files/), () =>
+      container.querySelector(".dm-more"),
+    );
     const drawn = container.querySelectorAll(".react-flow__edge").length;
     const threads = container.querySelectorAll(".dm-direct > g").length;
     expect(threads).toBeGreaterThan(0);
