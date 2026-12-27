@@ -23,6 +23,7 @@ import {
 } from "./personal";
 import type { ProjectData, ProjectSource } from "./source";
 import { tourOf } from "./tour";
+import type { Requests } from "./use-flows";
 
 type Who = ReturnType<typeof itemWho>;
 
@@ -53,6 +54,7 @@ export interface Links {
   site?: string | undefined;
   onFlows?: (item: Item) => void;
   onFlow?: (flow: string) => void;
+  requests?: Requests;
 }
 
 /** What is open, selected, broken and changed: the same for the map and for the list. */
@@ -212,6 +214,7 @@ export function useOverview(
     data,
     onFlows: links.onFlows,
     onFlow: links.onFlow,
+    requests: links.requests,
     map,
     visible,
     personal,

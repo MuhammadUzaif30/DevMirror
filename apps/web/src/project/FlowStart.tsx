@@ -1,9 +1,11 @@
 import { type KeyboardEvent, useId, useLayoutEffect, useRef } from "react";
-import { displayText } from "../analysis-text";
+import { count, displayText } from "../analysis-text";
 import { ByAi } from "./explanation";
 import { type Entry, factsOf } from "./flow-start";
 import { FlowSketch } from "./FlowSketch";
 import { Icon } from "./icons";
+import type { FlowState } from "./use-flow";
+import type { Requests } from "./use-flows";
 import type { About, StartState } from "./use-start";
 
 const HEADS = {
@@ -18,19 +20,21 @@ export function ActionList({
   start,
   about,
   opened,
-  isGone,
+  absence,
   isWide,
   onForget,
   onOpen,
+  requests: { isLoading, missing, retry },
 }: {
   start: StartState;
   about: About;
   /** The one that is on the stage now. */
   opened: string | undefined;
-  isGone: boolean;
+  absence: FlowState["absence"];
   isWide: boolean;
   onForget: () => void;
   onOpen: (entry: Entry) => void;
+  requests: Requests;
 }) {
   const { entries, entry: current, groups, query, select, shown } = start;
   const id = useId();
@@ -110,9 +114,14 @@ export function ActionList({
           type="search"
           value={query}
         />
-        {isGone && (
+        {absence === "gone" && (
           <p className="df-gone" role="alert">
             This request does not exist in this version of the project. Choose another one.
+          </p>
+        )}
+        {absence === "failed" && (
+          <p className="df-gone" role="alert">
+            This request could not be loaded.
           </p>
         )}
         <h2 id={id} role={shown === "closest" || shown === "elsewhere" ? "status" : undefined}>
@@ -184,7 +193,21 @@ export function ActionList({
             </ul>
           </section>
         ))}
-        {isPart && entries.length === 0 && (
+        {missing.size > 0 && (
+          <p className="df-late" role="status">
+            {isLoading ? (
+              "Loading what the requests do..."
+            ) : (
+              <>
+                {count(missing.size, "request")} could not be loaded.{" "}
+                <button className="dp-small" onClick={retry} type="button">
+                  Try again
+                </button>
+              </>
+            )}
+          </p>
+        )}
+        {isPart && !isLoading && entries.length === 0 && (
           <p className="text-muted">Nothing on this website. Try the other one.</p>
         )}
       </div>

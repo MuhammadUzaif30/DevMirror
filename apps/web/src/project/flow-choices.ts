@@ -94,8 +94,16 @@ export function actionsOf(data: ProjectData, page: string): Action[] {
 }
 
 /** The website that a flow belongs to. */
-export function siteOf({ overview }: ProjectData, start: FlowStart | undefined) {
-  const id = start && placeId(start);
+export const siteOf = (data: ProjectData, start: FlowStart | undefined) =>
+  siteWith(data, start && placeId(start));
+
+/** The same without its details: they may still be on their way. */
+export function siteOfRequest(data: ProjectData, id: string | undefined) {
+  const flow = data.overview.flows.find((one) => one.id === id);
+  return siteWith(data, flow?.pageIds[0] ?? flow?.sharedIds[0]);
+}
+
+function siteWith({ overview }: ProjectData, id: string | undefined) {
   const app = [...overview.pages, ...overview.shared].find((one) => one.id === id)?.appId;
   return sitesOf(overview).some((site) => site.id === app) ? app : undefined;
 }
