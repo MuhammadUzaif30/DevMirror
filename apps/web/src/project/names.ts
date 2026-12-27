@@ -1,0 +1,140 @@
+/** Where a text is, on the page: its middle and its size. */
+export interface Area {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface NameInput {
+  key: string;
+  /** Its dot. */
+  x: number;
+  y: number;
+  r: number;
+  /** The size of the text. */
+  w: number;
+  h: number;
+  /** The territory of the dot: the name stays in it, if it can. */
+  home?: Area;
+}
+
+export interface Name extends Area {
+  /** Which of the places around the dot it has. */
+  spot: number;
+  /** So far away that a thin line leads to its dot. */
+  isFar: boolean;
+}
+
+/** With more connections than these, names would only be a mess. */
+export const FEW = 14;
+/** Between two texts. */
+const AIR = 3;
+
+/** Around the dot: right and left by this part, down and up by that. */
+const WAYS = [
+  [0, 1],
+  [0, -1],
+  [1, 0],
+  [-1, 0],
+  [1, 1],
+  [-1, 1],
+  [1, -1],
+  [-1, -1],
+  [0.4, 1],
+  [-0.4, 1],
+  [0.4, -1],
+  [-0.4, -1],
+] as const;
+const STEPS = [0, 13, 27, 42, 60];
+
+export const touches = (a: Area, b: Area, air = 0) =>
+  Math.abs(a.x - b.x) < (a.w + b.w) / 2 + air && Math.abs(a.y - b.y) < (a.h + b.h) / 2 + air;
+
+const isInside = (a: Area, b: Area) =>
+  Math.abs(a.x - b.x) <= (b.w - a.w) / 2 && Math.abs(a.y - b.y) <= (b.h - a.h) / 2;
+
+function placeAt({ x, y, r, w, h }: NameInput, spot: number): Area {
+  const [dx, dy] = WAYS[spot % WAYS.length] as (typeof WAYS)[number];
+  const step = STEPS[Math.floor(spot / WAYS.length)] ?? 0;
+  const isCorner = Math.abs(dx) === 1 && dy !== 0;
+  const near = isCorner ? r * 0.7 + 1 : r + 5;
+  return {
+    x: x + (Math.abs(dx) === 1 ? dx * (near + step + w / 2) : dx * w),
+    y: y + dy * (near + (isCorner ? step * 0.7 : step) + h / 2),
+    w,
+    h,
+  };
+}
+
+/** Points on the way from a dot to its name. */
+const wayTo = ({ x, y }: NameInput, name: Area): Area[] =>
+  [0.3, 0.45, 0.6, 0.75].map((part) => ({
+    x: x + (name.x - x) * part,
+    y: y + (name.y - y) * part,
+    w: 1,
+    h: 1,
+  }));
+
+/**
+ * A place for every name, next to its dot, where it covers no other text and no dot that
+ * lights up. `quiet` are the other dots: better not on them, but it does no harm.
+ * Undefined if there is no room for all of them: some names without the others would only
+ * raise questions.
+ */
+export function placeNames(
+  names: readonly NameInput[],
+  blocked: readonly Area[],
+  quiet: readonly Area[],
+  window: Area,
+  before: ReadonlyMap<string, Name> = new Map(),
+): Map<string, Name> | undefined {
+  const dots = names.map(({ key, x, y, r }) => ({ key, x, y, w: 2 * r, h: 2 * r }));
+  let order = names;
+
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const placed = new Map<string, Name>();
+    const ways: Area[] = [];
+    let failed: NameInput | undefined;
+
+    for (const name of order) {
+      let best: Name | undefined;
+      let least = Infinity;
+      for (let spot = 0; spot < WAYS.length * STEPS.length; spot += 1) {
+        const step = Math.floor(spot / WAYS.length);
+        // It stays where it was, unless another place is clearly better.
+        const kept = before.get(name.key)?.spot === spot ? -2.5 : 0;
+        const cost = step * 3 + (spot % WAYS.length) * 0.12 + kept;
+        if (cost >= least) continue;
+        const area = placeAt(name, spot);
+        if (!isInside(area, window)) continue;
+        if (blocked.some((one) => touches(area, one, AIR))) continue;
+        if (dots.some((one) => one.key !== name.key && touches(area, one, 1))) continue;
+        if (ways.some((one) => touches(area, one, 1))) continue;
+        const others = [...placed.values()];
+        if (others.some((one) => touches(area, one, AIR))) continue;
+        const isFar = step > 1;
+        if (isFar && wayTo(name, area).some((one) => others.some((other) => touches(one, other))))
+          continue;
+        const total =
+          cost +
+          quiet.filter((one) => touches(area, one)).length * 0.8 +
+          (name.home && !isInside(area, name.home) ? 5 : 0);
+        if (total >= least) continue;
+        least = total;
+        best = { ...area, spot, isFar };
+      }
+      if (!best) {
+        failed = name;
+        break;
+      }
+      placed.set(name.key, best);
+      if (best.isFar) ways.push(...wayTo(name, best));
+    }
+    if (!failed) return placed;
+    // The one without a place chooses first the next time.
+    if (order[0] === failed) return undefined;
+    order = [failed, ...order.filter((one) => one !== failed)];
+  }
+  return undefined;
+}
