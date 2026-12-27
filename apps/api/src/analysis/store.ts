@@ -715,35 +715,22 @@ export function createAnalysisStore(pool: Pool) {
             : "SELECT id FROM analysis_runs WHERE id = $1 AND superseded_at IS NOT NULL";
         const deleted = async (sql: string, values: unknown[]) =>
           ((await client.query(sql, values)).rowCount ?? 0) > 0;
+        // By their place in the table: found through a key, each row can be searched for in
+        // the whole table as long as the statistics say that it is empty.
+        const some = (table: string, count: number) =>
+          deleted(
+            `DELETE FROM ${table} WHERE ctid = ANY (ARRAY(
+               SELECT ctid FROM ${table} WHERE analysis_id IN (${runs}) LIMIT $2))`,
+            [id, count],
+          );
 
         return (
-          (await deleted(
-            `DELETE FROM relations WHERE (analysis_id, position) IN (
-               SELECT analysis_id, position FROM relations WHERE analysis_id IN (${runs}) LIMIT $2)`,
-            [id, DELETE_ROWS],
-          )) ||
-          (await deleted(
-            `DELETE FROM external_packages WHERE id IN (
-               SELECT id FROM external_packages WHERE analysis_id IN (${runs}) LIMIT $2)`,
-            [id, DELETE_ROWS],
-          )) ||
-          (await deleted(
-            `DELETE FROM symbol_uses WHERE (analysis_id, position) IN (
-               SELECT analysis_id, position FROM symbol_uses WHERE analysis_id IN (${runs}) LIMIT $2)`,
-            [id, DELETE_ROWS],
-          )) ||
-          (await deleted(
-            `DELETE FROM insight_items WHERE (analysis_id, kind, position) IN (
-               SELECT analysis_id, kind, position FROM insight_items
-               WHERE analysis_id IN (${runs}) LIMIT $2)`,
-            [id, DELETE_ROWS],
-          )) ||
+          (await some("relations", DELETE_ROWS)) ||
+          (await some("external_packages", DELETE_ROWS)) ||
+          (await some("symbol_uses", DELETE_ROWS)) ||
+          (await some("insight_items", DELETE_ROWS)) ||
           // Their symbols and routes go with them.
-          (await deleted(
-            `DELETE FROM analysis_files WHERE id IN (
-               SELECT id FROM analysis_files WHERE analysis_id IN (${runs}) LIMIT $2)`,
-            [id, DELETE_FILES],
-          )) ||
+          (await some("analysis_files", DELETE_FILES)) ||
           (await deleted(`DELETE FROM analysis_runs WHERE id IN (${runs} LIMIT $2)`, [
             id,
             DELETE_RUNS,
