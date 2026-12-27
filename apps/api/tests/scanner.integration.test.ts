@@ -2,6 +2,7 @@
 // scanner container, through the shared socket.
 import { gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
+import { DOWNLOAD_TIMEOUT_MS } from "../src/analysis/config.js";
 import { scanWithScanner } from "../src/scanner/client.js";
 import { SCAN_LIMITS, type ScanLimits } from "../src/scanner/limits.js";
 import { ROOT, SHA, archive, chunks, extended, file, header, record } from "./archive-fixtures.js";
@@ -11,12 +12,13 @@ const scan = (gzip: Uint8Array, limits: Partial<ScanLimits> = {}) =>
     source: chunks(gzip),
     commitSha: SHA,
     limits: { ...SCAN_LIMITS, ...limits },
-    timeoutMs: 60_000,
+    // As long as the worker waits: hostile code may use all of its limits.
+    timeoutMs: DOWNLOAD_TIMEOUT_MS,
   });
 
 describe.runIf(process.env.DEVMIRROR_RUN_SCANNER_INTEGRATION === "1")(
   "the real scanner container",
-  { timeout: 90_000 },
+  { timeout: DOWNLOAD_TIMEOUT_MS + 10_000 },
   () => {
     it("scans a normal archive", async () => {
       const { files, summary } = await scan(gzipSync(archive(file("src/a.ts"), file("b.md"))));
