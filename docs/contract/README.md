@@ -76,7 +76,8 @@ starts[0].steps → request → targets[0].steps → targets[0].endings[n] → i
 - **`starts`**: the pages or shared parts, what the user does (`trigger`), and the
   functions up to the request. A flow without starts has the gap `start_unknown`.
 - **`targets`**: usually one, with `certainty: "certain"`. If the address depends on
-  a value, every possible route is listed as `possible`. Never show the first one
+  a value, every possible route is listed as `possible`. A single target can be
+  `possible`, too: the address does not surely lead there. Never show the first one
   as if it were the answer. A target without a route has a `gap`.
 - **`steps`**: in the order in which they run. `depth` says how deep a call is
   nested, `sometimes` that it only runs in some cases.
@@ -137,3 +138,8 @@ Later changes only add fields, codes or files. They are listed here.
   another route. A screen `sentence` says the same thing once only; `effects` still
   has every place. In the MediSlot sample, three endings of the image upload name
   only `parseForm`, which is what failed. Saved positions and sizes have two decimals.
+- 2026-12-27: a single target is `possible` if the address only _can_ lead there:
+  `/${role}/login` with one route like it, or a request to a server with another
+  name (`https://api.example.com/...`) that has the path of a route. It was `certain`
+  before. If the beginning of the address is unknown, all routes that end like it are
+  listed. The samples did not change.

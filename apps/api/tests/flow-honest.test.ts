@@ -121,9 +121,9 @@ describe("which route answers", () => {
   const targets = (path: string, routes: string[]) =>
     traceApp(
       `import axios from "axios";
-import { useState } from "react";
+import { useParams } from "react-router-dom";
 export default function App() {
-  const [id] = useState(window.name);
+  const { id } = useParams();
   return <button onClick={() => axios.get(${path})}>x</button>;
 }`,
       `import express from "express";
@@ -151,6 +151,49 @@ app.listen(4000);`,
       ]);
     },
   );
+
+  it.each([
+    // `${id}` could be "user" as well, and then nothing here answers.
+    ["a changing part, a fixed name", "`/${id}/login`", "/admin/login"],
+    ["a changing part of a name", "`/api/${id}-report`", "/api/sales-report"],
+    ["a route that takes some values only", `"/api/users/me"`, "/api/users/:id(\\d+)"],
+    ["a server with another name", `"https://api.example.com/v1/login"`, "/v1/login"],
+  ])("is only possible for the one route that is left: %s", (_what, path, route) => {
+    expect(targets(path, [route])).toEqual(["route possibly"]);
+  });
+
+  it.each([
+    ["the same address", `"/admin/login"`, "/admin/login"],
+    ["a parameter takes every value", "`/api/orders/${id}`", "/api/orders/:id"],
+    ["this machine", `"http://localhost:4000/admin/login"`, "/admin/login"],
+    [
+      "a setting before the whole path",
+      "`${import.meta.env.VITE_API}/admin/login`",
+      "/admin/login",
+    ],
+  ])("is certain if the address surely matches: %s", (_what, path, route) => {
+    expect(targets(path, [route, "/user/login"])).toEqual(["route"]);
+  });
+
+  it("is only possible for each of several addresses", () => {
+    const path = `id ? "/admin/login" : "/user/login"`;
+    expect(targets(path, ["/admin/login", "/user/login"])).toEqual([
+      "route possibly",
+      "route possibly",
+    ]);
+  });
+
+  it("names every route that can be meant if the beginning is not known", () => {
+    const path = "`${id}/login`";
+    const both = ["route possibly", "route possibly"];
+    expect(targets(path, ["/login", "/admin/login"])).toEqual(both);
+    expect(targets(path, ["/user/login", "/admin/login"])).toEqual(both);
+    expect(targets(path, ["/admin/login"])).toEqual(["route possibly"]);
+    expect(targets(path, ["/admin/logout"])).toEqual(["none possibly"]);
+    // The end of this one is a value, not the word "login".
+    expect(targets(path, ["/login", "/login/:id"])).toEqual(["route"]);
+    expect(targets(path, ["/login/:id"])).toEqual(["none possibly"]);
+  });
 });
 
 describe("texts that are put together", () => {
@@ -181,6 +224,63 @@ app.listen(4000);`,
     );
     expect(JSON.stringify(facts)).not.toMatch(/topsecret/i);
     expect(allLines(facts).join("\n")).toContain("400");
+  });
+});
+
+describe("texts that a page shows by itself", () => {
+  const shown = (text: string) => {
+    const facts = traceApp(
+      `import axios from "axios";
+import toast from "react-hot-toast";
+export default function App() {
+  const go = async () => {
+    try { await axios.post("/api/x"); toast.success("All done"); }
+    catch { toast.error(${JSON.stringify(text)}); }
+  };
+  return <button onClick={go}>x</button>;
+}`,
+      `import express from "express";
+const app = express();
+app.post("/api/x", (req, res) => { res.status(req.body.a ? 200 : 400).json({}); });
+app.listen(4000);`,
+    );
+    const target = facts.flows[0]?.targets[0];
+    const texts = (screen: { effects: { kind: string; text: string | null }[] } | undefined) =>
+      screen?.effects.filter(({ kind }) => kind === "message").map((one) => one.text);
+    const answers = facts.routes[0]?.endings.map(({ ok }) => ok) ?? [];
+    return {
+      facts: JSON.stringify(facts),
+      refused: texts(target?.screens[answers.indexOf(false)]),
+      offline: texts(target?.offline),
+      worked: texts(target?.screens[answers.indexOf(true)]),
+    };
+  };
+
+  it("are kept if a traced request fails, and only then", () => {
+    const { facts, ...screens } = shown("Login failed");
+    expect(screens).toEqual({
+      refused: ["Login failed"],
+      offline: ["Login failed"],
+      worked: [null],
+    });
+    expect(facts).not.toContain("All done");
+  });
+
+  it.each([
+    ["looks like a key", "Use sk_live_abcdefgh12345678"],
+    ["is the address of a database", "Lost mongodb://db.example.com/app"],
+    ["has a password in it", "Try password=hunter2-prod"],
+    ["is longer than an answer may be", "x ".repeat(100) + "x"],
+    ["cannot be printed", "Login \u202efailed"],
+  ])("do not leave the scanner if the text %s", (_why, text) => {
+    const { facts, refused, offline } = shown(text);
+    expect({ refused, offline }).toEqual({ refused: [null], offline: [null] });
+    expect(facts).not.toContain(text.slice(0, 12));
+  });
+
+  it("may have 200 characters", () => {
+    const text = `${"x ".repeat(99)}xx`;
+    expect(shown(text).refused).toEqual([text]);
   });
 });
 

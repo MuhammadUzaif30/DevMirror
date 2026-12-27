@@ -14,8 +14,8 @@
   with its queries) are complete (2026-12-26; ADR 0006; live proofs
   owner-run, reported passed). Phase 6 (interactive graph with clickable
   source, Milestone 1) is built (ADR 0007); the owner's live proofs are
-  pending. Phase 6B (understand a MERN app) is built on the branch
-  `flow-analysis` (ADR 0008): no pull request until the owner says so.
+  pending. Phase 6B (understand a MERN app) is built (ADR 0008); its new
+  UI and the owner's live proofs are pending.
   (Update this line and Section 21
   as slices are completed.)
 - **Document precedence:** This file is the source of truth for product
@@ -1310,8 +1310,8 @@ removes it (the PostgreSQL least-privilege roles, ADR 0003, do not lift it).
 A student opens an unfamiliar MERN project and understands what it is
 made of, how a request travels, and what depends on what. Never guess:
 what cannot be traced is an explicit gap with a reason. Built on the
-branch `flow-analysis`; **no pull request and no merge until the owner
-explicitly says so.** The new UI is a separate task on its own branch.
+branch `flow-analysis` and merged with one pull request when the owner
+asked for it (2026-12-27). The new UI is a separate task on its own branch.
 
 -   Stage 1, data format: types in `packages/shared/src/flows.d.ts`, the
     guide and hand-traced samples in `docs/contract`. Later changes only add,
@@ -1326,7 +1326,9 @@ explicitly says so.** The new UI is a separate task on its own branch.
     sentences from templates, no AI; a clear reason if it is not MERN.
 -   Text rule: the scanner may also return messages of traced answers (at
     most 200 printable characters, "…" for inserted parts, nothing that looks
-    like a secret), names of request fields and of login roles, and paths of pages and routes.
+    like a secret), also those that a page shows by itself when a traced request
+    fails, names of request fields and of login roles, and paths of pages and
+    routes. The owner confirmed role names and texts of pages on 2026-12-27.
 -   Stage 3, storage and API: a new engine version, limits, least-privilege
     grants, constraints inside one run, and personalizations per user and
     repository.
@@ -2939,8 +2941,8 @@ Update after each completed slice.
         list, details, neighbors, source with marked lines.
     -   [ ] Live proofs by the owner (README "The map").
 -   [ ] 6B. Understand a MERN app (Section 17, ADR 0008)
-    -   Built on the branch `flow-analysis`: tracing in the scanner, storage,
-        API and personalizations. Not merged: the owner decides when.
+    -   Built and merged: tracing in the scanner, storage, API and
+        personalizations.
     -   [ ] The new UI (branch `ui-redesign`) and the owner's live proofs.
 -   [ ] 7. Private repository authorization and revocation handling
 -   [ ] 8. Ask DevMirror with source validation and private-data controls
