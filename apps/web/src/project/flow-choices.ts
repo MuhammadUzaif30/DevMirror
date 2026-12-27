@@ -52,17 +52,19 @@ export function pagesOf({ overview, flows }: ProjectData, site: string | undefin
   ];
 }
 
-/** What people do there. Clicks first: they are what somebody looks for. */
+/** Clicks first: they are what somebody looks for. */
+export const byTrigger = ({ trigger }: FlowStart) =>
+  trigger === "submit" || trigger === "click" ? 0 : trigger === "load" ? 1 : 2;
+
+/** What people do there. */
 export function actionsOf(data: ProjectData, page: string): Action[] {
-  const rank = ({ trigger }: FlowStart) =>
-    trigger === "submit" || trigger === "click" ? 0 : trigger === "load" ? 1 : 2;
   return data.flows
     .flatMap((flow) =>
       flow.starts
         .filter((start) => placeId(start) === page)
         .map((start) => ({ flow, start, words: actionWords(data, flow, start) })),
     )
-    .sort((a, b) => rank(a.start) - rank(b.start));
+    .sort((a, b) => byTrigger(a.start) - byTrigger(b.start));
 }
 
 /** The website that a flow belongs to. */
@@ -70,39 +72,6 @@ export function siteOf({ overview }: ProjectData, start: FlowStart | undefined) 
   const id = start && placeId(start);
   const app = [...overview.pages, ...overview.shared].find((one) => one.id === id)?.appId;
   return sitesOf(overview).some((site) => site.id === app) ? app : undefined;
-}
-
-/** Up to six that say the most: something is saved, something can go wrong, a click starts it. */
-export function suggestions(data: ProjectData, site: string | undefined): Action[] {
-  const score = ({ flow, start }: Action) => {
-    const steps = flow.targets.flatMap((target) => target.steps);
-    const saves = steps.some(
-      ({ kind, name }) =>
-        kind === "database" && /\.(create|save|insert|find\w+(Update|Delete))/.test(name),
-    );
-    const has = (test: boolean, points: number) => (test ? points : 0);
-    return (
-      has(start.trigger === "submit" || start.trigger === "click", 6) +
-      has(saves, 3) +
-      has(
-        steps.some(({ kind }) => kind === "outside"),
-        2,
-      ) +
-      has(steps.length > 6, 1) -
-      has(
-        flow.targets.every(({ gap }) => gap !== null),
-        8,
-      )
-    );
-  };
-  const lengthOf = ({ flow }: Action) =>
-    Math.max(...flow.targets.map((target) => target.steps.length));
-  const seen = new Set<string>();
-  return pagesOf(data, site)
-    .flatMap(({ id }) => actionsOf(data, id))
-    .sort((a, b) => score(b) - score(a) || lengthOf(b) - lengthOf(a))
-    .filter(({ flow }) => !seen.has(flow.id) && seen.add(flow.id))
-    .slice(0, 6);
 }
 
 /* ------------------------------------------------------------------ Endings */

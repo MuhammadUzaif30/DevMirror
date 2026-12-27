@@ -6,8 +6,6 @@ import {
   PROBLEMS,
   type PageChoice,
   actionsOf,
-  placeId,
-  suggestions,
 } from "./flow-choices";
 import type { FlowDetail } from "./flows";
 import { Icon } from "./icons";
@@ -345,96 +343,5 @@ export function TargetList({
         </li>
       ))}
     </ul>
-  );
-}
-
-/** Before anything is chosen: a sentence to complete, not an empty picture. */
-export function Welcome({
-  data,
-  state,
-  choices,
-  site,
-  about,
-  onForget,
-}: {
-  data: ProjectData;
-  state: FlowState;
-  choices: Choices;
-  site: string | undefined;
-  /** Only the requests of one item of the Overview. */
-  about: { name: string; flows: ReadonlySet<string> } | null;
-  onForget: () => void;
-}) {
-  const [page, setPage] = useState<PageChoice | undefined>(undefined);
-  const own = choices.pages.some(({ id }) => id === page?.id) ? page : undefined;
-  if (about) {
-    const actions = choices.pages.flatMap((one) =>
-      actionsOf(data, one.id).filter(({ flow }) => about.flows.has(flow.id)),
-    );
-    const names = new Map(choices.pages.map(({ id, name }) => [id, name]));
-    return (
-      <div className="df-welcome">
-        <h2>
-          <bdi>{displayText(about.name)}</bdi> takes part when someone...
-        </h2>
-        <ul className="df-suggestions">
-          {actions.map((action) => (
-            <li key={action.flow.id + action.start.id}>
-              <button onClick={() => state.start(startOf(action))} type="button">
-                <span>{displayText(action.words)}</span>
-                <small>{displayText(names.get(placeId(action.start)) ?? "")}</small>
-              </button>
-            </li>
-          ))}
-        </ul>
-        <button className="dp-button" onClick={onForget} type="button">
-          Show everything
-        </button>
-      </div>
-    );
-  }
-  const names = new Map(choices.pages.map(({ id, name }) => [id, name]));
-  return (
-    <div className="df-welcome">
-      {state.isGone && (
-        <p className="df-gone" role="alert">
-          This request does not exist in this version of the project. Choose another one.
-        </p>
-      )}
-      <h2>Show me what happens when someone...</h2>
-      <ul className="df-suggestions">
-        {suggestions(data, site).map((action) => (
-          <li key={action.flow.id}>
-            <button onClick={() => state.start(startOf(action))} type="button">
-              <span>{displayText(action.words)}</span>
-              <small>{displayText(names.get(placeId(action.start)) ?? "")}</small>
-            </button>
-          </li>
-        ))}
-      </ul>
-      <p className="df-or">or choose a page</p>
-      <div className="df-pages">
-        {choices.pages.map((one) => (
-          <button
-            aria-pressed={one.id === own?.id}
-            className="dp-button"
-            key={one.id}
-            onClick={() => setPage(one.id === own?.id ? undefined : one)}
-            type="button"
-          >
-            {displayText(one.name)}
-            {one.isShared && <small className="text-muted">shared</small>}
-          </button>
-        ))}
-      </div>
-      {own && (
-        <section aria-label={`What people do on ${own.name}`} className="df-actions">
-          <ActionList
-            actions={actionsOf(data, own.id)}
-            onChoose={(action) => state.start(startOf(action))}
-          />
-        </section>
-      )}
-    </div>
   );
 }

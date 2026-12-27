@@ -1,18 +1,21 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { displayText } from "../analysis-text";
 import { useMedia } from "../map/media";
 import { actionWords } from "./flow-choices";
-import { ChoiceRow, TargetList, Welcome } from "./FlowChoices";
+import { ChoiceRow, TargetList } from "./FlowChoices";
 import type { CameraState } from "./flow-stage";
 import { placeWords } from "./flow-text";
 import { FlowPanel, type Wanted } from "./FlowPanel";
-import { FlowScene, type SceneHandle } from "./FlowScene";
+import { FlowScene, type PictureAt, type SceneHandle } from "./FlowScene";
+import { ActionList, Preview } from "./FlowStart";
+import type { Entry } from "./flow-start";
 import { colorOf, lookOf } from "./flow-look";
 import { EndButtons } from "./EndButtons";
 import { FlowStory } from "./FlowStory";
 import { Glide } from "./Glide";
 import { Icon } from "./icons";
 import type { ProjectData, ProjectSource } from "./source";
+import { type About, useStart } from "./use-start";
 import { SPEEDS, type FlowState, useChoices, useFlow } from "./use-flow";
 import "./flow.css";
 
@@ -71,6 +74,7 @@ export function FlowTab({
   isWide,
   about,
   onForget,
+  onSite,
   onOverview,
 }: {
   source: ProjectSource;
@@ -79,8 +83,10 @@ export function FlowTab({
   site: string | undefined;
   isShown: boolean;
   isWide: boolean;
-  about: { name: string; flows: ReadonlySet<string> } | null;
+  about: About;
   onForget: () => void;
+  /** The action that was found is on another website. */
+  onSite: (site: string) => void;
   /** Shows a part of the project in the Overview. */
   onOverview: (wanted: Wanted) => void;
 }) {
@@ -95,13 +101,76 @@ export function FlowTab({
   const { isPresenting, leave, present } = usePresenting(root);
   const { at, chosen, isPlaying, journey, moveTo, opened, way } = state;
   const isReady = isShown && isWide && journey !== null;
+  const opening = chosen
+    ? `${chosen.flow.id} ${(way?.start ?? chosen.flow.starts[0])?.id ?? ""}`
+    : undefined;
+  const beginning = useStart(data, site, about, opening);
+  const tab = useRef<HTMLDivElement>(null);
+  const strip = useRef<HTMLButtonElement>(null);
+  const listId = useId();
+  /** The flow over which the list was opened. Another flow closes it. */
+  const [listOf, setListOf] = useState<string | null>(null);
+  const isListOpen = opening === undefined || listOf === opening;
+  const isOverStage = opening !== undefined && isListOpen;
+  const picture = useRef<PictureAt | null>(null);
+  const takeOrigin = useCallback(() => {
+    const from = picture.current;
+    picture.current = null;
+    return from;
+  }, []);
+
+  const watch = (entry: Entry) => {
+    const world = tab.current?.querySelector<SVGGraphicsElement>(".df-picture-world");
+    const seen = world?.getScreenCTM?.();
+    // Only the picture that is seen grows, and only if nothing has to be chosen first.
+    picture.current =
+      seen && beginning.entry?.key === entry.key && entry.flow.targets.length === 1
+        ? { x: seen.e, y: seen.f, z: seen.a }
+        : null;
+    setListOf(null);
+    if (beginning.query !== "") beginning.search("");
+    beginning.select(entry.key);
+    // The list goes away: what follows is at Play.
+    (document.activeElement as HTMLElement | null)?.blur();
+    if (entry.site !== undefined && entry.site !== site) onSite(entry.site);
+    state.start({ flow: entry.flow.id, start: entry.start.id });
+  };
+  const closeList = () => {
+    setListOf(null);
+    strip.current?.focus();
+  };
+
+  // Before anything has the focus, the arrows already belong to the list.
+  const isBeginning = isShown && chosen === null;
+  useEffect(() => {
+    if (!isBeginning) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      if (document.activeElement !== document.body) return;
+      if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+      event.preventDefault();
+      tab.current?.querySelector<HTMLElement>("[data-current]")?.focus();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [isBeginning]);
+
+  useEffect(() => {
+    if (!isOverStage) return;
+    tab.current?.querySelector<HTMLElement>("[data-current]")?.focus();
+    const onDown = ({ target }: PointerEvent) => {
+      if (!(target as Element | null)?.closest(".df-rail")) setListOf(null);
+    };
+    document.addEventListener("pointerdown", onDown);
+    return () => document.removeEventListener("pointerdown", onDown);
+  }, [isOverStage]);
 
   useEffect(() => {
     if (!isShown || journey === null) return;
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as Element | null;
       if (event.ctrlKey || event.metaKey || event.altKey || isTyping(target)) return;
-      if (target?.closest("[role=tablist], .dp-popover")) return;
+      if (target?.closest("[role=tablist], .dp-popover, .df-drawer")) return;
       const last = (state.journey?.visits.length ?? 1) - 1;
       const stop = (to: number) => {
         state.pause();
@@ -176,25 +245,12 @@ export function FlowTab({
     root.current
       ?.querySelector<HTMLElement>(".df-play, .df-controls button:not(:disabled)")
       ?.focus({ preventScroll: true });
-  }, [isReadyToPlay]);
+  }, [isReadyToPlay, opening]);
 
-  if (chosen === null) {
-    return (
-      <Welcome
-        about={about}
-        choices={choices}
-        data={data}
-        onForget={onForget}
-        site={site}
-        state={state}
-      />
-    );
-  }
+  const start = way?.start ?? chosen?.flow.starts[0];
+  const title = chosen && start ? `When someone ${actionWords(data, chosen.flow, start)}` : "";
 
-  const start = way?.start ?? chosen.flow.starts[0];
-  const title = start ? `When someone ${actionWords(data, chosen.flow, start)}` : "";
-
-  return (
+  const flow = chosen && (
     <div className={`df-flow ${isPresenting ? "is-presenting" : ""}`} data-flow="" ref={root}>
       {isPresenting ? (
         <h2 className="df-title">{displayText(title)}</h2>
@@ -253,6 +309,7 @@ export function FlowTab({
                 onMoved={setIsMoved}
                 ref={scene}
                 state={state}
+                takeOrigin={takeOrigin}
               />
             ) : (
               <FlowStory state={state} />
@@ -294,6 +351,71 @@ export function FlowTab({
           />
         </div>
       )}
+    </div>
+  );
+
+  return (
+    <div className="df-tab" data-is={chosen ? "open" : "start"} ref={tab}>
+      <div
+        className="df-rail"
+        onKeyDown={(event) => {
+          if (event.key !== "Escape" || !isOverStage) return;
+          event.preventDefault();
+          closeList();
+        }}
+      >
+        {chosen && (
+          <button
+            aria-controls={listId}
+            aria-expanded={isListOpen}
+            className="df-strip"
+            onClick={() => setListOf(isListOpen ? null : (opening ?? null))}
+            ref={strip}
+            type="button"
+          >
+            <Icon name="list" />
+            <span>All actions</span>
+          </button>
+        )}
+        <div
+          aria-hidden={isListOpen ? undefined : true}
+          className="df-drawer"
+          data-is={isListOpen ? "open" : "closed"}
+          id={listId}
+          inert={!isListOpen}
+        >
+          {isOverStage && (
+            <button
+              aria-label="Close the list"
+              className="dp-button dp-icon df-shut"
+              onClick={closeList}
+              type="button"
+            >
+              <Icon name="close" />
+            </button>
+          )}
+          <ActionList
+            about={about}
+            isGone={state.isGone}
+            isWide={isWide}
+            onForget={onForget}
+            onOpen={watch}
+            opened={opening}
+            start={beginning}
+            texts={state.texts}
+          />
+        </div>
+      </div>
+      {flow ??
+        (isWide && beginning.entry && (
+          <Preview
+            entry={beginning.entry}
+            isWide
+            onOpen={watch}
+            start={beginning}
+            texts={state.texts}
+          />
+        ))}
     </div>
   );
 }

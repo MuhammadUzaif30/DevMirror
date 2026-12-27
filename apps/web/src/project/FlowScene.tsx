@@ -33,6 +33,13 @@ function originIn(before: Journey, now: Journey) {
   };
 }
 
+/** Its upper left corner, and how large it was. */
+export interface PictureAt {
+  x: number;
+  y: number;
+  z: number;
+}
+
 export interface SceneHandle {
   zoomBy: (factor: number) => void;
   follow: () => void;
@@ -45,6 +52,7 @@ export function FlowScene({
   isLarge,
   onCamera,
   onMoved,
+  takeOrigin,
   ref,
 }: {
   state: FlowState;
@@ -52,6 +60,8 @@ export function FlowScene({
   isLarge: boolean;
   onCamera: (camera: CameraState) => void;
   onMoved: (isMoved: boolean) => void;
+  /** Where the small picture was in the window, once after it was opened. */
+  takeOrigin: () => PictureAt | null;
   ref: Ref<SceneHandle>;
 }) {
   const { at, isMoving, landed, message, note, screen, speed, texts, way } = state;
@@ -138,6 +148,15 @@ export function FlowScene({
     // The speed counts from the next step on.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stage, journey, at, isMoving]);
+
+  useLayoutEffect(() => {
+    const from = takeOrigin();
+    if (!from || !root.current) return;
+    const { left, top } = root.current.getBoundingClientRect();
+    // The message and its note wait until there is room for them.
+    root.current.dataset["grows"] = "";
+    stage.growFrom({ x: from.x - left, y: from.y - top, z: from.z });
+  }, [stage, route, takeOrigin]);
 
   const chosen = state.opened?.place;
   useEffect(() => {

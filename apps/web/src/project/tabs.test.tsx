@@ -59,6 +59,9 @@ const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const key = (name: string) => fireEvent.keyDown(document.body, { key: name });
 const search = () => new URLSearchParams(window.location.search);
 const count = (container: HTMLElement) => container.querySelector(".df-count")?.textContent;
+/** Of the preview. */
+const heading = () =>
+  within(screen.getByRole("region", { name: "Preview" })).getByRole("heading").textContent;
 const note = (container: HTMLElement) => container.querySelector(".df-note")?.textContent ?? "";
 const lookOf = (container: HTMLElement, step: RegExp) =>
   [...container.querySelectorAll<HTMLElement>("[data-step]")].find((one) =>
@@ -105,10 +108,11 @@ describe("the tabs", () => {
 });
 
 describe("choosing a request", () => {
-  it("starts with a sentence and six suggestions", async () => {
+  it("starts with all actions and the preview of the first one", async () => {
     const container = await open("medislot", "tab=flow");
-    expect(screen.getByRole("heading", { name: /Show me what happens when someone/ })).toBeTruthy();
-    expect(container.querySelectorAll(".df-suggestions button")).toHaveLength(6);
+    expect(screen.getByRole("heading", { name: /What happens when someone/ })).toBeTruthy();
+    expect(heading()).toBe("When someone opens the page, to count the doctors in each field");
+    expect(screen.getByRole("region", { name: "On every page" })).toBeTruthy();
     click(button(/^clicks Book an appointment/));
     expect(count(container)).toBe("1 of 7");
     expect(document.activeElement).toBe(button(/Play/));
@@ -126,8 +130,9 @@ describe("choosing a request", () => {
 
   it("says when a request does not exist any more", async () => {
     await open("medislot", "tab=flow&flow=gone");
-    expect(screen.getByRole("heading", { name: /Show me what happens/ })).toBeTruthy();
-    expect(document.body.textContent).toMatch(/no longer|not exist/);
+    expect(screen.getByRole("heading", { name: /What happens when/ })).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toMatch(/not exist/);
+    expect(button("Watch it happen")).toBeTruthy();
   });
 
   it("filters the requests with the website", async () => {
@@ -144,10 +149,126 @@ describe("choosing a request", () => {
     click(pages.getByRole("button", { name: /^DoctorDetail/ }));
     click(button("See what happens"));
     expect(search().get("tab")).toBe("flow");
-    expect(container.querySelector(".df-welcome")?.textContent).toContain(
-      "clicks Book an appointment",
-    );
-    expect(container.querySelector(".df-welcome")?.textContent).not.toContain("creates an account");
+    const list = container.querySelector(".df-actions");
+    expect(list?.textContent).toContain("DoctorDetail takes part when someone...");
+    expect(list?.textContent).toContain("clicks Book an appointment");
+    expect(list?.textContent).not.toContain("creates an account");
+    click(button("Show everything"));
+    expect(list?.textContent).toContain("creates an account");
+  });
+});
+
+describe("the start", () => {
+  const point = (name: string | RegExp, x = 100, y = 100) =>
+    fireEvent.pointerMove(button(name), { clientX: x, clientY: y, pointerType: "mouse" });
+  const field = () => screen.getByRole("searchbox", { name: "Describe what you want to see" });
+  const ask = async (text: string) => {
+    fireEvent.change(field(), { target: { value: text } });
+    await act(async () => undefined);
+  };
+  const entries = (container: HTMLElement) =>
+    [...container.querySelectorAll("[data-entry]")].map(({ textContent }) => textContent);
+  const press = (name: string) =>
+    fireEvent.keyDown(document.activeElement as Element, { key: name });
+
+  it("shows the action that is pointed at, and keeps the last one", async () => {
+    const container = await open("thumbify", "tab=flow");
+    point(/^clicks Delete on a thumbnail/);
+    expect(heading()).toBe("When someone clicks Delete on a thumbnail");
+    const preview = container.querySelector(".df-preview") as HTMLElement;
+    for (const text of ["My thumbnails", "Needs a login", "1 way to succeed", "8 ways to fail"]) {
+      expect(preview.textContent).toContain(text);
+    }
+    fireEvent.pointerLeave(container.querySelector(".df-scroll") as HTMLElement);
+    expect(heading()).toBe("When someone clicks Delete on a thumbnail");
+    expect(search().get("flow")).toBeNull();
+    click(button("Watch it happen"));
+    expect(search().get("flow")).toBe("f8b56ba9b04a2");
+  });
+
+  it("does not count what the pointer crosses on its way to the preview", async () => {
+    await open("thumbify", "tab=flow");
+    point(/^clicks Delete on a thumbnail/, 100, 300);
+    point(/^opens the page with all/, 160, 310);
+    fireEvent.pointerLeave(document.querySelector(".df-scroll") as HTMLElement);
+    await act(async () => new Promise((done) => setTimeout(done, 250)));
+    expect(heading()).toBe("When someone clicks Delete on a thumbnail");
+  });
+
+  it("goes with the arrows, and Enter opens", async () => {
+    const container = await open("thumbify", "tab=flow");
+    const all = entries(container);
+    key("ArrowDown");
+    expect(document.activeElement?.textContent).toBe(all[0]);
+    press("ArrowDown");
+    press("ArrowDown");
+    expect(document.activeElement?.textContent).toBe(all[2]);
+    expect(heading()).toBe(`When someone ${all[2]}`);
+    press("End");
+    expect(heading()).toBe(`When someone ${all.at(-1)}`);
+    press("Home");
+    press("ArrowUp");
+    expect(document.activeElement).toBe(field());
+    await ask("delete");
+    press("Enter");
+    expect(search().get("flow")).toBe("f8b56ba9b04a2");
+    expect(document.activeElement).toBe(button(/Play/));
+  });
+
+  it("finds while somebody types, and says when there is nothing", async () => {
+    const container = await open("thumbify", "tab=flow");
+    const all = entries(container);
+    await ask("delete");
+    expect(entries(container)[0]).toBe("clicks Delete on a thumbnail");
+    await ask("weather forecast");
+    expect(screen.getByText("This project has no action like that")).toBeTruthy();
+    expect(entries(container)).toHaveLength(3);
+    fireEvent.keyDown(field(), { key: "Enter" });
+    expect(search().get("flow")).toBeNull();
+    await ask("");
+    expect(entries(container)).toEqual(all);
+  });
+
+  it("says when only another website has it, and goes there", async () => {
+    await open("medislot", "tab=flow");
+    await ask("add doctor");
+    expect(screen.getByText("Not on this website, but on another one")).toBeTruthy();
+    click(button(/^clicks Add doctor/));
+    expect(button("Admin website").getAttribute("aria-pressed")).toBe("true");
+    expect(search().get("flow")).toBe("f118f8873468b");
+  });
+
+  it("becomes a strip that opens again", async () => {
+    const container = await open("medislot", BOOK);
+    const drawer = container.querySelector(".df-drawer") as HTMLElement;
+    const strip = button("All actions");
+    expect(drawer.hasAttribute("inert")).toBe(true);
+    click(strip);
+    expect(drawer.hasAttribute("inert")).toBe(false);
+    expect(document.activeElement?.textContent).toBe("clicks Book an appointment");
+    // The arrows belong to the list now.
+    press("ArrowDown");
+    expect(count(container)).toBe("1 of 7");
+    press("Escape");
+    expect(drawer.hasAttribute("inert")).toBe(true);
+    expect(document.activeElement).toBe(strip);
+    click(strip);
+    click(button("creates an account"));
+    expect(drawer.hasAttribute("inert")).toBe(true);
+    expect(search().get("flow")).toBe("f103b5f79dbb4");
+  });
+
+  it("shows the preview below the action on a phone", async () => {
+    isWide = false;
+    const container = await open("thumbify", "tab=flow");
+    const action = button(/^clicks Delete on a thumbnail/);
+    click(action);
+    expect(search().get("flow")).toBeNull();
+    expect(action.getAttribute("aria-expanded")).toBe("true");
+    expect(container.querySelectorAll(".df-preview")).toHaveLength(1);
+    expect(action.nextElementSibling?.textContent).toContain("8 ways to fail");
+    click(button("Watch it happen"));
+    expect(search().get("flow")).toBe("f8b56ba9b04a2");
   });
 });
 

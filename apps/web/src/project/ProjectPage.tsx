@@ -329,6 +329,7 @@ function Project({
               isShown={tab === "flow"}
               isWide={isWide}
               onForget={() => setAbout(null)}
+              onSite={state.chooseSite}
               onOverview={(wanted) => {
                 const item = itemFor(state.map, wanted);
                 if (item) showItem(item);

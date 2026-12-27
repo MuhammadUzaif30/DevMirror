@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { changeAddress, changeSearch, flowAddress, flowSearch, tabOf } from "./address";
-import { PROBLEMS, endingsOf, pagesOf, siteOf, suggestions, usualEnding } from "./flow-choices";
+import { PROBLEMS, endingsOf, pagesOf, siteOf, usualEnding } from "./flow-choices";
 import { DETAILED, SIMPLE, columnsFor, edgesOf, layoutOf } from "./flow-layout";
 import { messageAt, noteAt, placeWords, readingTime, screenText, textsOf } from "./flow-text";
-import type { FlowEnding } from "./flows";
+import type { FlowDetail, FlowEnding } from "./flows";
 import { type Journey, type View, type Way, journeyOf, lastShared, sameStop } from "./journey";
 import { nearerOf, ringsOf } from "./rings";
 import { sampleSource } from "./sample";
@@ -180,18 +180,25 @@ describe("changing the view or the ending", () => {
   });
 });
 
+describe("the page of a request", () => {
+  it("is the one where this start is, not the first one", () => {
+    const flow = thumbify.flows.find(({ id }) => id === "fcf7bd10ed496") as FlowDetail;
+    const start = flow.starts.find(({ id }) => id === "a6") as FlowDetail["starts"][number];
+    const target = flow.targets[0] as FlowDetail["targets"][number];
+    const way = { flow, start, target, ending: usualEnding(target) };
+    const note = noteAt(way, journeyOf(way, "simple"), 0, new Map());
+    expect(note.lines).toEqual([start.sentence]);
+  });
+});
+
 describe("the choices", () => {
-  it("has one page list for each website, and at most six suggestions", () => {
+  it("has one page list for each website", () => {
     const siteOfFlow = (id: string) =>
       siteOf(medislot, medislot.flows.find((flow) => flow.id === id)?.starts[0]);
     const [patient, admin] = [siteOfFlow(BOOK), siteOfFlow("f118f8873468b")];
     expect(pagesOf(medislot, patient).map(({ name }) => name)).toContain("DoctorDetail");
     expect(pagesOf(medislot, admin).map(({ name }) => name)).toContain("AddDoctor");
     expect(pagesOf(medislot, admin).map(({ name }) => name)).not.toContain("DoctorDetail");
-    expect(suggestions(medislot, patient)).toHaveLength(6);
-    expect(suggestions(medislot, patient).map(({ words }) => words)).toContain(
-      "clicks Book an appointment",
-    );
   });
 
   it("has a text for every action of both samples", () => {

@@ -21,12 +21,21 @@ export interface Purpose {
   writtenBy: "ai" | "person";
 }
 
+/** What people call a page: "My thumbnails", not "MyGeneration". Not in the contract yet. */
+export interface PageName {
+  pageId: string;
+  name: string;
+  writtenBy: "ai" | "person";
+}
+
 /** What somebody does to start a request: "sends the login form". Not in the contract yet. */
 export interface ActionText {
   flowId: string;
   /** Null: for every way to start it. */
   startId: string | null;
   text: string;
+  /** What happens then, in one or two sentences. */
+  about: string | null;
   writtenBy: "ai" | "person";
 }
 
@@ -54,6 +63,7 @@ export interface ProjectData {
   /** Empty, or without some of them: then the page shows only the facts. */
   purposes: readonly Purpose[];
   /** The same: without them, the sentences of the contract are shown. */
+  pages: readonly PageName[];
   actions: readonly ActionText[];
   steps: readonly StepText[];
 }
