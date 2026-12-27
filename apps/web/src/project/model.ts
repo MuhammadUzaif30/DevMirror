@@ -1,0 +1,520 @@
+import { count } from "../analysis-text";
+import type {
+  AccessLock,
+  CodePlace,
+  CodeRole,
+  FileRole,
+  FlowDetail,
+  LooseEnd,
+  OverviewLimit,
+  PageSummary,
+  ProjectApp,
+  ProjectOverview,
+  RouteSummary,
+} from "./flows";
+import type { ProjectData } from "./source";
+
+/** The territories, in the order of a request, and the box for what many of them use. */
+export const LANDS = ["pages", "api", "controllers", "services", "models", "shared"] as const;
+export type LandKey = (typeof LANDS)[number];
+
+export interface LandText {
+  name: string;
+  /** For somebody who has never seen a server. */
+  meaning: string;
+  /** What one of them is called. */
+  one: string;
+  role: CodeRole;
+}
+
+export const LAND_TEXT: Record<LandKey, LandText> = {
+  pages: { name: "Pages", meaning: "What people see", one: "page", role: "page" },
+  api: { name: "API", meaning: "Where pages send requests", one: "address", role: "api_route" },
+  controllers: {
+    name: "Controllers",
+    meaning: "Decide what happens",
+    one: "file",
+    role: "controller",
+  },
+  services: { name: "Services", meaning: "Do the detailed work", one: "file", role: "service" },
+  models: { name: "Models", meaning: "What gets saved", one: "model", role: "model" },
+  shared: { name: "Shared", meaning: "Used in many places", one: "part", role: "shared" },
+};
+
+export interface Address {
+  path: string;
+  lock: AccessLock;
+}
+
+/** One shape in a territory. */
+export interface Item {
+  key: string;
+  land: LandKey;
+  name: string;
+  /** Under the name. */
+  detail: string;
+  sentence: string;
+  path: string;
+  fileId: string | null;
+  place: CodePlace | null;
+  /** How the API finds what a user changed about it. */
+  personal: { path: string; role: CodeRole };
+  /** Null: it has nothing to do with logins. */
+  lock: AccessLock | null;
+  /** Of a page: one file can be behind several addresses. */
+  addresses: readonly Address[];
+  /** Names of the functions that take part in requests, and in which. */
+  functions: ReadonlyMap<string, ReadonlySet<string>>;
+  /** The requests that it takes part in. */
+  threads: ReadonlySet<string>;
+  looseEnds: readonly LooseEnd[];
+}
+
+/** `from` uses `to`. */
+export interface Link {
+  key: string;
+  from: string;
+  to: string;
+  threads: ReadonlySet<string>;
+}
+
+export interface ProjectMap {
+  items: ReadonlyMap<string, Item>;
+  byLand: ReadonlyMap<LandKey, readonly Item[]>;
+  links: readonly Link[];
+  /** Websites that can be chosen. */
+  sites: readonly ProjectApp[];
+  /** By request: the websites that start it. */
+  starts: ReadonlyMap<string, ReadonlySet<string>>;
+  site: string | undefined;
+  tests: readonly FileRole[];
+  others: readonly FileRole[];
+  limits: ReadonlyMap<LandKey, OverviewLimit>;
+}
+
+/** "registerUser" as people read it: "Register user". */
+export function readable(name: string): string {
+  const words = name
+    .replace(/([a-z\d])([A-Z])/g, "$1 $2")
+    .replace(/[_-]+/g, " ")
+    .trim()
+    .toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+export const fileName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+
+/** The websites, the one with the first page first. */
+export function sitesOf({ apps, pages }: ProjectOverview): ProjectApp[] {
+  const first = pages[0]?.appId;
+  return apps
+    .filter(({ kind, id }) => kind === "frontend" && pages.some(({ appId }) => appId === id))
+    .sort((a, b) => Number(b.id === first) - Number(a.id === first));
+}
+
+/** What it takes to open one of these addresses, if they differ. */
+function lockOf(addresses: readonly Address[]): AccessLock | null {
+  const [first, ...others] = addresses.map(({ lock }) => lock);
+  if (!first) return null;
+  if (others.every(({ login, role }) => login === first.login && role === first.role)) return first;
+  const all = [first, ...others];
+  const roles = [...new Set(all.flatMap(({ role }) => role ?? []))];
+  return {
+    login: all.every(({ login }) => login === "required") ? "required" : "partly",
+    role: roles.length > 0 ? roles.join(" or ") : null,
+    sentence: "It depends on the address.",
+    place: null,
+  };
+}
+
+interface Draft extends Omit<Item, "threads" | "functions" | "looseEnds"> {
+  threads: Set<string>;
+  functions: Map<string, Set<string>>;
+  looseEnds: LooseEnd[];
+}
+
+const purposes: Record<RouteSummary["purpose"], string> = {
+  api: "",
+  webhook: "Another service calls it, not a page.",
+  health: "It tells other systems that the server runs.",
+  website: "It answers with a text or a page.",
+};
+
+/** The map of one website and of all of the server. */
+export function buildMap(data: ProjectData, chosen?: string): ProjectMap {
+  const { overview, flows, looseEnds } = data;
+  const sites = sitesOf(overview);
+  const site = sites.find(({ id }) => id === chosen)?.id ?? sites[0]?.id;
+  const items = new Map<string, Draft>();
+  const links = new Map<string, { from: string; to: string; threads: Set<string> }>();
+
+  const add = (one: Omit<Draft, "threads" | "functions" | "looseEnds">) => {
+    const found = items.get(one.key);
+    if (found) return found;
+    const draft: Draft = { ...one, threads: new Set(), functions: new Map(), looseEnds: [] };
+    items.set(one.key, draft);
+    return draft;
+  };
+  const ofFile = (land: LandKey, { path, fileId, place, role, reason }: FileRole) =>
+    add({
+      key: `${land}:${path}`,
+      land,
+      name: fileName(path),
+      detail: path.slice(0, Math.max(0, path.lastIndexOf("/"))),
+      sentence: reason,
+      path,
+      fileId,
+      place,
+      personal: { path, role },
+      lock: null,
+      addresses: [],
+    });
+
+  // Pages: one shape for each file, as one page can have many addresses.
+  const pageKeys = new Map<string, string>();
+  const pages = new Map<string, PageSummary[]>();
+  for (const page of overview.pages) {
+    if (page.appId !== site) continue;
+    const key = `pages:${page.place?.path ?? page.id}:${page.name}`;
+    pageKeys.set(page.id, key);
+    pages.set(key, [...(pages.get(key) ?? []), page]);
+  }
+  for (const [key, all] of pages) {
+    const [page] = all as [PageSummary, ...PageSummary[]];
+    const requests = new Set(all.flatMap(({ flowIds }) => flowIds)).size;
+    const addresses = all.map(({ path, lock }) => ({ path, lock }));
+    add({
+      key,
+      land: "pages",
+      name: page.name,
+      detail: all.length === 1 ? page.path : `${all.length} addresses`,
+      sentence:
+        all.length === 1
+          ? page.sentence
+          : `One page behind ${all.length} addresses. It ${requests === 0 ? "sends no request of its own" : `can send ${count(requests, "request")}`}.`,
+      path: page.place?.path ?? "",
+      fileId: page.place?.fileId ?? null,
+      place: page.place,
+      personal: { path: page.place?.path ?? page.name, role: "page" },
+      lock: lockOf(addresses),
+      addresses,
+    });
+  }
+
+  for (const role of overview.roles) {
+    if (role.role === "controller") ofFile("controllers", role);
+    else if (role.role === "service") ofFile("services", role);
+  }
+
+  // Shared: what is on every page of the website, and what the server checks first.
+  const sharedKeys = new Map<string, string>();
+  for (const part of overview.shared) {
+    if (part.appId !== site) continue;
+    const path = part.place?.path ?? part.name;
+    const key = `shared:${path}`;
+    sharedKeys.set(part.id, key);
+    add({
+      key,
+      land: "shared",
+      name: part.name,
+      detail: "On every page",
+      sentence: "It is on every page.",
+      path,
+      fileId: part.place?.fileId ?? null,
+      place: part.place,
+      personal: { path, role: "shared" },
+      lock: null,
+      addresses: [],
+    });
+  }
+  for (const role of overview.roles) {
+    if (role.role !== "check") continue;
+    ofFile("shared", role).detail =
+      role.detail === null ? "Checks requests first" : readable(role.detail);
+  }
+
+  for (const model of overview.models) {
+    add({
+      key: `models:${model.name}`,
+      land: "models",
+      name: model.name,
+      detail: count(model.fields.length, "field"),
+      sentence:
+        model.fields.length > 0 ? `It saves: ${model.fields.join(", ")}.` : "No fields were found.",
+      path: model.place.path,
+      fileId: model.place.fileId,
+      place: model.place,
+      personal: { path: model.place.path, role: "model" },
+      lock: null,
+      addresses: [],
+    });
+  }
+
+  /** The shape of the file that a step is in. */
+  const byFile = (path: string | undefined) =>
+    path === undefined
+      ? undefined
+      : (items.get(`controllers:${path}`) ??
+        items.get(`services:${path}`) ??
+        items.get(`shared:${path}`));
+  const join = (from: Draft, to: Draft, thread: string) => {
+    if (from === to) return;
+    const key = `${from.key}\0${to.key}`;
+    const link = links.get(key) ?? { from: from.key, to: to.key, threads: new Set<string>() };
+    link.threads.add(thread);
+    links.set(key, link);
+    from.threads.add(thread);
+    to.threads.add(thread);
+  };
+  const runs = (item: Draft, name: string, thread: string) => {
+    if (name === "") return;
+    item.threads.add(thread);
+    item.functions.set(name, (item.functions.get(name) ?? new Set()).add(thread));
+  };
+
+  const appOf = new Map(
+    [...overview.pages, ...overview.shared].map(({ id, appId }) => [id, appId]),
+  );
+  const startedBy = new Map<string, ReadonlySet<string>>();
+  const details = new Map(flows.map((flow) => [flow.id, flow]));
+  for (const route of overview.routes) {
+    const item = add({
+      key: `api:${route.method} ${route.path}`,
+      land: "api",
+      name: route.controller?.name ? readable(route.controller.name) : route.path,
+      detail: route.controller?.name ? `${route.method} ${route.path}` : route.method,
+      sentence:
+        purposes[route.purpose] ||
+        (route.flowIds.length === 0 ? "No page of this project was found that calls it." : ""),
+      path: route.place.path,
+      fileId: route.place.fileId,
+      place: route.place,
+      personal: { path: `${route.method} ${route.path}`, role: "api_route" },
+      lock: route.lock,
+      addresses: [],
+    });
+    const controller = byFile(route.controller?.place?.path);
+    const summaries = overview.flows.filter(({ id }) => route.flowIds.includes(id));
+    const threads = summaries.length === 0 ? [undefined] : summaries;
+
+    for (const flow of threads) {
+      const starts = (flow ? [...flow.pageIds, ...flow.sharedIds] : []).flatMap(
+        (id) => items.get(pageKeys.get(id) ?? sharedKeys.get(id) ?? "") ?? [],
+      );
+      const thread = `${flow?.id ?? "alone"} ${route.id}`;
+      item.threads.add(thread);
+      if (flow) {
+        startedBy.set(
+          thread,
+          new Set([...flow.pageIds, ...flow.sharedIds].flatMap((id) => appOf.get(id) ?? [])),
+        );
+      }
+      for (const start of starts) join(start, item, thread);
+      for (const { name, place } of route.checks) {
+        const check = byFile(place?.path);
+        if (check) {
+          join(item, check, thread);
+          runs(check, name, thread);
+        }
+      }
+      if (controller) {
+        join(item, controller, thread);
+        runs(controller, route.controller?.name ?? "", thread);
+      }
+      const target = details
+        .get(flow?.id ?? "")
+        ?.targets.find(({ routeId }) => routeId === route.id);
+      const used = target
+        ? followSteps(target.steps, thread, { byFile, items, join, runs })
+        : new Set();
+      // The functions in between are not known, but what they save is.
+      for (const name of route.models) {
+        const model = items.get(`models:${name}`);
+        if (model && controller && !used.has(name)) join(controller, model, thread);
+      }
+    }
+  }
+
+  for (const end of looseEnds) {
+    const route = overview.routes.find(({ id }) => id === end.routeId);
+    const flow = overview.flows.find(({ id }) => id === end.flowId);
+    const starts = [end.pageId, ...(flow?.pageIds ?? []), ...(flow?.sharedIds ?? [])];
+    const item =
+      (route && items.get(`api:${route.method} ${route.path}`)) ??
+      starts.flatMap(
+        (id) => items.get(pageKeys.get(id ?? "") ?? sharedKeys.get(id ?? "") ?? "") ?? [],
+      )[0];
+    item?.looseEnds.push(end);
+  }
+
+  tellApart([...items.values()], overview.routes);
+
+  const byLand = new Map(
+    LANDS.map((land) => [
+      land,
+      [...items.values()]
+        .filter((item) => item.land === land)
+        // Most connected first: these are the main ones.
+        .sort((a, b) => b.threads.size - a.threads.size || (a.name < b.name ? -1 : 1)),
+    ]),
+  );
+  const lists = { pages: "pages", routes: "api", models: "models" } as const;
+
+  return {
+    items,
+    byLand,
+    links: [...links].map(([key, link]) => ({ key, ...link })),
+    sites,
+    starts: startedBy,
+    site,
+    tests: overview.roles.filter(({ role }) => role === "test"),
+    others: overview.roles.filter(
+      ({ role, path }) =>
+        role === "other" || (role === "shared" && !items.has(`shared:${path}`) && sites.length < 2),
+    ),
+    limits: new Map(
+      overview.limits.flatMap((limit) =>
+        limit.list in lists ? [[lists[limit.list as keyof typeof lists], limit] as const] : [],
+      ),
+    ),
+  };
+}
+
+/** "Cancel" of two controllers: "Cancel (admin)" and "Cancel (doctorPanel)". */
+function tellApart(items: readonly Draft[], routes: readonly RouteSummary[]): void {
+  const files = new Map(
+    routes.map(({ method, path, controller }) => [
+      `api:${method} ${path}`,
+      controller?.place?.path,
+    ]),
+  );
+  const names = new Map<string, Draft[]>();
+  for (const item of items) {
+    const key = `${item.land} ${item.name}`;
+    names.set(key, [...(names.get(key) ?? []), item]);
+  }
+  for (const same of names.values()) {
+    if (same.length < 2) continue;
+    for (const item of same) {
+      const where =
+        item.land === "api"
+          ? fileName(files.get(item.key) ?? "").replace(/\.\w+$/, "")
+          : fileName(item.path.slice(0, Math.max(0, item.path.lastIndexOf("/"))));
+      if (where !== "") item.name += ` (${where})`;
+    }
+  }
+}
+
+/** Joins the files of a request in the order in which they call each other. */
+function followSteps(
+  steps: FlowDetail["targets"][number]["steps"],
+  thread: string,
+  {
+    byFile,
+    items,
+    join,
+    runs,
+  }: {
+    byFile: (path: string | undefined) => Draft | undefined;
+    items: ReadonlyMap<string, Draft>;
+    join: (from: Draft, to: Draft, thread: string) => void;
+    runs: (item: Draft, name: string, thread: string) => void;
+  },
+): Set<string> {
+  const used = new Set<string>();
+  /** By depth: who calls what comes next. */
+  const callers: (Draft | undefined)[] = [];
+
+  for (const step of steps) {
+    const caller = callers.slice(0, step.depth).findLast((one) => one !== undefined);
+    let own: Draft | undefined;
+
+    if (step.kind === "database") {
+      const name = step.name.slice(0, Math.max(0, step.name.indexOf(".")));
+      const model = items.get(`models:${name}`);
+      if (model && caller) {
+        join(caller, model, thread);
+        used.add(name);
+      }
+    } else if (step.kind === "service" || step.kind === "controller" || step.kind === "check") {
+      own = byFile(step.place?.path);
+      if (own) {
+        runs(own, step.name, thread);
+        if (caller) join(caller, own, thread);
+      }
+    }
+    callers.length = step.depth;
+    callers[step.depth] = own;
+  }
+  return used;
+}
+
+/* ------------------------------------------------------------ What lights up */
+
+export interface Focus {
+  /** Steps away from what is pointed at. */
+  items: ReadonlyMap<string, number>;
+  /** Links, by the nearer end. */
+  links: ReadonlyMap<string, number>;
+}
+
+const shares = (a: ReadonlySet<string>, b: ReadonlySet<string>) => {
+  for (const one of a) if (b.has(one)) return true;
+  return false;
+};
+
+/** Shared parts are in nearly every request: only the lines of what is meant are drawn. */
+const isClear = ({ from, to }: Link, key: string) =>
+  from === key || to === key || !(from.startsWith("shared:") || to.startsWith("shared:"));
+
+/** Everything that takes part in a request together with this shape. */
+export function focusOn({ items, links }: Pick<ProjectMap, "items" | "links">, key: string): Focus {
+  const start = items.get(key);
+  const near = new Map<string, number>(start ? [[key, 0]] : []);
+  if (!start) return { items: near, links: new Map() };
+  const own = links.filter(({ threads }) => shares(threads, start.threads));
+  for (let step = 0, wave = [key]; wave.length > 0; step += 1) {
+    const next: string[] = [];
+    for (const { from, to } of own) {
+      for (const [a, b] of [
+        [from, to],
+        [to, from],
+      ] as const) {
+        if (wave.includes(a) && !near.has(b)) {
+          near.set(b, step + 1);
+          next.push(b);
+        }
+      }
+    }
+    wave = next;
+  }
+  return {
+    items: near,
+    links: new Map(
+      own
+        .filter((link) => isClear(link, key))
+        .map(({ key: link, from, to }) => [link, Math.min(near.get(from) ?? 0, near.get(to) ?? 0)]),
+    ),
+  };
+}
+
+/** A whole territory: only what is directly next to it. */
+export function focusOnLand(
+  { items, links }: Pick<ProjectMap, "items" | "links">,
+  land: LandKey,
+): Focus {
+  const near = new Map<string, number>();
+  for (const item of items.values()) if (item.land === land) near.set(item.key, 0);
+  const own = links.filter(({ from, to }) => near.get(from) === 0 || near.get(to) === 0);
+  for (const { from, to } of own) {
+    for (const key of [from, to]) if (!near.has(key)) near.set(key, 1);
+  }
+  return {
+    items: near,
+    links: new Map(
+      own
+        .filter(({ from, to }) => land === "shared" || !`${from} ${to}`.includes("shared:"))
+        .map(({ key }) => [key, 0]),
+    ),
+  };
+}
