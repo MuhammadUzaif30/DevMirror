@@ -1095,11 +1095,13 @@ export class Backend implements Host {
   #request(path: string): Obj {
     const params = obj({}, { open: false, notes: { part: "params" }, tag: "params" });
     for (const [, name = ""] of path.matchAll(/:(\w+)/g)) {
-      params.props.set(name, unk({ type: "string", truthy: true }));
+      params.props.set(name, unk({ type: "string", truthy: true, about: "" }));
     }
-    const headers = obj({}, { open: true, notes: { auth: true } });
+    // About nothing: what somebody sends does not say which role they have.
+    const headers = obj({}, { open: true, notes: { auth: true, about: "" } });
     const header = nat("get", ([name]) =>
       unk({
+        about: "",
         auth: name && isStr(name) ? /auth|token|cookie/i.test(name.v) || undefined : undefined,
       }),
     );
@@ -1109,8 +1111,8 @@ export class Backend implements Host {
         query: unk({ part: "query", truthy: true }),
         params,
         headers,
-        cookies: obj({}, { open: true, notes: { auth: true } }),
-        signedCookies: obj({}, { open: true, notes: { auth: true } }),
+        cookies: obj({}, { open: true, notes: { auth: true, about: "" } }),
+        signedCookies: obj({}, { open: true, notes: { auth: true, about: "" } }),
         session: obj({}, { open: true, notes: { auth: true }, tag: "session" }),
         get: header,
         header,
@@ -1119,8 +1121,8 @@ export class Backend implements Host {
         path: unk({ type: "string", truthy: true }),
         originalUrl: unk({ type: "string", truthy: true }),
         url: unk({ type: "string", truthy: true }),
-        file: unk(),
-        files: unk(),
+        file: unk({ about: "" }),
+        files: unk({ about: "" }),
         isAuthenticated: nat("isAuthenticated", () => unk({ type: "boolean", auth: true })),
         logout: nat("logout", ([fn], site) => this.#callback("library", site, fn, this.#machine)),
         logOut: nat("logOut", ([fn], site) => this.#callback("library", site, fn, this.#machine)),

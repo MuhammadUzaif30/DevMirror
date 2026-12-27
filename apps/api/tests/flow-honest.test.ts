@@ -57,7 +57,17 @@ app.get("/x", guard, (req, res) => { res.json({}); });`;
     // What is sent does not say who sends it.
     [`req.body.type !== "invoice"`, null],
     [`req.query.role !== "secretword"`, null],
+    [`req.body.user.type !== "swordfish"`, null],
+    [`!["swordfish"].includes(req.body.a.type)`, null],
+    [`req.body.items[0].type !== "invoice"`, null],
+    [`req.params.type !== "invoice"`, null],
+    [`req.headers.type !== "swordfish"`, null],
+    [`req.headers["type"] !== "swordfish"`, null],
+    [`req.cookies.role !== "swordfish"`, null],
+    [`req.file.type !== "invoice"`, null],
     [`!req.user.isRefunded`, null],
+    [`!req.user.isOwner`, null],
+    [`!req.user.isAuthor`, null],
     [`req.user?.role?.toLowerCase() !== "admin"`, "admin"],
     [`(req.user.role || "guest") !== "admin"`, "admin"],
     [`req.user["role"] !== "admin"`, "admin"],
@@ -266,7 +276,22 @@ app.listen(4000);`,
     expect(all.flows[0]?.targets).toMatchObject([{ certain: true }]);
   });
 
-  it("does not choose between two servers with the same route", () => {
+  it("lists no route that Express never reaches", () => {
+    const setting = "`${import.meta.env.VITE_API}/users/me`";
+    expect(targets(setting, ["/api/users/me", "/api/users/:id"])).toEqual(["route possibly"]);
+    const one = "`${import.meta.env.VITE_API}/users/${id}`";
+    expect(targets(one, ["/api/users/:id", "/api/users/me"])).toEqual(["route possibly"]);
+    expect(targets(one, ["/api/users/me", "/api/users/:id"])).toHaveLength(2);
+    // Two beginnings are two addresses.
+    expect(targets(setting, ["/api/users/me", "/v1/users/me"])).toHaveLength(2);
+    // The address as it is written fits: a value that happens to be "stats" is no reason to doubt.
+    expect(targets(one, ["/users/:id", "/admin/users/stats"])).toEqual(["route"]);
+  });
+
+  it.each([
+    ["with their own packages", "users/server.js", "orders/server.js"],
+    ["in one package", "api/users.js", "api/orders.js"],
+  ])("does not choose between two servers with the same route, %s", (_what, first, second) => {
     const server = (port: number) => `import express from "express";
 const app = express();
 app.get("/api/list", (req, res) => { res.json({}); });
@@ -279,10 +304,12 @@ app.listen(${port});`;
 import axios from "axios";
 const App = () => <button onClick={() => axios.get("http://localhost:5001/api/list")}>x</button>;
 createRoot(document.getElementById("root")).render(<App />);`,
-      "users/package.json": JSON.stringify({ dependencies: { express: "5" } }),
-      "users/server.js": server(5001),
-      "orders/package.json": JSON.stringify({ dependencies: { express: "5" } }),
-      "orders/server.js": server(5002),
+      [first.replace(/[^/]+$/, "package.json")]: JSON.stringify({ dependencies: { express: "5" } }),
+      [first]: server(5001),
+      [second.replace(/[^/]+$/, "package.json")]: JSON.stringify({
+        dependencies: { express: "5" },
+      }),
+      [second]: server(5002),
     });
     expect(facts.flows[0]?.targets.map(({ certain }) => certain)).toEqual([false, false]);
     expect(loose(facts)).toEqual([]);
