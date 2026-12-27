@@ -21,6 +21,27 @@ export interface Purpose {
   writtenBy: "ai" | "person";
 }
 
+/** What somebody does to start a request: "sends the login form". Not in the contract yet. */
+export interface ActionText {
+  flowId: string;
+  /** Null: for every way to start it. */
+  startId: string | null;
+  text: string;
+  writtenBy: "ai" | "person";
+}
+
+/** What a step does and why, for somebody who has never written code. Not in the contract yet. */
+export interface StepText {
+  /** Where the step is written, as in the contract. `name` tells apart what is on one line. */
+  path: string;
+  line: number;
+  name: string;
+  /** Two or three words for the shape. */
+  label: string;
+  text: string;
+  writtenBy: "ai" | "person";
+}
+
 /** Everything the page shows about one project. */
 export interface ProjectData {
   overview: ProjectOverview;
@@ -32,6 +53,9 @@ export interface ProjectData {
   startHere: StartHereResponse | null;
   /** Empty, or without some of them: then the page shows only the facts. */
   purposes: readonly Purpose[];
+  /** The same: without them, the sentences of the contract are shown. */
+  actions: readonly ActionText[];
+  steps: readonly StepText[];
 }
 
 export type SavedItem = PersonalItem & { missing: boolean };
@@ -43,6 +67,12 @@ export interface ProjectSource {
   load: () => Promise<ProjectData>;
   /** Null: there is no answer for this code. */
   changeCheck: (fileId: string, symbol: string | null) => Promise<ChangeCheckResponse | null>;
+  /** What `changeCheck` has an answer for, if it has not all of them. */
+  suggested: readonly { path: string; symbol: string | undefined }[];
+  /** Null: this source does not have the file. */
+  code: (place: { fileId: string; path: string }) => Promise<string | null>;
+  /** "owner/name" on GitHub, or null if it is not known. */
+  repository: string | null;
   loadPersonal: () => Promise<readonly SavedItem[]>;
   savePersonal: (items: readonly PersonalItem[]) => Promise<void>;
 }
