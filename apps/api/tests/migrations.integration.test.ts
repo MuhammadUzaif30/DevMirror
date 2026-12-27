@@ -302,6 +302,46 @@ describe.skipIf(!shouldRun)("PostgreSQL migrations integration", { timeout: 30_0
     expect(await runs()).toEqual(kept);
   });
 
+  it("without flows: notes go, results stay but are not reused as complete ones", async () => {
+    const target = await createTemporaryDatabase();
+    const directory = resolveMigrationsDir();
+    const last = "1798372800000_create_insights";
+    await runMigrations({ clientConfig: target, direction: "up", directory });
+    const superuser = { ...baseConfig, database: target.database as string };
+    const id = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
+    await query(
+      superuser,
+      `INSERT INTO users (id, display_name) VALUES ('${id(1)}', 'x');
+       INSERT INTO repositories (id, owner_user_id, github_repo_id, full_name, visibility,
+                                 default_branch, last_commit_sha)
+       VALUES ('${id(2)}', '${id(1)}', 1, 'a/r', 'public', 'main', repeat('a', 40));
+       INSERT INTO analysis_runs (user_id, requested_name, repository_id, status, engine_version,
+                                  commit_sha, summary, completed_at)
+       SELECT '${id(1)}', 'a/r', '${id(2)}', 'COMPLETED', engine, repeat('a', 40),
+              '{"files": 1, "flows": {}}', now()
+       FROM unnest(ARRAY['scan-3', 'scan-4']) engine;
+       INSERT INTO personalizations (user_id, repository_id, version, items)
+       VALUES ('${id(1)}', '${id(2)}', 1, '[]');`,
+    );
+
+    while ((await readMigrationStatus(target, directory)).applied.includes(last)) {
+      await runMigrations({ clientConfig: target, direction: "down", directory });
+    }
+    await runMigrations({ clientConfig: target, direction: "up", directory });
+
+    expect(
+      await query(
+        superuser,
+        `SELECT regexp_replace(engine_version, id::text, '<id>') AS engine, summary
+         FROM analysis_runs ORDER BY engine_version`,
+      ),
+    ).toEqual([
+      { engine: "scan-3", summary: { files: 1, flows: {} } },
+      { engine: "scan-4-without-flows-<id>", summary: { files: 1 } },
+    ]);
+    expect(await query(superuser, "SELECT * FROM personalizations")).toEqual([]);
+  });
+
   it("without analyze again: replaced results go, waiting runs end, one result per commit", async () => {
     const target = await createTemporaryDatabase();
     const directory = resolveMigrationsDir();
@@ -321,7 +361,10 @@ describe.skipIf(!shouldRun)("PostgreSQL migrations integration", { timeout: 30_0
        INSERT INTO analysis_runs (id, user_id, requested_name, replaces_run_id)
        VALUES ('${id(5)}', '${id(1)}', 'a/r', '${id(4)}');`,
     );
-    await runMigrations({ clientConfig: target, direction: "down", directory });
+    const last = "1798329600000_analyze_again";
+    while ((await readMigrationStatus(target, directory)).applied.includes(last)) {
+      await runMigrations({ clientConfig: target, direction: "down", directory });
+    }
     expect(
       await query(superuser, "SELECT id, status, error_code FROM analysis_runs ORDER BY id"),
     ).toEqual([

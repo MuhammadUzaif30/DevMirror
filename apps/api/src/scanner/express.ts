@@ -1,0 +1,1780 @@
+import { type Code, K } from "./code.js";
+import type {
+  EndingFact,
+  GapCode,
+  LockFact,
+  ModelFact,
+  RouteFact,
+  Spot,
+  StepFact,
+} from "./facts.js";
+import { modelKey, routeKey } from "./keys.js";
+import { type Host, type Machine, Machine as Tracer, sourceName } from "./machine.js";
+import {
+  isDirectStep,
+  isModelWork,
+  isQuietCall,
+  isSetup,
+  kindOf,
+  makesClient,
+  makesMiddleware,
+} from "./packages.js";
+import { isRoleField, isRoleName, roleOfFlag, textAllowed } from "./texts.js";
+import {
+  type Control,
+  type Fn,
+  type Lib,
+  type List,
+  type Nat,
+  type Obj,
+  type Site,
+  type StepNode,
+  type Thrown,
+  type Val,
+  type Where,
+  FALSE,
+  HOLE,
+  NO_BODY,
+  NULL,
+  PAGE,
+  TRUE,
+  UNDEF,
+  arr,
+  isCallable,
+  isNullish,
+  isNum,
+  isStr,
+  itemsOf,
+  join,
+  lib,
+  list,
+  nat,
+  noteOf,
+  obj,
+  optionsOf,
+  prim,
+  prom,
+  snapshot,
+  tidy,
+  truth,
+  unk,
+} from "./values.js";
+
+/** What Express, Mongoose and the usual packages of a server mean for a request. */
+
+const METHODS = new Set(["get", "post", "put", "patch", "delete", "options", "head", "all"]);
+const ROUTE_STEPS = 400_000;
+const MAX_ROUTES = 2_000;
+const MAX_MESSAGES = 10;
+const MAX_FIELDS = 40;
+
+interface Registration {
+  kind: "use" | "route";
+  method: string;
+  paths: string[];
+  handlers: readonly Handler[];
+  place: Spot;
+}
+interface Handler {
+  value: Val;
+  at: Spot;
+  /** What it is called where it is registered, if nothing else is known about it. */
+  name?: string;
+}
+interface FoundRoute {
+  method: string;
+  path: string;
+  before: Handler[];
+  handlers: Handler[];
+  errors: Handler[];
+  place: Spot;
+  isDirect: boolean;
+}
+interface Answer {
+  status: Val;
+  body: Val | null;
+  /** What the website gets if the code gives no body. */
+  instead: Val;
+  where: Where;
+  via: { thrown: Thrown; handler: Spot | null } | null;
+}
+export interface ModelInfo {
+  name: string;
+  place: Spot;
+  fields: string[];
+  unique: string[][];
+  schema: Obj | null;
+}
+
+export class Backend implements Host {
+  readonly apps: Obj[] = [];
+  readonly models = new Map<string, ModelInfo>();
+  /** What each answer contains, for the browser that gets it. Never leaves the scanner. */
+  readonly bodies = new Map<EndingFact, Val>();
+  /** Something was registered that could not be followed, so routes may be missing. */
+  hasUnknownRoutes = false;
+  #machine!: Machine;
+  #answers: Answer[] = [];
+  #thrown: Thrown[] = [];
+  #via: Answer["via"] = null;
+  #next: (() => void) | null = null;
+  #res: Val | null = null;
+  #req: Val | null = null;
+
+  constructor(
+    /** Express 5 and express-async-errors wait for handlers and pass on what they throw. */
+    readonly catchesAsync: boolean,
+  ) {}
+
+  start(machine: Machine): void {
+    this.#machine = machine;
+    machine.adopt = (fn, [req, res], { node, fn: outer }) => {
+      if (node?.kind !== "check" && node?.kind !== "controller") return false;
+      if (outer?.k !== "fn" || res === undefined || res !== this.#res || req !== this.#req) {
+        return false;
+      }
+      // `(req, res) => users.create(req, res)`, or a wrapper that was given the real function.
+      if (node.name === "") return true;
+      return (
+        outer.alias?.isMade === true &&
+        [...(outer.scope.vars.values() ?? [])].some(
+          (value) => value === fn || (value.k === "fn" && value.code === fn.code),
+        )
+      );
+    };
+  }
+
+  /* ---------------------------------------------------------- Properties */
+
+  get(value: Lib | Obj, name: string, machine: Machine): Val | undefined {
+    if (value.k === "lib") return this.#libGet(value, name, machine);
+
+    switch (value.tag) {
+      case "router":
+        return this.#routerGet(value, name);
+      case "model":
+        return this.#modelGet(value, name, machine);
+      case "doc":
+        return this.#docGet(value, name, machine);
+      case "schema":
+        return [
+          "pre",
+          "post",
+          "index",
+          "plugin",
+          "virtual",
+          "set",
+          "add",
+          "path",
+          "method",
+          "static",
+        ].includes(name)
+          ? this.#schemaMethod(value, name)
+          : undefined;
+      case "session":
+        return ["regenerate", "destroy", "save", "reload"].includes(name)
+          ? nat(name, ([fn], site) => this.#callback("library", site, fn, machine))
+          : unk({ auth: true });
+      default:
+        return undefined;
+    }
+  }
+
+  set(value: Lib | Obj): boolean {
+    return value.k === "lib";
+  }
+
+  #libGet(value: Lib, name: string, machine: Machine): Val | undefined {
+    const [root] = value.chain;
+
+    if (value.pkg === "") {
+      if (root === "process" && value.chain.length === 1) {
+        if (name === "env") return obj({}, { open: true, notes: { part: "env" }, site: "env" });
+        if (name === "exit") return nat(name, () => machine.stop());
+        if (name === "nextTick")
+          return nat(name, ([fn], site) => machine.call(fn ?? UNDEF, [], site));
+        return name === "cwd" ? nat(name, () => prim(HOLE)) : undefined;
+      }
+      return undefined;
+    }
+
+    if (value.pending && (name === "then" || name === "catch" || name === "finally")) {
+      const settled = this.settle(value, machine);
+      return machine.builtin(settled.k === "prom" ? settled : prom(settled), name);
+    }
+
+    if (value.pkg === "mongoose" && root === "models") return UNDEF;
+    if (value.pkg === "mongoose" && name === "readyState") return unk({ type: "number" });
+    return undefined;
+  }
+
+  /* --------------------------------------------------------------- Calls */
+
+  call(value: Lib, args: Val[], site: Site, machine: Machine): Val | undefined {
+    const { pkg, chain } = value;
+    const last = chain.at(-1) ?? "";
+
+    switch (pkg) {
+      case "":
+        return this.#globalCall(value, args, site, machine);
+      case "express":
+        if (chain.length === 0) return this.#router(true, site);
+        if (last === "Router") return this.#router(false, site);
+        return lib(pkg, [...chain, "()"]);
+      case "mongoose":
+        return this.#mongoose(last, args, site, machine);
+      case "mongodb":
+        if (last === "collection" && args[0]) return this.#collection(args[0], site);
+        return lib(pkg, chain);
+      case "express-rate-limit":
+        return this.#limiter(args[0], site, machine);
+      case "express-async-handler":
+        return args[0]?.k === "fn"
+          ? { ...args[0], props: new Map([["isSafe", TRUE as Val]]) }
+          : (args[0] ?? unk());
+      case "zod":
+      case "joi":
+      case "yup":
+        return this.#validation(value, last, args, site, machine);
+      case "express-validator":
+        return last === "validationResult" || last === "matchedData"
+          ? unk({ truthy: true })
+          : lib(pkg, chain);
+      case "util":
+        return last === "promisify" ? this.#promisify(args[0], site, machine) : unk();
+      case "http-errors":
+        return this.#httpError(args, last);
+      case "passport":
+        return last === "authenticate" ? this.#passport(site) : lib(pkg, chain);
+      case "http":
+      case "https":
+        return lib(pkg, chain);
+      default:
+    }
+
+    const name = site.name === "" ? [pkg, ...chain].join(".") : site.name;
+    if (makesMiddleware(pkg)) return lib(pkg, ["()"]);
+    const kind = isQuietCall(pkg, name) ? null : kindOf(pkg);
+    if (kind === null)
+      return isSetup(pkg) && args.length <= 1 && chain.length === 0 ? lib(pkg, ["()"]) : unk();
+    if (makesClient(last)) return lib(pkg, chain, { data: value.data });
+    const callback = args.findLast((one) => isCallable(one));
+
+    if (callback && !/\.(on|once|addListener|use|pipe)$/.test(name)) {
+      return this.#callback(kind, { ...site, name }, callback, machine, pkg);
+    }
+
+    if (isDirectStep(pkg, name)) {
+      const { result, errors } = this.#step(
+        last === "constructEvent" ? "library" : kind,
+        { ...site, name },
+        machine,
+        pkg,
+      );
+      if (/Sync$/.test(name) || pkg === "jsonwebtoken" || pkg === "stripe") {
+        for (const error of errors) machine.mayFail(error);
+        return pkg === "jsonwebtoken" && last === "sign" && result.k === "unk"
+          ? { ...result, type: "string", truthy: true }
+          : result;
+      }
+      return prom(result, errors);
+    }
+
+    return lib(pkg, chain, { pending: { name, place: site.place }, data: value.data });
+  }
+
+  /** `promisify(jwt.verify)(token)` is a call to `jwt.verify`. */
+  #promisify(target: Val | undefined, { code }: Site, machine: Machine): Val {
+    if (target?.k !== "lib") return unk();
+    const [written] = code[0] === K.Call ? (code[4] as Code[]) : [];
+    const name = written ? sourceName(written) : "";
+    return nat("promisify", (args, site) => machine.call(target, args, { ...site, name }));
+  }
+
+  make(value: Lib | Obj, args: Val[], site: Site, machine: Machine): Val | undefined {
+    if (value.k === "obj") {
+      if (value.tag !== "model") return undefined;
+      const [first] = args;
+      const own = first && optionsOf(first).find((one): one is Obj => one.k === "obj");
+      const doc = this.#doc(value.data as ModelInfo, []);
+      if (own) doc.props = new Map(own.props);
+      doc.notes = undefined;
+      return doc;
+    }
+
+    const { pkg, chain } = value;
+
+    if (pkg === "") {
+      const name = chain[0] ?? "";
+      if (/Error$/.test(name)) {
+        return obj(
+          { message: args[0] ?? prim(""), name: prim(name) },
+          { tag: "thrown", data: { name } },
+        );
+      }
+      return undefined;
+    }
+
+    if (pkg === "mongoose") {
+      if (chain.at(-1) === "Schema") return this.#schema(args);
+      return unk({ truthy: true });
+    }
+
+    if (pkg === "express" || pkg === "express-rate-limit")
+      return this.call(value, args, site, machine);
+    return kindOf(pkg) === null ? unk({ truthy: true }) : lib(pkg, chain);
+  }
+
+  /** Someone waited for the call: it is a step. */
+  settle(value: Lib, machine: Machine): Val {
+    const { pending, pkg } = value;
+    const kind = kindOf(pkg);
+    if (!pending || kind === null) return unk();
+    const site: Site = { ...pending, code: [K.Unknown] };
+    const { result, errors } = this.#step(kind, site, machine, pkg);
+    return prom(result, errors);
+  }
+
+  jsx(): Val {
+    return unk({ truthy: true });
+  }
+
+  #step(
+    kind: StepNode["kind"],
+    { name, place }: Pick<Site, "name" | "place">,
+    machine: Machine,
+    pkg: string,
+  ): { result: Val; thrown: Thrown; errors: Thrown[]; steps: number[] } {
+    const steps = machine.watching ? [machine.step(kind, name, place, null).id] : [];
+    const thrown: Thrown = { value: this.#error(kind, pkg, steps), where: null, steps };
+    return {
+      result: unk({ steps, auth: pkg === "jsonwebtoken" || undefined }),
+      thrown,
+      // Outside of a request nothing is known about when it runs.
+      errors: machine.watching ? [thrown] : [],
+      steps,
+    };
+  }
+
+  #error(kind: StepNode["kind"], pkg: string, steps: number[]): Obj {
+    const text = () => unk({ type: "string", truthy: true, steps });
+    const number = () => unk({ type: "number", steps });
+    return obj(
+      {
+        name: text(),
+        message: text(),
+        code: text(),
+        ...(kind === "outside"
+          ? {
+              status: number(),
+              statusCode: number(),
+              http_code: number(),
+              response: unk({ steps }),
+            }
+          : {}),
+      },
+      { tag: "error", data: { name: "", pkg }, notes: { steps } },
+    );
+  }
+
+  /** `call(…, (error, result) => …)`: it answers with either of them. */
+  #callback(
+    kind: StepNode["kind"],
+    site: Site,
+    fn: Val | undefined,
+    machine: Machine,
+    pkg = "",
+  ): Val {
+    const { result, thrown } = this.#step(kind, site, machine, pkg);
+    if (!fn || !isCallable(fn)) return prom(result, [thrown]);
+    machine.tell(fn, result, [thrown], site);
+    return lib(pkg, ["()"]);
+  }
+
+  #globalCall(value: Lib, args: Val[], site: Site, machine: Machine): Val | undefined {
+    const [root] = value.chain;
+
+    if (root === "console") return UNDEF;
+    if (root === "fetch") {
+      const { thrown, steps } = this.#step("outside", { ...site, name: "fetch" }, machine, "");
+      const answer = () => nat("json", () => prom(unk({ steps })));
+      const response = obj(
+        {
+          ok: unk({ type: "boolean", steps }),
+          status: unk({ type: "number", steps }),
+          json: answer(),
+          text: answer(),
+          arrayBuffer: answer(),
+          blob: answer(),
+        },
+        { open: true, notes: { steps } },
+      );
+      const error = machine.error("TypeError");
+      return prom(response, [{ ...thrown, value: { ...error, notes: { steps } } }]);
+    }
+
+    if (root === "setTimeout" || root === "setImmediate" || root === "setInterval") {
+      const [fn] = args;
+      if (fn && isCallable(fn)) machine.maybe(() => machine.call(fn, [], site));
+      return unk({ truthy: true });
+    }
+
+    if (root !== undefined && /Error$/.test(root) && value.chain.length === 1) {
+      return this.make(value, args, site, machine);
+    }
+
+    return undefined;
+  }
+
+  #validation(value: Lib, last: string, args: Val[], site: Site, machine: Machine): Val {
+    const [input = UNDEF] = args;
+    const checked = unk({ truthy: true, part: noteOf(input, "part") });
+    const failure = (name: string) => {
+      const error = obj(
+        {
+          name: prim(name),
+          message: unk({ type: "string", truthy: true }),
+          errors: unk({ truthy: true }),
+          issues: unk({ truthy: true }),
+          details: unk({ truthy: true }),
+          inner: unk({ truthy: true }),
+        },
+        { tag: "error", data: { name, pkg: value.pkg, isKnown: true } },
+      );
+      if (machine.frame.node) machine.frame.node.keep = true;
+      return { value: error, where: machine.where(site.place), steps: [] };
+    };
+
+    if (value.pkg === "zod") {
+      if (last === "safeParse" || last === "safeParseAsync") {
+        const result = obj({
+          success: unk({ type: "boolean" }),
+          data: checked,
+          error: unk({ truthy: true }),
+        });
+        return last === "safeParse" ? result : prom(result);
+      }
+      if (last === "parse") {
+        machine.mayFail(failure("ZodError"));
+        return checked;
+      }
+      if (last === "parseAsync") return prom(checked, [failure("ZodError")]);
+    }
+
+    if (value.pkg === "joi" && last === "validate") return obj({ error: unk(), value: checked });
+    if (value.pkg === "joi" && last === "validateAsync")
+      return prom(checked, [failure("ValidationError")]);
+    if (value.pkg === "yup" && last === "validate")
+      return prom(checked, [failure("ValidationError")]);
+    return lib(value.pkg, value.chain);
+  }
+
+  #httpError([first, second]: Val[], last: string): Val {
+    const named: Record<string, number> = {
+      BadRequest: 400,
+      Unauthorized: 401,
+      Forbidden: 403,
+      NotFound: 404,
+      Conflict: 409,
+      InternalServerError: 500,
+    };
+    const status = named[last] !== undefined ? prim(named[last]) : (first ?? prim(500));
+    const message = named[last] !== undefined ? first : second;
+    return obj(
+      { status, statusCode: status, message: message ?? unk({ type: "string" }), expose: TRUE },
+      { tag: "thrown", data: { name: "HttpError" } },
+    );
+  }
+
+  #limiter(options: Val | undefined, site: Site, machine: Machine): Val {
+    const read = (name: string) => (options ? machine.get(options, name) : UNDEF);
+    const limiter = nat("rateLimit", ([req = unk(), res = unk(), next = UNDEF], at) => {
+      const handler = read("handler");
+      machine.fork(
+        () => {
+          if (isCallable(handler))
+            return machine.call(handler, [req, res, next, options ?? UNDEF], at);
+          const status = read("statusCode");
+          const message = read("message");
+          this.#answer(
+            isNum(status) ? status : prim(429),
+            truth(message) === false || isNullish(message)
+              ? prim("Too many requests, please try again later.")
+              : message,
+            machine.where(site.place),
+          );
+          return machine.stop();
+        },
+        () => machine.call(next, [], at),
+      );
+      return UNDEF;
+    });
+    limiter.tag = "check";
+    limiter.data = { name: site.name, place: site.place };
+    return limiter;
+  }
+
+  #passport(site: Site): Val {
+    const { place } = site;
+    const check = nat("passport.authenticate", ([req, , next = UNDEF], at) => {
+      const machine = this.#machine;
+      machine.fork(
+        () => {
+          this.#answer(prim(401), prim("Unauthorized"), machine.where(place));
+          return machine.stop();
+        },
+        () => {
+          if (req) machine.set(req, "user", unk({ truthy: true, auth: true }));
+          return machine.call(next, [], at);
+        },
+      );
+      return UNDEF;
+    });
+    check.tag = "check";
+    check.data = { name: "passport.authenticate", place };
+    return check;
+  }
+
+  /* ------------------------------------------------------------- Mongoose */
+
+  #mongoose(last: string, args: Val[], site: Site, machine: Machine): Val | undefined {
+    if (last === "model") {
+      const [name, schema] = args;
+      if (!name || !isStr(name)) return unk({ truthy: true });
+      if (!schema) return this.#modelByName(name.v) ?? unk({ truthy: true });
+      const own = optionsOf(schema).find(
+        (one): one is Obj => one.k === "obj" && one.tag === "schema",
+      );
+      const fields = own ? [...(own.data.fields as Map<string, Val>).keys()] : [];
+      const info: ModelInfo = {
+        name: name.v,
+        place: site.place,
+        fields: fields.slice(0, 200),
+        unique: own ? (own.data.unique as string[][]) : [],
+        schema: own ?? null,
+      };
+      this.models.set(name.v, info);
+      return obj({}, { tag: "model", data: info, site: info });
+    }
+
+    if (last === "Schema") return this.#schema(args);
+    if (last === "isValid" || last === "isValidObjectId") return unk({ type: "boolean" });
+    if (last === "startSession") {
+      return prom(
+        obj(
+          {
+            withTransaction: nat("withTransaction", ([fn = UNDEF], at) =>
+              machine.call(fn, [unk()], at),
+            ),
+            startTransaction: nat("startTransaction", () => UNDEF),
+            commitTransaction: nat("commitTransaction", () => prom(UNDEF)),
+            abortTransaction: nat("abortTransaction", () => prom(UNDEF)),
+            endSession: nat("endSession", () => prom(UNDEF)),
+          },
+          { open: true },
+        ),
+      );
+    }
+    if (last === "connect") return prom(unk({ truthy: true }));
+    return unk({ truthy: true });
+  }
+
+  #modelByName(name: string): Obj | undefined {
+    const info = this.models.get(name);
+    return info && obj({}, { tag: "model", data: info, site: info });
+  }
+
+  #collection(name: Val, site: Site): Val {
+    const own = isStr(name) && !name.v.includes(HOLE) ? name.v : "collection";
+    const info: ModelInfo = this.models.get(own) ?? {
+      name: own,
+      place: site.place,
+      fields: [],
+      unique: [],
+      schema: null,
+    };
+    this.models.set(own, info);
+    return obj({}, { tag: "model", data: info, site: info });
+  }
+
+  #schema([definition]: Val[]): Obj {
+    const fields = new Map<string, Val>();
+    const unique: string[][] = [];
+    const own = definition && optionsOf(definition).find((one): one is Obj => one.k === "obj");
+
+    for (const [name, type] of own?.props ?? []) {
+      fields.set(name, type);
+      if (type.k === "obj" && truth(type.props.get("unique") ?? FALSE) === true)
+        unique.push([name]);
+    }
+
+    return obj(
+      {
+        methods: obj({}, { site: "methods" }),
+        statics: obj({}, { site: "statics" }),
+        obj: definition ?? UNDEF,
+      },
+      { tag: "schema", data: { fields, unique, before: [] as Val[] }, open: true },
+    );
+  }
+
+  #schemaMethod(schema: Obj, name: string): Val {
+    return nat(name, (args) => {
+      const [first, second] = args;
+      if (name === "pre" && second && isCallable(second)) {
+        const events = first?.k === "arr" ? itemsOf(first).items : [first];
+        if (events.some((one) => one && isStr(one) && one.v === "save"))
+          schema.data.before.push(second);
+      } else if (name === "index" && first?.k === "obj" && second?.k === "obj") {
+        if (truth(second.props.get("unique") ?? FALSE) === true) {
+          schema.data.unique.push([...first.props.keys()]);
+        }
+      } else if (name === "add" && first?.k === "obj") {
+        for (const [field, type] of first.props) schema.data.fields.set(field, type);
+      } else if ((name === "method" || name === "static") && first && isStr(first) && second) {
+        const holder = schema.props.get(name === "method" ? "methods" : "statics");
+        if (holder?.k === "obj") holder.props.set(first.v, second);
+      } else if (name === "virtual") {
+        const chain: Obj = obj();
+        for (const key of ["get", "set"])
+          chain.props.set(
+            key,
+            nat(key, () => chain),
+          );
+        return chain;
+      }
+      return UNDEF;
+    });
+  }
+
+  #modelGet(model: Obj, name: string, machine: Machine): Val | undefined {
+    const info = model.data as ModelInfo;
+
+    if (isModelWork(name)) {
+      return nat(name, (args, site) => this.#operation(info, name, args, site, machine));
+    }
+
+    const statics = info.schema?.props.get("statics");
+    const own = statics?.k === "obj" ? statics.props.get(name) : undefined;
+    if (own?.k === "fn") return { ...own, self: model };
+    if (name === "modelName" || name === "name") return prim(info.name);
+    if (name === "schema") return info.schema ?? unk();
+    if (name === "populate") return nat(name, ([value = UNDEF]) => prom(value));
+    return unk({ truthy: true });
+  }
+
+  #operation(info: ModelInfo, name: string, args: Val[], site: Site, machine: Machine): Val {
+    const [first, second] = args;
+    const isCreate = name === "create" || name === "insertMany" || name === "insertOne";
+
+    if (isCreate && first) {
+      const doc = optionsOf(first).find((one): one is Obj => one.k === "obj");
+      this.#beforeSave(info, doc, site, machine);
+    }
+
+    const byId = name.startsWith("findById");
+    const filter = byId ? ["_id"] : name === "distinct" && first && isStr(first) ? [first.v] : [];
+    const found =
+      name === "aggregate" ? [] : byId || name === "distinct" ? [] : keysOf(first, isCreate);
+    const changed =
+      name === "distinct" || /^(update|find(One|ById)And(Update|Replace)|replace)/.test(name)
+        ? keysOf(second)
+        : [];
+    const fields = [...new Set([...filter, ...found, ...changed])];
+    const node = machine.watching
+      ? machine.step("database", `${info.name}.${name}`, site.place, null)
+      : null;
+    for (const field of fields.slice(0, MAX_FIELDS)) node?.fields.add(field);
+    const steps = node ? [node.id] : [];
+    const errors = this.#databaseErrors(info, steps, {
+      isWrite: isCreate,
+      byId: fields.includes("_id"),
+      unique: isCreate
+        ? info.unique
+        : info.unique.filter((keys) => keys.some((key) => changed.includes(key))),
+    });
+    const value = this.#result(info, name, first, steps);
+    // Older versions of Mongoose: `Order.find({}, (error, orders) => …)`
+    const callback = args.length > 0 ? args.at(-1) : undefined;
+    if (callback && isCallable(callback)) {
+      machine.tell(callback, value, errors, site);
+      return UNDEF;
+    }
+    return { ...prom(value, errors), query: { node } };
+  }
+
+  #doc(info: ModelInfo, steps: readonly number[], props: Record<string, Val> = {}): Obj {
+    return obj(props, {
+      tag: "doc",
+      data: info,
+      open: true,
+      notes: { steps, model: info.name },
+      site: info,
+    });
+  }
+
+  #result(info: ModelInfo, name: string, first: Val | undefined, steps: number[]): Val {
+    const doc = this.#doc(info, steps);
+    const missing: Val = { ...NULL, steps };
+
+    if (name === "find" || name === "aggregate" || name === "distinct" || name === "insertMany") {
+      const all = arr([], true, info);
+      all.data = { steps, item: doc };
+      return all;
+    }
+
+    if (name === "create" || name === "insertOne") {
+      return first?.k === "arr" ? arr([], true) : { ...doc, notes: { model: info.name } };
+    }
+
+    if (/^(findOne|findById|exists|findOneAnd|findByIdAnd)/.test(name)) return join(missing, doc);
+    if (/count/i.test(name)) return unk({ type: "number", steps });
+    return unk({ truthy: true, steps });
+  }
+
+  #beforeSave(info: ModelInfo, doc: Obj | undefined, site: Site, machine: Machine): void {
+    const hooks = (info.schema?.data.before ?? []) as Val[];
+    for (const hook of hooks.slice(0, 5)) {
+      if (hook.k !== "fn") continue;
+      const self = doc ?? this.#doc(info, []);
+      const next = nat("next", ([error]) => {
+        if (error && truth(error) !== false) {
+          machine.mayFail({ value: error, where: machine.where(site.place), steps: [] });
+        }
+        return UNDEF;
+      });
+      const saved: Obj = { ...self, tag: "doc", data: info, open: true };
+      machine.maybe(() =>
+        machine.settle(machine.invoke({ ...hook, self: saved }, [next], site, saved)),
+      );
+    }
+  }
+
+  #databaseErrors(
+    info: ModelInfo,
+    steps: number[],
+    about: { isWrite: boolean; byId: boolean; unique: string[][] },
+  ): Thrown[] {
+    const make = (name: string, props: Record<string, Val> = {}): Thrown => ({
+      value: obj(
+        { name: prim(name), message: unk({ type: "string", truthy: true, steps }), ...props },
+        { tag: "error", data: { name, pkg: "mongoose", isKnown: true }, notes: { steps } },
+      ),
+      where: null,
+      steps,
+    });
+    // Outside of a request nothing is known about when it runs.
+    if (!this.#machine.watching) return [];
+    const errors = [make("MongoNetworkError")];
+
+    for (const keys of about.unique.slice(0, 4)) {
+      const named = (value: () => Val) =>
+        obj(Object.fromEntries(keys.map((key) => [key, value()])));
+      errors.push(
+        make("MongoServerError", {
+          code: prim(11000),
+          keyPattern: named(() => prim(1)),
+          keyValue: named(() => unk({ truthy: true })),
+        }),
+      );
+    }
+
+    if (about.isWrite && info.schema) {
+      errors.push(make("ValidationError", { errors: unk({ truthy: true, type: "object" }) }));
+    }
+
+    if (about.byId) {
+      errors.push(
+        make("CastError", {
+          path: prim("_id"),
+          kind: prim("ObjectId"),
+          value: unk({ truthy: true }),
+        }),
+      );
+    }
+
+    return errors;
+  }
+
+  #docGet(doc: Obj, name: string, machine: Machine): Val | undefined {
+    const info = doc.data as ModelInfo;
+    const methods = info.schema?.props.get("methods");
+    const own = methods?.k === "obj" ? methods.props.get(name) : undefined;
+    if (own?.k === "fn") return { ...own, self: doc };
+
+    switch (name) {
+      case "save":
+        return nat(name, ([callback], site) => {
+          this.#beforeSave(info, doc, site, machine);
+          const node = machine.watching
+            ? machine.step("database", `${info.name}.save`, site.place, null)
+            : null;
+          const fields = [...doc.props.keys()].filter((key) => !key.startsWith("$"));
+          for (const field of fields.slice(0, MAX_FIELDS)) node?.fields.add(field);
+          const steps = node ? [node.id] : [];
+          const isNew = doc.notes?.steps === undefined;
+          const errors = this.#databaseErrors(info, steps, {
+            isWrite: true,
+            byId: false,
+            unique: isNew
+              ? info.unique
+              : info.unique.filter((keys) => keys.some((key) => doc.props.has(key))),
+          });
+          if (!callback || !isCallable(callback)) return prom(doc, errors);
+          machine.tell(callback, doc, errors, site);
+          return UNDEF;
+        });
+      case "deleteOne":
+      case "remove":
+      case "updateOne":
+        return nat(name, (args, site) => this.#operation(info, name, args, site, machine));
+      case "populate":
+      case "execPopulate":
+      case "validate":
+        return nat(name, () => prom(doc));
+      case "toObject":
+      case "toJSON":
+        return nat(name, () => doc);
+      case "set":
+        return nat(name, ([first, second]) => {
+          for (const one of first ? optionsOf(first) : []) {
+            if (one.k === "obj") {
+              for (const [key, value] of one.props) machine.write(doc.props, key, value);
+            } else if (isStr(one) && second && /^[\w.]{1,100}$/.test(one.v)) {
+              machine.write(doc.props, one.v, second);
+            }
+          }
+          return doc;
+        });
+      case "_id":
+      case "id":
+        return unk({
+          truthy: true,
+          type: "object",
+          steps: doc.notes?.steps,
+          auth: doc.notes?.auth,
+        });
+      case "isModified":
+      case "equals":
+        return nat(name, () => unk({ type: "boolean" }));
+      default:
+        return undefined;
+    }
+  }
+
+  /* --------------------------------------------------------------- Express */
+
+  #router(isApp: boolean, site: Site): Obj {
+    const router = obj(
+      {},
+      {
+        tag: "router",
+        data: { place: site.place, isApp, store: new Map([["all", list([])]]) },
+        site: site.code,
+      },
+    );
+    if (isApp) this.apps.push(router);
+    return router;
+  }
+
+  #register(router: Obj, registration: Registration): void {
+    const store = router.data.store as Map<string, Val>;
+    const { items, open } = store.get("all") as List;
+    this.#machine.write(
+      store,
+      "all",
+      list([...items, obj({}, { tag: "registration", data: registration })], open),
+    );
+  }
+
+  #routerGet(router: Obj, name: string): Val | undefined {
+    if (name === "use" || METHODS.has(name)) {
+      return nat(name, (args, site) => {
+        if (name === "get" && args.length === 1 && router.data.isApp) return unk();
+        const [first] = args;
+        // `app.use(check)` with a check that is not known: a path alone would do nothing.
+        const hasPath = first !== undefined && args.length > 1 && isPath(first);
+        const paths = hasPath ? pathsOf(first) : [""];
+        const handlers = args.slice(hasPath ? 1 : 0).flatMap((value, at) => {
+          const place = placeOfArgument(site, at + (hasPath ? 1 : 0));
+          const name = nameOfArgument(site, at + (hasPath ? 1 : 0));
+          return flatten(value).map((one) => handlerOf(one, place, name));
+        });
+        this.#register(router, {
+          kind: name === "use" ? "use" : "route",
+          method: name === "all" ? "ALL" : name.toUpperCase(),
+          paths,
+          handlers,
+          place: site.place,
+        });
+        return router;
+      });
+    }
+
+    if (name === "route") {
+      return nat(name, ([path = UNDEF]) => {
+        const paths = pathsOf(path);
+        const chain: Obj = obj();
+        for (const method of METHODS) {
+          chain.props.set(
+            method,
+            nat(method, (args, site) => {
+              this.#register(router, {
+                kind: "route",
+                method: method === "all" ? "ALL" : method.toUpperCase(),
+                paths,
+                handlers: args.flatMap((value, at) =>
+                  flatten(value).map((one) =>
+                    handlerOf(one, placeOfArgument(site, at), nameOfArgument(site, at)),
+                  ),
+                ),
+                place: site.place,
+              });
+              return chain;
+            }),
+          );
+        }
+        return chain;
+      });
+    }
+
+    return name === "listen" ? nat(name, () => unk({ truthy: true })) : nat(name, () => router);
+  }
+
+  /** Apps that are not a part of another one. */
+  get mainApps(): Obj[] {
+    const inner = new Set(
+      this.apps.flatMap((app) =>
+        ((app.data.store as Map<string, Val>).get("all") as List).items.flatMap((item) =>
+          ((item as Obj).data as Registration).handlers.flatMap(({ value }) => optionsOf(value)),
+        ),
+      ),
+    );
+    return this.apps.filter((app) => !inner.has(app));
+  }
+
+  /** Every route of an app, with everything that runs before it. */
+  routesOf(app: Obj): FoundRoute[] {
+    const routes: FoundRoute[] = [];
+    const visit = (
+      router: Obj,
+      prefix: string,
+      before: readonly (Handler & { prefix: string })[],
+      after: readonly Handler[],
+      seen: readonly Obj[],
+    ): void => {
+      const { items } = (router.data.store as Map<string, Val>).get("all") as List;
+      const all = items.map((item) => (item as Obj).data as Registration);
+      const ready = [...before];
+
+      for (const [at, registration] of all.entries()) {
+        // Error handlers that come later in this router, then those of the routers around it.
+        const errors = [
+          ...all
+            .slice(at + 1)
+            .filter(({ kind }) => kind === "use")
+            .flatMap(({ handlers }) => handlers.filter(({ value }) => isErrorHandler(value))),
+          ...after,
+        ];
+
+        for (const path of registration.paths) {
+          const full = joinPaths(prefix, path);
+
+          if (registration.kind === "route") {
+            if (routes.length >= MAX_ROUTES) return;
+            // `app.options("*", cors())` only answers what browsers ask before a request.
+            const isSetupOnly = registration.handlers.every(
+              ({ value }) => value.k === "lib" && isSetup(value.pkg),
+            );
+            if (registration.method === "OPTIONS" && isSetupOnly) continue;
+            routes.push({
+              method: registration.method,
+              path: full === "" ? "/" : full,
+              before: ready.filter((one) => covers(one.prefix, full)),
+              handlers: [...registration.handlers],
+              errors,
+              place: registration.place,
+              isDirect: router.data.isApp === true,
+            });
+            continue;
+          }
+
+          for (const handler of registration.handlers) {
+            const { value } = handler;
+            const routers = optionsOf(value).filter(
+              (one): one is Obj => one.k === "obj" && one.tag === "router",
+            );
+            for (const inner of routers) {
+              if (!seen.includes(inner) && seen.length < 12) {
+                visit(inner, full, ready, errors, [...seen, inner]);
+              }
+            }
+            if (routers.length > 0 || isErrorHandler(value)) continue;
+            // `app.use("/api/auth", handlerOf(auth))`: a package that answers below a path.
+            const answers = value.k === "lib" && !isSetup(value.pkg) && joinPaths("", path) !== "";
+            if (value.k === "unk" || answers) this.hasUnknownRoutes = true;
+            // Below a path it is more likely a part of the server than a check.
+            const isCheck = value.k === "unk" ? joinPaths("", path) === "" : value.k !== "prim";
+            if (isCheck) ready.push({ ...handler, prefix: full });
+          }
+        }
+      }
+    };
+    visit(app, "", [], [], [app]);
+    return routes;
+  }
+
+  /* ------------------------------------------------------------ One route */
+
+  #answer(status: Val, body: Val | null, where: Where, instead: Val = PAGE): void {
+    const { seen } = this.#machine;
+    const codes = optionsOf(status).filter(isNum);
+    if (codes.length > 0 && codes.every(({ v }) => v >= 400)) seen.bad += 1;
+    else if (saysNo(body)) seen.bad += 1;
+    else seen.good += 1;
+    this.#answers.push({ status, body: body && snapshot(body), instead, where, via: this.#via });
+  }
+
+  #response(): Obj {
+    const machine = this.#machine;
+    const res = obj(
+      { statusCode: prim(200), headersSent: FALSE, locals: obj({}, { open: true }) },
+      { tag: "res" },
+    );
+    const send = (body: Val | null, status?: Val, instead?: Val): Val => {
+      if (truth(res.props.get("headersSent") as Val) !== true) {
+        const own = status ?? (res.props.get("statusCode") as Val);
+        this.#answer(own, body, machine.where(), instead);
+        machine.write(res.props, "headersSent", TRUE);
+      }
+      return res;
+    };
+    const add = (name: string, run: Nat["call"]) => res.props.set(name, nat(name, run));
+
+    add("status", ([status = unk()]) => {
+      machine.write(res.props, "statusCode", status);
+      return res;
+    });
+    // The place of the answer is where it is sent.
+    const at = (run: (args: Val[]) => Val) => (args: Val[], site: Site) => {
+      machine.frame.place = site.place;
+      return run(args);
+    };
+    add(
+      "json",
+      at(([first, second]) => send(second ?? first ?? null, second ? first : undefined)),
+    );
+    add(
+      "jsonp",
+      at(([body]) => send(body ?? null)),
+    );
+    add(
+      "send",
+      at(([first, second]) => send(second ?? first ?? null, second ? first : undefined, NO_BODY)),
+    );
+    add(
+      "end",
+      at(([body]) => send(body && !isCallable(body) ? body : null, undefined, NO_BODY)),
+    );
+    add(
+      "sendStatus",
+      at(([status = unk()]) => send(null, status)),
+    );
+    add(
+      "redirect",
+      at(([first, second]) => send(null, second && first ? first : prim(302), unk())),
+    );
+    for (const name of ["render", "sendFile", "download", "sendfile"])
+      add(
+        name,
+        at(() => send(null)),
+      );
+    return res;
+  }
+
+  #request(path: string): Obj {
+    const params = obj({}, { open: false, notes: { part: "params" }, tag: "params" });
+    for (const [, name = ""] of path.matchAll(/:(\w+)/g)) {
+      params.props.set(name, unk({ type: "string", truthy: true, about: "" }));
+    }
+    // About nothing: what somebody sends does not say which role they have.
+    const headers = obj({}, { open: true, notes: { auth: true, about: "" } });
+    const header = nat("get", ([name]) =>
+      unk({
+        about: "",
+        auth: name && isStr(name) ? /auth|token|cookie/i.test(name.v) || undefined : undefined,
+      }),
+    );
+    return obj(
+      {
+        body: unk({ part: "body", truthy: true }),
+        query: unk({ part: "query", truthy: true }),
+        params,
+        headers,
+        cookies: obj({}, { open: true, notes: { auth: true, about: "" } }),
+        signedCookies: obj({}, { open: true, notes: { auth: true, about: "" } }),
+        session: obj({}, { open: true, notes: { auth: true }, tag: "session" }),
+        get: header,
+        header,
+        ip: unk({ type: "string", truthy: true }),
+        method: unk({ type: "string", truthy: true }),
+        path: unk({ type: "string", truthy: true }),
+        originalUrl: unk({ type: "string", truthy: true }),
+        url: unk({ type: "string", truthy: true }),
+        file: unk({ about: "" }),
+        files: unk({ about: "" }),
+        isAuthenticated: nat("isAuthenticated", () => unk({ type: "boolean", auth: true })),
+        logout: nat("logout", ([fn], site) => this.#callback("library", site, fn, this.#machine)),
+        logOut: nat("logOut", ([fn], site) => this.#callback("library", site, fn, this.#machine)),
+        login: nat("login", (args, site) =>
+          this.#callback("library", site, args.at(-1), this.#machine),
+        ),
+      },
+      { tag: "req", open: false },
+    );
+  }
+
+  /** What one handler does. True if the next one runs. */
+  #handle(handler: Handler, kind: "check" | "controller", args: Val[]): boolean {
+    const machine = this.#machine;
+    const { value, at } = handler;
+    const site: Site = { place: at, name: handler.name ?? "", code: [K.Unknown] };
+
+    return machine.stage((pass) => {
+      const before = this.#next;
+      this.#next = pass;
+
+      try {
+        const { value: result, errors } = machine.guard(() =>
+          this.#invoke(value, args, site, kind),
+        );
+        this.#thrown.push(...errors);
+        const failed = result ? this.#rejected(result) : [];
+
+        if (this.catchesAsync || (value.k === "fn" && value.props.has("isSafe"))) {
+          this.#thrown.push(...failed);
+        } else {
+          for (const thrown of failed) this.#uncaught(thrown);
+        }
+      } finally {
+        this.#next = before;
+      }
+    });
+  }
+
+  readonly #lost = new Set<StepNode>();
+  #uncaught(thrown: Thrown): void {
+    const { nodes } = this.#machine.seen;
+    for (const step of thrown.steps) this.#lost.add(nodes[step] as StepNode);
+    const node = thrown.where?.find((level) => level.node !== null)?.node;
+    if (node) this.#lost.add(node);
+  }
+
+  #rejected(value: Val): readonly Thrown[] {
+    return optionsOf(value).flatMap((one) => (one.k === "prom" ? one.errors : []));
+  }
+
+  #invoke(value: Val, args: Val[], site: Site, kind: "check" | "controller"): Val {
+    const machine = this.#machine;
+
+    if (value.k === "any") {
+      return machine.fork(
+        ...value.options.slice(0, 6).map((one) => () => this.#invoke(one, args, site, kind)),
+      );
+    }
+
+    if (value.k === "fn") return machine.invoke(value, args, site, value.self, kind);
+
+    if (value.k === "nat" && value.tag === "check") {
+      const name = value.alias?.name ?? (value.data.name as string);
+      const node = machine.step(
+        kind,
+        name,
+        value.alias?.place ?? (value.data.place as Spot),
+        site.place,
+      );
+      return this.#inside(node, () => value.call(args, site, UNDEF));
+    }
+
+    if (value.k === "lib") {
+      const [req, , next = UNDEF] = args;
+      const node = machine.step(
+        kind,
+        site.name || [value.pkg, ...value.chain].filter((part) => part !== "()").join("."),
+        site.place,
+        null,
+      );
+
+      if (value.pkg === "multer") {
+        return this.#inside(node, () => {
+          const steps = [node.id];
+          machine.mayFail({ value: this.#error("library", value.pkg, steps), where: null, steps });
+          if (req) machine.set(req, "file", unk());
+          return machine.call(next, [], site);
+        });
+      }
+
+      return this.#unseen(node, req, () => machine.call(next, [], site));
+    }
+
+    if (value.k === "nat") return value.call(args, site, UNDEF);
+    const goOn = () => machine.call(args[2] ?? UNDEF, [], site);
+    if (value.k !== "unk" || kind !== "check") return goOn();
+    return this.#unseen(machine.step(kind, site.name, site.place, null), args[0], goOn);
+  }
+
+  /** Checks from packages: what they do is not known. */
+  readonly #open = new Set<StepNode>();
+
+  /** Such a check can stop the request, or leave something in it: `req.user`. */
+  #unseen(node: StepNode, req: Val | undefined, run: () => Val): Val {
+    this.#open.add(node);
+    if (req?.k === "obj") {
+      for (const name of ["user", "auth", "userId", "account", "role"]) {
+        this.#machine.write(req.props, name, unk({ auth: true }));
+      }
+    }
+    return run();
+  }
+
+  #inside(node: StepNode, run: () => Val): Val {
+    const { frames, frame } = this.#machine;
+    frames.push({ ...frame, node, control: [], returns: [], around: [], site: null, maybe: false });
+    try {
+      return run();
+    } finally {
+      frames.pop();
+    }
+  }
+
+  trace(found: FoundRoute, app: string, nth: number): RouteFact {
+    const machine = this.#machine;
+    const { method, path, place } = found;
+    const shown = path.replaceAll(HOLE, "…");
+    const fact: RouteFact = {
+      key: routeKey(app, method, shown, nth),
+      app,
+      method,
+      path: shown,
+      place,
+      purpose: "api",
+      lock: { login: "not_required", role: null, place: null },
+      steps: [],
+      endings: [],
+      gap: path.includes(HOLE) ? "dynamic_code" : null,
+    };
+    const last = found.handlers.at(-1);
+    this.#answers = [];
+    this.#thrown = [];
+    this.#via = null;
+    this.#lost.clear();
+    this.#open.clear();
+    machine.seen = { nodes: [], good: 0, bad: 0 };
+    let reached = false;
+
+    if (!last || !optionsOf(last.value).some((one) => isCallable(one) || one.k === "lib")) {
+      fact.gap = "handler_unknown";
+    }
+
+    const follow = (): void => {
+      machine.watching = true;
+      const req = this.#request(path);
+      const res = this.#response();
+      this.#res = res;
+      this.#req = req;
+      const next = nat("next", ([error], site) => {
+        if (
+          error === undefined ||
+          truth(error) === false ||
+          (isStr(error) && error.v === "route")
+        ) {
+          machine.seen.good += 1;
+          this.#next?.();
+          return UNDEF;
+        }
+        const { errors } = machine.guard(() => machine.throwValue(error, site.place));
+        machine.seen.bad += 1;
+        this.#thrown.push(...errors);
+        return UNDEF;
+      });
+      const args = [req, res, next];
+      const checks = [...found.before, ...found.handlers.slice(0, -1)].filter(
+        ({ value }) => !(value.k === "lib" && isPreparing(value)),
+      );
+
+      for (const handler of checks) {
+        const from = machine.seen.nodes.length;
+        const known = this.#answers.length + this.#thrown.length;
+        const goesOn = this.#handle(handler, "check", args);
+        const isQuiet =
+          this.#answers.length + this.#thrown.length === known &&
+          machine.seen.nodes.slice(from + 1).every(({ kind }) => kind === "service") &&
+          !this.#open.has(machine.seen.nodes[from] as StepNode);
+
+        // It only prepares something, like a logger. It cannot stop a request.
+        if (isQuiet && goesOn) {
+          for (const node of machine.seen.nodes.slice(from)) node.keep = false;
+        }
+        if (!goesOn) return;
+      }
+
+      reached = true;
+      if (last) this.#handle(last, "controller", args);
+      const thrown = this.#thrown;
+
+      for (const one of thrown.slice(0, 60)) {
+        this.#fails(one, found.errors, req, res);
+      }
+    };
+    const finish = (isOver: boolean): void => {
+      if (isOver) fact.gap ??= "limit_reached";
+      if (!reached && !isOver && this.#answers.length === 0) fact.gap ??= "check_unknown";
+      this.#finish(fact, found);
+    };
+    // What a request changes is taken back: it leaves nothing for the next one.
+    const { isOver } = machine.attempt(ROUTE_STEPS, () =>
+      machine.aside(() => {
+        machine.guard(() => {
+          follow();
+          return UNDEF;
+        });
+        finish(false);
+      }),
+    );
+    if (isOver) finish(true);
+    return fact;
+  }
+
+  /** What the error handlers make of an error. */
+  #fails(thrown: Thrown, handlers: readonly Handler[], req: Obj, res: Obj): void {
+    const machine = this.#machine;
+    const run = (at: number): void => {
+      const handler = handlers[at];
+      machine.watching = false;
+
+      if (!handler || handler.value.k !== "fn") {
+        this.#via = { thrown, handler: null };
+        const status = join(
+          ...["status", "statusCode"].flatMap((name) => {
+            const own = machine.get(thrown.value, name);
+            return isNum(own) ? [own] : [];
+          }),
+        );
+        this.#answer(isNum(status) ? status : prim(500), null, machine.where());
+        return;
+      }
+
+      const fn = handler.value;
+      this.#via = { thrown, handler: Tracer.placeOf(fn) };
+      const next = nat("next", ([error]) => {
+        run(error ? at + 1 : handlers.length);
+        this.#via = { thrown, handler: Tracer.placeOf(fn) };
+        return UNDEF;
+      });
+      const site: Site = { place: handler.at, name: "", code: [K.Unknown] };
+      const { value } = machine.guard(() =>
+        machine.invoke(fn, [thrown.value, req, res, next], site, fn.self),
+      );
+      if (value) machine.guard(() => machine.settle(value));
+    };
+    machine.aside(() => {
+      machine.write(res.props, "headersSent", FALSE);
+      machine.write(res.props, "statusCode", prim(200));
+      return run(0);
+    });
+    machine.watching = true;
+    this.#via = null;
+  }
+
+  /* -------------------------------------------------------------- Results */
+
+  #finish(fact: RouteFact, found: FoundRoute): void {
+    const { nodes } = this.#machine.seen;
+    const isStep = (node: StepNode) => node.kind !== "service" && node.kind !== "browser";
+
+    for (const node of nodes) {
+      if (!isStep(node) || node.kind === "check" || node.kind === "controller" || !node.keep)
+        continue;
+      for (let at = node.parent; at !== null; at = at.parent) {
+        if (at.kind === "service") at.keep = true;
+      }
+    }
+
+    const position = new Map<StepNode, number>();
+    const byKey = new Map<string, number>();
+
+    for (const node of nodes) {
+      if (!node.keep) continue;
+      const key = [
+        node.kind,
+        node.name,
+        ...node.place,
+        ...(node.kind === "check" ? (node.at ?? []) : []),
+      ].join("\0");
+      const known = byKey.get(key);
+
+      if (known !== undefined) {
+        position.set(node, known);
+        const step = fact.steps[known] as StepFact;
+        step.sometimes &&= node.sometimes;
+        step.fields = [...new Set([...step.fields, ...node.fields])];
+        continue;
+      }
+
+      let depth = 0;
+      for (let at = node.parent; at !== null; at = at.parent) depth += at.keep ? 1 : 0;
+      const gap: GapCode | null = this.#lost.has(node)
+        ? "error_not_caught"
+        : this.#open.has(node)
+          ? "check_unknown"
+          : null;
+      const isCall = !["check", "controller", "service"].includes(node.kind);
+      position.set(node, fact.steps.length);
+      byKey.set(key, fact.steps.length);
+      fact.steps.push({
+        kind: node.kind as StepFact["kind"],
+        name: node.name,
+        place: node.place,
+        at:
+          isCall || node.at === null || (node.at[0] === node.place[0] && node.name === "")
+            ? null
+            : node.at,
+        depth: node.kind === "check" || node.kind === "controller" ? 0 : Math.max(depth, 1),
+        sometimes: node.kind === "check" || node.kind === "controller" ? false : node.sometimes,
+        fields:
+          node.kind === "check"
+            ? []
+            : [...node.fields].filter((name) => name !== "__v").slice(0, MAX_FIELDS),
+        gap,
+      });
+    }
+
+    const decided = (where: Where): { place: Spot | null; steps: StepNode[] } => {
+      const at = where.findIndex(({ node }) => node !== null && node.keep);
+      const level = where[at];
+      if (!level) return { place: where[0]?.place ?? null, steps: [] };
+      const control = where
+        .slice(at)
+        .filter(({ node }) => node === level.node)
+        .map((one) => one.control);
+      const own = control.flatMap((all) => [...all].reverse());
+      const caught = own.find((one) => one.caught !== null)?.caught;
+
+      if (caught) {
+        const steps = caught.where
+          ? decided(caught.where).steps
+          : caught.steps.map((id) => nodes[id] as StepNode);
+        return { place: level.place, steps: steps.length > 0 ? steps : [level.node as StepNode] };
+      }
+
+      const first = control.find((all) => all.length > 0)?.at(-1);
+      return {
+        place: level.place,
+        steps: [level.node as StepNode, ...(first?.steps ?? []).map((id) => nodes[id] as StepNode)],
+      };
+    };
+
+    const endings = new Map<string, EndingFact>();
+    const bodies = new Map<string, Val>();
+    const locks: { control: Control[]; status: number | null; node: StepNode | null }[] = [];
+
+    for (const { status, body, instead, where, via } of this.#answers) {
+      const own = via
+        ? via.thrown.where
+          ? decided(via.thrown.where)
+          : {
+              place: where.at(-1)?.place ?? null,
+              steps: via.thrown.steps.map((id) => nodes[id] as StepNode),
+            }
+        : decided(where);
+      const sentAt =
+        via && !via.thrown.where && via.handler
+          ? (where.find(
+              ({ place }) =>
+                place[0] === via.handler?.[0] &&
+                place[1] >= via.handler[1] &&
+                place[2] <= via.handler[2],
+            )?.place ?? own.place)
+          : own.place;
+      const place = via && via.handler === null && !via.thrown.where ? null : sentAt;
+      const codes = optionsOf(status);
+      const numbers = [...new Set(codes.filter(isNum).map(({ v }) => v))].filter(
+        (code) => Number.isInteger(code) && code >= 100 && code < 600,
+      );
+      const isSure = codes.every(isNum) && numbers.length > 0 && numbers.length <= 4;
+      const { messages, more, fields } = read(body);
+      const steps = own.steps
+        .map((node) => position.get(node))
+        .filter((at): at is number => at !== undefined);
+      const isNo = saysNo(body);
+
+      for (const code of isSure ? numbers : [null]) {
+        const ok = code === null ? via === null && !isNo : code < 400 && !isNo;
+        const key = JSON.stringify([place, via?.handler ?? null, code, messages, ok]);
+        const known = endings.get(key);
+        const before = bodies.get(key);
+        const own = body ?? instead;
+        bodies.set(key, before ? join(before, own) : own);
+
+        if (known) {
+          known.steps = [...new Set([...known.steps, ...steps])].sort((a, b) => a - b);
+          known.more ||= more;
+          known.fields = [...new Set([...known.fields, ...fields])];
+        } else {
+          endings.set(key, {
+            status: code,
+            ok,
+            messages,
+            more,
+            fields,
+            place,
+            handler: via?.handler ?? null,
+            steps: [...new Set(steps)].sort((a, b) => a - b),
+          });
+        }
+
+        const from = via ? via.thrown.where : where;
+        const node = from?.map((level) => level.node).find((one) => one?.kind === "check") ?? null;
+        locks.push({
+          control: (from ?? []).flatMap(({ control }) => [...control]),
+          status: code,
+          node,
+        });
+      }
+    }
+
+    fact.endings = [...endings]
+      .map(([key, ending]) => {
+        // Something always leads to an answer: at least the controller.
+        const steps =
+          ending.steps.length > 0
+            ? ending.steps
+            : fact.steps.length > 0
+              ? [firstOf(fact.steps)]
+              : [];
+        const known = { ...ending, steps };
+        this.bodies.set(known, bodies.get(key) ?? UNDEF);
+        return known;
+      })
+      .sort((a, b) => (a.steps[0] ?? 0) - (b.steps[0] ?? 0));
+    const isCut = fact.gap === "limit_reached" || fact.gap === "check_unknown";
+    fact.lock = lockOf(locks, fact, position, this.#open.size === 0 && !isCut);
+    fact.purpose = purposeOf(fact, found);
+    if (fact.endings.length === 0) fact.gap ??= "no_answer";
+  }
+
+  modelFacts(): ModelFact[] {
+    return [...this.models.values()].map(({ name, place, fields }) => ({
+      key: modelKey(place[0], name),
+      name,
+      place,
+      fields,
+    }));
+  }
+}
+
+/* ------------------------------------------------------------------ Helpers */
+
+const firstOf = (steps: readonly StepFact[]) =>
+  Math.max(
+    steps.findIndex(({ kind }) => kind === "controller"),
+    0,
+  );
+
+const isPath = (value: Val): boolean =>
+  isStr(value) ||
+  (value.k === "unk" && value.truthy === true) ||
+  (value.k === "arr" && itemsOf(value).items.length > 0 && itemsOf(value).items.every(isPath)) ||
+  (value.k === "any" && value.options.every(isStr));
+
+const pathsOf = (value: Val): string[] =>
+  value.k === "arr"
+    ? itemsOf(value).items.flatMap(pathsOf)
+    : optionsOf(value).map((one) => (isStr(one) ? one.v : HOLE));
+
+const flatten = (value: Val): Val[] =>
+  value.k === "arr"
+    ? [
+        ...itemsOf(value).items.flatMap(flatten),
+        ...(itemsOf(value).open && itemsOf(value).items.length === 0 ? [unk()] : []),
+      ]
+    : [value];
+
+function placeOfArgument({ place, code }: Site, at: number): Spot {
+  const lines = code[0] === K.Call ? (code[6] as number[] | undefined) : undefined;
+  const [start, end] = [lines?.[2 * at], lines?.[2 * at + 1]];
+  return start === undefined || end === undefined ? place : [place[0], start, end];
+}
+
+const nameOfArgument = ({ code }: Site, at: number): string => {
+  const argument = code[0] === K.Call ? (code[4] as Code[])[at] : undefined;
+  return argument ? sourceName(argument) : "";
+};
+
+const handlerOf = (value: Val, at: Spot, name: string): Handler =>
+  value.k === "unk" && name !== "" ? { value, at, name } : { value, at };
+
+const isErrorHandler = (value: Val): value is Fn =>
+  value.k === "fn" && (value.code[4] as Code[]).length === 4;
+
+export function joinPaths(prefix: string, path: string): string {
+  const parts = tidy(`${prefix}/${path}`)
+    .split("/")
+    .filter((part) => part !== "");
+  return parts.length === 0 ? "" : `/${parts.join("/")}`;
+}
+
+const covers = (prefix: string, path: string) =>
+  prefix === "" || path === prefix || path.startsWith(`${prefix}/`) || prefix.includes(HOLE);
+
+/** The names in a filter or in new data. `$set` and `$or` are looked into. */
+export function keysOf(value: Val | undefined, isData = false, depth = 0): string[] {
+  if (!value || depth > 4) return [];
+  if (value.k === "any") return value.options.flatMap((one) => keysOf(one, isData, depth + 1));
+  if (value.k === "arr")
+    return itemsOf(value).items.flatMap((one) => keysOf(one, isData, depth + 1));
+  if (value.k !== "obj") return [];
+  return [...value.props].flatMap(([name, item]) =>
+    name.startsWith("$")
+      ? keysOf(item, isData, depth + 1)
+      : /^[\w.-]{1,100}$/.test(name)
+        ? [name]
+        : [],
+  );
+}
+
+/** `{ success: false }`: an answer that says no, whatever its status is. */
+function saysNo(body: Val | null): boolean {
+  const own = body?.k === "obj" ? body.props.get("success") : undefined;
+  return own !== undefined && truth(own) === false;
+}
+
+/** Messages and names of fields in the body of an answer. */
+function read(body: Val | null): Pick<EndingFact, "messages" | "more" | "fields"> {
+  const messages = new Set<string>();
+  const fields = new Set<string>();
+  let more = false;
+
+  const take = (value: Val | undefined): void => {
+    for (const one of value ? optionsOf(value) : []) {
+      if (isStr(one)) {
+        const text = textAllowed(one.raw ?? one.v);
+        if (text === null) more ||= one.v !== "";
+        else messages.add(text);
+      } else if (one.k === "obj" && one.props.has("message")) {
+        take(one.props.get("message"));
+      } else if (one.k === "arr") {
+        more = true;
+      } else if (!isNullish(one) && !(one.k === "prim" && typeof one.v === "boolean")) {
+        more = true;
+      }
+    }
+  };
+
+  for (const one of body ? optionsOf(body) : []) {
+    if (one.k === "prim") {
+      take(one);
+      continue;
+    }
+
+    if (one.k !== "obj" || one.tag === "doc") {
+      if (one.k === "unk" && one.type === "string") more = true;
+      continue;
+    }
+
+    for (const [name, value] of one.props) {
+      const isMissing = value.k === "prim" && value.v === undefined;
+      if (isMissing || !/^[\w$-]{1,100}$/.test(name)) continue;
+      const inner =
+        name === "data"
+          ? optionsOf(value).filter((part): part is Obj => part.k === "obj" && part.tag !== "doc")
+          : [];
+      const names = inner.flatMap((part) => [...part.props.keys()]);
+      if (names.length === 0) fields.add(name);
+      for (const own of names) if (/^[\w$-]{1,100}$/.test(own)) fields.add(`${name}.${own}`);
+    }
+
+    const [text] = ["message", "error", "msg"]
+      .map((name) => one.props.get(name))
+      .filter((value) => value && !isNullish(value));
+    take(text);
+  }
+
+  return {
+    messages: [...messages].slice(0, MAX_MESSAGES),
+    more: more || messages.size > MAX_MESSAGES,
+    fields: [...fields].slice(0, MAX_FIELDS),
+  };
+}
+
+/** Middleware that lets everybody through: `passport.initialize()` is one as well. */
+const isPreparing = ({ pkg, chain }: Lib): boolean =>
+  isSetup(pkg) || (pkg === "passport" && /^(initialize|session)$/.test(chain[0] ?? ""));
+
+function lockOf(
+  answers: readonly { control: Control[]; status: number | null; node: StepNode | null }[],
+  fact: RouteFact,
+  position: ReadonlyMap<StepNode, number>,
+  /** Every check could be followed to its end. */
+  isComplete: boolean,
+): LockFact {
+  const at = fact.steps.find(({ kind }) => kind === "controller")?.place ?? fact.place;
+  let place: Spot | null = null;
+  let role: string | null = null;
+  /** Something can turn a request away, but not for certain because of a login. */
+  let isOpen = !isComplete;
+
+  for (const { control, status, node } of answers) {
+    if (!node) {
+      // The controller looks itself: nothing but the login may decide about it.
+      if (status !== 401 && status !== 403) continue;
+      const asked = control.filter(({ caught }) => caught === null);
+      const own = asked.filter((one) => one.auth);
+      if (own.length > 0 && own.length === asked.length) place ??= at;
+      else if (own.length > 0) isOpen = true;
+      continue;
+    }
+    const step = fact.steps[position.get(node) ?? -1];
+    if (!step) continue;
+    const isAuth = control.some((one) => one.auth);
+
+    if (status === 401 || (isAuth && status !== null && status !== 429)) place ??= step.place;
+    const last = control.filter(({ caught }) => caught === null).at(0);
+
+    if ((isAuth || status === 403) && last?.holds === (last?.isNot === true)) {
+      // A compared text is a role only if the field it is compared with holds one.
+      const known =
+        last?.cmp !== undefined && isRoleField(last.cmpOf)
+          ? last.cmp
+          : [...(last?.names ?? [])].map(roleOfFlag).find(Boolean);
+      if (known !== undefined && isRoleName(known)) {
+        role ??= known;
+        place ??= step.place;
+      }
+    }
+  }
+
+  return place === null
+    ? { login: isOpen ? "unknown" : "not_required", role: null, place: null }
+    : { login: "required", role, place };
+}
+
+const HEALTH = /^(health|healthz|healthcheck|health-check|ping|ready|readyz|live|livez|status)$/i;
+
+function purposeOf(fact: RouteFact, found: FoundRoute): RouteFact["purpose"] {
+  const parts = fact.path.split("/").filter((part) => part !== "");
+  if (
+    parts.some((part) => /webhook/i.test(part)) ||
+    fact.steps.some(({ name }) => /webhooks?\.constructEvent$/.test(name))
+  ) {
+    return "webhook";
+  }
+  if (fact.method === "GET" && HEALTH.test(parts.at(-1) ?? "") && parts.length <= 3)
+    return "health";
+  const isAnything = parts.length === 0 || /^(\*|\/?\{?\*)/.test(parts[0] ?? "");
+  return (fact.method === "GET" || fact.method === "ALL") && isAnything && found.isDirect
+    ? "website"
+    : "api";
+}
+
+export type { FoundRoute };

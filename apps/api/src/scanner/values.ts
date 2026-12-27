@@ -1,0 +1,606 @@
+import type { Code } from "./code.js";
+import type { Spot } from "./facts.js";
+
+/**
+ * What the tracer knows about a value. Nothing here is a real value of the
+ * repository's program: it is what can be said without running it.
+ */
+
+/** Stands for the part of a text that is only known when the app runs. */
+export const HOLE = "\uE000";
+/** More possible values than this are "unknown". */
+const MAX_OPTIONS = 12;
+const MAX_TEXT = 1_000;
+const MAX_ITEMS = 200;
+
+/** Everything that can change lives in a store, so that a branch can be undone. */
+export type Store = Map<string, Val>;
+/** The names of one block of code. A name that a branch did not reach does not exist there. */
+export class Names extends Map<string, Val> {}
+
+export type Part = "body" | "params" | "query" | "event" | "answer" | "env";
+
+/** What is remembered about where an unknown value comes from. */
+export interface Notes {
+  type?: "string" | "number" | "boolean" | "object" | "function" | undefined;
+  truthy?: boolean | undefined;
+  /** Results of these steps (numbers of the trace). */
+  steps?: readonly number[] | undefined;
+  /** The whole body, or a value of the event. */
+  part?: Part | undefined;
+  /** It was compared with this text. */
+  cmp?: string | undefined;
+  /** The name of the property that was compared: `user.role === "admin"`. */
+  cmpOf?: string | undefined;
+  /** It is true if they are different: `role !== "admin"`, `!isAdmin`. */
+  isNot?: boolean | undefined;
+  /** The name of the property that it was read from. "" and all that is in it: the request sent it. */
+  about?: string | undefined;
+  /** It says who is logged in: a session, a token, a header. */
+  auth?: boolean | undefined;
+  /** An entry of this model. */
+  model?: string | undefined;
+  /** It comes from the answer to the request with this number. */
+  told?: number | undefined;
+  /** Where it was handed to a component. */
+  from?: Spot | undefined;
+}
+
+export interface Unk extends Notes {
+  k: "unk";
+}
+export interface Prim {
+  k: "prim";
+  v: string | number | boolean | null | undefined;
+  /** The text as it is written: every inserted value is a hole, even a known one. */
+  raw?: string | undefined;
+  told?: number | undefined;
+  /** Undefined because a chain ended early: `a?.b.c` without `a`. */
+  cut?: boolean | undefined;
+  /** A text of the browser's own code that was put on the screen because of an answer. */
+  own?: boolean | undefined;
+  from?: Spot | undefined;
+  steps?: readonly number[] | undefined;
+}
+export interface Obj {
+  k: "obj";
+  props: Store;
+  /** It can have more properties than those. */
+  open: boolean;
+  /** Where it is made: objects from the same place are the same kind of thing. */
+  site: unknown;
+  cls?: Cls | undefined;
+  /** What it stands for: "app", "req", "error"… */
+  tag?: string | undefined;
+  data?: any; // eslint-disable-line @typescript-eslint/no-explicit-any
+  notes?: Notes | undefined;
+}
+/** The items of an array, or registrations. Never changed, only replaced. */
+export interface List {
+  k: "list";
+  items: readonly Val[];
+  /** There can be more items, or fewer. */
+  open: boolean;
+  /** Those that are there for sure although the list is open. */
+  sure?: ReadonlySet<Val> | undefined;
+}
+export interface Arr {
+  k: "arr";
+  store: Store;
+  site: unknown;
+  data?: any; // eslint-disable-line @typescript-eslint/no-explicit-any
+}
+export interface Scope {
+  vars: Store;
+  parent: Scope | null;
+  /** The function whose names these are. */
+  fn?: Fn;
+  /** Names that an import gives to a module. */
+  links?: Map<string, { from: string; name: string }>;
+  path?: string;
+}
+export interface Fn {
+  k: "fn";
+  code: Code;
+  path: string;
+  scope: Scope;
+  self: Val | undefined;
+  home: Cls | undefined;
+  props: Store;
+  /** The name it was given by a declaration around it: `const get = wrap(…)`. */
+  alias?: { name: string; place: Spot; isMade?: boolean; wraps?: boolean } | undefined;
+  /** The component that made it, and the JSX attribute that passed it on. */
+  owner?: unknown;
+  given?: Spot | undefined;
+}
+export interface Nat {
+  k: "nat";
+  name: string;
+  call: (args: Val[], site: Site, self: Val) => Val;
+  props?: Store | undefined;
+  tag?: string | undefined;
+  data?: any; // eslint-disable-line @typescript-eslint/no-explicit-any
+  alias?: { name: string; place: Spot; isMade?: boolean; wraps?: boolean } | undefined;
+  owner?: unknown;
+  given?: Spot | undefined;
+}
+export interface Cls {
+  k: "cls";
+  code: Code;
+  path: string;
+  scope: Scope;
+  parent: Val | undefined;
+  props: Store;
+  name: string;
+}
+export interface Any {
+  k: "any";
+  options: readonly Val[];
+}
+/** Something from a package, or a global of the platform (`pkg` is ""). */
+export interface Lib {
+  k: "lib";
+  pkg: string;
+  chain: readonly string[];
+  /** The result of a call that nobody has waited for yet. */
+  pending?: { name: string; place: Spot } | undefined;
+  data?: any; // eslint-disable-line @typescript-eslint/no-explicit-any
+}
+export interface Prom {
+  k: "prom";
+  /** Null: it never succeeds. */
+  value: Val | null;
+  errors: readonly Thrown[];
+  /** A query that is not sent yet can still be refined: `.sort()`. */
+  query?: { node: StepNode | null } | undefined;
+  /** What `.unwrap()` gives, for a promise of Redux. */
+  inner?: Prom | undefined;
+}
+export interface Elem {
+  k: "elem";
+  type: Val | string | null;
+  props: Obj;
+  place: Spot;
+  key: string;
+  /** Places of its attributes. */
+  attrs: ReadonlyMap<string, Spot>;
+  /** Places and texts of its children, in the order of `children`. */
+  owner?: unknown;
+}
+export type Val = Unk | Prim | Obj | List | Arr | Fn | Nat | Cls | Any | Lib | Prom | Elem;
+
+/** Where a call is, and what it looks like there: "stripe.customers.create". */
+export interface Site {
+  place: Spot;
+  name: string;
+  code: Code;
+}
+
+/** One step that was seen, in the order in which it runs. */
+export interface StepNode {
+  id: number;
+  kind:
+    | "check"
+    | "controller"
+    | "service"
+    | "database"
+    | "library"
+    | "outside"
+    | "browser"
+    | "component";
+  name: string;
+  place: Spot;
+  at: Spot | null;
+  parent: StepNode | null;
+  fields: Set<string>;
+  sometimes: boolean;
+  /** A function that does nothing worth a step is left out. */
+  keep: boolean;
+}
+
+/** A condition, or a caught error, that led to where the code is now. */
+export interface Control {
+  steps: readonly number[];
+  cmp: string | undefined;
+  cmpOf?: string | undefined;
+  /** The condition says that something is not so. */
+  isNot?: boolean | undefined;
+  auth: boolean;
+  /** It depends on the answer that is looked at. */
+  told?: boolean;
+  names: ReadonlySet<string>;
+  /** The condition was true. */
+  holds: boolean;
+  /** It is unknown, so the other way is possible as well. */
+  open: boolean;
+  caught: Thrown | null;
+}
+
+/** Where something was decided: the functions from the inside to the outside. */
+export type Where = readonly {
+  node: StepNode | null;
+  place: Spot;
+  control: readonly Control[];
+}[];
+
+/** An error on its way, with what decided about it. */
+export interface Thrown {
+  value: Val;
+  /** The `throw`; null for errors of packages and the database. */
+  where: Where | null;
+  /** The steps that failed, if it is not a `throw`. */
+  steps: readonly number[];
+  /** What was changed on the good way since: `ask().then(good).catch(bad)`. */
+  undo?: readonly (readonly [Store, string, Val | undefined])[] | undefined;
+}
+
+export const prim = (v: Prim["v"]): Prim => ({ k: "prim", v });
+/** An answer without a body, and one that is a page or a plain text of Express. */
+export const NO_BODY: Prim = { k: "prim", v: "" };
+export const PAGE: Prim = { k: "prim", v: HOLE };
+export const UNDEF = prim(undefined);
+export const NULL = prim(null);
+export const TRUE = prim(true);
+export const FALSE = prim(false);
+export const bool = (value: boolean) => (value ? TRUE : FALSE);
+export const unk = (notes: Notes = {}): Unk => ({ k: "unk", ...notes });
+export const list = (
+  items: readonly Val[],
+  open = false,
+  sure?: ReadonlySet<Val> | undefined,
+): List =>
+  open && sure && sure.size > 0 ? { k: "list", items, open, sure } : { k: "list", items, open };
+
+export const arr = (
+  items: readonly Val[],
+  open = false,
+  site: unknown = null,
+  sure?: ReadonlySet<Val> | undefined,
+): Arr => ({
+  k: "arr",
+  store: new Map([["items", list(items, open, sure)]]),
+  site,
+});
+
+export const isSure = ({ open, sure }: List, item: Val): boolean =>
+  !open || sure?.has(item) === true;
+
+/** The same list with every item changed. */
+export function mapped(all: List, change: (item: Val) => Val): List {
+  const pairs = all.items.map((item) => [item, change(item)] as const);
+  return list(
+    pairs.map(([, item]) => item),
+    all.open,
+    new Set(pairs.flatMap(([before, item]) => (all.sure?.has(before) ? [item] : []))),
+  );
+}
+export const itemsOf = (value: Arr): List => value.store.get("items") as List;
+
+export const obj = (
+  props: Record<string, Val> = {},
+  rest: Partial<Omit<Obj, "k" | "props">> = {},
+): Obj => ({
+  k: "obj",
+  props: new Map(Object.entries(props)),
+  open: false,
+  site: null,
+  ...rest,
+});
+
+export const nat = (name: string, call: Nat["call"], rest: Partial<Nat> = {}): Nat => ({
+  k: "nat",
+  name,
+  call,
+  ...rest,
+});
+export const lib = (pkg: string, chain: readonly string[] = [], rest: Partial<Lib> = {}): Lib => ({
+  k: "lib",
+  pkg,
+  chain,
+  ...rest,
+});
+export const prom = (value: Val | null, errors: readonly Thrown[] = []): Prom => ({
+  k: "prom",
+  value,
+  errors,
+});
+
+export const isStr = (value: Val): value is Prim & { v: string } =>
+  value.k === "prim" && typeof value.v === "string";
+export const isNum = (value: Val): value is Prim & { v: number } =>
+  value.k === "prim" && typeof value.v === "number";
+export const isNullish = (value: Val): value is Prim & { v: null | undefined } =>
+  value.k === "prim" && (value.v === null || value.v === undefined);
+export const isCallable = (value: Val): value is Fn | Nat => value.k === "fn" || value.k === "nat";
+
+export const optionsOf = (value: Val): readonly Val[] =>
+  value.k === "any" ? value.options : [value];
+
+/** Ordinary text of a value inside of another text. */
+export function textOf(value: Val): string {
+  if (value.k === "prim") {
+    return String(value.v);
+  }
+
+  return HOLE;
+}
+
+/** What an error makes of its message. */
+export function asText(value: Val | undefined): Val {
+  if (value === undefined || (value.k === "prim" && value.v === undefined)) return prim("");
+  if (value.k === "any") return join(...value.options.map(asText));
+  return value.k === "unk" ? { ...value, type: "string" } : value;
+}
+
+export const cut = (text: string): string =>
+  text.length <= MAX_TEXT ? text : text.slice(0, MAX_TEXT) + HOLE;
+
+/** Neighbouring holes are one hole. */
+export const tidy = (text: string): string => text.replace(/\uE000{2,}/g, HOLE);
+
+/** True, false, or undefined if it can be both. */
+export function truth(value: Val): boolean | undefined {
+  switch (value.k) {
+    case "prim":
+      return typeof value.v === "string" && value.v.includes(HOLE)
+        ? value.v.replaceAll(HOLE, "") === ""
+          ? undefined
+          : true
+        : Boolean(value.v);
+    case "unk":
+      return value.truthy;
+    case "any": {
+      const [first, ...rest] = value.options.map(truth);
+      return rest.every((one) => one === first) ? first : undefined;
+    }
+    case "lib":
+      return value.pkg === "" && value.chain.length > 1 ? undefined : true;
+    default:
+      return true;
+  }
+}
+
+const mergeSteps = (a: readonly number[] = [], b: readonly number[] = []) =>
+  a.length + b.length === 0 ? undefined : [...new Set([...a, ...b])];
+
+export function stepsOf(value: Val): readonly number[] {
+  switch (value.k) {
+    case "unk":
+    case "prim":
+      return value.steps ?? [];
+    case "obj":
+      return value.notes?.steps ?? [];
+    case "any":
+      return value.options.reduce<readonly number[]>(
+        (all, one) => mergeSteps(all, stepsOf(one)) ?? [],
+        [],
+      );
+    default:
+      return [];
+  }
+}
+
+export function noteOf<Name extends keyof Notes>(value: Val, name: Name): Notes[Name] {
+  switch (value.k) {
+    case "unk":
+      return value[name];
+    case "obj":
+      return value.notes?.[name];
+    case "any":
+      return value.options.map((one) => noteOf(one, name)).find((note) => note !== undefined);
+    default:
+      return undefined;
+  }
+}
+
+const joinUnk = (a: Unk, b: Unk): Unk => ({
+  k: "unk",
+  type: a.type === b.type ? a.type : undefined,
+  truthy: a.truthy === b.truthy ? a.truthy : undefined,
+  steps: mergeSteps(a.steps, b.steps),
+  part: a.part === b.part ? a.part : undefined,
+  cmp: a.cmp ?? b.cmp,
+  cmpOf: a.cmpOf ?? b.cmpOf,
+  isNot: a.cmp === undefined ? b.isNot : a.isNot,
+  about: a.about === b.about ? a.about : undefined,
+  auth: a.auth || b.auth || undefined,
+  model: a.model === b.model ? a.model : undefined,
+  told: a.told ?? b.told,
+  from: a.from ?? b.from,
+});
+
+function joinLists(a: List, b: List): List {
+  if (a === b) return a;
+  let same = 0;
+
+  while (
+    same < a.items.length &&
+    same < b.items.length &&
+    isSame(a.items[same] as Val, b.items[same] as Val)
+  ) {
+    same += 1;
+  }
+
+  if (same === a.items.length && same === b.items.length) {
+    return a.open === b.open ? a : list(a.items, true);
+  }
+
+  // One is the other with more at its end: keep the longer one.
+  if (same === a.items.length) return a.open || !b.open ? list(b.items, true) : b;
+  if (same === b.items.length) return list(a.items, true);
+  const more = b.items.slice(same).filter((one) => !a.items.some((own) => isAlike(own, one)));
+  return list([...a.items, ...more].slice(0, MAX_ITEMS), true);
+}
+
+/** Two entries of a list that say the same: `{ id: 1, text: "Saved" }` twice. */
+function isAlike(a: Val, b: Val): boolean {
+  if (a.k !== "obj" || b.k !== "obj" || a.site === null || a.site !== b.site)
+    return sameValue(a, b);
+  const texts = (value: Obj) => [...value.props].filter(([, one]) => !isPlainNumber(one));
+  const [x, y] = [texts(a), texts(b)];
+  return (
+    x.length === y.length &&
+    x.every(([name, one]) => {
+      const other = b.props.get(name);
+      return other !== undefined && sameValue(one, other);
+    })
+  );
+}
+const isPlainNumber = (value: Val) =>
+  (value.k === "prim" && typeof value.v === "number") ||
+  (value.k === "unk" && (value.type === "number" || value.type === undefined));
+
+export function isSame(a: Val, b: Val): boolean {
+  if (a === b) return true;
+  if (a.k === "prim" && b.k === "prim") {
+    return a.v === b.v && a.raw === b.raw && a.told === b.told;
+  }
+  if (a.k === "fn" && b.k === "fn") return a.code === b.code && a.scope === b.scope;
+  if (a.k === "lib" && b.k === "lib") {
+    return a.pkg === b.pkg && a.chain.join(".") === b.chain.join(".") && a.data === b.data;
+  }
+  return false;
+}
+
+let joinDepth = 0;
+
+function joinPair(a: Val, b: Val): Val | undefined {
+  if (isSame(a, b)) return a;
+  if (a.k === "unk" && b.k === "unk") return joinUnk(a, b);
+  if (a.k === "list" && b.k === "list") return joinLists(a, b);
+  if (a.k === "prom" && b.k === "prom") {
+    return {
+      k: "prom",
+      value: a.value && b.value ? join(a.value, b.value) : (a.value ?? b.value),
+      errors: [...a.errors, ...b.errors],
+    };
+  }
+
+  // The same function made again, for example by rendering twice.
+  if (a.k === "fn" && b.k === "fn" && a.code === b.code) return b;
+  if (a.k === "elem" && b.k === "elem" && a.place === b.place) return b;
+  if (joinDepth > 4) return undefined;
+
+  if (a.k === "obj" && b.k === "obj" && a.site !== null && a.site === b.site && a.tag === b.tag) {
+    joinDepth += 1;
+    try {
+      const props: Store = new Map();
+      for (const name of new Set([...a.props.keys(), ...b.props.keys()])) {
+        props.set(name, join(a.props.get(name) ?? UNDEF, b.props.get(name) ?? UNDEF));
+      }
+      return { ...b, props, open: a.open || b.open };
+    } finally {
+      joinDepth -= 1;
+    }
+  }
+
+  if (a.k === "arr" && b.k === "arr" && a.site !== null && a.site === b.site) {
+    return { ...b, store: new Map([["items", joinLists(itemsOf(a), itemsOf(b))]]) };
+  }
+
+  return undefined;
+}
+
+/** A value that is one of these. */
+export function join(...values: Val[]): Val {
+  const options: Val[] = [];
+
+  for (const value of values.flatMap(optionsOf)) {
+    let done = false;
+
+    for (const [at, known] of options.entries()) {
+      const both = joinPair(known, value);
+      if (both !== undefined) {
+        options[at] = both;
+        done = true;
+        break;
+      }
+    }
+
+    if (!done) options.push(value);
+  }
+
+  if (options.length === 1) return options[0] as Val;
+  if (options.length > MAX_OPTIONS) {
+    return unk({
+      steps: mergeSteps(options.flatMap((one) => [...stepsOf(one)])),
+      truthy: truth({ k: "any", options }),
+      auth: options.some((one) => noteOf(one, "auth")) || undefined,
+    });
+  }
+
+  return options.length === 0 ? UNDEF : { k: "any", options };
+}
+
+/**
+ * The value as it is now. What a branch does to an object is undone when the
+ * branch is over, but an answer or an error that left it stays what it was.
+ */
+export function snapshot(value: Val, depth = 0): Val {
+  if (depth > 4) return value;
+  switch (value.k) {
+    case "any":
+      return { k: "any", options: value.options.map((one) => snapshot(one, depth + 1)) };
+    case "obj":
+      return {
+        ...value,
+        props: new Map(
+          [...value.props].map(([name, one]) => [name, snapshot(one, depth + 1)] as const),
+        ),
+      };
+    case "arr": {
+      const items = mapped(itemsOf(value), (one) => snapshot(one, depth + 1));
+      return { ...value, store: new Map([["items", items]]) };
+    }
+    default:
+      return value;
+  }
+}
+
+/** Properties whose names are only known when the app runs are kept under this name. */
+export const isOpen = (value: Obj): boolean => value.open || value.props.has(HOLE);
+
+/** The value, if it is known to be truthy or falsy. Undefined: that cannot be. */
+export function narrow(value: Val, truthy: boolean): Val | undefined {
+  const known = truth(value);
+
+  if (known !== undefined) return known === truthy ? value : undefined;
+  if (value.k === "unk") return { ...value, truthy };
+  if (value.k === "any") {
+    const options = value.options.flatMap((one) => narrow(one, truthy) ?? []);
+    return options.length === 0 ? undefined : join(...options);
+  }
+  return value;
+}
+
+/** Both say the same. */
+export function sameValue(a: Val, b: Val, depth = 0, deepest = false): boolean {
+  if (isSame(a, b)) return true;
+  if (a.k !== b.k) return false;
+  if (depth > 3) return deepest;
+  if (a.k === "fn" && b.k === "fn") return a.code === b.code;
+  if (a.k === "nat" && b.k === "nat") return a.name === b.name;
+  if (a.k === "obj" && b.k === "obj") {
+    return (
+      a.props.size === b.props.size &&
+      a.open === b.open &&
+      [...a.props].every(([name, one]) => {
+        const other = b.props.get(name);
+        return other !== undefined && sameValue(one, other, depth + 1, deepest);
+      })
+    );
+  }
+  if (a.k === "arr" && b.k === "arr") {
+    const [x, y] = [itemsOf(a), itemsOf(b)];
+    return (
+      x.open === y.open &&
+      x.items.length === y.items.length &&
+      x.items.every((one, at) => sameValue(one, y.items[at] as Val, depth + 1, deepest))
+    );
+  }
+  if (a.k === "unk" && b.k === "unk")
+    return a.told === b.told && a.truthy === b.truthy && a.type === b.type;
+  return a.k === "any" && b.k === "any" && a.options.length === b.options.length
+    ? a.options.every((one, at) => sameValue(one, b.options[at] as Val, depth + 1, deepest))
+    : deepest && a.k !== "prim" && a.k !== "any";
+}

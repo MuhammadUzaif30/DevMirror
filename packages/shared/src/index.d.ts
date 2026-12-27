@@ -1,3 +1,5 @@
+export * from "./flows.js";
+
 export interface HealthResponse {
   status: "ok";
   service: "api";
@@ -83,6 +85,17 @@ export interface AnalysisSummary {
   parse?: AnalysisParseSummary;
   /** Missing in results from before relations were supported. */
   relations?: AnalysisRelationSummary;
+  /** Missing in results from before Phase 6B: their flows answer FLOWS_NOT_SUPPORTED. */
+  flows?: AnalysisFlowSummary;
+}
+
+export interface AnalysisFlowSummary {
+  state: "ready" | "partial" | "unsupported" | "empty";
+  pages: number;
+  routes: number;
+  flows: number;
+  /** A limit left something out. */
+  limited: boolean;
 }
 
 export interface AnalysisRun {

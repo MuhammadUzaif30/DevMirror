@@ -1,0 +1,149 @@
+# Flow format (Phase 6B)
+
+What the API answers about a MERN project, for the UI. The types are in
+`packages/shared/src/flows.d.ts`; every field is explained there. This page says
+how they fit together.
+
+| File                                             | What it shows                                                                                                                   |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| [`thumbify.sample.json`](./thumbify.sample.json) | React, Express and Mongoose in TypeScript                                                                                       |
+| [`medislot.sample.json`](./medislot.sample.json) | Two frontends, services, roles, React Query                                                                                     |
+| [`states.sample.json`](./states.sample.json)     | Every other state: a gap, a Java backend, an unsupported project, a large project, an empty result, an analysis that is too old |
+
+The samples were traced by hand from the real code, at the commit in their
+`commitSha`. They are the expected answers for the analysis. Ids of files and
+analyses are made up; paths and lines are real. `states.sample.json` shows only
+excerpts, and its large project is Thumbify with lists cut short on purpose.
+
+## Endpoints
+
+All of them need a login and only answer for analyses of the user. The first
+part is `/api/v1/analysis/:id`.
+
+| Request                                      | Answer                | In the samples |
+| -------------------------------------------- | --------------------- | -------------- |
+| `GET /overview`                              | `ProjectOverview`     | `overview`     |
+| `GET /flows/:flowId`                         | `FlowDetail`          | `flows[id]`    |
+| `GET /loose-ends`                            | `LooseEndsResponse`   | `looseEnds`    |
+| `GET /start-here`                            | `StartHereResponse`   | `startHere`    |
+| `GET /change-check?file=:fileId&symbol=name` | `ChangeCheckResponse` | `changeCheck`  |
+
+`symbol` is optional: without it the whole file is meant. For a method like
+`Mailer.send` the class is checked, and `target.symbol` says so. Errors:
+`400 INVALID_CHANGE_QUERY`, and 404 for a file, a flow or a name that the analysis
+does not have.
+
+Personalization belongs to a user and a repository, not to one analysis:
+
+| Request                                                   | Body                     | Answer                    |
+| --------------------------------------------------------- | ------------------------ | ------------------------- |
+| `GET /api/v1/repositories/:id/personalization?analysis=…` |                          | `PersonalizationResponse` |
+| `PUT /api/v1/repositories/:id/personalization?analysis=…` | `PersonalizationRequest` | `PersonalizationResponse` |
+
+`PUT` replaces the whole list and needs the CSRF header, like every other change.
+Send back the `version` you received. If somebody saved in between (another tab),
+the answer is `409 PERSONALIZATION_CHANGED`: load again and repeat the change. An
+item is found by `path` and `role`, so it survives a new analysis; `missing` says
+that the analysis in the query has no such item. Missing items are kept.
+
+An item has exactly the seven fields of `PersonalItem`. At most 1,000 items, 2,000
+characters for a note (plain text; line breaks and tabs are fine), one megabyte for
+all of it; positions from -1,000,000 to 1,000,000, sizes from 1 to 10,000. Anything
+else is `400 INVALID_PERSONALIZATION`. `version` is 0 until the first save.
+
+An analysis made before Phase 6B answers `409 FLOWS_NOT_SUPPORTED`.
+
+## States
+
+`overview.state` decides what the page shows:
+
+- `ready`: everything is filled in.
+- `partial`: filled in, but something is left out. Show `reasons`. Examples are a
+  Java backend, where every flow stops at the server, and a project that is larger
+  than the limits. `limits` then lists what was cut, with the real total.
+- `unsupported`: nothing to trace, for example Next.js. Show `sentence` and
+  `reasons`. The folder map keeps working.
+- `empty`: no JavaScript or TypeScript at all.
+
+## A flow
+
+A flow is one request in the code, together with all the ways to start it.
+
+```
+starts[0].steps → request → targets[0].steps → targets[0].endings[n] → its screen
+```
+
+- **`starts`**: the pages or shared parts, what the user does (`trigger`), and the
+  functions up to the request. A flow without starts has the gap `start_unknown`.
+- **`targets`**: usually one, with `certainty: "certain"`. If the address depends on
+  a value, every possible route is listed as `possible`. A single target can be
+  `possible`, too: the address does not surely lead there. Never show the first one
+  as if it were the answer. A target without a route has a `gap`.
+- **`steps`**: in the order in which they run. `depth` says how deep a call is
+  nested, `sometimes` that it only runs in some cases.
+- **`endings`**: every answer the server can give, and at the end always one of the
+  kind `no_answer` for a server that cannot be reached. `stepIds` says which steps
+  can lead there, `screen` what the user then sees. `screen` describes the page of
+  the first start.
+- **`groups`**: the Simple view. The same steps in at most seven boxes, in order.
+  The Detailed view is `starts[n].steps`, `request`, `steps` and `endings`.
+
+`step.ifItFails` is null for a step that does nothing that can fail on its own. If it
+is set, `endingIds` leads to the endings.
+
+## What the texts mean
+
+Show `sentence` wherever there is one. The sentences are built from templates; none
+is written by an AI. For gaps, always show `sentence`: new codes can be added.
+
+`…` in a path or a message stands for a part that is only known when the app runs.
+`messages` with more than one entry means "one of these", and `otherMessages` that
+there can be others.
+
+All texts from the repository are plain text. Never put them into the page as HTML.
+
+## What is left out on purpose
+
+- General setup on the server that is the same for every request (security headers,
+  CORS, reading JSON, logging, sessions) is not a step, and neither are its errors.
+  Checks that decide about a request, such as a rate limit, are steps.
+- Validation, date and text functions, and helpers that only send the answer are
+  not steps.
+- `fields` holds names, never values.
+
+## Loose ends, start here, change check
+
+- Loose ends are always `possible`. Webhooks, health checks and the text at `/` are
+  never listed as routes without a request.
+- Start here names at most five files. `rule` explains how they were picked.
+- The change check says what _could_ be affected, nearest first. `distance` 1 uses
+  the changed code directly. For a flow, 0 means that the changed code is a part of
+  it. `untraced` always comes with a sentence; show it below the lists.
+
+## Changes to the format
+
+Later changes only add fields, codes or files. They are listed here.
+
+- 2026-12-27: first version.
+- 2026-12-27: the format is the same, but the samples had mistakes that the
+  analysis found: fields of `document.save()`, field errors next to their inputs, a
+  few ranges of lines, three more ways to start a flow, two file roles in Thumbify
+  (`navlinks.ts` is not used by anything) and the place of three messages.
+- 2026-12-27: the API exists. This page named the wrong addresses before: all of
+  them start with `/api/v1/analysis` and `/api/v1/repositories`. New:
+  `summary.flows` of an analysis says in short what was found; it is missing for
+  older analyses. `ChangeCheckResponse.target.symbol` can be the class of a method.
+- 2026-12-27: `lock.login` is `unknown` if a check could not be read. More than one
+  target is `possible` if a changing part of an address can also be the name of
+  another route. A screen `sentence` says the same thing once only; `effects` still
+  has every place. In the MediSlot sample, three endings of the image upload name
+  only `parseForm`, which is what failed. Saved positions and sizes have two decimals.
+- 2026-12-27: a single target is `possible` if the address only _can_ lead there:
+  `/${role}/login` with one route like it, or a request to a server with another
+  name (`https://api.example.com/...`) that has the path of a route. It was `certain`
+  before. The same is true if the method is not known, or if two servers have the
+  route. If the beginning of the address is unknown, the routes that end like it are
+  listed. More than eight are not: seven, and one target with the gap `limit_reached`.
+- 2026-12-27: the sentence of a `possible` target is "The server can receive it at …",
+  and start here counts only requests that are certain. In the MediSlot sample this
+  changes four sentences and two numbers.

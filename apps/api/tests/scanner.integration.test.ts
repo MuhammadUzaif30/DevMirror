@@ -2,6 +2,7 @@
 // scanner container, through the shared socket.
 import { gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
+import { DOWNLOAD_TIMEOUT_MS } from "../src/analysis/config.js";
 import { scanWithScanner } from "../src/scanner/client.js";
 import { SCAN_LIMITS, type ScanLimits } from "../src/scanner/limits.js";
 import { ROOT, SHA, archive, chunks, extended, file, header, record } from "./archive-fixtures.js";
@@ -11,12 +12,13 @@ const scan = (gzip: Uint8Array, limits: Partial<ScanLimits> = {}) =>
     source: chunks(gzip),
     commitSha: SHA,
     limits: { ...SCAN_LIMITS, ...limits },
-    timeoutMs: 60_000,
+    // As long as the worker waits: hostile code may use all of its limits.
+    timeoutMs: DOWNLOAD_TIMEOUT_MS,
   });
 
 describe.runIf(process.env.DEVMIRROR_RUN_SCANNER_INTEGRATION === "1")(
   "the real scanner container",
-  { timeout: 90_000 },
+  { timeout: DOWNLOAD_TIMEOUT_MS + 10_000 },
   () => {
     it("scans a normal archive", async () => {
       const { files, summary } = await scan(gzipSync(archive(file("src/a.ts"), file("b.md"))));
@@ -106,6 +108,59 @@ describe.runIf(process.env.DEVMIRROR_RUN_SCANNER_INTEGRATION === "1")(
       expect(result.parse.files.timed_out).toBeGreaterThan(0);
       expect(result.parse.files.not_parsed).toBeGreaterThan(280);
       expect((await scan(gzipSync(archive(file("a.ts"))))).parse.files.parsed).toBe(1);
+    });
+
+    const APP = {
+      "package.json": JSON.stringify({
+        dependencies: { express: "5", react: "19", "react-dom": "19" },
+      }),
+      "server.js": `import express from "express";
+const app = express();
+app.post("/api/items", (req, res) => { res.status(201).json({ message: "Saved." }); });
+app.listen(1);
+`,
+      "src/App.jsx": `export default function App() {
+  const save = () => fetch("/api/items", { method: "POST" });
+  return <button onClick={save}>Save</button>;
+}
+`,
+      "src/main.jsx": `import { createRoot } from "react-dom/client";
+import App from "./App.jsx";
+createRoot(document.body).render(<App />);
+`,
+    };
+    const app = (...more: Buffer[]) =>
+      gzipSync(
+        archive(...Object.entries(APP).map(([name, source]) => file(name, source)), ...more),
+      );
+
+    it("follows a request from the page to the answer", async () => {
+      const { facts } = await scan(app());
+      expect(facts.project.state).toBe("ready");
+      expect(facts.flows.map(({ name, method }) => [name, method])).toEqual([["save", "POST"]]);
+      expect(facts.flows[0]?.targets[0]?.route).toBe(facts.routes[0]?.key);
+      expect(facts.routes[0]?.endings[0]).toMatchObject({ status: 201, messages: ["Saved."] });
+    });
+
+    it("keeps the files when the time to follow the code runs out", async () => {
+      const { files, facts } = await scan(app(), { maxTraceMs: 1 });
+      expect(files).toHaveLength(4);
+      expect(facts.project.reasons.map(({ code }) => code)).toContain("limit_reached");
+    });
+
+    it("follows hostile code within its memory limit", async () => {
+      const { files, facts } = await scan(
+        app(
+          file("src/deep.js", `export const a = ${"[".repeat(900)}${"]".repeat(900)};\n`),
+          file("src/wide.js", `export const a = [${"{a:1},".repeat(60_000)}];\n`),
+          ...Array.from({ length: 30 }, (_, index) =>
+            file(`src/many${index}.js`, `export const a = [${"[1],".repeat(60_000)}];\n`),
+          ),
+        ),
+      );
+      expect(files).toHaveLength(36);
+      expect(["ready", "partial"]).toContain(facts.project.state);
+      expect((await scan(app())).facts.routes).toHaveLength(1);
     });
 
     it("scans the largest allowed file count within its memory limit", async () => {

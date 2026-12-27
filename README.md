@@ -674,6 +674,10 @@ Press **Open map** on a finished result. The first view shows the top folders as
 
 ADR 0007 (`docs/adr/0007-interactive-map-and-source.md`) has the decisions and measurements.
 
+### Flows of a MERN project (Phase 6B)
+
+For projects with React, Express and Mongoose, an analysis also finds the pages, the requests that a page can start, the routes that answer them, and every way in which that can end. The format of the answers, with two complete examples, is in `docs/contract/README.md`; ADR 0008 (`docs/adr/0008-flows-of-a-mern-project.md`) has the decisions, and says which texts of the source are stored. There is no page for it yet. An analysis from before answers `409 FLOWS_NOT_SUPPORTED`; submit the repository again for a new one.
+
 ### GitHub App spike: live run
 
 `github:resolve` checks, against the real GitHub, what Phase 2 relies on (ADR `docs/adr/0001-github-app-public-repository-access-spike.md`). It runs by hand inside the worker container, the only one with the key, and prints identifiers, counts, statuses, hosts and rate-limit headers only: never a token, the key, an Authorization header or a signed URL.

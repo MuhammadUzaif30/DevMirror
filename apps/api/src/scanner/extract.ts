@@ -102,6 +102,8 @@ export function extractFile(
   text: string,
   lineCount: number,
   maxSymbols: number,
+  /** Gets the same tree, before the symbols are read from it. */
+  alsoRead?: (file: ts.SourceFile, lineAt: (offset: number) => number) => void,
 ): FileParse {
   const file = ts.createSourceFile(
     "file." + extension,
@@ -152,6 +154,8 @@ export function extractFile(
 
     return Math.min(low + 1, Math.max(lineCount, 1));
   }
+
+  alsoRead?.(file, lineAt);
 
   const endLineOf = (node: ts.Node) => lineAt(Math.max(node.getStart(file), node.end - 1));
 

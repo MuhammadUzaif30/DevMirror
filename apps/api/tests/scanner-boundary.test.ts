@@ -56,6 +56,24 @@ describe("who loads the parser", () => {
   });
 });
 
+describe("the tracer", () => {
+  it("loads nothing that reads files, connects or starts a process", () => {
+    const { files, packages } = moduleGraph("tracer.ts");
+    // Ids are hashes (keys.ts).
+    expect([...packages]).toEqual(["node:crypto"]);
+    expect([...files].some((path) => path.endsWith("/machine.ts"))).toBe(true);
+  });
+
+  it.each(["tracer.ts", "trace.ts", "machine.ts", "builtins.ts"])(
+    "%s has no way to run the code it follows",
+    (name) => {
+      expect(readFileSync(join(folder, name), "utf8")).not.toMatch(
+        /(?<![#.\w])(?:eval|Function|import|require)\s*\(/,
+      );
+    },
+  );
+});
+
 describe("scanner module boundary", () => {
   it.each(readdirSync(folder))("%s imports only allowed modules", (name) => {
     const source = readFileSync(join(folder, name), "utf8");
@@ -67,8 +85,8 @@ describe("scanner module boundary", () => {
       expect(
         ALLOWED.has(specifier) ||
           /^\.\/[a-z]+\.js$/.test(specifier) ||
-          // The parser package, in the one file that wraps it.
-          (specifier === "typescript" && name === "extract.ts"),
+          // The parser package, in the two files that read its trees.
+          (specifier === "typescript" && ["extract.ts", "lower.ts"].includes(name)),
         `${name} imports ${specifier}`,
       ).toBe(true);
     }
@@ -76,7 +94,7 @@ describe("scanner module boundary", () => {
 
   it("only server.ts and parsing.ts start a process", () => {
     const using = readdirSync(folder).filter((name) =>
-      /child_process/.test(readFileSync(join(folder, name), "utf8")),
+      /node:child_process/.test(readFileSync(join(folder, name), "utf8")),
     );
     expect(using).toEqual(["parsing.ts", "server.ts"]);
   });

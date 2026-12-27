@@ -43,6 +43,8 @@ export interface ScanLimits {
   maxRelationsPerFile: number;
   /** The same for the whole scan. */
   maxRelations: number;
+  /** Following the code of the whole repository; then only what was found is told. */
+  maxTraceMs: number;
 }
 
 export const SCAN_LIMITS: Readonly<ScanLimits> = {
@@ -64,6 +66,7 @@ export const SCAN_LIMITS: Readonly<ScanLimits> = {
   maxResolveMs: 30_000,
   maxRelationsPerFile: 2_000,
   maxRelations: 200_000,
+  maxTraceMs: 45_000,
 };
 
 export const SCAN_LIMIT_SETTINGS: Readonly<Record<keyof ScanLimits, string>> = {
@@ -85,6 +88,7 @@ export const SCAN_LIMIT_SETTINGS: Readonly<Record<keyof ScanLimits, string>> = {
   maxResolveMs: "DEVMIRROR_SCAN_MAX_RESOLVE_MS",
   maxRelationsPerFile: "DEVMIRROR_SCAN_MAX_RELATIONS_PER_FILE",
   maxRelations: "DEVMIRROR_SCAN_MAX_RELATIONS",
+  maxTraceMs: "DEVMIRROR_SCAN_MAX_TRACE_MS",
 };
 
 export const SCAN_LIMIT_NAMES = Object.keys(SCAN_LIMITS) as (keyof ScanLimits)[];

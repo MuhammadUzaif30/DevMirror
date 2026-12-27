@@ -2,13 +2,22 @@
 // Reads the request line and the archive from standard input, writes the
 // result lines to standard output and exits. It holds no secret, reads no
 // file and opens no connection. JavaScript and TypeScript sources go to a
-// parser process of its own (parsing.ts).
+// parser process of its own (parsing.ts), and then what was read from them to a
+// tracer process (tracing.ts).
 import { once } from "node:events";
 import { ScanError } from "./errors.js";
+import { CodeStore } from "./codestore.js";
 import { Linker, linkDeadline } from "./link.js";
 import { type FileParser, createFileParser } from "./parsing.js";
-import { MAX_REQUEST_LINE_BYTES, encodeLinks, encodeMessage, parseRequest } from "./protocol.js";
+import {
+  MAX_REQUEST_LINE_BYTES,
+  encodeFacts,
+  encodeLinks,
+  encodeMessage,
+  parseRequest,
+} from "./protocol.js";
 import { scanArchive } from "./scan.js";
+import { traceCode } from "./tracing.js";
 
 async function write(line: string): Promise<void> {
   if (!process.stdout.write(line)) {
@@ -55,6 +64,7 @@ async function main(): Promise<void> {
 
   parser = createFileParser(request.limits);
   const linker = new Linker(request.limits);
+  const store = new CodeStore(request.limits);
   const result = await scanArchive(
     archive(),
     request,
@@ -67,6 +77,7 @@ async function main(): Promise<void> {
       }
     },
     linker,
+    store,
   );
   // Its memory is needed now.
   parser.close();
@@ -74,6 +85,10 @@ async function main(): Promise<void> {
   const links = linker.link(() => performance.now() > deadline);
 
   for (const line of encodeLinks(links)) {
+    await write(line);
+  }
+
+  for (const line of encodeFacts(await traceCode(store, { maxMs: request.limits.maxTraceMs }))) {
     await write(line);
   }
 

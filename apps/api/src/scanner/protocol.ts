@@ -1,4 +1,6 @@
 import { LANGUAGE_NAMES } from "./classify.js";
+import { FactCollector, MAX_ALL_FACT_BYTES, MAX_FACT_BYTES, rowsOf } from "./factcheck.js";
+import type { FlowFacts } from "./facts.js";
 import { SCAN_ERROR_CODES, ScanError, type ScanErrorCode } from "./errors.js";
 import { type ScanLimits, parseScanLimits } from "./limits.js";
 import { CONTROL_CHARACTERS, SKIP_REASONS } from "./paths.js";
@@ -27,24 +29,28 @@ import {
 /**
  * The worker-scanner protocol, over one Unix-socket connection per scan:
  *
- *   worker  -> one JSON line {"v":3,"commitSha":...,"limits":{...}}, then the
+ *   worker  -> one JSON line {"v":4,"commitSha":...,"limits":{...}}, then the
  *              raw gzip bytes, then end of stream;
  *   scanner -> per kept file one JSON line {"t":"file",...,"symbols":n} and
  *              then its n symbols, {"t":"symbol","symbol":[...]}; after all
  *              files how they belong together, many rows to a line,
  *              {"t":"links","kind":"packages","rows":[...]}, then "routes",
- *              "relations" and "outcomes"; at the end exactly one final line,
+ *              "relations" and "outcomes"; then pages, requests and routes,
+ *              {"t":"facts","kind":"project","rows":[...]} and the other kinds
+ *              of factcheck.ts; at the end exactly one final line,
  *              {"t":"done","summary":{...},"parse":{...},"links":{...}} or
  *              {"t":"error","code":...}.
  *
  * The worker treats every byte from the scanner as untrusted: the parsers
  * below accept only exact shapes with bounded values.
  */
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 export const SCANNER_SOCKET_PATH = "/run/devmirror-scanner/scanner.sock";
 export const MAX_REQUEST_LINE_BYTES = 4_096;
 export const MAX_RESULT_LINE_BYTES = 16_384;
-export const MAX_RESULT_BYTES = 48_000_000;
+/** A line with facts: one fact can be longer than all other lines. */
+export const MAX_FACT_LINE_BYTES = MAX_FACT_BYTES + 1_000;
+export const MAX_RESULT_BYTES = 48_000_000 + 2 * MAX_ALL_FACT_BYTES;
 /**
  * The part of the answer the scanner may use for symbols. MAX_LINK_BYTES are for
  * the links, and the rest holds the largest possible list of files: 5,000 lines
@@ -153,6 +159,31 @@ export function* encodeLinks(links: Links): Generator<string> {
       outcome ? [[index, REFERENCE_STATUSES.indexOf(outcome.status), outcome.counts]] : [],
     ),
   );
+}
+
+/** Facts from the tracer, many rows of one kind to a line. */
+export function* encodeFacts(facts: FlowFacts): Generator<string> {
+  let waiting: string[] = [];
+  let bytes = 0;
+  let last: string | undefined;
+  const line = () => `{"t":"facts","kind":"${last}","rows":[${waiting.join(",")}]}\n`;
+
+  for (const { kind, row } of rowsOf(facts)) {
+    const text = JSON.stringify(row);
+    const size = Buffer.byteLength(text) + 1;
+
+    if (waiting.length > 0 && (kind !== last || bytes + size > LINK_LINE_BYTES)) {
+      yield line();
+      waiting = [];
+      bytes = 0;
+    }
+
+    last = kind;
+    waiting.push(text);
+    bytes += size;
+  }
+
+  yield line();
 }
 
 function isSafeRelativePath(path: string, limits: ScanLimits): boolean {
@@ -303,6 +334,7 @@ type ReceivedMessage =
   | { t: "file"; file: ScannedFile; symbols: number }
   | { t: "symbol"; symbol: unknown }
   | { t: "links"; kind: unknown; rows: unknown }
+  | { t: "facts"; kind: unknown; rows: unknown }
   | Exclude<ScannerMessage, { t: "file" | "symbol" }>;
 
 /** The worker's side: one line from the scanner, or undefined if it is not acceptable. */
@@ -323,6 +355,10 @@ export function parseMessage(line: string, limits: ScanLimits): ReceivedMessage 
       // Checked by the collector as well: rows name files and symbols.
       return hasExactly(record, ["t", "kind", "rows"])
         ? { t: "links", kind: record.kind, rows: record.rows }
+        : undefined;
+    case "facts":
+      return hasExactly(record, ["t", "kind", "rows"])
+        ? { t: "facts", kind: record.kind, rows: record.rows }
         : undefined;
     case "done": {
       if (!hasExactly(record, ["t", "summary", "parse", "links"])) {
@@ -361,10 +397,19 @@ export class ResultCollector {
   #awaited = 0;
   /** Set by the first line with links: no file can follow it. */
   #links: LinkCollector | undefined;
+  /** Set by the first line with facts: no link can follow it. */
+  #facts: FactCollector | undefined;
   #pending = Buffer.alloc(0);
   #bytes = 0;
   result:
-    { files: ScannedFile[]; summary: ScanSummary; parse: ParseSummary; links: Links } | undefined;
+    | {
+        files: ScannedFile[];
+        summary: ScanSummary;
+        parse: ParseSummary;
+        links: Links;
+        facts: FlowFacts;
+      }
+    | undefined;
 
   constructor(limits: ScanLimits) {
     this.#limits = limits;
@@ -387,18 +432,18 @@ export class ResultCollector {
 
     this.#pending = this.#pending.subarray(start);
 
-    if (this.#pending.length > MAX_RESULT_LINE_BYTES) {
+    if (this.#pending.length > MAX_FACT_LINE_BYTES) {
       throw new ScanError("SCANNER_FAILED", "line too long");
     }
   }
 
   #line(line: Buffer): void {
     const message =
-      this.result === undefined && line.length <= MAX_RESULT_LINE_BYTES
+      this.result === undefined && line.length <= MAX_FACT_LINE_BYTES
         ? parseMessage(line.toString("utf8"), this.#limits)
         : undefined;
 
-    if (message === undefined) {
+    if (message === undefined || (message.t !== "facts" && line.length > MAX_RESULT_LINE_BYTES)) {
       throw new ScanError("SCANNER_FAILED", "unacceptable answer");
     }
 
@@ -415,7 +460,23 @@ export class ResultCollector {
       throw new ScanError("SCANNER_FAILED", "missing symbols");
     }
 
+    if (message.t === "facts") {
+      this.#facts ??= new FactCollector(
+        new Map(this.#files.map(({ path, lines }) => [path, lines])),
+      );
+
+      if (!this.#facts.add(message.kind, message.rows)) {
+        throw new ScanError("SCANNER_FAILED", "unacceptable facts");
+      }
+
+      return;
+    }
+
     if (message.t === "links") {
+      if (this.#facts) {
+        throw new ScanError("SCANNER_FAILED", "links after the facts");
+      }
+
       this.#links ??= new LinkCollector(this.#files, this.#limits);
 
       if (!this.#links.add(message.kind, message.rows)) {
@@ -430,7 +491,7 @@ export class ResultCollector {
       return;
     }
 
-    if (this.#links) {
+    if (this.#links || this.#facts) {
       throw new ScanError("SCANNER_FAILED", "file after the links");
     }
 
@@ -475,8 +536,11 @@ export class ResultCollector {
   #done(summary: ScanSummary, parse: ParseSummary, totals: LinkTotals): void {
     const links = (this.#links ?? new LinkCollector(this.#files, this.#limits)).finish(totals);
 
+    const facts = this.#facts?.finish();
+
     if (
       !links ||
+      !facts ||
       summary.files !== this.#files.length ||
       parse.symbols !== this.#parse.symbols ||
       PARSE_STATUSES.some((status) => parse.files[status] !== this.#parse.files[status])
@@ -484,6 +548,6 @@ export class ResultCollector {
       throw new ScanError("SCANNER_FAILED", "totals do not match");
     }
 
-    this.result = { files: this.#files, summary, parse, links };
+    this.result = { files: this.#files, summary, parse, links, facts };
   }
 }

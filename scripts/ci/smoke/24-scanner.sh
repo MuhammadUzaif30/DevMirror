@@ -79,7 +79,7 @@ if [ "$worker_socket" != EROFS ]; then
 fi
 
 # --- Archives through the real socket ---------------------------------------
-expect_gated_tests "scanner container" 9 \
+expect_gated_tests "scanner container" 12 \
   "${compose[@]}" run --rm --no-deps -T -e NO_COLOR=1 -e XDG_DATA_HOME=/tmp/vitest-data -e DEVMIRROR_RUN_SCANNER_INTEGRATION=1 \
   worker node_modules/.bin/vitest run --configLoader runner apps/api/tests/scanner.integration.test.ts
 
