@@ -81,17 +81,61 @@ export interface ProjectData {
 
 export type SavedItem = PersonalItem & { missing: boolean };
 
-/** Where the page gets its data from. The page does not know if it is a sample. */
+export interface SavedPersonal {
+  /** Goes up with every save, by whoever saves. 0: nobody has saved anything. */
+  version: number;
+  items: readonly SavedItem[];
+}
+
+/** A file as plain text. */
+export interface SourceCode {
+  text: string;
+  /** False: it is not the text that was analyzed, so the lines may be other ones. */
+  matches: boolean;
+}
+
+/** Why there is no answer. `code` is one of the fixed codes of the API. */
+export class SourceError extends Error {
+  readonly code: string | undefined;
+  readonly retryAt: string | undefined;
+  /** Nobody answered at all. */
+  readonly isOffline: boolean;
+
+  constructor({
+    code,
+    isOffline = false,
+    retryAt,
+  }: { code?: string | undefined; retryAt?: string | undefined; isOffline?: boolean } = {}) {
+    super(code ?? (isOffline ? "No connection" : "No answer"));
+    this.name = "SourceError";
+    this.code = code;
+    this.retryAt = retryAt;
+    this.isOffline = isOffline;
+  }
+}
+
+/** Where the page gets its data from. The page does not know if it is a sample. What fails throws
+    a SourceError. */
 export interface ProjectSource {
   /** Of the repository. */
   name: string;
+  /** With the requests in detail, or without them: then `flow` has each of them. */
   load: () => Promise<ProjectData>;
+  flow?: (id: string, signal: AbortSignal) => Promise<FlowDetail>;
   /** Null: there is no answer for this code. */
   changeCheck: (fileId: string, symbol: string | null) => Promise<ChangeCheckResponse | null>;
   /** Null: this source does not have the file. */
-  code: (place: { fileId: string; path: string }) => Promise<string | null>;
+  code: (place: { fileId: string; path: string }) => Promise<SourceCode | null>;
   /** "owner/name" on GitHub, or null if it is not known. */
   repository: string | null;
-  loadPersonal: () => Promise<readonly SavedItem[]>;
-  savePersonal: (items: readonly PersonalItem[]) => Promise<void>;
+  loadPersonal: () => Promise<SavedPersonal>;
+  /**
+   * Replaces all of them, and gives the new version. PERSONALIZATION_CHANGED: `version` is not the
+   * latest one, and nothing was saved. `isLast`: the page is about to go away.
+   */
+  savePersonal: (
+    version: number,
+    items: readonly PersonalItem[],
+    isLast?: boolean,
+  ) => Promise<number>;
 }

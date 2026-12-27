@@ -443,7 +443,7 @@ describe("looking closer", () => {
     }));
     const container = await open("medislot", `${BOOK}&view=detailed&step=5`, {
       load: () => Promise.resolve({ ...loaded, flows, steps: [] }),
-      code: () => Promise.resolve(HOSTILE),
+      code: () => Promise.resolve({ text: HOSTILE, matches: true }),
     });
     click(container.querySelector("[data-look=now]") as HTMLElement);
     await waitFor(() =>
@@ -455,7 +455,10 @@ describe("looking closer", () => {
   });
 
   it("can load the code again after a failure", async () => {
-    const code = vi.fn().mockRejectedValueOnce(new Error("no")).mockResolvedValue("const a = 1;");
+    const code = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("no"))
+      .mockResolvedValue({ text: "const a = 1;", matches: true });
     const container = await open("medislot", `${BOOK}&view=detailed`, { code });
     click(button(/rejectOperators/));
     click(await screen.findByRole("button", { name: "Try again" }));
