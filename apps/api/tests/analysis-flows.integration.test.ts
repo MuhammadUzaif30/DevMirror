@@ -218,6 +218,46 @@ describe.skipIf(!shouldRun)("flows in the database", { timeout: 60_000 }, () => 
     expect(await flows.change(userId, runId, theirFile, null)).toBeUndefined();
   });
 
+  it("never mixes in a result that has the same keys and paths", async () => {
+    const facts = thumbify();
+    const twin = structuredClone(facts);
+    twin.project.evidence = [];
+    twin.totals.flows += 1;
+    for (const one of [...twin.pages, ...twin.shared, ...twin.flows, ...twin.forms]) {
+      one.name = "Theirs";
+    }
+    for (const model of twin.models) model.fields = ["theirs"];
+    for (const role of twin.roles) role.about = "Theirs";
+    for (const { steps, endings } of twin.routes) {
+      for (const step of steps) step.name = "Theirs";
+      for (const ending of endings) ending.fields = ["theirs"];
+    }
+    // One before and one after, whatever order the rows are read in.
+    const before = await addUser();
+    await published(twin, before);
+    const { runId } = await published(facts);
+    const after = await addUser();
+    await published(twin, after);
+
+    const { fileId } = await expected(facts, runId);
+    const answers = async () => ({
+      overview: await flows.overview(userId, runId),
+      looseEnds: await flows.looseEnds(userId, runId),
+      startHere: await flows.startHere(userId, runId),
+      flows: await Promise.all(facts.flows.map(({ key }) => flows.flow(userId, runId, key))),
+      changes: await Promise.all(
+        facts.models.map(({ place }) => flows.change(userId, runId, fileId(place[0])!, null)),
+      ),
+      roles: await flows.roles(userId, runId),
+    });
+    const all = await answers();
+    expect(JSON.stringify(all)).not.toMatch(/theirs/i);
+    await admin.query("DELETE FROM analysis_runs WHERE user_id = ANY ($1::uuid[])", [
+      [before, after],
+    ]);
+    expect(await answers()).toEqual(all);
+  });
+
   it("answers through a run that reuses the result, and not without flows", async () => {
     const facts = thumbify();
     const { runId } = await published(facts);
