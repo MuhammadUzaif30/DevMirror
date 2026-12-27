@@ -317,6 +317,7 @@ export function OverviewMap({ state }: { state: OverviewState }) {
         const base = {
           key: item.key,
           land,
+          name: displayText(item.name),
           color: HEX[itemColor(personal, item)],
           isQuiet: item.threads.size === 0,
           isLoose: item.looseEnds.length > 0,
@@ -408,7 +409,7 @@ export function OverviewMap({ state }: { state: OverviewState }) {
       };
     }
     if (isDragging && pointed.dot === undefined) return stop?.lit ?? focus;
-    if (pointed.dot !== undefined) return focusOn(visible, pointed.dot);
+    if (pointed.dot !== undefined) return { ...focusOn(visible, pointed.dot), named: pointed.dot };
     if (stop) return stop.lit;
     if (focus) return focus;
     return pointed.land && pointed.land !== open

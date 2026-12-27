@@ -1,4 +1,5 @@
 import { type Box, type Frame, clamp, makeRoom } from "./layout";
+import { type Area, FEW, type Name, type NameInput, placeNames, touches } from "./names";
 import type { LandKey } from "./model";
 
 /**
@@ -19,6 +20,8 @@ export interface LandInput {
 export interface DotInput {
   key: string;
   land: LandKey;
+  /** What it is called, ready to be shown. */
+  name: string;
   color: string;
   /** From the middle of its territory. In a list, y is from its top edge. */
   x: number;
@@ -46,6 +49,8 @@ export interface Lit {
   broken?: string;
   /** Of lines, from 0 to 1. A whole territory has many. */
   strength?: number;
+  /** The dot that is pointed at: what lights up with it says its name, if it is not too much. */
+  named?: string;
 }
 
 interface Spring {
@@ -113,6 +118,8 @@ const NEAREST = 2.6;
 const FURTHEST = 0.25;
 /** Below it, the names in the territories are too small to read. */
 const FAR = 0.56;
+/** Text and buttons of the page that no name may cover. */
+const TEXTS = ".dp-title, .dp-open, .dp-near .dp-row, .dp-near .dp-more, .dp-view, .dp-news";
 
 /** What part of the map is seen: where its origin is on the page, and how large it is. */
 export interface View {
@@ -237,6 +244,10 @@ export class Stage {
   #context: CanvasRenderingContext2D | null = null;
   #label: HTMLElement | null = null;
   #labelKey: string | undefined;
+  #names: ReadonlyMap<string, Name> = new Map();
+  /** They appear softly. */
+  #namesAt = 0;
+  readonly #widths = new Map<string, { text: string; w: number }>();
   #root: HTMLElement | undefined;
   readonly #view = { x: spring(0), y: spring(0), z: spring(1) };
   #isCoasting = false;
@@ -247,6 +258,9 @@ export class Stage {
   /** Where the pointer was in the last moments. */
   #trail: { time: number; x: number; y: number }[] = [];
   #isLost = false;
+  /** What the dot that is pointed at says about itself. */
+  #card: Area | undefined;
+  #family: string | undefined;
   #onLost: ((isLost: boolean) => void) | undefined;
   #size = { width: 1, height: 1, ratio: 1 };
   #lit: Lit | undefined;
@@ -419,6 +433,7 @@ export class Stage {
     const before = this.#lit;
     if (before === lit) return;
     this.#lit = lit;
+    if (lit?.named !== before?.named) this.#names = new Map();
     this.#litAt = performance.now();
     if (lit?.broken !== before?.broken) {
       if (lit?.broken === undefined) this.#heal.to = 0;
@@ -855,6 +870,7 @@ export class Stage {
     for (const [key, land] of this.#lands)
       if (land.isOut && land.w.at < 12) this.#lands.delete(key);
     this.#moveText();
+    isMoving = this.#nameDots() || isMoving;
     this.#draw(now);
     this.#look();
     if (isMoving) this.#request = requestAnimationFrame(this.#tick);
@@ -1059,14 +1075,161 @@ export class Stage {
     }
     const dot = this.#labelKey === undefined ? undefined : this.#dots.get(this.#labelKey);
     if (this.#label && dot) {
-      const half = this.#label.offsetWidth / 2;
-      const tall = this.#label.offsetHeight;
-      const x = clamp(dot.x.at * z + view.x.at, half + 12, this.#size.width - half - 12);
-      const over = (dot.y.at - dot.r.at) * z + view.y.at - 12;
-      // At the upper edge there is no room for it: then it is below.
-      const y = over - tall < 4 ? (dot.y.at + dot.r.at) * z + view.y.at + 12 + tall : over;
-      this.#label.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(-50%, -100%)`;
+      const [w, h] = [this.#label.offsetWidth, this.#label.offsetHeight];
+      const { width, height } = this.#size;
+      const at = { x: dot.x.at * z + view.x.at, y: dot.y.at * z + view.y.at };
+      const far = dot.r.at * z + 12;
+      const x = clamp(at.x, w / 2 + 12, width - w / 2 - 12);
+      const areas = [
+        { x, y: at.y - far - h / 2, w, h },
+        { x, y: at.y + far + h / 2, w, h },
+        { x: at.x + far + w / 2, y: at.y, w, h },
+        { x: at.x - far - w / 2, y: at.y, w, h },
+      ];
+      // Above it, unless that covers the name of a territory.
+      const taken = this.#texts();
+      const isFree = (area: Area) =>
+        Math.abs(area.x - width / 2) <= (width - w) / 2 - 4 &&
+        Math.abs(area.y - height / 2) <= (height - h) / 2 - 4 &&
+        !taken.some((one) => touches(area, one, 3));
+      // And better not on another dot that lights up.
+      const lit = [...this.#dots.values()].flatMap((one) =>
+        one === dot || one.isGone || !this.#lit?.items.has(one.key)
+          ? []
+          : [
+              {
+                x: one.x.at * z + view.x.at,
+                y: one.y.at * z + view.y.at,
+                w: 2 * one.r.at * z,
+                h: 2 * one.r.at * z,
+              },
+            ],
+      );
+      const free = areas.filter(isFree);
+      const area =
+        free.find((one) => !lit.some((other) => touches(one, other, 2))) ??
+        free[0] ??
+        (areas[1] as Area);
+      this.#card = area;
+      this.#label.style.transform = `translate3d(${(area.x - w / 2).toFixed(1)}px, ${(area.y - h / 2).toFixed(1)}px, 0)`;
+    } else this.#card = undefined;
+  }
+
+  /** Where the page itself has text: names keep away from it. */
+  #texts(): Area[] {
+    const root = this.#root;
+    if (!root) return [];
+    const { left, top } = root.getBoundingClientRect();
+    return [...(root.parentElement ?? root).querySelectorAll(TEXTS)].map((element) => {
+      const own = element.getBoundingClientRect();
+      return {
+        x: own.left - left + own.width / 2,
+        y: own.top - top + own.height / 2,
+        w: own.width,
+        h: own.height,
+      };
+    });
+  }
+
+  #width(key: string, text: string): number {
+    const known = this.#widths.get(key);
+    if (known?.text === text) return known.w;
+    const w = Math.ceil(this.#context?.measureText(text).width ?? 0);
+    this.#widths.set(key, { text, w });
+    return w;
+  }
+
+  /** Finds a place for the names of what lights up. True while they still appear. */
+  #nameDots(): boolean {
+    const context = this.#context;
+    const named = this.#lit?.named;
+    const lit = this.#lit?.items;
+    const { x, y, z } = this.#view;
+    if (!context || named === undefined || !lit || lit.size - 1 > FEW || z.at < FAR) {
+      this.#names = new Map();
+      return false;
     }
+    const { width, height } = this.#size;
+    const toPage = (one: { x: Spring; y: Spring }) => ({
+      x: one.x.at * z.at + x.at,
+      y: one.y.at * z.at + y.at,
+    });
+    context.font = this.#font();
+    const names: NameInput[] = [];
+    const quiet: Area[] = [];
+    const blocked = this.#texts();
+    if (this.#card) blocked.push(this.#card);
+    for (const dot of this.#dots.values()) {
+      if (dot.isOut || dot.isGone) continue;
+      const at = toPage(dot);
+      const r = Math.max(3, dot.r.at * z.at);
+      if (at.x < 0 || at.y < 0 || at.x > width || at.y > height) continue;
+      const own = { ...at, w: 2 * r, h: 2 * r };
+      if (dot.key === named) blocked.push(own);
+      if (dot.key === named || dot.isRow) continue;
+      const land = this.#lands.get(dot.land);
+      if (!lit.has(dot.key) || !land) {
+        quiet.push(own);
+        continue;
+      }
+      names.push({
+        key: dot.key,
+        ...at,
+        r,
+        w: this.#width(dot.key, dot.name) + 10,
+        h: 17,
+        home: { ...toPage(land), w: land.w.at * z.at - 10, h: land.h.at * z.at - 10 },
+      });
+    }
+    // What is nearest to the dot chooses first.
+    names.sort((a, b) => (lit.get(a.key) ?? 0) - (lit.get(b.key) ?? 0) || a.y - b.y);
+    const window = { x: width / 2, y: height / 2, w: width - 8, h: height - 4 };
+    const isNew = this.#names.size === 0;
+    this.#names = placeNames(names, blocked, quiet, window, this.#names) ?? new Map();
+    if (isNew) this.#namesAt = this.#isStill ? 1 : 0;
+    this.#namesAt = Math.min(1, this.#namesAt + 0.12);
+    return this.#names.size > 0 && this.#namesAt < 1;
+  }
+
+  #font(): string {
+    this.#family ??= this.#root ? getComputedStyle(this.#root).fontFamily : "sans-serif";
+    return `600 11.5px ${this.#family}`;
+  }
+
+  #drawNames(context: CanvasRenderingContext2D): void {
+    if (this.#names.size === 0) return;
+    const { x, y, z } = this.#view;
+    const { ratio } = this.#size;
+    context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    context.globalAlpha = this.#namesAt;
+    context.font = this.#font();
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    for (const [key, name] of this.#names) {
+      const dot = this.#dots.get(key);
+      if (!dot?.isOut && dot && name.isFar) {
+        context.beginPath();
+        context.moveTo(dot.x.at * z.at + x.at, dot.y.at * z.at + y.at);
+        context.lineTo(name.x, name.y);
+        context.lineWidth = 1;
+        context.strokeStyle = paint(dot.color, 0.55);
+        context.stroke();
+      }
+    }
+    for (const [key, name] of this.#names) {
+      const dot = this.#dots.get(key);
+      if (!dot) continue;
+      // Lines pass behind it.
+      context.beginPath();
+      context.roundRect(name.x - name.w / 2, name.y - name.h / 2, name.w, name.h, 6);
+      context.fillStyle = "rgb(8 8 11 / 0.82)";
+      context.fill();
+      // In the color of its territory: then it is clear where it belongs.
+      context.fillStyle = "#f2f2f5";
+      context.fillStyle = `color-mix(in srgb, ${dot.color} 50%, white)`;
+      context.fillText(dot.name, name.x, name.y + 0.5);
+    }
+    context.globalAlpha = 1;
   }
 
   /* ---------------------------------------------------------------- Drawing */
@@ -1228,6 +1391,7 @@ export class Stage {
     for (const land of this.#lands.values()) this.#drawLand(context, land, lines);
     for (const dot of this.#dots.values()) this.#drawDot(context, dot);
     this.#drawWave(context, now);
+    this.#drawNames(context);
   }
 
   /** From where to where a line is in a territory. Cutting it out of the picture is much slower. */
