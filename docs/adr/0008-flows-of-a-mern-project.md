@@ -1,0 +1,96 @@
+# ADR 0008: Understanding a MERN project (flows)
+
+- Status: **Accepted (owner, 2026-12-27: plan); built on the branch `flow-analysis`.**
+  No pull request and no merge until the owner says so.
+- Phase: 6B
+- Builds on ADR 0004 (scanner), ADR 0005 (symbols) and ADR 0006 (relationships).
+
+## What it answers
+
+What an unfamiliar MERN project is made of, how a request travels from the page to
+the database and back, and what depends on what. It never guesses: what cannot be
+followed is a gap with a reason (`FlowGapCode`). The format is in
+`docs/contract/README.md`.
+
+## The text rule
+
+Until now the scanner returned names, lines, hashes and paths, but no text of the
+source. It may now also return, and nothing else:
+
+1. **Texts that a traced answer or error shows**: string literals of at most 200
+   printable characters. What is put in while the app runs is "…". Line breaks
+   become blanks.
+2. **Names of the fields** that a request or an answer carries. Never their values.
+3. **Paths of pages and of routes.**
+
+A text that looks like a secret is dropped, not shortened: known shapes of keys,
+tokens and private keys, addresses with a password, addresses of databases,
+`password=…` with digits, and long runs of mixed letters and digits
+(`scanner/texts.ts`). A filter by shape cannot know every secret. What it misses
+could only be a literal that the repository, which is public, already shows to its
+own visitors as a message.
+
+Texts are untrusted data: they are checked in the tracer, in the scan process and
+again in the worker, stored as data, never written to a log, and shown as plain
+text only.
+
+## How the code is followed
+
+1. **The parser process turns each file into a small code form** (`lower.ts`,
+   `code.ts`) while it has the syntax tree. TypeScript is loaded nowhere else.
+2. **A tracer process follows it** (`tracer.ts`, `trace.ts`) once all files are
+   read and the parser has ended. It is an interpreter without any access: the code
+   of the repository is data, and nothing of it is ever run. It loads no file,
+   opens no connection, and starts nothing (`scanner-boundary.test.ts`).
+3. **Values are sets of possibilities.** Both ways of a condition are followed.
+   What comes from outside (a request, an answer, a parameter of the address) is a
+   named hole. If a value stays unknown, the result is a gap, or alternatives that
+   are all shown.
+4. **The server first, then each website.** One pass per server registers mounts,
+   routers, checks and handlers in their order. For every page the components, hooks
+   and contexts are shown, and every handler, effect and callback is started once.
+   A request found this way is compared with the routes (`match.ts`), and each
+   ending of the route is sent back into the function that waits for it.
+5. **What the code does decides about roles; names come second.**
+6. **Knowledge of packages is a list** (`packages.ts`, `kits.ts`, `builtins.ts`):
+   Express, Mongoose, React, React Router, axios, React Query and some others.
+   There is no rule for a single repository.
+
+## Limits
+
+- Tracing has 45 s (`DEVMIRROR_SCAN_MAX_TRACE_MS`), 288 MB of heap, and 30 MB of code.
+  If the tracer dies or is stopped, the scan keeps everything else and the project
+  is `partial` with the reason. A run never fails because of it.
+- `FACT_LIMITS` in `factcheck.ts`: 400 pages, 1,500 routes, 1,500 flows, 300 models,
+  5,000 roles, 40,000 uses, 120 steps and 40 endings for a route, 200 kB for one
+  fact, 16 MB for all. What is cut is named, with the real total.
+- **The worker trusts none of it.** `FactCollector` accepts only known fields and
+  codes, files of this scan with lines that exist, keys that were listed before,
+  and texts that pass the text rule. One wrong row refuses the whole answer.
+
+## Storage
+
+- `insights` (one row for each result), `insight_items` (pages, routes, flows, …) and
+  `symbol_uses`. The JSON names files by path and other items by key, never by an ID
+  of the database, and is read only together with its run. Every ID is a foreign key
+  together with the run, so nothing can lead into another run.
+- Written in the transaction that publishes the run, deleted by the worker in steps.
+- Engine version `scan-4`. Older results stay readable; for flows they answer
+  `409 FLOWS_NOT_SUPPORTED`.
+- Sentences are made by the API from templates (`flows/words.ts`). No AI, and
+  nothing of them is stored.
+
+## Personalizations
+
+One row for each user and repository, at most 1,000 items, 2,000 characters for a
+note and 1 MB in all. Every save names the version it is based on, so two tabs
+cannot overwrite each other. The worker has no right on the table. The rows go with
+the repository.
+
+## Left out
+
+- Servers other than Express (JavaScript or TypeScript), and websites other than
+  React with React Router. They are named, and the folder map works as before.
+- GraphQL, WebSocket messages, class components with state, Redux and similar
+  stores, and code that is loaded by a name made up at runtime: gaps, or not listed.
+- Loose ends are only ever "possible".

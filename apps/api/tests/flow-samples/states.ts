@@ -38,7 +38,7 @@ export function apexGym(): FlowFacts {
     technologies: ["React"],
     supported: true,
     entry: spot("frontend/src/main.jsx:16-24"),
-    list: spot("frontend/src/App.jsx:71-140"),
+    list: spot("frontend/src/App.jsx:74-136"),
   };
   const server: AppFact = {
     key: appKey("backend", "backend"),
@@ -91,7 +91,7 @@ export function apexGym(): FlowFacts {
         { technology: "React", place: spot("frontend/package.json:16") },
         { technology: "React Router", place: spot("frontend/package.json:18") },
         { technology: "axios", place: spot("frontend/package.json:12") },
-        { technology: "Spring Boot", place: spot("backend/pom.xml:8") },
+        { technology: "Spring Boot", place: spot("backend/pom.xml:7") },
       ],
       apps: trace.apps,
     },

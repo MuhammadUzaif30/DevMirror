@@ -14,7 +14,8 @@
   with its queries) are complete (2026-12-26; ADR 0006; live proofs
   owner-run, reported passed). Phase 6 (interactive graph with clickable
   source, Milestone 1) is built (ADR 0007); the owner's live proofs are
-  pending.
+  pending. Phase 6B (understand a MERN app) is built on the branch
+  `flow-analysis` (ADR 0008): no pull request until the owner says so.
   (Update this line and Section 21
   as slices are completed.)
 - **Document precedence:** This file is the source of truth for product
@@ -789,7 +790,9 @@ Phase 3 created `symbols` and `analysis_files.parse_status` (migration
 `relations`, `external_packages` and `routes`, two columns of
 `analysis_files` and `repositories.delete_requested_at` (migration
 `1798243200000_create_relations`; ADR 0006). They replace `graph_nodes`
-and `graph_edges`: files and symbols are the nodes.
+and `graph_edges`: files and symbols are the nodes. Phase 6B created
+`insights`, `insight_items`, `symbol_uses` and `personalizations`
+(migration `1798372800000_create_insights`; ADR 0008).
 
 Core tables and responsibilities:
 
@@ -835,6 +838,13 @@ Core tables and responsibilities:
 -   `external_packages`: analysis_id, name. Unique together.
 -   `routes`: analysis_id, file_id, framework, method, path, is_complete,
     start_line, end_line.
+-   `insights`, `insight_items`: what the flow analysis found in one result:
+    the project, and its pages, routes, models, flows, forms and roles as
+    size-capped JSON, each with the file it is written in.
+-   `symbol_uses`: analysis_id, position, and which function of which file
+    uses which. For the change check.
+-   `personalizations`: user_id, repository_id, version, items (positions,
+    sizes, colors, hidden items and notes). The worker has no access.
 -   `architecture_components`: analysis_id, name, component_type,
     description, confidence, metadata.
 -   `analysis_jobs`: analysis_id, job_type, status, attempts, progress,
@@ -921,6 +931,9 @@ Analysis:
   file)
 - `GET /analysis/:id/source?file=<file ID>` (Phase 6; the text of one file at
   the analyzed commit, never stored)
+- `GET /analysis/:id/overview`, `/flows/:flowId`, `/loose-ends`, `/start-here`
+  and `/change-check?file=<file ID>&symbol=` (Phase 6B; `docs/contract`)
+- `GET` and `PUT /repositories/:id/personalization?analysis=<ID>` (Phase 6B)
 - `GET /analysis/:id/architecture`
 - `GET /analysis/:id/dependencies`
 - `GET /analysis/:id/impact`
@@ -1292,6 +1305,35 @@ removes it (the PostgreSQL least-privilege roles, ADR 0003, do not lift it).
     snapshot keyed by repository, commit SHA, and engine version.
 6.  **Architecture graph UI and source navigation:** interactive graph,
     file tree, and clickable source files fetched at the analyzed commit.
+
+**Phase 6B - understand a MERN app** (owner, 2026-12-27; ADR 0008).
+A student opens an unfamiliar MERN project and understands what it is
+made of, how a request travels, and what depends on what. Never guess:
+what cannot be traced is an explicit gap with a reason. Built on the
+branch `flow-analysis`; **no pull request and no merge until the owner
+explicitly says so.** The new UI is a separate task on its own branch.
+
+-   Stage 1, data format: types in `packages/shared/src/flows.d.ts`, the
+    guide and hand-traced samples in `docs/contract`. Later changes only add,
+    and are listed in the guide.
+-   Stage 2, analysis: the project type with evidence, also with several
+    frontends; a role with a reason for every file; pages of React Router;
+    the requests that a page can start; routes with mounts, routers and
+    checks; the flow from the page to the function that waits for the answer,
+    with every ending; the names of the fields that travel; what happens if a
+    step fails; logins and roles; loose ends (always "possible"); at most
+    five files to read first; the change check ("could", never "will");
+    sentences from templates, no AI; a clear reason if it is not MERN.
+-   Text rule: the scanner may also return messages of traced answers (at
+    most 200 printable characters, "…" for inserted parts, nothing that looks
+    like a secret), names of request fields, and paths of pages and routes.
+-   Stage 3, storage and API: a new engine version, limits, least-privilege
+    grants, constraints inside one run, and personalizations per user and
+    repository.
+-   Proofs: the analysis reproduces the samples; ten named flows of two
+    projects; all flows as right, gap or wrong, with 0 wrong; two unseen
+    projects; hostile inputs; can-fail proofs; an independent review;
+    measurements. General rules only, never one for a single repository.
 
 **Milestone 1 acceptance outcome:** a user on the allowlist can select a
 public GitHub repository, DevMirror analyzes its JavaScript/TypeScript
@@ -2896,6 +2938,10 @@ Update after each completed slice.
     -   Built, not closed yet (ADR 0007): source through the worker, map and
         list, details, neighbors, source with marked lines.
     -   [ ] Live proofs by the owner (README "The map").
+-   [ ] 6B. Understand a MERN app (Section 17, ADR 0008)
+    -   Built on the branch `flow-analysis`: tracing in the scanner, storage,
+        API and personalizations. Not merged: the owner decides when.
+    -   [ ] The new UI (branch `ui-redesign`) and the owner's live proofs.
 -   [ ] 7. Private repository authorization and revocation handling
 -   [ ] 8. Ask DevMirror with source validation and private-data controls
 -   [ ] 9. Documentation Intelligence

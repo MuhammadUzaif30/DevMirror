@@ -463,8 +463,8 @@
           "place": {
             "fileId": "5079cbdb-1593-4bea-88a3-acdefec640e9",
             "path": "backend/pom.xml",
-            "startLine": 8,
-            "endLine": 8
+            "startLine": 7,
+            "endLine": 7
           }
         }
       ],
