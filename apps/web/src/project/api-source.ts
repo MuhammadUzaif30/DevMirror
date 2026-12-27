@@ -11,6 +11,7 @@ import type {
   StartHereResponse,
 } from "@devmirror/shared";
 import { apiFetch } from "../api";
+import { inOrder } from "./order";
 import { type ProjectSource, type SourceCode, SourceError } from "./source";
 
 export const REQUEST_TIMEOUT_MS = 15_000;
@@ -78,7 +79,7 @@ export function apiSource({
         ask<StartHereResponse>(`${analysis}/start-here`),
       ]);
       return {
-        overview,
+        overview: inOrder(overview),
         flows: [],
         looseEnds: looseEnds.looseEnds,
         looseEndsNote: looseEnds.note,

@@ -123,12 +123,22 @@ export interface ProjectMap {
 
 export const fileName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 
-/** The websites, the one with the first page first. */
+/**
+ * The websites. The one that visitors see comes first: with the most pages that nobody has to log
+ * in for, then with the most pages. The API promises no order.
+ */
 export function sitesOf({ apps, pages }: ProjectOverview): ProjectApp[] {
-  const first = pages[0]?.appId;
+  const pagesIn = (id: string) => pages.filter(({ appId }) => appId === id);
+  const openIn = (id: string) =>
+    pagesIn(id).filter(({ lock, path }) => lock.login === "not_required" && path !== "*").length;
   return apps
-    .filter(({ kind, id }) => kind === "frontend" && pages.some(({ appId }) => appId === id))
-    .sort((a, b) => Number(b.id === first) - Number(a.id === first));
+    .filter(({ kind, id }) => kind === "frontend" && pagesIn(id).length > 0)
+    .sort(
+      (a, b) =>
+        openIn(b.id) - openIn(a.id) ||
+        pagesIn(b.id).length - pagesIn(a.id).length ||
+        a.folder.localeCompare(b.folder),
+    );
 }
 
 /** What it takes to open one of these addresses, if they differ. */
