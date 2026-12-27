@@ -27,6 +27,7 @@ import {
 import { apiFetch } from "./api";
 import { mapPath } from "./map/address";
 import { Link } from "./Link";
+import { projectPath } from "./project/address";
 
 export const POLL_INTERVAL_MS = 2_000;
 export const REQUEST_TIMEOUT_MS = 15_000;
@@ -402,11 +403,20 @@ function Run({
           )}
           {run.status === "COMPLETED" && (
             <Link
-              aria-label={`Open map of ${run.name}`}
+              aria-label={`Open ${run.name}`}
               className="rounded-full bg-accent px-4 py-1.5 text-sm font-medium text-on-accent outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
+              to={projectPath(run.id)}
+            >
+              Open project
+            </Link>
+          )}
+          {run.status === "COMPLETED" && (
+            <Link
+              aria-label={`Folder map of ${run.name}`}
+              className={buttonClass}
               to={mapPath(run.id)}
             >
-              Open map
+              Folder map
             </Link>
           )}
           {run.status === "COMPLETED" && (

@@ -3,10 +3,12 @@ import { type MeResult, UNAUTHENTICATED_EVENT, fetchMe, signOut } from "./api";
 import { Home } from "./Home";
 import { HOME_PATH, SIGN_IN_PATH, currentPathname, navigate, usePathname } from "./navigation";
 import { mapRunId } from "./map/address";
+import { projectRunId } from "./project/address";
 import { AppHeader, LoadingPage, NotConfiguredPage, SignInPage, UnavailablePage } from "./pages";
 
 /** React Flow and the layout are loaded with the first map only. */
 const MapPage = lazy(() => import("./map/MapPage"));
+const AnalysisPage = lazy(() => import("./project/AnalysisPage"));
 
 type AuthState = { kind: "loading" } | MeResult;
 
@@ -51,7 +53,12 @@ export function App() {
   useEffect(() => {
     if (auth.kind === "signed-out" && pathname !== SIGN_IN_PATH) {
       navigate(SIGN_IN_PATH, { replace: true });
-    } else if (auth.kind === "signed-in" && pathname !== HOME_PATH && !mapRunId(pathname)) {
+    } else if (
+      auth.kind === "signed-in" &&
+      pathname !== HOME_PATH &&
+      !mapRunId(pathname) &&
+      !projectRunId(pathname)
+    ) {
       navigate(HOME_PATH, { replace: true });
     }
   }, [auth.kind, pathname]);
@@ -93,6 +100,15 @@ export function App() {
         signOutFailed,
       };
       const runId = mapRunId(pathname);
+      const projectId = projectRunId(pathname);
+
+      if (projectId !== undefined) {
+        return (
+          <Suspense fallback={<LoadingPage text="Loading the project..." />}>
+            <AnalysisPage account={account} key={projectId} runId={projectId} />
+          </Suspense>
+        );
+      }
 
       return runId === undefined ? (
         <Home header={<AppHeader {...account} />} />
