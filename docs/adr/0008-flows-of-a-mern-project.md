@@ -32,8 +32,10 @@ source. It may now also return, and nothing else:
    one to four plain words of at most 40 characters that do not look like a secret.
    The worker checks the words again; it cannot see what they were compared with.
    The review before the merge made this stricter: a value that is only found with
-   the role (`keys[user.role] !== "…"`) and fields that the request itself sends
-   (`req.body.type`, headers, cookies, files) do not count. A name like `isAdmin`
+   the role (`keys[user.role] !== "…"`) and fields that are read directly from
+   the request (`req.body.type`, headers, cookies, files) do not count. After a call
+   (`JSON.parse(req.headers.user).role`) this is no longer known, and the words are
+   only checked by their shape. A name like `isAdmin`
    gives the role "admin", from a fixed list of such names. `isOwner` is not in it:
    it mostly asks whether something belongs to the user.
 
