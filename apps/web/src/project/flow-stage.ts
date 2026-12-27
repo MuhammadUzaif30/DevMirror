@@ -1,4 +1,4 @@
-import type { AreaKey, Journey } from "./journey";
+import type { AreaKey, Journey, Place } from "./journey";
 import {
   type AreaBox,
   type Cell,
@@ -6,8 +6,8 @@ import {
   type Edge,
   type FlowLayout,
   HEAD,
-  crossings,
   freeX,
+  noteSpace,
 } from "./flow-layout";
 import { clamp } from "./layout";
 import { HEX } from "./personal";
@@ -211,10 +211,6 @@ export class FlowStage {
   measure(tone: "way" | "good" | "bad", isLarge: boolean): void {
     this.#tone = tone;
     this.#isLarge = isLarge;
-    const sizeOf = (element: HTMLElement | null): Size =>
-      element ? { w: element.offsetWidth, h: element.offsetHeight } : NONE;
-    this.#messageSize = sizeOf(this.#message);
-    this.#noteSize = sizeOf(this.#note);
     this.#aim();
     this.wake();
   }
@@ -335,6 +331,7 @@ export class FlowStage {
     y.to = own.y - ((own.y - y.to) / z.to) * next;
     z.to = next;
     this.#setCamera({ isOwn: true });
+    this.#aim();
     this.wake();
   }
 
@@ -378,6 +375,29 @@ export class FlowStage {
     this.#events?.onCamera(next);
   }
 
+  /** The step whose note is open. */
+  #told(): Place | undefined {
+    return this.#journey?.places.get(this.#journey.visits[this.#at]?.place ?? "");
+  }
+
+  /** As wide as the area of their step allows. */
+  #sizeTexts(z: number): void {
+    const place = this.#told();
+    const layout = this.#layout;
+    if (!place || !layout) return;
+    const { from, to } = noteSpace(layout, this.#edges, place);
+    const cell = layout.cells.get(place.key);
+    const center = (cell?.x ?? 0) + (cell?.w ?? 0) / 2;
+    const card = place.area === null ? 220 : 2 * Math.min(center - from, to - center) * z;
+    const fit = (element: HTMLElement | null, width: number, least: number): Size => {
+      if (!element) return NONE;
+      element.style.maxWidth = `${Math.round(Math.max(least, width))}px`;
+      return { w: element.offsetWidth, h: element.offsetHeight };
+    };
+    this.#messageSize = fit(this.#message, card, 150);
+    this.#noteSize = fit(this.#note, (to - from) * z, 180);
+  }
+
   /** How large everything is, without the camera. */
   #extent(): { w: number; h: number; room: number; fit: number } {
     const layout = this.#layout;
@@ -389,7 +409,7 @@ export class FlowStage {
     // The note keeps its size, whatever the camera does: it is part of what has to fit.
     const roomFor = Math.max(ROOM, own);
     const fit = clamp(
-      Math.min((seen - 40) / width, (height - 12 - roomFor) / plain),
+      Math.min((seen - 40) / width, (height - 36 - roomFor) / plain),
       FURTHEST,
       this.#isLarge ? 1.9 : 1.25,
     );
@@ -419,11 +439,18 @@ export class FlowStage {
     if (!layout) return;
     const { x, y, z } = this.#camera;
     const { height, width } = this.#size;
+    const isOwn = this.#cameraState.isOwn;
+    // A narrow note is higher, and then the picture has to be smaller.
+    this.#sizeTexts(z.to);
+    const zoomOf = ({ fit }: { fit: number }) =>
+      this.#canMove && fit < READABLE && this.#at > 0 ? Math.max(fit, 0.92) : fit;
+    // Each makes the other a little smaller, until both fit.
+    for (let round = 0; !isOwn && round < 4; round += 1) this.#sizeTexts(zoomOf(this.#extent()));
     const world = this.#extent();
     const isTooLarge = this.#canMove && world.fit < READABLE;
     // Before it leaves, all of the way is seen, however long it is.
     const isClose = isTooLarge && this.#at > 0;
-    if (!this.#cameraState.isOwn) z.to = isClose ? Math.max(world.fit, 0.92) : world.fit;
+    if (!isOwn) z.to = zoomOf(world);
     this.#setCamera({ isClose });
     this.#rowGoals().forEach((goal, row) => {
       const own = this.#rows[row];
@@ -433,7 +460,7 @@ export class FlowStage {
     const total = world.h * z.to + world.room;
     if (!isClose) {
       x.to = (width - world.w * z.to) / 2;
-      y.to = Math.max(4, (height - total) / 2);
+      y.to = Math.max(8, (height - total) / 2 - 4);
       return;
     }
     const cell = layout.cells.get(this.#journey?.visits[this.#at]?.place ?? "");
@@ -746,31 +773,27 @@ export class FlowStage {
   #drawn = 1;
   #head: Point = { x: 0, y: 0 };
 
-  /** In the room under the row of its step, where no line runs. */
+  /** Under its step, in the same area, where no line runs. */
   #putNote(): void {
     const layout = this.#layout;
-    const key = this.#journey?.visits[this.#at]?.place;
-    const cell = layout?.cells.get(key ?? "");
-    if (!layout || !cell || !this.#note || key === undefined) return;
+    const place = this.#told();
+    const cell = layout?.cells.get(place?.key ?? "");
+    if (!layout || !cell || !this.#note || !place) return;
+    const { key } = place;
     const { x, y, z } = this.#camera;
     const step = this.#place(key);
     const w = this.#noteSize.w / z.at;
     const top = (this.#rows[cell.row]?.at ?? 0) + cell.h;
-    const lines = crossings(this.#edges, cell.row).map((one) => [one, one] as const);
+    const space = noteSpace(layout, this.#edges, place);
     const inWay = [...this.#moved].flatMap(([one, { dx, dy }]) => {
       if (one === key || (Math.abs(dx.at) < 1 && Math.abs(dy.at) < 1)) return [];
       const at = this.#place(one);
       const { room } = this.#extent();
       return at.y + at.h > top && at.y < top + room / z.at ? [[at.x, at.x + at.w] as const] : [];
     });
-    const seen = { from: (8 - x.at) / z.at, to: (this.#size.width - 8 - x.at) / z.at };
-    const left = freeX(
-      step.x + step.w / 2 - w / 2,
-      w,
-      [...lines, ...inWay],
-      [Math.max(-12 / z.at, seen.from), Math.min(layout.width + 12 / z.at, seen.to)],
-    );
-    const isBetween = this.#journey?.places.get(key)?.area === null;
+    const isBetween = place.area === null;
+    const middle = isBetween ? (space.from + space.to) / 2 : step.x + step.w / 2;
+    const left = freeX(middle - w / 2, w, inWay, [space.from, space.to]);
     const under = (isBetween ? 1 : 2) * AIR + (isBetween ? 0 : this.#messageSize.h);
     this.#note.style.transform = `translate3d(${(left * z.at + x.at).toFixed(1)}px, ${(top * z.at + y.at + under).toFixed(1)}px, 0)`;
   }

@@ -159,10 +159,23 @@ describe("choosing a request", () => {
   it("starts with all actions and the preview of the first one", async () => {
     const container = await open("medislot", "tab=flow");
     expect(screen.getByRole("heading", { name: "All actions" })).toBeTruthy();
-    expect(heading()).toBe("Count doctors by field");
-    expect(screen.getByRole("region", { name: "On every page" })).toBeTruthy();
-    click(button(/^Book an appointment/));
+    // What a user does on purpose comes first, and the first one is chosen.
     expect(heading()).toBe("Book an appointment");
+    expect(button(/^Book an appointment/).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("region", { name: "What happens by itself" })).toBeTruthy();
+    const way = within(screen.getByRole("list", { name: "The way it takes" }));
+    expect(way.getAllByRole("listitem").map(({ textContent }) => textContent)).toEqual([
+      "The pageOne doctor",
+      "The requestgoes to the server",
+      "Checks3 checks",
+      "Server work4 steps",
+      "Databasewhat gets saved",
+      "The answergoes back to the page",
+      "Back on the pagethe user sees what came out",
+    ]);
+    click(button(/^Log in/));
+    expect(heading()).toBe("Log in");
+    click(button(/^Book an appointment/));
     expect(search().get("flow")).toBeNull();
     click(button("Watch it happen"));
     expect(count(container)).toBe("1 of 7");
@@ -220,7 +233,9 @@ describe("the start", () => {
     await act(async () => undefined);
   };
   const entries = (container: HTMLElement) =>
-    [...container.querySelectorAll("[data-entry]")].map(({ textContent }) => textContent);
+    [...container.querySelectorAll("[data-entry]")].map(labelOf);
+  /** The name of an action, without its page. */
+  const labelOf = (one: Element | null) => one?.firstChild?.textContent;
   const press = (name: string) =>
     fireEvent.keyDown(document.activeElement as Element, { key: name });
 
@@ -251,10 +266,10 @@ describe("the start", () => {
     const container = await open("thumbify", "tab=flow");
     const all = entries(container);
     key("ArrowDown");
-    expect(document.activeElement?.textContent).toBe(all[0]);
+    expect(labelOf(document.activeElement)).toBe(all[0]);
     press("ArrowDown");
     press("ArrowDown");
-    expect(document.activeElement?.textContent).toBe(all[2]);
+    expect(labelOf(document.activeElement)).toBe(all[2]);
     expect(heading()).toBe(all[2]);
     press("End");
     expect(heading()).toBe(all.at(-1));
@@ -298,7 +313,7 @@ describe("the start", () => {
     expect(drawer.hasAttribute("inert")).toBe(true);
     click(strip);
     expect(drawer.hasAttribute("inert")).toBe(false);
-    expect(document.activeElement?.textContent).toBe("Book an appointment");
+    expect(labelOf(document.activeElement)).toBe("Book an appointment");
     // The arrows belong to the list now.
     press("ArrowDown");
     expect(count(container)).toBe("1 of 7");
@@ -306,7 +321,7 @@ describe("the start", () => {
     expect(drawer.hasAttribute("inert")).toBe(true);
     expect(document.activeElement).toBe(strip);
     click(strip);
-    click(button("Create an account"));
+    click(button(/^Create an account/));
     expect(drawer.hasAttribute("inert")).toBe(true);
     expect(search().get("flow")).toBe("f103b5f79dbb4");
   });

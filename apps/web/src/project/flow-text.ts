@@ -1,6 +1,13 @@
 import { listed } from "./explain";
-import type { FlowEnding, FlowGroupKind, FlowStep, FlowStepKind, ScreenEffect } from "./flows";
-import { othersOf } from "./flow-choices";
+import type {
+  FlowDetail,
+  FlowEnding,
+  FlowGroupKind,
+  FlowStep,
+  FlowStepKind,
+  ScreenEffect,
+} from "./flows";
+import { messageOf, othersOf } from "./flow-choices";
 import { type AreaKey, type Journey, type Place, type View, type Visit, type Way } from "./journey";
 import type { ProjectData, StepText } from "./source";
 
@@ -27,6 +34,10 @@ const KIND_WORDS: Record<FlowStepKind, string> = {
   library: "ready-made tool",
   outside: "another company",
 };
+
+/** What an area is there for. Who only reads saves nothing. */
+export const areaMeaning = (area: AreaKey, flow: Pick<FlowDetail, "method"> | undefined) =>
+  area === "database" && flow?.method === "GET" ? "Where data is kept" : AREA_TEXT[area].meaning;
 
 /** The texts of a project, found by the place of a step. */
 export type Texts = ReadonlyMap<string, StepText>;
@@ -56,7 +67,7 @@ export function placeWords(place: Place, texts: Texts, ending: FlowEnding | null
   }
   switch (kind) {
     case "answer":
-      return { name: "The answer", detail: statusWords(ending) };
+      return { name: "The answer", detail: answerWords(ending) };
     case "handler":
       return { name: "Error handler", detail: "turns errors into answers" };
     case "screen":
@@ -95,7 +106,7 @@ function boxDetail({ box }: Place, ending: FlowEnding | null): string {
     case "database":
       return steps.length === 1 ? "used once" : `used ${steps.length} times`;
     case "answer":
-      return statusWords(ending);
+      return answerWords(ending);
     case "screen":
       return "what the user sees now";
   }
@@ -140,11 +151,9 @@ export function messageAt({ flow, ending }: Way, journey: Journey, at: number): 
   if (ending.kind === "no_answer") {
     return { status: null, text: "No answer", more: null, tone: "bad" };
   }
-  const names = comesBack(ending);
   return {
     status: ending.status === null ? null : String(ending.status),
-    text:
-      ending.messages[0] ?? (names.length > 0 ? fieldWords(names) : isGood ? "Done" : "It failed"),
+    text: messageOf(ending) ?? (isGood ? "It works" : "It failed"),
     more: othersOf(ending),
     tone: isGood ? "good" : "bad",
   };
@@ -166,6 +175,13 @@ const STATUS: Record<number, string> = {
   502: "another service did not help",
   503: "this is not available",
 };
+
+/** In a few words, with the number at the end. */
+function answerWords(ending: FlowEnding | null): string {
+  if (!ending || ending.kind === "no_answer") return "";
+  const words = ending.outcome === "success" ? "it works" : "it is a no";
+  return ending.status === null ? words : `${words} (${ending.status})`;
+}
 
 /** What the number of an answer means. */
 export function statusWords(ending: FlowEnding | null): string {

@@ -160,6 +160,10 @@ function problemOf(ending: FlowEnding, steps: readonly FlowStep[], isUsual: bool
   }
 }
 
+/** What the answer says. A bare "OK" says nothing. */
+export const messageOf = ({ messages: [first] }: FlowEnding): string | undefined =>
+  first === undefined || /^(ok|okay|success|done)[.!]?$/i.test(first.trim()) ? undefined : first;
+
 /** "or another message", if there can be more than the one that is shown. */
 export function othersOf({ messages, otherMessages }: FlowEnding): string | null {
   const others = messages.length - 1;
@@ -177,7 +181,7 @@ export function endingsOf(flows: readonly FlowDetail[], target: FlowTarget): End
     const isUsual = (usual.get(messageKey(ending)) ?? 0) >= many;
     return {
       ending,
-      label: ending.messages[0] ?? ending.sentence,
+      label: messageOf(ending) ?? (ending.outcome === "success" ? "It works" : ending.sentence),
       more: othersOf(ending),
       problem: ending.outcome === "success" ? null : problemOf(ending, own, isUsual),
     };

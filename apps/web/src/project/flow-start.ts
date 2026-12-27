@@ -2,13 +2,13 @@ import {
   type Action,
   type PageChoice,
   actionsOf,
-  byTrigger,
   endingsOf,
   pagesOf,
   siteOf,
 } from "./flow-choices";
 import type { Searchable } from "./flow-search";
 import type { AccessLock, FlowTarget } from "./flows";
+import { byImportance, isOnPurpose } from "./importance";
 import { sitesOf } from "./model";
 import { readable } from "./naming";
 import type { ProjectData } from "./source";
@@ -20,7 +20,9 @@ export interface Entry extends Action, Searchable {
   label: string;
   /** Every way to do the same on this page: a click, or Ctrl + Enter. */
   keys: string[];
-  /** The readable name of its page. */
+  /** The readable names of the pages where it can be done. */
+  pages: string[];
+  /** The same in a few words. */
   page: string;
   site: string | undefined;
   about: string;
@@ -28,11 +30,14 @@ export interface Entry extends Action, Searchable {
 }
 
 export interface EntryGroup {
+  /** Empty: what was found has an order of its own. */
   name: string;
   entries: Entry[];
 }
 
 export const EVERYWHERE = "On every page";
+export const ON_PURPOSE = "What people do";
+export const BY_ITSELF = "What happens by itself";
 
 /** Every address of one page is the same page. */
 function placesOf(data: ProjectData, pages: readonly PageChoice[]) {
@@ -67,6 +72,7 @@ function entryOf(data: ProjectData, action: Action, page: string, component: str
     key: `${flow.id} ${start.id}`,
     keys: [`${flow.id} ${start.id}`],
     label,
+    pages: [page],
     page,
     site: siteOf(data, start),
     about,
@@ -88,44 +94,47 @@ function groupsIn(data: ProjectData, site: string | undefined): EntryGroup[] {
   const codes = new Map(
     [...data.overview.pages, ...data.overview.shared].map(({ id, name }) => [id, name]),
   );
-  return placesOf(data, pages).map(({ ids, name }) => {
-    const own = new Map<string, Entry>();
+  const own = new Map<string, Entry>();
+  for (const { ids, name } of placesOf(data, pages)) {
     for (const id of ids) {
       for (const action of actionsOf(data, id)) {
         const entry = entryOf(data, action, name, codes.get(id) ?? "");
         const known = own.get(`${entry.flow.id} ${entry.label}`);
-        if (known) known.keys.push(entry.key);
-        else own.set(`${entry.flow.id} ${entry.label}`, entry);
+        if (!known) own.set(`${entry.flow.id} ${entry.label}`, entry);
+        else {
+          known.keys.push(entry.key);
+          if (!known.pages.includes(name)) known.pages.push(name);
+          // It can be found by each of its pages.
+          known.texts = [...known.texts, { text: name, weight: 3 }];
+        }
       }
     }
-    const entries = [...own.values()]
-      // What changes something comes before what only looks something up.
-      .sort(
-        (a, b) =>
-          byTrigger(a.start) - byTrigger(b.start) ||
-          Number(a.flow.method === "GET") - Number(b.flow.method === "GET"),
-      );
-    return { name, entries };
-  });
+  }
+  const entries = [...own.values()]
+    .map((entry) => ({ ...entry, page: pageWords(entry.pages) }))
+    .sort(byImportance);
+  return [
+    { name: ON_PURPOSE, entries: entries.filter(({ start }) => isOnPurpose(start)) },
+    { name: BY_ITSELF, entries: entries.filter(({ start }) => !isOnPurpose(start)) },
+  ].filter((group) => group.entries.length > 0);
 }
 
-/** For each website: its pages in their order, and at the end what is on all of them. */
+/** One page by its name, many by their number. */
+function pageWords(names: readonly string[]): string {
+  if (names.includes(EVERYWHERE)) return EVERYWHERE;
+  const [first = "", second] = names;
+  if (second === undefined) return first;
+  return names.length === 2
+    ? `${first} and ${second}`
+    : `${first} and ${names.length - 1} more pages`;
+}
+
+/** For each website: what people do there, the most important first, and what happens by itself. */
 export function startOf(data: ProjectData): ReadonlyMap<string | undefined, EntryGroup[]> {
   const sites = sitesOf(data.overview).map(({ id }) => id);
   return new Map(
     (sites.length === 0 ? [undefined] : sites).map((site) => [site, groupsIn(data, site)]),
   );
-}
-
-/** The same actions in another order: the group of the best one comes first. */
-export function regroup(entries: readonly Entry[]): EntryGroup[] {
-  const groups = new Map<string, Entry[]>();
-  for (const entry of entries) {
-    const own = groups.get(entry.page);
-    if (own) own.push(entry);
-    else groups.set(entry.page, [entry]);
-  }
-  return [...groups].map(([name, list]) => ({ name, entries: list }));
 }
 
 export type LoginNeed = "needed" | "open" | "unknown";

@@ -2,6 +2,7 @@ import { type KeyboardEvent, useId, useLayoutEffect, useRef } from "react";
 import { displayText } from "../analysis-text";
 import { ByAi } from "./explanation";
 import { type Entry, factsOf } from "./flow-start";
+import { FlowSketch } from "./FlowSketch";
 import { Icon } from "./icons";
 import type { About, StartState } from "./use-start";
 
@@ -134,8 +135,8 @@ export function ActionList({
       </div>
       <div aria-labelledby={id} className="df-scroll" ref={scroller} role="group">
         {groups.map(({ entries: own, name }) => (
-          <section aria-label={name} key={name}>
-            <h3>{displayText(name)}</h3>
+          <section aria-label={name || undefined} key={name}>
+            {name !== "" && <h3>{name}</h3>}
             <ul>
               {own.map((entry) => {
                 const isCurrent = entry.key === current?.key;
@@ -169,7 +170,10 @@ export function ActionList({
                       type="button"
                     >
                       {displayText(entry.label)}
-                      {siteName !== undefined && <small> {displayText(siteName)}</small>}
+                      <small>
+                        {displayText(entry.page)}
+                        {siteName !== undefined && ` · ${displayText(siteName)}`}
+                      </small>
                     </button>
                     {!isWide && isCurrent && (
                       <Preview entry={entry} isWide={false} onOpen={onOpen} />
@@ -201,6 +205,7 @@ export function Preview({
   const facts = factsOf(entry);
   return (
     <section aria-label="Preview" className="df-preview">
+      {isWide && <FlowSketch entry={entry} />}
       {isWide && (
         <>
           <p className="df-where">{displayText(entry.page)}</p>

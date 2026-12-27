@@ -101,11 +101,11 @@ export function StepIcon({ kind }: { kind: StopKind }) {
 export function MessageCard({ message, isBroken }: { message: MessageText; isBroken: boolean }) {
   const content = (
     <>
-      {message.status !== null && <b>{message.status}</b>}
       <span>
         {displayText(message.text)}
         {message.more !== null && <small> {displayText(message.more)}</small>}
       </span>
+      {message.status !== null && <small className="df-status">{message.status}</small>}
     </>
   );
   return (

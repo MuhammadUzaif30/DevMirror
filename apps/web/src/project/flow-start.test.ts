@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { type Found, findActions } from "./flow-search";
-import { type Entry, EVERYWHERE, factsOf, startOf } from "./flow-start";
+import { type Entry, BY_ITSELF, EVERYWHERE, ON_PURPOSE, factsOf, startOf } from "./flow-start";
+import { isOnPurpose } from "./importance";
 import { sampleSource } from "./sample";
 import type { ProjectData, ProjectSource } from "./source";
 
@@ -17,7 +18,7 @@ beforeAll(async () => {
 const groupsOf = (data: ProjectData) => [...startOf(data).values()];
 const entriesOf = (data: ProjectData) =>
   groupsOf(data).flatMap((groups) => groups.flatMap(({ entries }) => entries));
-const namesOf = (data: ProjectData) => groupsOf(data).map((groups) => groups.map((g) => g.name));
+const pagesOf = (data: ProjectData) => new Set(entriesOf(data).flatMap(({ pages }) => pages));
 
 async function find(data: ProjectData, query: string) {
   const entries = entriesOf(data);
@@ -28,27 +29,44 @@ async function find(data: ProjectData, query: string) {
 }
 
 describe("the list of actions", () => {
-  it("has readable page names, each page once, and the shared parts last", () => {
-    expect(namesOf(thumbify)).toEqual([
-      ["Home page", "Make a thumbnail", "My thumbnails", "Login", "Prices", "My plan", EVERYWHERE],
-    ]);
-    const generate = groupsOf(thumbify)[0]?.find(({ name }) => name === "Make a thumbnail");
-    const pages = new Set(generate?.entries.map(({ start }) => start.pageId));
-    expect(pages.size).toBe(2);
-    for (const names of namesOf(medislot)) expect(new Set(names).size).toBe(names.length);
-    expect(namesOf(medislot)[0]?.at(-1)).toBe(EVERYWHERE);
+  it("begins with what people do on purpose, the most important first", () => {
+    for (const groups of [...groupsOf(thumbify), ...groupsOf(medislot)]) {
+      expect(groups.map(({ name }) => name)).toEqual([ON_PURPOSE, BY_ITSELF]);
+      expect(groups[0]?.entries.every(({ start }) => isOnPurpose(start))).toBe(true);
+      expect(groups[1]?.entries.some(({ start }) => isOnPurpose(start))).toBe(false);
+    }
+    const first = (data: ProjectData) =>
+      groupsOf(data)[0]?.[0]?.entries.map(({ label }) => label) ?? [];
+    expect(first(medislot)[0]).toBe("Book an appointment");
+    expect(first(thumbify)[0]).toBe("Generate a thumbnail");
+    expect(first(thumbify).at(-1)).toBe("Log out");
+  });
+
+  it("has readable page names, and names the pages of an action that is on several", () => {
+    expect(pagesOf(thumbify)).toEqual(
+      new Set([
+        ...["Home page", "Make a thumbnail", "My thumbnails", "Login", "Prices", "My plan"],
+        EVERYWHERE,
+      ]),
+    );
+    const buy = entriesOf(thumbify).find(({ label }) => label === "Buy a plan");
+    expect(buy?.page).toBe("Home page and Prices");
+    const limit = entriesOf(thumbify).find(({ label }) => label === "See today's limit");
+    expect(limit?.page).toBe("Home page and 3 more pages");
   });
 
   it("splits the name of a page that nobody has named", () => {
-    expect(namesOf({ ...thumbify, pages: [] })[0]).toContain("My generation");
+    expect(pagesOf({ ...thumbify, pages: [] })).toContain("My generation");
   });
 
-  it("leaves out no request, and none is there twice in a group", () => {
+  it("leaves out no request, and none is there twice on a website", () => {
     for (const data of [thumbify, medislot]) {
       const flows = new Set(entriesOf(data).map(({ flow }) => flow.id));
       expect([...flows].sort()).toEqual(data.flows.map(({ id }) => id).sort());
-      for (const { entries } of groupsOf(data).flat()) {
-        const own = entries.map(({ flow, words }) => `${flow.id} ${words}`);
+      for (const groups of groupsOf(data)) {
+        const own = groups.flatMap(({ entries }) =>
+          entries.map(({ flow, label }) => `${flow.id} ${label}`),
+        );
         expect(new Set(own).size).toBe(own.length);
       }
     }
@@ -68,12 +86,11 @@ describe("the list of actions", () => {
     expect(plain?.isByAi).toBe(false);
   });
 
-  it("has the same thing on one page only once, whichever way it is started", () => {
-    const generate = groupsOf(thumbify)[0]?.find(({ name }) => name === "Make a thumbnail");
-    const own = generate?.entries.filter(({ label }) => label === "Generate a thumbnail");
+  it("has the same thing only once, whichever way it is started", () => {
+    const own = entriesOf(thumbify).filter(({ label }) => label === "Generate a thumbnail");
     expect(own).toHaveLength(1);
     // The click and Ctrl + Enter.
-    expect(own?.[0]?.keys.length).toBeGreaterThan(1);
+    expect(own[0]?.keys.length).toBeGreaterThan(1);
   });
 
   it("counts how it can end, and says what is not known", () => {

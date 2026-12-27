@@ -13,7 +13,7 @@ import { displayText } from "../analysis-text";
 import { DETAILED, SIMPLE, columnsFor, edgesOf, layoutOf } from "./flow-layout";
 import { FlowStage, AREA_COLOR, type CameraState, type Point } from "./flow-stage";
 import { colorOf, fitting, lookOf } from "./flow-look";
-import { AREA_TEXT, placeWords } from "./flow-text";
+import { AREA_TEXT, areaMeaning, placeWords } from "./flow-text";
 import { MessageCard, NoteBody, Shape, StepIcon } from "./FlowParts";
 import type { FlowGroupKind } from "./flows";
 import { type Journey, ANSWER, SCREEN } from "./journey";
@@ -177,7 +177,7 @@ export function FlowScene({
             style={{ left: x, width: w, "--own": AREA_COLOR[key] } as CSSProperties}
           >
             <h3>{AREA_TEXT[key].name}</h3>
-            <p>{AREA_TEXT[key].meaning}</p>
+            <p>{areaMeaning(key, state.way?.flow)}</p>
           </div>
         ))}
         {[...journey.places.values()].map((place) => {
