@@ -336,7 +336,7 @@ export function OverviewMap({ state }: { state: OverviewState }) {
         }
       }
     }
-    stage.update(landInputs, dots, visible.links);
+    stage.update(landInputs, dots, visible.links, visible.site);
   });
 
   const follow = (land: LandKey) => stage.scroll(placesIn(land));

@@ -1,8 +1,10 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { count, displayText } from "../analysis-text";
 import type { FileRole } from "./flows";
+import { Glide } from "./Glide";
 import { Icon } from "./icons";
 import { LAND_TEXT, type ProjectMap } from "./model";
+import { move } from "./motion";
 import { COLORS, type OwnColor, itemWho, tint } from "./personal";
 import type { OverviewState } from "./use-overview";
 
@@ -177,18 +179,65 @@ export function SiteSwitch({
 }) {
   if (sites.length < 2) return null;
   return (
-    <div aria-label="Website" className="dp-switch" role="group">
+    <Glide aria-label="Website" className="dp-switch" role="group">
       {sites.map(({ id, name }) => (
         <button aria-pressed={id === site} key={id} onClick={() => onChoose(id)} type="button">
           {displayText(siteNames.get(id) ?? name)}
         </button>
       ))}
-    </div>
+    </Glide>
+  );
+}
+
+/** They turn when they are used, also with the keyboard. */
+function UndoRedo({ state: { undos, redos, undo, redo } }: { state: OverviewState }) {
+  const root = useRef<HTMLSpanElement>(null);
+  const before = useRef({ undos, redos });
+
+  useEffect(() => {
+    const was = before.current;
+    before.current = { undos, redos };
+    const way =
+      undos < was.undos ? "back" : undos > was.undos && redos === was.redos - 1 ? "on" : undefined;
+    if (way === undefined) return;
+    move(
+      root.current?.querySelector(`[data-way="${way}"] svg`),
+      [{ transform: "none" }, { transform: `rotate(${way === "back" ? -360 : 360}deg)` }],
+      620,
+      "cubic-bezier(0.3, 1.35, 0.5, 1)",
+    );
+  }, [undos, redos]);
+
+  return (
+    <span className="contents" ref={root}>
+      <button
+        aria-label="Undo"
+        className="dp-button dp-icon dp-tool"
+        data-way="back"
+        disabled={undos === 0}
+        onClick={undo}
+        title="Undo (Ctrl+Z)"
+        type="button"
+      >
+        <Icon name="undo" />
+      </button>
+      <button
+        aria-label="Redo"
+        className="dp-button dp-icon dp-tool"
+        data-way="on"
+        disabled={redos === 0}
+        onClick={redo}
+        title="Redo (Ctrl+Shift+Z)"
+        type="button"
+      >
+        <Icon name="redo" />
+      </button>
+    </span>
   );
 }
 
 /** Everything above the map, in one line. */
-export function Toolbar({ state }: { state: OverviewState }) {
+export function Toolbar({ state, isAway = false }: { state: OverviewState; isAway?: boolean }) {
   const { map, hiddenCount } = state;
   const missing = [...state.personal.values()].filter(
     ({ path, hidden }) =>
@@ -196,7 +245,12 @@ export function Toolbar({ state }: { state: OverviewState }) {
   );
 
   return (
-    <div className="dp-toolbar">
+    <div
+      aria-hidden={isAway || undefined}
+      className="dp-toolbar"
+      data-away={isAway ? "" : undefined}
+      inert={isAway}
+    >
       {state.tour.stops.length > 0 && (
         <button
           aria-pressed={state.stop !== undefined}
@@ -257,28 +311,9 @@ export function Toolbar({ state }: { state: OverviewState }) {
         </Popover>
       )}
       <span className="grow" />
-      <button
-        aria-label="Undo"
-        className="dp-button dp-icon"
-        disabled={!state.canUndo}
-        onClick={state.undo}
-        title="Undo (Ctrl+Z)"
-        type="button"
-      >
-        <Icon name="undo" />
-      </button>
-      <button
-        aria-label="Redo"
-        className="dp-button dp-icon"
-        disabled={!state.canRedo}
-        onClick={state.redo}
-        title="Redo (Ctrl+Shift+Z)"
-        type="button"
-      >
-        <Icon name="redo" />
-      </button>
+      <UndoRedo state={state} />
       {state.canReset ? (
-        <Popover label="Reset">
+        <Popover className="dp-tool" label="Reset">
           {(close) => (
             <div className="dp-ask">
               <p>
