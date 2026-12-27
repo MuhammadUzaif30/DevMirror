@@ -19,7 +19,7 @@ import {
   makesClient,
   makesMiddleware,
 } from "./packages.js";
-import { textAllowed } from "./texts.js";
+import { isRoleField, isRoleName, textAllowed } from "./texts.js";
 import {
   type Control,
   type Fn,
@@ -72,12 +72,14 @@ interface Registration {
   kind: "use" | "route";
   method: string;
   paths: string[];
-  handlers: readonly { value: Val; at: Spot }[];
+  handlers: readonly Handler[];
   place: Spot;
 }
 interface Handler {
   value: Val;
   at: Spot;
+  /** What it is called where it is registered, if nothing else is known about it. */
+  name?: string;
 }
 interface FoundRoute {
   method: string;
@@ -890,11 +892,13 @@ export class Backend implements Host {
       return nat(name, (args, site) => {
         if (name === "get" && args.length === 1 && router.data.isApp) return unk();
         const [first] = args;
-        const hasPath = first !== undefined && isPath(first);
+        // `app.use(check)` with a check that is not known: a path alone would do nothing.
+        const hasPath = first !== undefined && args.length > 1 && isPath(first);
         const paths = hasPath ? pathsOf(first) : [""];
         const handlers = args.slice(hasPath ? 1 : 0).flatMap((value, at) => {
           const place = placeOfArgument(site, at + (hasPath ? 1 : 0));
-          return flatten(value).map((one) => ({ value: one, at: place }));
+          const name = nameOfArgument(site, at + (hasPath ? 1 : 0));
+          return flatten(value).map((one) => handlerOf(one, place, name));
         });
         this.#register(router, {
           kind: name === "use" ? "use" : "route",
@@ -920,10 +924,9 @@ export class Backend implements Host {
                 method: method === "all" ? "ALL" : method.toUpperCase(),
                 paths,
                 handlers: args.flatMap((value, at) =>
-                  flatten(value).map((one) => ({
-                    value: one,
-                    at: placeOfArgument(site, at),
-                  })),
+                  flatten(value).map((one) =>
+                    handlerOf(one, placeOfArgument(site, at), nameOfArgument(site, at)),
+                  ),
                 ),
                 place: site.place,
               });
@@ -1010,7 +1013,9 @@ export class Backend implements Host {
             // `app.use("/api/auth", handlerOf(auth))`: a package that answers below a path.
             const answers = value.k === "lib" && !isSetup(value.pkg) && joinPaths("", path) !== "";
             if (value.k === "unk" || answers) this.hasUnknownRoutes = true;
-            if (value.k !== "unk" && value.k !== "prim") ready.push({ ...handler, prefix: full });
+            // Below a path it is more likely a part of the server than a check.
+            const isCheck = value.k === "unk" ? joinPaths("", path) === "" : value.k !== "prim";
+            if (isCheck) ready.push({ ...handler, prefix: full });
           }
         }
       }
@@ -1131,7 +1136,7 @@ export class Backend implements Host {
   #handle(handler: Handler, kind: "check" | "controller", args: Val[]): boolean {
     const machine = this.#machine;
     const { value, at } = handler;
-    const site: Site = { place: at, name: "", code: [K.Unknown] };
+    const site: Site = { place: at, name: handler.name ?? "", code: [K.Unknown] };
 
     return machine.stage((pass) => {
       const before = this.#next;
@@ -1207,16 +1212,28 @@ export class Backend implements Host {
         });
       }
 
-      this.#open.add(node);
-      return machine.call(next, [], site);
+      return this.#unseen(node, req, () => machine.call(next, [], site));
     }
 
     if (value.k === "nat") return value.call(args, site, UNDEF);
-    return machine.call(args[2] ?? UNDEF, [], site);
+    const goOn = () => machine.call(args[2] ?? UNDEF, [], site);
+    if (value.k !== "unk" || kind !== "check") return goOn();
+    return this.#unseen(machine.step(kind, site.name, site.place, null), args[0], goOn);
   }
 
   /** Checks from packages: what they do is not known. */
   readonly #open = new Set<StepNode>();
+
+  /** Such a check can stop the request, or leave something in it: `req.user`. */
+  #unseen(node: StepNode, req: Val | undefined, run: () => Val): Val {
+    this.#open.add(node);
+    if (req?.k === "obj") {
+      for (const name of ["user", "auth", "userId", "account", "role"]) {
+        this.#machine.write(req.props, name, unk({ auth: true }));
+      }
+    }
+    return run();
+  }
 
   #inside(node: StepNode, run: () => Val): Val {
     const { frames, frame } = this.#machine;
@@ -1279,12 +1296,11 @@ export class Backend implements Host {
         return UNDEF;
       });
       const args = [req, res, next];
-      const before = found.before.filter(({ value }) => value.k !== "lib");
-      const checks = found.handlers
-        .slice(0, -1)
-        .filter(({ value }) => !(value.k === "lib" && isSetup(value.pkg)));
+      const checks = [...found.before, ...found.handlers.slice(0, -1)].filter(
+        ({ value }) => !(value.k === "lib" && isPreparing(value)),
+      );
 
-      for (const handler of [...before, ...checks]) {
+      for (const handler of checks) {
         const from = machine.seen.nodes.length;
         const known = this.#answers.length + this.#thrown.length;
         const goesOn = this.#handle(handler, "check", args);
@@ -1539,7 +1555,8 @@ export class Backend implements Host {
         return known;
       })
       .sort((a, b) => (a.steps[0] ?? 0) - (b.steps[0] ?? 0));
-    fact.lock = lockOf(locks, fact, position);
+    const isCut = fact.gap === "limit_reached" || fact.gap === "check_unknown";
+    fact.lock = lockOf(locks, fact, position, this.#open.size === 0 && !isCut);
     fact.purpose = purposeOf(fact, found);
     if (fact.endings.length === 0) fact.gap ??= "no_answer";
   }
@@ -1586,6 +1603,14 @@ function placeOfArgument({ place, code }: Site, at: number): Spot {
   const [start, end] = [lines?.[2 * at], lines?.[2 * at + 1]];
   return start === undefined || end === undefined ? place : [place[0], start, end];
 }
+
+const nameOfArgument = ({ code }: Site, at: number): string => {
+  const argument = code[0] === K.Call ? (code[4] as Code[])[at] : undefined;
+  return argument ? sourceName(argument) : "";
+};
+
+const handlerOf = (value: Val, at: Spot, name: string): Handler =>
+  value.k === "unk" && name !== "" ? { value, at, name } : { value, at };
 
 const isErrorHandler = (value: Val): value is Fn =>
   value.k === "fn" && (value.code[4] as Code[]).length === 4;
@@ -1684,19 +1709,33 @@ function read(body: Val | null): Pick<EndingFact, "messages" | "more" | "fields"
 const ROLE_NAME =
   /^is(?!Log|Auth|Valid|Active|Block|Bann|Verif|Email|Approv|Delet|Enabl|Disabl|Expir|Empty|Array|Match|Equal|Own|Same|Premium|Subscri|Password|Online|Allowed|Correct)([A-Z][a-zA-Z]{1,30})$/;
 
-/** What says which role somebody has: `user.role`, `req.user.userType`. */
-const ROLE_FIELD = /^((user|account|member)?_?(roles?|type)|rank)$/i;
+/** Middleware that lets everybody through: `passport.initialize()` is one as well. */
+const isPreparing = ({ pkg, chain }: Lib): boolean =>
+  isSetup(pkg) || (pkg === "passport" && /^(initialize|session)$/.test(chain[0] ?? ""));
 
 function lockOf(
   answers: readonly { control: Control[]; status: number | null; node: StepNode | null }[],
   fact: RouteFact,
   position: ReadonlyMap<StepNode, number>,
+  /** Every check could be followed to its end. */
+  isComplete: boolean,
 ): LockFact {
+  const at = fact.steps.find(({ kind }) => kind === "controller")?.place ?? fact.place;
   let place: Spot | null = null;
   let role: string | null = null;
+  /** Something can turn a request away, but not for certain because of a login. */
+  let isOpen = !isComplete;
 
   for (const { control, status, node } of answers) {
-    if (!node) continue;
+    if (!node) {
+      // The controller looks itself: nothing but the login may decide about it.
+      if (status !== 401 && status !== 403) continue;
+      const asked = control.filter(({ caught }) => caught === null);
+      const own = asked.filter((one) => one.auth);
+      if (own.length > 0 && own.length === asked.length) place ??= at;
+      else if (own.length > 0) isOpen = true;
+      continue;
+    }
     const step = fact.steps[position.get(node) ?? -1];
     if (!step) continue;
     const isAuth = control.some((one) => one.auth);
@@ -1707,8 +1746,8 @@ function lockOf(
     if ((isAuth || status === 403) && last?.holds === (last?.isNot === true)) {
       const named = [...(last?.names ?? [])].map((name) => ROLE_NAME.exec(name)?.[1]).find(Boolean);
       const known = last?.cmp ?? named?.toLowerCase();
-      const isRole = status === 403 || named !== undefined || ROLE_FIELD.test(last?.cmpOf ?? "");
-      if (known !== undefined && /^[\w -]{1,60}$/.test(known) && isRole) {
+      const isRole = named !== undefined || isRoleField(last?.cmpOf);
+      if (known !== undefined && isRoleName(known) && isRole) {
         role ??= known;
         place ??= step.place;
       }
@@ -1716,7 +1755,7 @@ function lockOf(
   }
 
   return place === null
-    ? { login: "not_required", role: null, place: null }
+    ? { login: isOpen ? "unknown" : "not_required", role: null, place: null }
     : { login: "required", role, place };
 }
 

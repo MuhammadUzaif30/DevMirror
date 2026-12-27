@@ -62,6 +62,9 @@ const isNote = (value: unknown): value is string =>
   isWellFormed(value) &&
   !NOTE_CONTROL.test(value);
 
+/** Nobody sees less than a hundredth, and PostgreSQL writes `5e-324` with 326 characters. */
+const rounded = (value: number) => Math.round(value * 100) / 100 || 0;
+
 /** Undefined if it is not valid; null is "nothing changed". */
 function pair<A extends string, B extends string>(
   value: unknown,
@@ -74,7 +77,7 @@ function pair<A extends string, B extends string>(
   const first = given?.[a];
   const second = given?.[b];
   return isNumber(first, min, max) && isNumber(second, min, max)
-    ? ({ [a]: first, [b]: second } as Record<A | B, number>)
+    ? ({ [a]: rounded(first), [b]: rounded(second) } as Record<A | B, number>)
     : undefined;
 }
 

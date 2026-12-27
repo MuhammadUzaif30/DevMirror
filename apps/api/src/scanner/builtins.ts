@@ -235,7 +235,12 @@ export function installBuiltins(machine: Machine): void {
           const between = separator && isPlain(separator) ? separator.v : ",";
           return open || items.length > MAX_EACH
             ? TEXT
-            : prim(tidy(items.map((item) => (isNullish(item) ? "" : textOf(item))).join(between)));
+            : {
+                ...prim(
+                  tidy(items.map((item) => (isNullish(item) ? "" : textOf(item))).join(between)),
+                ),
+                raw: tidy(items.map(() => HOLE).join(between)),
+              };
         });
       case "slice":
         return method(([from, to], site) => {
@@ -290,6 +295,8 @@ export function installBuiltins(machine: Machine): void {
   function textMethod(value: Prim & { v: string }, name: string): Val | undefined {
     const method = (run: (args: Val[], site: Site) => Val) => nat(name, run);
     const { v: text } = value;
+    // The text as it is written, without what is inserted: only that may be shown.
+    const written = value.raw ?? text;
     const isKnown = !text.includes(HOLE);
     const same = (next: string) => ({ ...value, v: next });
 
@@ -309,18 +316,33 @@ export function installBuiltins(machine: Machine): void {
       case "normalize":
         return method(() => value);
       case "concat":
-        return method((args) => prim(tidy(text + args.map(textOf).join(""))));
+        return method((args) => ({
+          ...prim(tidy(text + args.map(textOf).join(""))),
+          raw: tidy(written + args.map(() => HOLE).join("")),
+        }));
       case "replace":
       case "replaceAll":
         return method(([from, to]) => {
-          if (isPlain(from) && isPlain(to)) return same(text.replaceAll(from.v, to.v));
+          if (isPlain(from) && isPlain(to)) {
+            const next = same(text.replaceAll(from.v, to.v));
+            return from.v !== "" && to.v !== "" && text.includes(from.v)
+              ? { ...next, raw: tidy(written.replaceAll(from.v, HOLE)) }
+              : next;
+          }
           // `base.replace(/\/$/, "")`: the end of an address, which is compared without it.
           return /^(https?:\/\/|\/)/.test(text) ? same(text.replace(/\/$/, "")) : TEXT;
         });
       case "split":
         return method(([by], site) =>
           isKnown && isPlain(by)
-            ? arr(text.split(by.v).slice(0, MAX_EACH).map(prim), false, site.code)
+            ? arr(
+                text
+                  .split(by.v)
+                  .slice(0, MAX_EACH)
+                  .map((part) => ({ ...prim(part), ...(value.raw && { raw: HOLE }) })),
+                false,
+                site.code,
+              )
             : arr([], true, site.code),
         );
       case "slice":

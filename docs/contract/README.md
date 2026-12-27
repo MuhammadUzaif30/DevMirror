@@ -132,3 +132,8 @@ Later changes only add fields, codes or files. They are listed here.
   them start with `/api/v1/analysis` and `/api/v1/repositories`. New:
   `summary.flows` of an analysis says in short what was found; it is missing for
   older analyses. `ChangeCheckResponse.target.symbol` can be the class of a method.
+- 2026-12-27: `lock.login` is `unknown` if a check could not be read. More than one
+  target is `possible` if a changing part of an address can also be the name of
+  another route. A screen `sentence` says the same thing once only; `effects` still
+  has every place. In the MediSlot sample, three endings of the image upload name
+  only `parseForm`, which is what failed. Saved positions and sizes have two decimals.

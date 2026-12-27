@@ -67,7 +67,12 @@ function fits(route: string, path: string): boolean | undefined {
       if ((one.startsWith(":") && one.endsWith("?")) || one.startsWith("{")) continue;
       return false;
     }
-    if (one.startsWith(":")) continue;
+    if (/^:\w+\??$/.test(one)) continue;
+    // `:id(\\d+)` and `:name.pdf` take some values only.
+    if (one.startsWith(":")) {
+      isSure = false;
+      continue;
+    }
     if (one.includes(GAP) || part.includes(GAP)) {
       const [start = ""] = part.split(GAP);
       if (!one.startsWith(start) && !one.includes(GAP)) return false;
@@ -88,10 +93,15 @@ const takes = (route: RouteFact, method: string) =>
 
 /** The routes that can answer. More than one only if the code leaves it open. */
 function answering(routes: readonly RouteFact[], method: string, path: string): RouteFact[] {
-  const known = routes.filter((route) => route.purpose !== "website" && takes(route, method));
-  const sure = known.find((route) => fits(route.path, path) === true);
-  if (sure) return [sure];
-  return known.filter((route) => fits(route.path, path) === undefined).slice(0, MAX_TARGETS);
+  const possible: RouteFact[] = [];
+  for (const route of routes) {
+    if (route.purpose === "website" || !takes(route, method)) continue;
+    const isFit = fits(route.path, path);
+    if (isFit === false) continue;
+    if (possible.length < MAX_TARGETS) possible.push(route);
+    if (isFit) break;
+  }
+  return possible;
 }
 
 export interface Knowledge {

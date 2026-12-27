@@ -22,6 +22,12 @@ source. It may now also return, and nothing else:
    become blanks.
 2. **Names of the fields** that a request or an answer carries. Never their values.
 3. **Paths of pages and of routes.**
+4. **Names of roles** in a lock ("Needs a login as admin"). The approved plan asks
+   for the role, but does not name it in this rule: this point waits for the owner's
+   confirmation. A compared text counts as a role only if it is compared with a
+   field that holds one (`role`, `userType`, `rank`, …) and is one to four plain
+   words of at most 40 characters that do not look like a secret. The worker checks
+   the words again.
 
 A text that looks like a secret is dropped, not shortened: known shapes of keys,
 tokens and private keys, addresses with a password, addresses of databases,
@@ -52,6 +58,9 @@ text only.
    A request found this way is compared with the routes (`match.ts`), and each
    ending of the route is sent back into the function that waits for it.
 5. **What the code does decides about roles; names come second.**
+   A check that cannot be read (a package, a missing file) is shown with the gap
+   `check_unknown`. It may have left a user in the request, and whether the route
+   needs a login is then "unknown", never "open to everyone".
 6. **Knowledge of packages is a list** (`packages.ts`, `kits.ts`, `builtins.ts`):
    Express, Mongoose, React, React Router, axios, React Query and some others.
    There is no rule for a single repository.

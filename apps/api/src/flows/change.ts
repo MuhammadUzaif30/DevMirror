@@ -62,6 +62,12 @@ export function codeOfFlow(
   return { key: flow.key, title: flowTitle(flow, routes), code: [...seen.values()] };
 }
 
+/** The code of a flow as it is stored: inside what one row may hold, whatever the names are. */
+export function withinBytes(code: FlowCode["code"], max: number): FlowCode["code"] {
+  let left = max;
+  return code.filter((one) => (left -= Buffer.byteLength(JSON.stringify(one)) + 2) >= 0);
+}
+
 export interface ChangeFacts {
   uses: readonly UseFact[];
   roles: readonly RoleFact[];
