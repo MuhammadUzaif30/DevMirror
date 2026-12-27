@@ -265,9 +265,9 @@ export function simple(way: Way): Journey {
   );
   const places = new Map<string, Place>();
   for (const group of target.groups) {
-    // The groups name the steps of the first start: the page of this one may be another.
-    const steps =
-      group.kind === "page" ? start.steps : group.stepIds.flatMap((id) => all.get(id) ?? []);
+    // The groups describe the first start: the page of this one may be another.
+    const isPage = group.kind === "page";
+    const steps = isPage ? start.steps : group.stepIds.flatMap((id) => all.get(id) ?? []);
     if (steps.length === 0 && group.sentence === "") continue;
     places.set(groupKey(group.kind), {
       key: groupKey(group.kind),
@@ -276,7 +276,7 @@ export function simple(way: Way): Journey {
       group: group.kind,
       name: group.title,
       step: null,
-      box: { group, steps },
+      box: { group: isPage ? { ...group, sentence: start.sentence } : group, steps },
       sometimes: steps.length > 0 && steps.every(({ sometimes }) => sometimes),
     });
   }

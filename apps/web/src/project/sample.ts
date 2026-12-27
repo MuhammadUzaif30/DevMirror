@@ -7,7 +7,7 @@ import type {
   ProjectOverview,
   StartHereResponse,
 } from "./flows";
-import type { ActionText, ProjectSource, Purpose, SavedItem, StepText } from "./source";
+import type { ActionText, PageName, ProjectSource, Purpose, SavedItem, StepText } from "./source";
 
 /**
  * Development only: main.tsx loads this file only there, so that a production build has
@@ -26,6 +26,7 @@ interface Sample {
 /** Written for these samples from the code of both projects. The real ones come from the API. */
 interface Words {
   purposes: Purpose[];
+  pages: PageName[];
   actions: ActionText[];
   steps: StepText[];
 }
@@ -92,6 +93,7 @@ export function sampleSource(key: string): ProjectSource | undefined {
         looseEndsNote: looseEnds?.note ?? null,
         startHere: startHere ?? null,
         purposes: words?.purposes ?? [],
+        pages: words?.pages ?? [],
         actions: words?.actions ?? [],
         steps: words?.steps ?? [],
       };
