@@ -134,19 +134,14 @@ export function AppHeader({
   displayName,
   onSignOut,
   signOutFailed,
-  compact = false,
 }: {
   displayName: string;
   onSignOut: () => void;
   signOutFailed: boolean;
-  /** For a page with a header of its own: only the account. */
-  compact?: boolean;
 }) {
-  const Frame = compact ? "div" : "header";
-
   return (
-    <Frame className="relative flex flex-wrap items-center justify-between gap-4">
-      {!compact && <Brand />}
+    <header className="relative flex flex-wrap items-center justify-between gap-4">
+      <Brand />
       <div className="flex items-center gap-4">
         {signOutFailed && (
           <span className="text-sm text-danger" role="alert">
@@ -164,6 +159,6 @@ export function AppHeader({
           Sign out
         </button>
       </div>
-    </Frame>
+    </header>
   );
 }

@@ -11,65 +11,49 @@ import { type ReactNode, useState } from "react";
 import { count, displayText, mayHaveSymbols, parseText, unresolvedLines } from "../analysis-text";
 import { Link } from "../Link";
 import type { NavigateOptions } from "../navigation";
+import { Glide } from "../project/Glide";
+import { Icon } from "../project/icons";
 import { type MapAddress, formatLines, parseAddress } from "./address";
-import { FolderCounts } from "./FolderCounts";
+import { CardHead } from "./CardHead";
 import type { Hue } from "./hues";
-import { Icon } from "./icons";
+import { knownFile } from "./known-files";
 import { type Loader, useLoaded } from "./loader";
 import { folderOf, nameOf } from "./model";
 import type { Lines } from "./source-text";
-import { packageNote, relationWords, unresolvedText } from "./words";
+import { kindsText, packageNote, relationWords } from "./words";
 
 const PER_PAGE = 100;
-const linkClass =
-  "rounded text-accent underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent";
-const buttonClass =
-  "rounded-lg border border-line-strong px-3 py-1.5 text-sm font-medium outline-none hover:border-accent focus-visible:ring-2 focus-visible:ring-accent";
 
-/** The other files that this one is connected with. */
+/** The paths of the other files that this one is connected with. */
 export interface Ends {
-  usedBy: readonly { name: string; path: string; hue: Hue }[];
-  uses: readonly { name: string; path: string; hue: Hue }[];
-  /** The folder whose folders have the colors. */
-  top: string;
-}
-
-function EndsRow({ title, ends, top }: { title: string; ends: Ends["uses"]; top: string }) {
-  return (
-    <div className="dm-card-row">
-      <dt className="font-medium">
-        {title} {ends.length.toLocaleString()}
-      </dt>
-      <dd className="flex min-w-0 flex-wrap gap-x-3">
-        {ends.length === 0 && <span className="text-muted">nothing found</span>}
-        {ends.length > 0 && ends.length <= 3 ? (
-          ends.map(({ name, hue }, index) => (
-            <span className={`dm-key hue-${hue}`} key={index}>
-              <bdi className="truncate">{displayText(name)}</bdi>
-            </span>
-          ))
-        ) : (
-          <FolderCounts all={ends} top={top} />
-        )}
-      </dd>
-    </div>
-  );
+  usedBy: readonly string[];
+  uses: readonly string[];
 }
 
 type HrefOf = (change: Partial<MapAddress>) => string;
+type HueAt = (path: string) => Hue;
+
+const Again = ({ onRetry }: { onRetry: () => void }) => (
+  <>
+    Could not be loaded.{" "}
+    <button className="dp-link" onClick={onRetry} type="button">
+      Try again
+    </button>
+  </>
+);
 
 /** One part of the details, a page of up to 100 at a time. */
 function Section<T extends { total: number }>({
   title,
+  hasTitle = true,
   url,
   loader,
   empty,
-  unit,
   children,
 }: {
   title: string;
-  /** What is counted, if it is not what the title says. */
-  unit?: string;
+  /** Not where a tab above it already says it. */
+  hasTitle?: boolean;
   /** Without a page. */
   url: string;
   loader: Loader;
@@ -93,45 +77,35 @@ function Section<T extends { total: number }>({
 
   return (
     <section aria-label={title}>
-      <h3 className="font-medium">
-        {title}
-        {total !== undefined && total > 0 && (
-          <span className="ml-1.5 font-normal text-muted">
-            {unit === undefined ? total.toLocaleString() : count(total, unit)}
-          </span>
-        )}
-      </h3>
+      {hasTitle && <h3>{title}</h3>}
       {answer === undefined ? (
-        <p className="mt-1 text-muted">Loading...</p>
+        <p className="text-muted">Loading...</p>
       ) : answer.kind === "error" ? (
-        <p className="mt-1 text-danger" role="alert">
-          Could not be loaded.{" "}
-          <button className="text-accent underline" onClick={retry} type="button">
-            Try again
-          </button>
+        <p className="text-danger" role="alert">
+          <Again onRetry={retry} />
         </p>
       ) : answer.value.total === 0 ? (
-        <p className="mt-1 text-muted">{empty}</p>
+        <p className="text-muted">{empty}</p>
       ) : (
         children(answer.value)
       )}
       {pages > 1 && (
-        <div className="mt-2 flex items-center gap-2 text-xs">
+        <div className="mt-2 flex items-center gap-2">
           <button
             aria-label={`Previous page of ${title}`}
-            className={buttonClass}
+            className="dp-button"
             disabled={page <= 1}
             onClick={() => setPage(page - 1)}
             type="button"
           >
             Previous
           </button>
-          <span>
+          <span className="text-muted">
             {page} of {pages}
           </span>
           <button
             aria-label={`Next page of ${title}`}
-            className={buttonClass}
+            className="dp-button"
             disabled={page >= pages}
             onClick={() => setPage(page + 1)}
             type="button"
@@ -153,8 +127,9 @@ const overTheMap = (): NavigateOptions => ({
 function SourceLink({ file, lines, hrefOf }: { file: string; lines: Lines; hrefOf: HrefOf }) {
   return (
     <Link
-      className={`${linkClass} whitespace-nowrap underline decoration-accent/50 hover:decoration-accent`}
+      className="dp-link dm-side-line"
       how={overTheMap}
+      title="Read it in the source"
       to={hrefOf({ source: { file, lines } })}
     >
       {lines.startLine === lines.endLine ? "line" : "lines"} {formatLines(lines)}
@@ -203,7 +178,8 @@ function grouped(
 
 /** "calls save, 3 times, inferred" */
 function RelationText({ relation }: { relation: AnalysisRelation }) {
-  const { verb, name, note } = relationWords(relation);
+  const { verb, name } = relationWords(relation);
+  const note = packageNote({ ...relation, type: "IMPORTS" });
   return (
     <>
       {verb}
@@ -213,141 +189,144 @@ function RelationText({ relation }: { relation: AnalysisRelation }) {
           <bdi>{name}</bdi>
         </>
       )}
-      {verb !== "" && ", "}
-      {note}
+      {note !== "" && (verb === "" ? note : `, ${note}`)}
     </>
   );
 }
 
-function Groups({
-  groups,
+/** One file or package. Its lines come out on a click, if there is more than one. */
+function GroupRow({
+  group: { file, name, relations },
   fileId,
   hrefOf,
+  hueAt,
 }: {
-  groups: readonly Group[];
+  group: Group;
   /** The file that the details are about. */
   fileId: string;
   hrefOf: HrefOf;
+  hueAt: HueAt;
 }) {
+  const [isOpen, setIsOpen] = useState(false);
+  const isSelf = file?.id === fileId;
+  const [first] = relations;
+  const only = relations.length === 1 ? first : undefined;
+  const folder = file && !isSelf ? folderOf(file.path) : "";
+  const about = kindsText(relations);
+
   return (
-    <ul className="mt-1 space-y-1">
-      {groups.map(({ key, file, name, relations }) => (
-        <li key={key}>
-          {file?.id === fileId ? (
-            <span className="text-muted">Within this file</span>
+    <li className={`dm-side-item ${file ? `hue-${hueAt(file.path)}` : "is-package"}`}>
+      <div className="dm-side-row">
+        <div className="min-w-0">
+          {isSelf ? (
+            <span className="dm-side-name">Within this file</span>
           ) : file ? (
             <Link
-              className={`${linkClass} leading-6 break-all`}
+              aria-label={displayText(name)}
+              className="dm-side-name"
+              title={displayText(name)}
               to={hrefOf({
-                within: folderOf(file.path),
+                within: folder,
                 file: file.id,
                 reach: false,
                 around: undefined,
                 source: undefined,
               })}
             >
-              <bdi>{displayText(name)}</bdi>
+              <bdi>{displayText(nameOf(name))}</bdi>
             </Link>
           ) : (
-            <bdi className="break-all">{displayText(name)}</bdi>
+            <bdi className="dm-side-name">{displayText(name)}</bdi>
           )}
-          <ul className="text-xs leading-6 text-muted">
-            {relations.map((relation, index) => (
-              <li className="break-words" key={index}>
-                <SourceLink
-                  file={relation.evidence.fileId}
-                  hrefOf={hrefOf}
-                  lines={relation.evidence}
-                />
-                {": "}
-                <RelationText relation={relation} />
-              </li>
-            ))}
-          </ul>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/** One line for each package, so that what comes after it is not far away. */
-function Packages({ groups, hrefOf }: { groups: readonly Group[]; hrefOf: HrefOf }) {
-  return (
-    <ul className="mt-1 leading-6">
-      {groups.map(({ key, name, relations }) => (
-        <li className="flex items-baseline justify-between gap-3" key={key}>
-          <bdi className="min-w-24 break-words">{displayText(name)}</bdi>
-          <span className="flex min-w-0 flex-wrap justify-end gap-x-1 text-xs text-muted">
-            {relations.map((relation, index) => {
-              const note = packageNote(relation);
-              return (
-                <span className="whitespace-nowrap" key={index}>
-                  <SourceLink
-                    file={relation.evidence.fileId}
-                    hrefOf={hrefOf}
-                    lines={relation.evidence}
-                  />
-                  {note !== "" && ` (${note})`}
-                  {index < relations.length - 1 && ","}
-                </span>
-              );
-            })}
-          </span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function Relations({
-  title,
-  empty,
-  url,
-  fileId,
-  direction,
-  types,
-  loader,
-  hrefOf,
-}: {
-  title: string;
-  empty: string;
-  url: string;
-  fileId: string;
-  direction: "in" | "out";
-  types: string;
-  loader: Loader;
-  hrefOf: HrefOf;
-}) {
-  return (
-    <Section<AnalysisRelationsResponse>
-      empty={empty}
-      loader={loader}
-      title={title}
-      unit="relationship"
-      url={`${url}&direction=${direction}${types && `&type=${types}`}`}
-    >
-      {({ relations, total }) => {
-        const groups = grouped(relations, direction, fileId);
-        const files = groups.filter(({ file }) => file !== undefined);
-        const packages = groups.filter(({ file }) => file === undefined);
-
-        return (
-          <>
-            {direction === "in" &&
-              total <= PER_PAGE &&
-              files.every(({ file }) => file?.id === fileId) && (
-                <p className="mt-1 text-muted">Nothing found in other files</p>
-              )}
-            {files.length > 0 && <Groups fileId={fileId} groups={files} hrefOf={hrefOf} />}
-            {packages.length > 0 && (
+          <span className="dm-side-about">
+            {folder !== "" && (
               <>
-                <h4 className="mt-2 text-xs text-muted">
-                  <span className="font-medium">External packages</span>, detected unless it says
-                  otherwise
-                </h4>
-                <Packages groups={packages} hrefOf={hrefOf} />
+                <bdi>{displayText(folder)}</bdi>
+                {about !== "" && " · "}
               </>
             )}
+            {about}
+          </span>
+        </div>
+        {only ? (
+          <SourceLink file={only.evidence.fileId} hrefOf={hrefOf} lines={only.evidence} />
+        ) : (
+          <button
+            aria-expanded={isOpen}
+            aria-label={`${count(relations.length, "place")}, ${isSelf ? "within this file" : displayText(name)}`}
+            className="dm-side-more"
+            onClick={() => setIsOpen(!isOpen)}
+            type="button"
+          >
+            {count(relations.length, "place")}
+            <Icon name="down" />
+          </button>
+        )}
+      </div>
+      {isOpen && !only && (
+        <ul className="dm-side-places">
+          {relations.map((relation, index) => (
+            <li key={index}>
+              <SourceLink
+                file={relation.evidence.fileId}
+                hrefOf={hrefOf}
+                lines={relation.evidence}
+              />
+              <span>
+                <RelationText relation={relation} />
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+interface PartProps {
+  run: AnalysisRun;
+  file: AnalysisFile;
+  hasTitle: boolean;
+  loader: Loader;
+  hrefOf: HrefOf;
+  hueAt: HueAt;
+}
+
+const relationsUrl = (run: AnalysisRun, file: AnalysisFile) =>
+  `/api/v1/analysis/${run.id}/relations?file=${file.id}`;
+
+function UsedBy({ run, file, hasTitle, loader, hrefOf, hueAt }: PartProps) {
+  return (
+    <Section<AnalysisRelationsResponse>
+      empty="Nothing found that uses this file"
+      hasTitle={hasTitle}
+      loader={loader}
+      title="Used by"
+      url={`${relationsUrl(run, file)}&direction=in`}
+    >
+      {({ relations, total }) => {
+        // What it does within itself is no answer to this; it is under "Uses".
+        const groups = grouped(relations, "in", file.id).filter(
+          (group) => group.file?.id !== file.id,
+        );
+        return (
+          <>
+            {groups.length === 0 && (
+              <p className="text-muted">
+                {total <= PER_PAGE ? "Nothing found in other files" : "No other files on this page"}
+              </p>
+            )}
+            <ul>
+              {groups.map((group) => (
+                <GroupRow
+                  fileId={file.id}
+                  group={group}
+                  hrefOf={hrefOf}
+                  hueAt={hueAt}
+                  key={group.key}
+                />
+              ))}
+            </ul>
           </>
         );
       }}
@@ -355,164 +334,49 @@ function Relations({
   );
 }
 
-function Contents({
-  run,
-  file,
-  loader,
-  hrefOf,
-}: {
-  run: AnalysisRun;
-  file: AnalysisFile;
-  loader: Loader;
-  hrefOf: HrefOf;
-}) {
-  const base = `/api/v1/analysis/${run.id}`;
-  const relations = `${base}/relations?file=${file.id}`;
+function Uses({ run, file, hasTitle, loader, hrefOf, hueAt }: PartProps) {
   const unresolved = unresolvedLines(file.referenceCounts ?? {});
-  const ofFile = { url: relations, fileId: file.id, loader, hrefOf };
-
   return (
     <>
-      {file.referenceStatus !== null && (
-        <Relations
-          {...ofFile}
-          direction="out"
-          empty="No imports detected"
-          title="Imports"
-          types="IMPORTS,RE_EXPORTS"
-        />
-      )}
-      <Relations
-        {...ofFile}
-        direction="in"
-        empty="Nothing found that uses this file"
-        title="Used by"
-        types=""
-      />
-      {file.referenceStatus !== null && (
-        <>
-          <Relations
-            {...ofFile}
-            direction="out"
-            empty="None detected"
-            title="Calls and base types"
-            types="CALLS,EXTENDS,IMPLEMENTS"
-          />
-          <Section<AnalysisRelationsResponse>
-            empty={undefined}
-            loader={loader}
-            title="Handles routes"
-            url={`${relations}&direction=out&type=HANDLES`}
-          >
-            {(handled) => (
-              <ul className="mt-1 space-y-1.5">
-                {handled.relations.map((relation, index) => {
-                  const { name, note } = relationWords(relation);
-                  return (
-                    <li key={index}>
-                      <bdi className="font-mono text-xs break-all">{name}</bdi>
-                      <span className="block text-xs leading-6 text-muted">
-                        <SourceLink
-                          file={relation.evidence.fileId}
-                          hrefOf={hrefOf}
-                          lines={relation.evidence}
-                        />
-                        {relation.evidence.fileId !== file.id && (
-                          <>
-                            {" of "}
-                            <bdi className="break-all">{displayText(relation.evidence.path)}</bdi>
-                          </>
-                        )}
-                        {relation.source.symbol && (
-                          <>
-                            {", by "}
-                            <bdi>{displayText(relation.source.symbol.qualifiedName)}</bdi>
-                          </>
-                        )}
-                        {`, ${note}`}
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </Section>
-          <Section<AnalysisRoutesResponse>
-            empty="No routes detected in this file"
-            loader={loader}
-            title="Routes"
-            url={`${base}/routes?file=${file.id}`}
-          >
-            {({ routes }) => (
-              <ul className="mt-1 space-y-1.5">
-                {routes.map((route) => (
-                  <li key={route.id}>
-                    <span className="font-mono text-xs font-semibold">{route.method}</span>{" "}
-                    <bdi className="font-mono text-xs break-all">
-                      {route.complete ? "" : "..."}
-                      {displayText(route.path)}
-                    </bdi>
-                    <span className="block text-xs leading-6 text-muted">
-                      <SourceLink file={route.fileId} hrefOf={hrefOf} lines={route.evidence} />
-                      {route.complete ? "" : ", more may stand before this path"}
-                      {route.handlers.length === 0 && ", handler not found"}
-                      {route.handlers.map((handler, index) => (
-                        <span key={index}>
-                          {", handled in "}
-                          <bdi>{displayText(handler.path)}</bdi>
-                          {handler.symbol && (
-                            <>
-                              {" by "}
-                              <bdi>{displayText(handler.symbol.qualifiedName)}</bdi>
-                            </>
-                          )}
-                          {` (${handler.confidence})`}
-                        </span>
-                      ))}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Section>
-        </>
-      )}
-      {mayHaveSymbols(file) && (
-        <Section<AnalysisSymbolsResponse>
-          empty="No symbols detected"
-          loader={loader}
-          title="Symbols"
-          url={`${base}/symbols?file=${file.id}`}
-        >
-          {({ symbols }) => (
-            <ul className="mt-1 leading-6">
-              {symbols.map((symbol) => (
-                <li className="flex items-baseline justify-between gap-3" key={symbol.id}>
-                  <span className="min-w-0">
-                    <bdi className="font-mono text-xs break-all">
-                      {displayText(symbol.qualifiedName)}
-                    </bdi>{" "}
-                    <span className="text-xs text-muted">
-                      {symbol.kind.replace("_", " ")}
-                      {symbol.exported && ", exported"}
-                    </span>
-                  </span>
-                  <span className="shrink-0 text-xs">
-                    <SourceLink file={file.id} hrefOf={hrefOf} lines={symbol} />
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Section>
-      )}
+      <Section<AnalysisRelationsResponse>
+        empty="It uses no other file or package, as far as DevMirror can see"
+        hasTitle={hasTitle}
+        loader={loader}
+        title="Uses"
+        url={`${relationsUrl(run, file)}&direction=out&type=IMPORTS,RE_EXPORTS,CALLS,EXTENDS,IMPLEMENTS`}
+      >
+        {({ relations }) => {
+          const groups = grouped(relations, "out", file.id);
+          const row = (group: Group) => (
+            <GroupRow
+              fileId={file.id}
+              group={group}
+              hrefOf={hrefOf}
+              hueAt={hueAt}
+              key={group.key}
+            />
+          );
+          const packages = groups.filter((group) => group.file === undefined);
+          return (
+            <>
+              <ul>{groups.filter((group) => group.file !== undefined).map(row)}</ul>
+              {packages.length > 0 && (
+                <>
+                  <h4>Packages from outside this project</h4>
+                  <ul>{packages.map(row)}</ul>
+                </>
+              )}
+            </>
+          );
+        }}
+      </Section>
       {unresolved.length > 0 && (
         <section aria-label="Not resolved">
-          <h3 className="font-medium">Not resolved</h3>
-          <p className="mt-1 text-xs text-muted">
+          <h4>Not resolved</h4>
+          <p className="text-muted">
             DevMirror saw these in the file, but does not know where they lead:
           </p>
-          <ul className="mt-1 text-xs text-muted">
+          <ul className="mt-1">
             {unresolved.map((line) => (
               <li key={line}>{line}</li>
             ))}
@@ -523,44 +387,254 @@ function Contents({
   );
 }
 
-/** The key that does the same. */
-const Key = ({ children }: { children: string }) => (
-  <kbd aria-hidden="true" className="ml-2 font-mono text-[11px] text-muted">
-    {children}
-  </kbd>
-);
+const symbolsUrl = (run: AnalysisRun, file: AnalysisFile) =>
+  `/api/v1/analysis/${run.id}/symbols?file=${file.id}`;
 
-/** The external packages of a file that is shown next to the map. */
-function PackagesRow({ loader, url }: { loader: Loader; url: string }) {
-  const [answer] = useLoaded<AnalysisRelationsResponse>(loader, url);
-  if (answer?.kind !== "ok" || answer.value.total > PER_PAGE) return null;
-  const names = [
-    ...new Set(
-      answer.value.relations.flatMap(({ target }) =>
-        target.kind === "package" ? [target.name] : [],
-      ),
-    ),
-  ];
-  if (names.length === 0) return null;
+function Inside({ run, file, hasTitle, loader, hrefOf }: PartProps) {
+  return (
+    <>
+      <Section<AnalysisRoutesResponse>
+        empty={undefined}
+        loader={loader}
+        title="Routes"
+        url={`/api/v1/analysis/${run.id}/routes?file=${file.id}`}
+      >
+        {({ routes }) => (
+          <ul>
+            {routes.map((route) => (
+              <li className="dm-side-item" key={route.id}>
+                <div className="dm-side-row">
+                  <div className="min-w-0">
+                    <span className="dm-side-code">
+                      <b>{route.method}</b>{" "}
+                      <bdi>
+                        {route.complete ? "" : "..."}
+                        {displayText(route.path)}
+                      </bdi>
+                    </span>
+                    <span className="dm-side-about">
+                      {[
+                        ...(route.complete ? [] : ["more may stand before this path"]),
+                        ...(route.handlers.length === 0 ? ["handler not found"] : []),
+                      ].join(", ")}
+                      {route.handlers.map((handler, index) => (
+                        <span key={index}>
+                          {index > 0 || !route.complete ? ", handled in " : "handled in "}
+                          <bdi>{displayText(handler.path)}</bdi>
+                          {handler.symbol && (
+                            <>
+                              {" by "}
+                              <bdi>{displayText(handler.symbol.qualifiedName)}</bdi>
+                            </>
+                          )}
+                          {handler.confidence !== "detected" && ` (${handler.confidence})`}
+                        </span>
+                      ))}
+                    </span>
+                  </div>
+                  <SourceLink file={route.fileId} hrefOf={hrefOf} lines={route.evidence} />
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
+      <Section<AnalysisRelationsResponse>
+        empty={undefined}
+        loader={loader}
+        title="Handles routes"
+        url={`${relationsUrl(run, file)}&direction=out&type=HANDLES`}
+      >
+        {(handled) => (
+          <ul>
+            {handled.relations.map((relation, index) => {
+              const { name } = relationWords(relation);
+              const note = packageNote({ ...relation, type: "IMPORTS" });
+              return (
+                <li className="dm-side-item" key={index}>
+                  <div className="dm-side-row">
+                    <div className="min-w-0">
+                      <bdi className="dm-side-code">{name}</bdi>
+                      <span className="dm-side-about">
+                        {relation.source.symbol && (
+                          <>
+                            {"by "}
+                            <bdi>{displayText(relation.source.symbol.qualifiedName)}</bdi>
+                          </>
+                        )}
+                        {relation.evidence.fileId !== file.id && (
+                          <>
+                            {relation.source.symbol ? ", " : ""}
+                            {"written in "}
+                            <bdi>{displayText(relation.evidence.path)}</bdi>
+                          </>
+                        )}
+                        {note !== "" && `, ${note}`}
+                      </span>
+                    </div>
+                    <SourceLink
+                      file={relation.evidence.fileId}
+                      hrefOf={hrefOf}
+                      lines={relation.evidence}
+                    />
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </Section>
+      {mayHaveSymbols(file) && (
+        <Section<AnalysisSymbolsResponse>
+          empty="No functions, types or variables detected"
+          hasTitle={hasTitle}
+          loader={loader}
+          title="Inside"
+          url={symbolsUrl(run, file)}
+        >
+          {({ symbols }) => (
+            <ul>
+              {symbols.map((symbol) => (
+                <li className="dm-side-item" key={symbol.id}>
+                  <div className="dm-side-row">
+                    <div className="min-w-0">
+                      <bdi className="dm-side-code">{displayText(symbol.qualifiedName)}</bdi>
+                      <span className="dm-side-about">
+                        {symbol.kind.replace("_", " ")}
+                        {symbol.exported && ", other files can use it"}
+                      </span>
+                    </div>
+                    <SourceLink file={file.id} hrefOf={hrefOf} lines={symbol} />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Section>
+      )}
+    </>
+  );
+}
+
+/** What the file is, in one sentence: from its name if that is usual, or from its links. */
+function About({
+  file,
+  run,
+  isTooMuch,
+  ends,
+}: {
+  file: AnalysisFile;
+  run: AnalysisRun;
+  /** There are more links in the project than can be loaded. */
+  isTooMuch: boolean;
+  /** Undefined: they cannot be counted. */
+  ends: Ends | undefined;
+}) {
+  const known = knownFile(file.path);
+  const isCode = file.parseStatus !== null;
+  const used = ends?.usedBy.length;
+  const uses = ends?.uses.length;
+  // What went wrong while it was read, or what an old result does not have.
+  const problem = (isCode ? file.parseStatus !== "parsed" : run.summary?.parse === undefined)
+    ? parseText(file, run)
+    : undefined;
+  const links =
+    used === undefined || uses === undefined
+      ? isCode && isTooMuch
+        ? "This project has too many links to count them here."
+        : undefined
+      : used > 0
+        ? `${count(used, "file")} ${used === 1 ? "uses" : "use"} it${uses > 0 ? `, and it uses ${uses.toLocaleString()} ${uses === 1 ? "other" : "others"}` : ""}.`
+        : uses > 0
+          ? `It uses ${count(uses, "other file")}. No file was found that uses it: it may be a starting point.`
+          : isCode
+            ? "No links to other files were found."
+            : undefined;
 
   return (
-    <div className="dm-card-row">
-      <dt className="font-medium">Packages {names.length}</dt>
-      <dd className="truncate text-muted">
-        {names.slice(0, 2).map((name, index) => (
-          <span key={name}>
-            {index > 0 && ", "}
-            <bdi>{displayText(name)}</bdi>
-          </span>
-        ))}
-        {names.length > 2 && `, +${names.length - 2}`}
-      </dd>
+    <div className="dm-side-words">
+      {known && (
+        <p>
+          {known} <span className="dm-side-tag">By its name</span>
+        </p>
+      )}
+      {links && <p className={known ? "text-muted" : ""}>{links}</p>}
+      {!isCode && run.summary?.parse !== undefined && (
+        <p className="text-muted">
+          DevMirror follows links in JavaScript and TypeScript only, so{" "}
+          {used ? "what this file uses is not known." : "no links from this file are shown."}
+        </p>
+      )}
+      {problem && <p className="text-muted">{problem}</p>}
     </div>
   );
 }
 
-const importsUrl = (runId: string, file: string) =>
-  `/api/v1/analysis/${runId}/relations?file=${file}&direction=out&type=IMPORTS,RE_EXPORTS&page=1`;
+const TABS = { in: "Used by", out: "Uses", inside: "Inside" } as const;
+type Tab = keyof typeof TABS;
+
+function Contents({
+  isMap,
+  ends,
+  ...part
+}: Omit<PartProps, "hasTitle"> & { isMap: boolean; ends: Ends | undefined }) {
+  const { file, run, loader } = part;
+  const isCode = file.referenceStatus !== null;
+  const hasInside = isCode || mayHaveSymbols(file);
+  const [symbols] = useLoaded<AnalysisSymbolsResponse>(
+    loader,
+    isMap && mayHaveSymbols(file) ? `${symbolsUrl(run, file)}&page=1` : undefined,
+  );
+  const counts: Record<Tab, number | undefined> = {
+    in: ends?.usedBy.length,
+    out: ends?.uses.length,
+    inside: symbols?.kind === "ok" ? symbols.value.total : undefined,
+  };
+  const tabs = (["in", "out", "inside"] as const).filter((one) =>
+    one === "in" ? isCode || counts.in !== 0 : one === "out" ? isCode : hasInside,
+  );
+  const [chosen, setChosen] = useState<Tab>();
+  // What it is connected with says the most; a file on its own has only what is in it.
+  const tab = chosen ?? tabs.find((one) => counts[one] !== 0) ?? tabs[0];
+
+  if (!isMap) {
+    return (
+      <>
+        <UsedBy {...part} hasTitle />
+        {isCode && <Uses {...part} hasTitle />}
+        {hasInside && <Inside {...part} hasTitle />}
+      </>
+    );
+  }
+  if (tab === undefined) return null;
+
+  const Part = { in: UsedBy, out: Uses, inside: Inside }[tab];
+  return (
+    <>
+      {tabs.length > 1 && (
+        <Glide aria-label="Details of the file" className="dp-switch dm-side-tabs" role="group">
+          {tabs.map((one) => (
+            <button
+              aria-pressed={one === tab}
+              key={one}
+              onClick={() => setChosen(one)}
+              type="button"
+            >
+              {TABS[one]}
+              {counts[one] !== undefined && <span>{counts[one].toLocaleString()}</span>}
+            </button>
+          ))}
+        </Glide>
+      )}
+      <div className="dm-side-list" key={tab}>
+        <Part {...part} hasTitle={tabs.length === 1} />
+      </div>
+    </>
+  );
+}
+
+/** The key that does the same. */
+const Key = ({ children }: { children: string }) => <kbd aria-hidden="true">{children}</kbd>;
 
 /** What is known about one file, each statement with the line that shows it. */
 export function FileDetails({
@@ -569,11 +643,10 @@ export function FileDetails({
   isAround,
   isMap,
   ends,
-  unresolved,
-  isTall,
-  onTall,
+  isTooMuch,
   loader,
   hrefOf,
+  hueAt,
   onClose,
 }: {
   run: AnalysisRun;
@@ -584,13 +657,12 @@ export function FileDetails({
   isMap: boolean;
   /** Undefined: not all files are known, so they cannot be counted. */
   ends: Ends | undefined;
-  /** References in it that lead nowhere that is known. */
-  unresolved: number;
-  /** Whether it takes all of the height that there is. Next to the map only. */
-  isTall: boolean;
-  onTall: () => void;
+  /** There are more links in the project than can be loaded, so they are not counted. */
+  isTooMuch: boolean;
   loader: Loader;
   hrefOf: HrefOf;
+  /** The color of a file on the map. */
+  hueAt: HueAt;
   onClose: () => void;
 }) {
   const [answer, retry] = useLoaded<AnalysisFilesResponse>(
@@ -598,119 +670,87 @@ export function FileDetails({
     `/api/v1/analysis/${run.id}/files?file=${fileId}`,
   );
   const file = answer?.kind === "ok" ? answer.value.files[0] : undefined;
+  const folder = file ? folderOf(file.path) : "";
+  const isUsed = ends?.usedBy.length !== 0;
+  const isLinked = isUsed || ends?.uses.length !== 0;
 
   return (
-    <div className="space-y-5 p-4 text-sm">
-      <div>
-        <div className="flex items-start justify-between gap-2">
-          <h2 className="font-semibold break-all">
-            <bdi>{file ? displayText(nameOf(file.path)) : "File"}</bdi>
-          </h2>
-          <span className="flex shrink-0 gap-1">
-            {isMap && (
-              <button
-                aria-label="Larger details"
-                aria-pressed={isTall}
-                className="rounded p-1 text-muted outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
-                onClick={onTall}
-                title={isTall ? "Smaller" : "Larger"}
-                type="button"
-              >
-                <Icon className={isTall ? "rotate-90" : "-rotate-90"} name="open" />
-              </button>
-            )}
-            <button
-              aria-label="Close the details of this file"
-              className="rounded p-1 text-muted outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
-              onClick={onClose}
-              type="button"
-            >
-              <Icon name="close" />
-            </button>
-          </span>
-        </div>
-        {answer === undefined && <p className="mt-1 text-muted">Loading...</p>}
+    <div className="dm-side">
+      <CardHead
+        closeLabel="Close the details of this file"
+        note={
+          file && (
+            <>
+              {folder !== "" && (
+                <>
+                  <bdi>{displayText(folder)}</bdi>
+                  {" · "}
+                </>
+              )}
+              {count(file.lineCount, "line")}
+              {file.generated && " · generated"}
+            </>
+          )
+        }
+        onClose={onClose}
+      >
+        <bdi>{file ? displayText(nameOf(file.path)) : "File"}</bdi>
+      </CardHead>
+      <div className="dm-side-body">
+        {answer === undefined && <p className="text-muted">Loading...</p>}
         {answer?.kind === "error" && (
-          <p className="mt-1 text-muted" role="alert">
+          <p className="text-muted" role="alert">
             {answer.code === "NOT_FOUND" ? (
               "This file is not part of this analysis."
             ) : (
-              <>
-                Could not be loaded.{" "}
-                <button className="text-accent underline" onClick={retry} type="button">
-                  Try again
-                </button>
-              </>
+              <Again onRetry={retry} />
             )}
           </p>
         )}
         {file && (
           <>
-            {folderOf(file.path) !== "" && (
-              <p className="text-xs break-all text-muted">
-                in <bdi>{displayText(folderOf(file.path))}</bdi>
-              </p>
-            )}
-            <p className="mt-1 text-xs text-muted">
-              {[file.language, count(file.lineCount, "line"), file.generated && "generated"]
-                .filter(Boolean)
-                .join(", ")}
-              . {parseText(file, run)}
-            </p>
-            {ends && (
-              <dl className="mt-3 text-[13px]">
-                <EndsRow ends={ends.usedBy} title="Used by" top={ends.top} />
-                <EndsRow ends={ends.uses} title="Uses" top={ends.top} />
-                {isMap && file.referenceStatus !== null && (
-                  // The same answer as that of the imports below.
-                  <PackagesRow loader={loader} url={importsUrl(run.id, file.id)} />
-                )}
-              </dl>
-            )}
-            <div
-              className={
-                isMap
-                  ? "mt-3 border-y border-line py-2 text-[13px] font-medium"
-                  : "mt-3 flex flex-wrap gap-2"
-              }
-            >
-              <Link
-                className={isMap ? "dm-action" : buttonClass}
-                how={overTheMap}
-                to={hrefOf({ source: { file: fileId, lines: undefined } })}
-              >
-                Read the source
-                {isMap && <Key>Enter</Key>}
-              </Link>
-              {isMap && (
-                <Link
-                  className="dm-action"
-                  to={hrefOf({ around: undefined, reach: true, source: undefined })}
-                >
-                  See what a change reaches
-                  <Key>R</Key>
-                </Link>
-              )}
-              {!isAround && (
-                <Link
-                  className={isMap ? "dm-action" : buttonClass}
-                  to={hrefOf({
-                    around: { file: fileId, steps: 1 },
-                    reach: false,
-                    source: undefined,
-                  })}
-                >
-                  Show neighbors
-                </Link>
-              )}
-            </div>
-            {isMap && unresolved > 0 && (
-              <p className="mt-2 text-xs text-muted">{unresolvedText(unresolved)}</p>
-            )}
+            <About ends={ends} file={file} isTooMuch={isTooMuch} run={run} />
+            <Contents
+              ends={ends}
+              file={file}
+              hrefOf={hrefOf}
+              hueAt={hueAt}
+              isMap={isMap}
+              loader={loader}
+              run={run}
+            />
           </>
         )}
       </div>
-      {file && <Contents file={file} hrefOf={hrefOf} loader={loader} run={run} />}
+      {file && (
+        <div className="dm-side-foot">
+          <Link
+            className="dp-button dp-strong"
+            how={overTheMap}
+            to={hrefOf({ source: { file: fileId, lines: undefined } })}
+          >
+            Read the source
+            {isMap && <Key>Enter</Key>}
+          </Link>
+          {isMap && isUsed && (
+            <Link
+              className="dp-button"
+              to={hrefOf({ around: undefined, reach: true, source: undefined })}
+            >
+              See what a change reaches
+              <Key>R</Key>
+            </Link>
+          )}
+          {!isAround && isLinked && (
+            <Link
+              className="dp-button"
+              to={hrefOf({ around: { file: fileId, steps: 1 }, reach: false, source: undefined })}
+            >
+              Show neighbors
+            </Link>
+          )}
+        </div>
+      )}
     </div>
   );
 }

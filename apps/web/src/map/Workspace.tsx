@@ -4,6 +4,7 @@ import type {
   AnalysisRun,
 } from "@devmirror/shared";
 import {
+  type CSSProperties,
   type ReactNode,
   type RefObject,
   useCallback,
@@ -19,7 +20,7 @@ import { MAX_STEPS, type MapAddress, formatAddress, parseAddress } from "./addre
 import { type Ends, FileDetails } from "./FileDetails";
 import { Filters } from "./Filters";
 import { FolderPanel } from "./FolderPanel";
-import { GraphView, type Inset } from "./GraphView";
+import type { Inset } from "./GraphView";
 import { type Hue, hueOf, pickHues } from "./hues";
 import { MAX_DRAWN_NODES } from "./layout";
 import { ListView } from "./ListView";
@@ -40,11 +41,12 @@ import {
   toNodes,
   wasCut,
 } from "./model";
-import { useInside, useInsides, useReach, useTicks, useTop, wholeOf } from "./more";
+import { useInside, useInsides, useReach, useTicks, useTop, isTooMuch, wholeOf } from "./more";
 import { ReachCard } from "./ReachCard";
 import { aroundScene, folderScene, isCode, linesOf } from "./scene";
 import { SourceView } from "./SourceView";
 import { Tree } from "./Tree";
+import { type MapView, Voyage } from "./Voyage";
 
 /** What is on the map: a folder, or the files around one file. */
 type Content =
@@ -74,12 +76,15 @@ const hasLostFocus = () =>
 /** What is under a dialog has no keys of its own. */
 const hasDialog = () => document.querySelector("dialog[open]") !== null;
 
-const floating = "rounded-xl border border-line-strong bg-surface shadow-float";
+const floating = "dm-panel";
 
 /** The boxes and arrows of one folder or neighborhood, as a map or a list. */
 function Board({
   content,
   place,
+  path,
+  goal,
+  hasSteps,
   isMap,
   file,
   region,
@@ -94,6 +99,12 @@ function Board({
 }: {
   content: Content;
   place: string;
+  /** Of the folder that is shown, or of the file that others are around. */
+  path: string;
+  /** The same for where the reader is on the way to. */
+  goal: string;
+  /** The steps around a file stand over the map. */
+  hasSteps: boolean;
   isMap: boolean;
   /** The selected file. */
   file: string | undefined;
@@ -194,6 +205,56 @@ function Board({
     [go],
   );
 
+  const onLines = useCallback(
+    (lines: { startLine: number; endLine: number }) => openSource(file, lines),
+    [openSource, file],
+  );
+  const onSource = useCallback((node: MapNode) => openSource(node.id), [openSource]);
+  const label = `${isMap ? "Map" : "List"} of ${place}`;
+  const view = useMemo(
+    (): MapView | undefined =>
+      scene &&
+      lines && {
+        id: `${content.kind} ${place}`,
+        path,
+        props: {
+          scene,
+          lines,
+          filter,
+          selected,
+          file,
+          inside,
+          ticks,
+          reach,
+          inset,
+          label,
+          path,
+          onOpen,
+          onSource,
+          onLines,
+        },
+      },
+    [
+      scene,
+      lines,
+      content.kind,
+      place,
+      path,
+      filter,
+      selected,
+      file,
+      inside,
+      ticks,
+      reach,
+      inset,
+      label,
+      onOpen,
+      onSource,
+      onLines,
+    ],
+  );
+  const onGone = useCallback(() => region.current?.focus(), [region]);
+
   const shownNodes = scene ? scene.own.nodes.length : nodes.length;
   const shownArrows = scene && lines ? arrows.length - lines.leftOut : arrows.length;
   const announcement =
@@ -216,7 +277,6 @@ function Board({
     failed !== undefined ||
     scene?.isInsideCut === true;
   const isCut = nodesLeftOut + arrowsLeftOut > 0;
-  const label = `${isMap ? "Map" : "List"} of ${place}`;
 
   return (
     <>
@@ -225,10 +285,16 @@ function Board({
         <p
           className={
             isMap
-              ? "absolute top-[84px] left-1/2 z-10 w-max max-w-[min(38rem,46vw)] -translate-x-1/2 rounded-lg border border-notice-line bg-notice px-3 py-1.5 text-xs"
+              ? `dm-note ${hasSteps ? "is-beside" : ""}`
               : "border-b border-notice-line bg-notice px-4 py-2 text-xs"
           }
           role="note"
+          // In the middle of what the panels on the left leave free.
+          style={
+            isMap && !hasSteps
+              ? ({ "--taken": `${inset.left > 40 ? inset.left : 0}px` } as CSSProperties)
+              : undefined
+          }
         >
           {content.kind === "around"
             ? graph.truncated &&
@@ -303,31 +369,14 @@ function Board({
             onOpen={onOpen}
             selected={selected}
           />
-        ) : scene && lines ? (
+        ) : (
           <>
             <p className="sr-only">
               Tab goes from folder to folder. Arrow keys go to the nearest folder or file, also into
               a folder. Enter opens or selects.
             </p>
-            <GraphView
-              file={file}
-              filter={filter}
-              inset={inset}
-              inside={inside}
-              key={`${content.kind} ${place}`}
-              label={label}
-              lines={lines}
-              onLines={(lines) => openSource(file, lines)}
-              onOpen={onOpen}
-              onSource={(node) => openSource(node.id)}
-              reach={reach}
-              scene={scene}
-              selected={selected}
-              ticks={ticks}
-            />
+            <Voyage goal={goal} inset={inset} onGone={onGone} view={view} />
           </>
-        ) : (
-          <Loading>Drawing the map...</Loading>
         )}
       </div>
     </>
@@ -351,7 +400,7 @@ function Steps({
 }) {
   return (
     <div
-      className={`flex flex-wrap items-center gap-x-4 gap-y-1 text-sm ${isMap ? `absolute top-[84px] left-8 z-10 px-3 py-1.5 ${floating}` : "border-b border-line bg-surface px-4 py-2"}`}
+      className={`flex flex-wrap items-center gap-x-4 gap-y-1 ${isMap ? `absolute top-[72px] left-6 z-10 px-4 py-2 ${floating}` : "border-b border-line bg-surface px-6 py-2"}`}
     >
       <p>
         Files around <bdi className="font-semibold break-all">{name}</bdi>
@@ -361,7 +410,7 @@ function Steps({
           <button
             aria-label={count(one, "step")}
             aria-pressed={one === steps}
-            className={`size-7 rounded-md border text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-accent ${one === steps ? "border-accent bg-accent text-on-accent" : "border-line-strong hover:border-accent"}`}
+            className={`dp-button dp-icon ${one === steps ? "border-accent! bg-accent! text-on-accent!" : ""}`}
             key={one}
             onClick={() => onSteps(one)}
             type="button"
@@ -389,6 +438,8 @@ export function Workspace({
   loader,
   hasTree: isTreeOpen,
   hasPanel,
+  hasGuide,
+  onClosePanel,
   onShown,
   go,
 }: {
@@ -398,13 +449,15 @@ export function Workspace({
   /** Next to the map only if the reader wants them; the list has room for both. */
   hasTree: boolean;
   hasPanel: boolean;
+  /** The help stands over the lower edge of the map. */
+  hasGuide: boolean;
+  onClosePanel: () => void;
   loader: Loader;
   onShown: (text: string) => void;
   go: (change: Partial<MapAddress>, options?: NavigateOptions) => void;
 }) {
   const { within = "", file, around, source } = address;
   const [filter, setFilter] = useState(EVERYTHING);
-  const [isTall, setIsTall] = useState(false);
   const [graph, retryGraph] = useLoaded<AnalysisGraphResponse>(loader, graphUrl(run.id, within));
   const [near, retryNear] = useLoaded<AnalysisNeighborsResponse>(
     loader,
@@ -419,16 +472,18 @@ export function Workspace({
     isMap && graph?.kind === "ok" ? graph.value : undefined,
   );
   const topGraph = useTop(loader, run.id, isMap);
+  // Only without the folder at the top does it depend on the one that is shown.
+  const topPath = topGraph?.within ?? within;
   const top = useMemo(
     (): Top | undefined =>
       topGraph === undefined
         ? undefined
         : {
-            within: topGraph?.within ?? within,
+            within: topPath,
             hues: pickHues(topGraph ? toNodes(topGraph) : []),
             nodes: new Map(topGraph ? toNodes(topGraph).map((node) => [node.path, node]) : []),
           },
-    [topGraph, within],
+    [topGraph, topPath],
   );
   const whole = wholeOf(insides);
   const isReach = isMap && address.reach;
@@ -454,12 +509,12 @@ export function Workspace({
   const hasCard = file !== undefined || hasPanel;
   const inset = useMemo(
     (): Inset => ({
-      top: 92,
+      top: 104,
       right: 48,
-      bottom: 104,
-      left: (hasTree ? 288 : 40) + (hasCard ? 356 : 0),
+      bottom: hasGuide ? 212 : 84,
+      left: (hasTree ? 288 : 40) + (hasCard ? 400 : 0),
     }),
-    [hasTree, hasCard],
+    [hasTree, hasCard, hasGuide],
   );
   const hrefOf = (change: Partial<MapAddress>) => formatAddress(run.id, { ...address, ...change });
   const folderName = within === "" ? run.name : displayText(within);
@@ -468,7 +523,13 @@ export function Workspace({
   const startName = startPath === undefined ? "a file" : displayText(nameOf(startPath));
   const place = around ? `files around ${startName}, ${count(around.steps, "step")}` : folderName;
 
-  const level = file !== undefined ? "File" : within === (top?.within ?? "") ? "Project" : "Folder";
+  // What is shown stays until the next one is there: the map flies from one to the other.
+  const content = around ? aroundContent : folderContent;
+  const [last, setLast] = useState<{ content: Content; place: string; path: string }>();
+  if (content && (last?.content !== content || last.place !== place)) {
+    setLast({ content, place, path: around ? (startPath ?? "") : within });
+  }
+  const shown = content || isMap ? last : undefined;
 
   const region = useRef<HTMLDivElement>(null);
   const details = useRef<HTMLElement>(null);
@@ -589,11 +650,7 @@ export function Workspace({
       return <Failure answer={answer} onRetry={around ? retryNear : retryGraph} />;
     }
 
-    if (!answer) {
-      return <Loading>Drawing the map...</Loading>;
-    }
-
-    if (answer.value.nodes.length === 0) {
+    if (answer?.value.nodes.length === 0) {
       return (
         <Message title="Nothing to show">
           <p>DevMirror found no files that it can read in this repository.</p>
@@ -601,55 +658,60 @@ export function Workspace({
       );
     }
 
-    const content = around ? aroundContent : folderContent;
+    if (!shown) return <Loading>Drawing the map...</Loading>;
 
     return (
-      content && (
-        <Board
-          content={content}
-          file={file}
-          filter={filter}
-          go={go}
-          inset={inset}
-          isMap={isMap}
-          loader={loader}
-          onShown={onShown}
-          place={place}
-          reach={isReach ? reached.reach?.steps : undefined}
-          region={region}
-          runId={run.id}
-          top={top}
-        />
-      )
+      <Board
+        content={shown.content}
+        file={file}
+        filter={filter}
+        go={go}
+        inset={inset}
+        isMap={isMap}
+        loader={loader}
+        onShown={onShown}
+        goal={around ? (startPath ?? shown.path) : within}
+        hasSteps={Boolean(around)}
+        path={shown.path}
+        place={shown.place}
+        reach={isReach ? reached.reach?.steps : undefined}
+        region={region}
+        runId={run.id}
+        top={top}
+      />
     );
   }
 
   const covered = isOpen && !wide;
+  const hueAt = (path: string): Hue =>
+    !top ? "plain" : folderOf(path) === top.within ? "hub" : hueOf(top.hues, path, top.within);
   const folderPanel = graph?.kind === "ok" && (
     <FolderPanel
       filter={filter}
       graph={graph.value}
       hrefOf={(folder, id) => hrefOf({ within: folder, file: id, reach: false })}
+      hueAt={hueAt}
       nodes={toNodes(graph.value)}
+      {...(isMap && { onClose: onClosePanel })}
     />
   );
   const known = whole ?? (graph?.kind === "ok" ? graph.value : undefined);
-  const unresolved =
-    known?.nodes.find((node) => node.kind === "file" && node.id === file)?.unresolved ?? 0;
+  const filePath = known?.nodes.find((node) => node.kind === "file" && node.id === file)?.path;
+  // The card has the color that its file or folder has on the map.
+  const cardHue = hueAt(file === undefined ? `${within}/` : (filePath ?? ""));
   const fileDetails = file !== undefined && (
     <FileDetails
-      ends={whole && top && endsOf(whole, file, top)}
+      ends={whole && endsOf(whole, file)}
       fileId={file}
       hrefOf={hrefOf}
+      hueAt={hueAt}
+      isTooMuch={isTooMuch(insides)}
       isAround={around?.file === file}
       isMap={isMap}
-      isTall={isTall}
       key={file}
       loader={loader}
       onClose={closeDetails}
-      onTall={() => setIsTall(!isTall)}
       run={run}
-      unresolved={unresolved}
     />
   );
   const card =
@@ -676,23 +738,16 @@ export function Workspace({
         if (!panel.current?.contains(event.target)) before.current = event.target;
       }}
     >
-      <div
-        className={
-          isMap
-            ? "pointer-events-none absolute inset-x-0 bottom-0 z-10 px-6 pb-4 *:pointer-events-auto *:w-fit"
-            : "border-b border-line px-4 py-2"
-        }
-        inert={covered}
-      >
-        <p
-          className={`text-xs text-muted ${isMap ? "mb-1 max-w-[calc(100vw-9rem)] px-2" : "mb-1.5"}`}
-        >
-          An arrow points from the code that uses something to the code it uses. DevMirror reads the
-          code without running it: calls and routes can be missing here.
-        </p>
+      <div className={isMap ? "dm-key-row" : "border-b border-line px-6 py-2"} inert={covered}>
+        {/* On the map, the help says it. */}
+        {!isMap && (
+          <p className="mb-1.5 text-xs text-muted">
+            An arrow points from the code that uses something to the code it uses. DevMirror reads
+            the code without running it: calls and routes can be missing here.
+          </p>
+        )}
         <Filters
           filter={filter}
-          hasMarks={isMap}
           onFilter={setFilter}
           onReset={() => {
             setFilter(EVERYTHING);
@@ -717,7 +772,7 @@ export function Workspace({
           <div
             className={
               isMap
-                ? `absolute top-[84px] bottom-[92px] left-6 z-20 w-64 overflow-y-auto ${floating}`
+                ? `absolute top-[72px] bottom-[64px] left-6 z-20 w-64 overflow-y-auto ${floating}`
                 : "w-60 shrink-0 overflow-y-auto border-r border-line"
             }
           >
@@ -757,7 +812,7 @@ export function Workspace({
           <div
             className={
               isMap && isOpen
-                ? `absolute top-[84px] right-6 bottom-[92px] z-20 overflow-hidden ${floating} ${hasTree ? (hasCard ? "left-[40rem]" : "left-[18.5rem]") : hasCard ? "left-[24rem]" : "left-6"}`
+                ? `absolute top-[72px] right-6 bottom-[64px] z-20 overflow-hidden ${floating} ${hasTree ? (hasCard ? "left-[43.5rem]" : "left-[18.5rem]") : hasCard ? "left-[26.5rem]" : "left-6"}`
                 : "contents"
             }
             ref={panel}
@@ -796,27 +851,20 @@ export function Workspace({
             aria-label="Details"
             className={
               isMap
-                ? `absolute bottom-[92px] z-10 w-[340px] overflow-y-auto outline-none ${floating} ${hasTree ? "left-[18.5rem]" : "left-6"} ${isTall || !file ? "max-h-[calc(100%-176px)]" : "max-h-[min(calc(100%-176px),25rem)]"}`
+                ? `dm-own absolute z-10 flex w-[380px] flex-col outline-none ${floating} hue-${cardHue} ${hasTree ? "left-[18.5rem]" : "left-6"} ${around ? "top-[132px]" : "top-[72px]"}`
                 : "w-80 shrink-0 overflow-y-auto border-l border-line bg-surface outline-none min-[1200px]:w-96"
             }
             ref={details}
+            // Between what stands above and below it; it takes no more than it needs.
+            style={
+              isMap
+                ? { maxHeight: `calc(100% - ${(around ? 132 : 72) + (hasGuide ? 212 : 64)}px)` }
+                : undefined
+            }
             tabIndex={-1}
           >
             {card}
           </aside>
-        )}
-        {isMap && (
-          <p
-            aria-hidden="true"
-            className="pointer-events-none absolute right-16 bottom-5 z-10 flex items-center gap-2 text-xs text-muted max-[1100px]:hidden"
-          >
-            {(["Project", "Folder", "File"] as const).map((one, index) => (
-              <span className="flex items-center gap-2" key={one}>
-                {index > 0 && <span className="h-px w-4 bg-line" />}
-                <span className={one === level ? "font-semibold text-ink" : ""}>{one}</span>
-              </span>
-            ))}
-          </p>
         )}
       </div>
     </div>
@@ -824,22 +872,17 @@ export function Workspace({
 }
 
 /** What a file uses and what uses it, by file, if all files are known. */
-function endsOf(whole: AnalysisGraphResponse, file: string, top: Top): Ends | undefined {
+function endsOf(whole: AnalysisGraphResponse, file: string): Ends | undefined {
   const index = whole.nodes.findIndex((node) => node.kind === "file" && node.id === file);
   if (index === -1) return undefined;
-  const sides = { usedBy: new Set<string>(), uses: new Set<string>() };
+  const usedBy = new Set<string>();
+  const uses = new Set<string>();
 
   for (const { source, target } of whole.edges) {
     if (source === target) continue;
-    if (target === index) sides.usedBy.add(whole.nodes[source]?.path ?? "");
-    if (source === index) sides.uses.add(whole.nodes[target]?.path ?? "");
+    if (target === index) usedBy.add(whole.nodes[source]?.path ?? "");
+    if (source === index) uses.add(whole.nodes[target]?.path ?? "");
   }
 
-  const named = (paths: ReadonlySet<string>) =>
-    [...paths].map((path) => ({
-      name: nameOf(path),
-      path,
-      hue: folderOf(path) === top.within ? ("hub" as const) : hueOf(top.hues, path, top.within),
-    }));
-  return { usedBy: named(sides.usedBy), uses: named(sides.uses), top: top.within };
+  return { usedBy: [...usedBy], uses: [...uses] };
 }

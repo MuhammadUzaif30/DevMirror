@@ -115,6 +115,12 @@ export function useInsides(
 export const wholeOf = (insides: readonly AnalysisGraphResponse[] | undefined) =>
   insides?.find(({ level, within, truncated }) => level === "file" && within === "" && !truncated);
 
+/** Whether the server said that there is more in the repository than it can give at once. */
+export const isTooMuch = (insides: readonly AnalysisGraphResponse[] | undefined) =>
+  insides?.some(
+    ({ level, within, truncated }) => level === "file" && within === "" && truncated,
+  ) === true;
+
 /**
  * The folder with the first choice, and what is in it: its folders get the colors.
  * Null: it could not be loaded.

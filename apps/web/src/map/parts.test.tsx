@@ -14,7 +14,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { displayText } from "../analysis-text";
 import MapPage from "./MapPage";
 import { MAX_DRAWN_ARROWS } from "./layout";
-import { RUN, completedRun, edge, file, fileId, folder, graph, outsideLink } from "./test-data";
+import {
+  ACCOUNT,
+  RUN,
+  completedRun,
+  edge,
+  file,
+  fileId,
+  folder,
+  graph,
+  outsideLink,
+} from "./test-data";
 
 // The parts of the map that open something: finding, the reach of a change, the card
 // next to the mouse and the inside of a file. Names are what an attacker can choose.
@@ -127,7 +137,7 @@ afterEach(() => {
 
 const open = (search = "?in=") => {
   window.history.replaceState(null, "", `/map/${RUN}${search}`);
-  return render(<MapPage account={null} runId={RUN} />);
+  return render(<MapPage account={ACCOUNT} runId={RUN} />);
 };
 const address = () => new URLSearchParams(window.location.search);
 const box = (name: RegExp | string) => screen.findByRole("button", { name });
@@ -209,6 +219,49 @@ describe("finding a file", () => {
   });
 });
 
+describe("the numbers of a file", () => {
+  it("are counted if all links are there", async () => {
+    open(`?in=&file=${fileId(2)}`);
+    expect(await screen.findByText(/^2 files use it, and it uses 1 other\.$/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Used by ?2$/ })).toBeTruthy();
+  });
+
+  it("are left out, and it says why, if there are more links than can be loaded", async () => {
+    answers[wholeUrl] = () => json({ ...whole, truncated: true });
+    open(`?in=&file=${fileId(2)}`);
+    expect(await screen.findByText(/has too many links to count them here/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Used by" })).toBeTruthy();
+    // Nothing is hidden because of a number that is not known.
+    expect(screen.getByRole("link", { name: /^See what a change reaches/ })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Show neighbors" })).toBeTruthy();
+  });
+
+  it("are not blamed on the size of the project if they could not be loaded", async () => {
+    answers[wholeUrl] = () => json({}, 500);
+    open(`?in=&file=${fileId(2)}`);
+    // The map says what is wrong.
+    await within(await screen.findByRole("note")).findByRole("button", { name: "Try again" });
+    expect(screen.getByRole("button", { name: "Used by" })).toBeTruthy();
+    expect(screen.queryByText(/too many links/)).toBeNull();
+  });
+});
+
+describe("the help", () => {
+  it("comes by itself once, and after that with its button", async () => {
+    localStorage.removeItem("devmirror-map-guide");
+    open();
+    const help = await screen.findByRole("region", { name: "How to read this" });
+    fireEvent.click(within(help).getByRole("button", { name: "Got it" }));
+    expect(screen.queryByRole("region", { name: "How to read this" })).toBeNull();
+    cleanup();
+    open();
+    await box(/^Folder api/);
+    expect(screen.queryByRole("region", { name: "How to read this" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Help" }));
+    expect(screen.getByRole("region", { name: "How to read this" })).toBeTruthy();
+  });
+});
+
 describe("what a change reaches", () => {
   it("counts step by step, with names as text, and keeps the keyboard", async () => {
     const { container } = open(`?in=&file=${fileId(3)}`);
@@ -224,7 +277,17 @@ describe("what a change reaches", () => {
       within(card)
         .getAllByRole("listitem")
         .map((one) => one.textContent),
-    ).toEqual(["1 step1 file: a.ts", "2 steps2 files: main.tsapp.ts"]);
+    ).toEqual(["11 step1 file: a.ts", "22 steps2 files: main.tsapp.ts"]);
+    // The number is the same sign as on the lines: it is not read out twice.
+    expect(
+      [...card.querySelectorAll("li > :first-child")].map((one) => [
+        one.textContent,
+        one.getAttribute("aria-hidden"),
+      ]),
+    ).toEqual([
+      ["1", "true"],
+      ["2", "true"],
+    ]);
     expect(within(card).getByText(/could not resolve is missing here/)).toBeTruthy();
     expect(container.querySelector("img")).toBeNull();
     // The link is gone: the keyboard is at what took its place, and the other way round.

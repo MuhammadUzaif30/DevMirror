@@ -141,6 +141,7 @@ export const LandMark = memo(function LandMark({ data }: NodeProps<LandNode>) {
         />
       ))}
       <path className="dm-ground" d={outlinePath(local)} />
+      <path className="dm-glow" d={outlinePath(local)} />
       <path
         className="dm-shore"
         d={outlinePath(local)}
@@ -163,6 +164,9 @@ export const NameMark = memo(function NameMark({ data }: NodeProps<NameNode>) {
   const { land, align, box, uses = "", usedBy = "", isUsed = false } = data;
   const className = `dm-name hue-${land.hue} is-${align} ${land.outside ? "is-outside" : ""}`;
   const note = areaText(land);
+  const nudge = useLook(({ nudged }) => nudged.get(land.key));
+  const style =
+    nudge === undefined ? undefined : { translate: `calc(${nudge}px * var(--unit, 1))` };
   const text = (
     <>
       <bdi className="dm-name-text">{displayText(land.name)}</bdi>
@@ -173,11 +177,17 @@ export const NameMark = memo(function NameMark({ data }: NodeProps<NameNode>) {
   return (
     <>
       {box ? (
-        <NameButton className={className} named={{ box, uses, usedBy, isUsed, selected: false }}>
+        <NameButton
+          className={className}
+          named={{ box, uses, usedBy, isUsed, selected: false }}
+          style={style}
+        >
           {text}
         </NameButton>
       ) : (
-        <p className={className}>{text}</p>
+        <p className={className} style={style}>
+          {text}
+        </p>
       )}
       <Anchor />
     </>
@@ -190,10 +200,12 @@ const titleOf = (name: string, unresolved: number) =>
 function NameButton({
   className,
   named,
+  style,
   children,
 }: {
   className: string;
   named: Named;
+  style: CSSProperties | undefined;
   children: ReactNode;
 }) {
   const { isNear, name, props } = useButton(named);
@@ -201,6 +213,7 @@ function NameButton({
     <button
       {...props}
       className={`dm-box ${className} ${isNear ? "is-near" : ""}`}
+      style={style}
       title={titleOf(name, named.box.node.unresolved)}
     >
       {children}
@@ -230,6 +243,7 @@ export const BoxMark = memo(function BoxMark({ data }: NodeProps<BoxNode>) {
   const { node, shape, hue, dots } = box;
   const { isNear, name, props } = useButton(data);
   const isNamed = useLook(({ named }) => named.has(box.key));
+  const movedTo = useLook(({ moved }) => moved.get(box.key));
   const note = useLook(({ near }) => near?.notes?.get(box.key));
   const isFolder = shape !== "disc";
   const isLit = !isFolder && r >= 10.5;
@@ -272,7 +286,9 @@ export const BoxMark = memo(function BoxMark({ data }: NodeProps<BoxNode>) {
             <path d={short} opacity="0.5" />
           </svg>
         )}
-        <span className={`dm-label is-${side} ${isNamed || selected ? "" : "is-hidden"}`}>
+        <span
+          className={`dm-label is-${movedTo ?? side} ${isNamed || selected ? "" : "is-hidden"}`}
+        >
           <bdi>{isAround ? displayText(nameOf(node.path)) : name}</bdi>
           {hue === "hub" && !isAround && isUsed && (
             <span className="dm-label-note">used by {usedBy}</span>

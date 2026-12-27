@@ -1,37 +1,642 @@
-/* The map itself; most of what is around it uses utility classes. */
-:root {
-  --tint: 0.16;
+/*
+ * The folder map in the look of the Overview: project.css has the page, the header, the
+ * buttons and the menu; here is what only this map has.
+ */
+.dm-page {
+  --accent: #f2f2f5;
+  --accent-soft: #1a2340;
+  --on-accent: #000;
+  --folder: #7aa5ff;
+  --danger: #ff8b92;
+  --notice: #080a11;
+  --notice-line: #2c3550;
+  --shadow: 0 1.2rem 3rem #000;
+  --on-disc: #06070c;
+
+  /* On black, as bright as each other. Red and orange are none of them: they mean something. */
+  --blue: #7aa5ff;
+  --blue-ink: #7aa5ff;
+  --gold: #f7d36b;
+  --gold-ink: #f7d36b;
+  --coral: #b794ff;
+  --coral-ink: #b794ff;
+  --teal: #56d6a2;
+  --teal-ink: #56d6a2;
+  --orchid: #f58ae0;
+  --orchid-ink: #f58ae0;
+  --lime: #b9e07a;
+  --lime-ink: #b9e07a;
+  --sky: #5fd0e6;
+  --sky-ink: #5fd0e6;
+  --rose: #a8bcff;
+  --rose-ink: #a8bcff;
+  --plain: #a9adb8;
+  --plain-ink: #a9adb8;
+  --hub: #f2f2f5;
+  --hub-ink: #f2f2f5;
+  --on-hub: #06070c;
 }
 
+/* One sign for the keyboard, not two; and none around a whole region. */
+.dm-page :focus-visible {
+  --tw-ring-shadow: 0 0 #0000;
+  --tw-ring-offset-shadow: 0 0 #0000;
+}
+
+.dm-page
+  :is([role="region"], aside, section, dialog, dialog > div, [role="combobox"]):focus-visible {
+  outline: none;
+}
+
+.dm-page > .dp-header {
+  position: relative;
+  z-index: 30;
+  pointer-events: none;
+}
+
+.dm-page > .dp-header > * {
+  pointer-events: auto;
+}
+
+/* Where the reader is: the project, and one step for each ring. */
+.dm-crumbs {
+  min-width: 0;
+}
+
+.dm-crumbs ol {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+}
+
+.dm-crumbs li {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.dm-crumbs :is(a, span) {
+  overflow: hidden;
+  max-width: 15rem;
+  padding: 0 0.7rem;
+  color: var(--muted);
+  font-family: var(--display);
+  font-size: var(--t-lg);
+  font-weight: 600;
+  line-height: 2.3rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-radius: 99px;
+  transition: color 0.2s;
+}
+
+.dm-crumbs a:hover {
+  color: var(--ink);
+}
+
+.dm-crumbs li:first-child > :is(a, span) {
+  max-width: min(38rem, 40vw);
+  padding: 0 0.5rem 0 0;
+  color: var(--ink);
+  font-size: var(--t-2xl);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+
+.dm-crumbs li:not(:first-child, .is-file) > [aria-current] {
+  padding: 0 1.05rem;
+  color: var(--ink);
+  background: #1a2340;
+  box-shadow: inset 0 0 0 1px #4a5fa3;
+  animation: dp-rise 0.34s var(--ease);
+}
+
+.dm-crumbs li:nth-child(n + 3):not(.is-file)::before {
+  color: #4b4c58;
+  content: "/";
+}
+
+.dm-crumbs .is-file {
+  overflow: hidden;
+  max-width: 16rem;
+  padding-left: 0.7rem;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dm-find {
+  gap: 0.9rem;
+  min-height: 2.25rem;
+  padding: 0 0.6rem 0 1rem;
+}
+
+.dm-page .dp-toolbar [aria-pressed="true"] {
+  color: var(--ink);
+  background: #1a2340;
+}
+
+.dm-page .dp-toolbar code {
+  font-size: var(--t-xs);
+}
+
+/* What lies over the map */
+.dm-panel {
+  background: rgb(8 10 17 / 0.96);
+  border: 1px solid #2c3550;
+  border-radius: 1.2rem;
+  box-shadow: var(--shadow);
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+/* What is known about a file or a folder, next to the map: like an open part of the Overview. */
+.dm-panel.dm-own {
+  border-color: color-mix(in srgb, var(--hue) 48%, #10131f);
+  background:
+    linear-gradient(color-mix(in srgb, var(--hue) 7%, transparent), transparent 9rem), #080a11;
+}
+
+.dm-side {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  font-size: var(--t-md);
+}
+
+.dm-side-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 1rem 0.8rem 0 1.2rem;
+}
+
+.dm-side-head h2 {
+  color: var(--hue-ink, var(--ink));
+  font-family: var(--display);
+  font-size: var(--t-xl);
+  font-weight: 700;
+  line-height: 1.7rem;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+
+.dm-side-note {
+  color: var(--muted);
+  font-size: var(--t-sm);
+  overflow-wrap: anywhere;
+}
+
+/* The list moves, the name and the buttons stay. */
+.dm-side-body {
+  min-height: 0;
+  padding: 0.7rem 1.2rem 1.1rem;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+.dm-side:has(.dm-side-foot) .dm-side-body {
+  mask-image: linear-gradient(#000 calc(100% - 1.1rem), transparent);
+}
+
+.dm-side-words:empty {
+  display: none;
+}
+
+.dm-side-words {
+  display: grid;
+  gap: 0.35rem;
+  padding-bottom: 0.2rem;
+  line-height: 1.45;
+}
+
+.dm-side-words > .text-muted {
+  font-size: var(--t-sm);
+}
+
+.dm-side-tag {
+  margin-left: 0.25rem;
+  color: var(--muted);
+  font-size: var(--t-xs);
+  white-space: nowrap;
+}
+
+.dm-side-tabs {
+  position: sticky;
+  top: -0.1rem;
+  z-index: 1;
+  display: flex;
+  margin: 0.7rem 0 0.35rem;
+  background: #080a11;
+}
+
+.dm-side-tabs button {
+  flex: 1;
+  padding: 0 0.5rem;
+  white-space: nowrap;
+}
+
+.dm-side-tabs button > span {
+  margin-left: 0.35rem;
+  opacity: 0.65;
+}
+
+.dm-side-list {
+  animation: dp-rise 0.28s var(--ease);
+}
+
+.dm-side section + section,
+.dm-side-words + section {
+  margin-top: 1.1rem;
+}
+
+.dm-side :is(h3, h4) {
+  padding: 0.5rem 0 0.25rem;
+  color: var(--muted);
+  font-size: var(--t-sm);
+  font-weight: 550;
+}
+
+.dm-side-item {
+  position: relative;
+  padding: 0.42rem 0;
+}
+
+.dm-side-item + .dm-side-item {
+  border-top: 1px solid rgb(255 255 255 / 0.055);
+}
+
+.dm-side-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.8rem;
+}
+
+.dm-side-name {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+a.dm-side-name {
+  color: inherit;
+}
+
+a.dm-side-name:hover bdi {
+  text-decoration: underline;
+  text-decoration-color: var(--hue);
+  text-underline-offset: 3px;
+}
+
+.dm-side-item[class*="hue-"] .dm-side-name::before {
+  flex: none;
+  width: 0.55rem;
+  height: 0.55rem;
+  content: "";
+  background: var(--hue);
+  border-radius: 99px;
+}
+
+.dm-side-item[class*="hue-"] :is(.dm-side-about, .dm-side-places) {
+  padding-left: 1.05rem;
+}
+
+.dm-side-about {
+  display: block;
+  color: var(--muted);
+  font-size: var(--t-xs);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.dm-side-about:empty {
+  display: none;
+}
+
+.dm-side-code {
+  font-family: var(--font-mono);
+  font-size: var(--t-xs);
+  overflow-wrap: anywhere;
+}
+
+.dm-side .dm-side-line {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--t-xs);
+  font-weight: 450;
+  white-space: nowrap;
+}
+
+.dm-side .dm-side-line:hover {
+  color: var(--ink);
+}
+
+.dm-side-more {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.15rem;
+  color: var(--muted);
+  font-size: var(--t-xs);
+  white-space: nowrap;
+  border-radius: 99px;
+  cursor: pointer;
+  transition: color 0.2s;
+}
+
+.dm-side-more:hover,
+.dm-side-more[aria-expanded="true"] {
+  color: var(--ink);
+}
+
+.dm-side-more svg {
+  width: 0.9rem;
+  height: 0.9rem;
+  transition: transform 0.3s var(--ease);
+}
+
+.dm-side-more[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+.dm-side-places {
+  padding-top: 0.25rem;
+  color: var(--muted);
+  font-size: var(--t-xs);
+  animation: dp-rise 0.24s var(--ease);
+}
+
+.dm-side-places li {
+  display: flex;
+  gap: 0.7rem;
+  line-height: 1.65rem;
+}
+
+.dm-side-places li > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.dm-side-places .dm-side-line {
+  min-width: 4.2rem;
+}
+
+.dm-side-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  padding: 0.8rem 1.2rem 1rem;
+  border-top: 1px solid rgb(255 255 255 / 0.08);
+}
+
+.dm-side-foot .dp-button {
+  font-size: var(--t-sm);
+}
+
+.dm-side-foot kbd {
+  padding: 0 0.35rem;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.6875rem;
+  border: 1px solid #3a3f55;
+  border-bottom-width: 2px;
+  border-radius: 0.35rem;
+}
+
+.dm-side-steps {
+  display: grid;
+  gap: 0.55rem;
+  padding-top: 0.6rem;
+}
+
+.dm-side-steps li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.dm-side-step {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 1.3rem;
+  height: 1.3rem;
+  color: #000;
+  font-size: var(--t-xs);
+  font-weight: 700;
+  background: var(--ink);
+  border-radius: 99px;
+}
+
+.dm-side-end {
+  padding-top: 0.9rem;
+  color: var(--muted);
+  font-size: var(--t-xs);
+}
+
+.dm-page .dp-guide.dm-guide {
+  position: absolute;
+  right: 0;
+  bottom: 3.5rem;
+  left: 0;
+  z-index: 20;
+  animation: dp-rise 0.38s var(--ease);
+}
+
+.dm-guide .is-ring {
+  fill: none;
+  stroke: #7aa5ff;
+  stroke-width: 1.3;
+}
+
+.dm-note {
+  position: absolute;
+  top: 4rem;
+  left: calc(50% + var(--taken, 0px) / 2);
+  z-index: 10;
+  width: max-content;
+  max-width: min(38rem, 46vw, calc(100% - var(--taken, 0px) - 2.5rem));
+  padding: 0.4rem 0.95rem;
+  color: var(--muted);
+  font-size: var(--t-sm);
+  background: rgb(8 10 17 / 0.92);
+  border: 1px solid #2c3550;
+  border-radius: 1rem;
+  transform: translateX(-50%);
+}
+
+/* The steps around a file have the left side. */
+.dm-note.is-beside {
+  right: 1.25rem;
+  left: auto;
+  max-width: calc(100vw - 45rem);
+  transform: none;
+}
+
+.dm-note button {
+  color: var(--ink);
+}
+
+.dm-key-row {
+  position: absolute;
+  bottom: 0.85rem;
+  left: 1rem;
+  z-index: 10;
+}
+
+.dm-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 1.9rem;
+  padding: 0 0.65rem;
+  color: var(--muted);
+  font-size: var(--t-sm);
+  border-radius: 99px;
+  cursor: pointer;
+  transition:
+    color 0.2s,
+    background-color 0.2s;
+}
+
+.dm-choice:hover {
+  color: var(--ink);
+  background: rgb(255 255 255 / 0.07);
+}
+
+.dm-choice:not(:has(:checked)) {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+
+.dm-choice:has(:focus-visible) {
+  outline: 2px solid var(--ink);
+}
+
+.dm-choice-box {
+  flex: none;
+  width: 0.55rem;
+  height: 0.55rem;
+  border: 1.5px solid var(--line-strong);
+  border-radius: 99px;
+  outline: none;
+  appearance: none;
+  cursor: pointer;
+  transition: background-color 0.2s;
+}
+
+.dm-choice-box:checked {
+  background: #7aa5ff;
+  border-color: #7aa5ff;
+}
+
+.dm-page .dp-view {
+  right: 1.25rem;
+  bottom: 1.05rem;
+  z-index: 6;
+}
+
+.dm-wait {
+  position: absolute;
+  bottom: 5rem;
+  left: 50%;
+  z-index: 7;
+  padding: 0.4rem 1rem;
+  color: var(--muted);
+  background: #080a11;
+  border: 1px solid #2c3550;
+  border-radius: 99px;
+  transform: translateX(-50%);
+  animation: dp-in 0.3s;
+}
+
+/* From one folder into the next: two maps at the same place for a moment. */
+.dm-voyage,
+.dm-layer {
+  width: 100%;
+  height: 100%;
+}
+
+.dm-voyage {
+  position: relative;
+  overflow: hidden;
+}
+
+.dm-layer {
+  position: absolute;
+  inset: 0;
+}
+
+.dm-layer.is-old {
+  pointer-events: none;
+}
+
+.dm-layer.is-front {
+  z-index: 1;
+}
+
+.dm-layer.is-coming {
+  opacity: 0;
+}
+
+/* The dots of a ring go when its files come. */
+.dm-layer.is-leaving .dm-inside {
+  opacity: 0;
+  transition: opacity 0.22s;
+}
+
+.dm-layer.is-leaving :is(.dp-view, .dm-edges, .dm-card, .dm-more, .react-flow__attribution) {
+  visibility: hidden;
+}
+
+.dm-map .react-flow__renderer {
+  transform-origin: 0 0;
+}
+
+[data-flying] .react-flow__renderer {
+  pointer-events: none;
+}
+
+.dm-map :is(.react-flow__edges, .react-flow__edgelabel-renderer, .dm-direct, .dm-name) {
+  transition: opacity 0.32s ease-out;
+}
+
+[data-flying]
+  :is(
+    .react-flow__edges,
+    .react-flow__edgelabel-renderer,
+    .dm-direct,
+    .dm-name,
+    .dm-label,
+    .dm-text-mark,
+    .dm-badge,
+    .dm-card,
+    .dm-more
+  ) {
+  opacity: 0 !important;
+  transition-duration: 0.14s !important;
+}
+
+/* The map itself */
 .dm-map {
   --quiet: 0.24;
   --xy-background-color: transparent;
   --xy-attribution-background-color: transparent;
-  --xy-controls-button-background-color: var(--surface);
-  --xy-controls-button-background-color-hover: var(--raised);
-  --xy-controls-button-color: var(--ink);
-  --xy-controls-button-color-hover: var(--ink);
-  --xy-controls-button-border-color: var(--line);
-  background: radial-gradient(
-    ellipse at 50% 48%,
-    color-mix(in srgb, var(--canvas) 96%, var(--ink)),
-    var(--canvas) 70%
-  );
 }
 
 .dm-map .react-flow__attribution {
-  color: var(--muted);
+  padding: 0 1.4rem 1px 0;
+  color: #5b5c68;
+  font-size: 9px;
 }
 
 .dm-map .react-flow__attribution a {
   color: inherit;
-}
-
-.dm-map .react-flow__controls {
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  box-shadow: none;
 }
 
 /* React Flow turns the mouse off for boxes that it does not move or select. */
@@ -46,8 +651,8 @@
   /* Over the map, under the buttons and the link of React Flow. */
   z-index: 4;
   background:
-    linear-gradient(var(--canvas) 48px, transparent) top / 100% 96px no-repeat,
-    linear-gradient(transparent, var(--canvas) 48px) bottom / 100% 104px no-repeat;
+    linear-gradient(var(--canvas) 44px, transparent) top / 100% 84px no-repeat,
+    linear-gradient(transparent, var(--canvas) 40px) bottom / 100% 68px no-repeat;
   opacity: 0.92;
   pointer-events: none;
 }
@@ -81,8 +686,16 @@
 
 .dm-shore {
   stroke: var(--hue);
-  stroke-width: 1.4;
-  stroke-opacity: 0.6;
+  stroke-width: 1.6;
+  stroke-opacity: 0.62;
+}
+
+/* Soft light along it, without a filter: that would be drawn again with every step. */
+.dm-glow {
+  fill: none;
+  stroke: var(--hue);
+  stroke-width: 11;
+  stroke-opacity: 0.06;
 }
 
 .dm-land.opens .dm-shore {
@@ -90,7 +703,7 @@
 }
 
 .dm-land.is-near .dm-shore {
-  stroke-opacity: 0.85;
+  stroke-opacity: 0.95;
 }
 
 .dm-contour {
@@ -136,16 +749,17 @@
 
 .dm-name-text {
   overflow: hidden;
-  font-size: 26px;
-  font-weight: 600;
-  line-height: 32px;
-  letter-spacing: -0.01em;
+  font-family: var(--display);
+  font-size: 22px;
+  font-weight: 650;
+  line-height: 30px;
+  letter-spacing: -0.015em;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .dm-name.is-outside .dm-name-text {
-  font-size: 18px;
+  font-size: 16px;
 }
 
 .dm-name-note {
@@ -181,11 +795,7 @@ button.dm-name:hover .dm-name-text {
 }
 
 .dm-disc {
-  background: radial-gradient(
-    circle at 34% 28%,
-    color-mix(in srgb, var(--hue) 72%, white),
-    var(--hue) 72%
-  );
+  background: color-mix(in srgb, var(--hue) 88%, black);
 }
 
 .dm-disc.is-open {
@@ -200,8 +810,8 @@ button.dm-name:hover .dm-name-text {
   border-radius: 50%;
   background: radial-gradient(
     circle closest-side,
-    color-mix(in srgb, var(--hue) 32%, transparent),
-    color-mix(in srgb, var(--hue) 12%, transparent) 40%,
+    color-mix(in srgb, var(--hue) 34%, transparent),
+    color-mix(in srgb, var(--hue) 11%, transparent) 45%,
     transparent
   );
   content: "";
@@ -209,12 +819,22 @@ button.dm-name:hover .dm-name-text {
 }
 
 .dm-circle {
-  border: 1.2px solid color-mix(in srgb, var(--hue) 75%, transparent);
-  background: color-mix(in srgb, var(--canvas) 62%, transparent);
+  border: 1.5px solid color-mix(in srgb, var(--hue) 62%, transparent);
+  background: radial-gradient(
+    circle at 50% 40%,
+    color-mix(in srgb, var(--hue) 15%, black),
+    color-mix(in srgb, var(--hue) 5%, black)
+  );
+  /* The same faint lines around it as around an area. */
+  box-shadow:
+    0 0 0 5px color-mix(in srgb, var(--hue) 6%, transparent),
+    0 0 0 11px color-mix(in srgb, var(--hue) 3%, transparent);
+  transition:
+    box-shadow 0.3s var(--ease),
+    border-color 0.2s;
 }
 
 .dm-circle.is-spread {
-  border-width: 1.6px;
   background: color-mix(in srgb, var(--canvas) 80%, transparent);
 }
 
@@ -261,11 +881,19 @@ button.dm-name:hover .dm-name-text {
 
 /* Hover, selection and keyboard look different from each other. */
 .dm-disc:hover,
-.dm-disc.is-selected,
-.dm-circle:hover {
+.dm-disc.is-selected {
   box-shadow:
     0 0 0 3px var(--canvas),
-    0 0 0 5px color-mix(in srgb, var(--hue) 45%, var(--ink));
+    0 0 0 4.6px color-mix(in srgb, var(--hue) 30%, white);
+}
+
+/* It can be opened: it swells, as the first step on the way in. */
+.dm-circle:hover {
+  border-color: var(--hue);
+  box-shadow:
+    0 0 0 7px color-mix(in srgb, var(--hue) 13%, transparent),
+    0 0 0 16px color-mix(in srgb, var(--hue) 6%, transparent),
+    0 0 40px 4px color-mix(in srgb, var(--hue) 22%, transparent);
 }
 
 .dm-disc.is-selected {
@@ -283,6 +911,16 @@ button.dm-name:hover .dm-name-text {
   outline-offset: 7px;
 }
 
+/* It has a ring already: with the keyboard on it, there is a fine one around that. */
+.dm-disc.is-selected:focus-visible {
+  outline: 1.5px solid color-mix(in srgb, var(--hue) 60%, white);
+  outline-offset: 10px;
+}
+
+.dm-disc.is-selected:not(.is-spread) > .dm-label:not(.is-left, .is-right, .is-above) {
+  top: calc(100% + 11px + 4px * var(--unit, 1));
+}
+
 .dm-label {
   position: absolute;
   top: calc(100% + 5px * var(--unit, 1));
@@ -293,9 +931,10 @@ button.dm-name:hover .dm-name-text {
   max-width: 240px;
   padding: 1px 7px;
   border-radius: 6px;
-  background: color-mix(in srgb, var(--canvas) 78%, transparent);
+  background: rgb(0 0 0 / 0.62);
+  color: color-mix(in srgb, var(--hue) 42%, #c4c4cd);
   font-size: 12.5px;
-  font-weight: 500;
+  font-weight: 600;
   line-height: 17px;
   transform: scale(var(--unit, 1)) translateX(-50%);
   transform-origin: 0 0;
@@ -336,6 +975,14 @@ button.dm-name:hover .dm-name-text {
 
 .dm-circle > .dm-label {
   color: var(--hue-ink);
+  font-family: var(--display);
+  font-size: 13.5px;
+  font-weight: 650;
+}
+
+.dm-box.is-near > .dm-label {
+  color: color-mix(in srgb, var(--hue) 50%, white);
+  background: rgb(8 8 11 / 0.82);
 }
 
 .hue-hub > .dm-label {
@@ -355,7 +1002,7 @@ button.dm-name:hover .dm-name-text {
   width: max-content;
   padding: 1px 7px;
   border-radius: 6px;
-  background: color-mix(in srgb, var(--canvas) 78%, transparent);
+  background: rgb(0 0 0 / 0.62);
   font-size: 12.5px;
   font-weight: 600;
   line-height: 17px;
@@ -388,15 +1035,15 @@ button.dm-name:hover .dm-name-text {
 }
 
 .dm-line {
-  --strength: 0.36;
+  --strength: 0.3;
 }
 
 .dm-line.is-inside {
-  --strength: 0.8;
+  --strength: 0.52;
 }
 
 .dm-line.is-strong {
-  --strength: 0.62;
+  --strength: 0.5;
 }
 
 .dm-head {
@@ -442,7 +1089,7 @@ button.dm-name:hover .dm-name-text {
 
 .dm-line.is-near .dm-stroke,
 .dm-line.is-near .dm-head {
-  stroke: color-mix(in srgb, var(--hue) 62%, var(--ink));
+  stroke: color-mix(in srgb, var(--hue) 78%, white);
 }
 
 .dm-line-text {
@@ -605,37 +1252,12 @@ button.dm-name:hover .dm-name-text {
   position: absolute;
   z-index: 20;
   padding: 12px 14px;
-  border: 1px solid var(--line-strong);
-  border-radius: 12px;
-  background: var(--surface);
+  border: 1px solid #2c3550;
+  border-radius: 1rem;
+  background: rgb(8 10 17 / 0.96);
   box-shadow: var(--shadow);
-  font-size: 12.5px;
+  font-size: var(--t-sm);
   pointer-events: none;
-}
-
-.dm-action {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin: 0 -8px;
-  padding: 5px 8px;
-  border-radius: 7px;
-  outline: none;
-}
-
-.dm-action:hover {
-  background: var(--raised);
-}
-
-.dm-action:focus-visible {
-  box-shadow: 0 0 0 2px var(--accent);
-}
-
-.dm-action kbd {
-  padding: 1px 7px;
-  border: 1px solid var(--line);
-  border-radius: 5px;
-  background: var(--canvas);
 }
 
 .dm-card-row {
@@ -660,28 +1282,6 @@ button.dm-name:hover .dm-name-text {
   content: "";
 }
 
-@media (prefers-color-scheme: light) {
-  :root {
-    --tint: 0.2;
-  }
-
-  .dm-map {
-    --quiet: 0.3;
-  }
-
-  .dm-line {
-    --strength: 0.5;
-  }
-
-  .dm-line.is-inside {
-    --strength: 0.9;
-  }
-
-  .dm-line.is-strong {
-    --strength: 0.75;
-  }
-}
-
 /* Whoever asked for less motion gets short fades, and nothing that moves. */
 .dm-label,
 .dm-text-mark {
@@ -702,14 +1302,14 @@ button.dm-name:hover .dm-name-text {
 
 @media (prefers-reduced-motion: no-preference) {
   .dm-map .react-flow__node {
-    transition: transform 520ms cubic-bezier(0.3, 0, 0.1, 1);
+    transition: transform 520ms var(--ease);
   }
 
   /* The other lines are too faint at that moment for anyone to see them jump. */
   .dm-land path,
   .is-gliding .dm-stroke,
   .is-gliding .dm-head {
-    transition: d 520ms cubic-bezier(0.3, 0, 0.1, 1);
+    transition: d 520ms var(--ease);
   }
 
   .dm-ring-frame {
@@ -789,13 +1389,13 @@ button.dm-name:hover .dm-name-text {
 /* Lines of what is looked at that the map has no room for. */
 .dm-more {
   position: absolute;
-  bottom: 100px;
+  bottom: 5rem;
   left: 50%;
   z-index: 6;
   transform: translateX(-50%);
   padding: 4px 12px;
-  border-radius: 8px;
-  background: var(--surface);
+  border-radius: 99px;
+  background: #080a11;
   color: var(--muted);
   font-size: 12px;
   pointer-events: none;

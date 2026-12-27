@@ -66,6 +66,33 @@ export const contentText = ({
         ? "Start"
         : `${count(steps, "step")} away`;
 
+const KIND_OF: Readonly<Record<AnalysisRelation["type"], keyof typeof KIND_WORDS>> = {
+  IMPORTS: "imports",
+  RE_EXPORTS: "imports",
+  CALLS: "calls",
+  EXTENDS: "extends",
+  IMPLEMENTS: "extends",
+  HANDLES: "handles",
+};
+
+/** "import, 3 calls": all that connects two files, in a few words. */
+export function kindsText(relations: readonly AnalysisRelation[]): string {
+  const counts = new Map<keyof typeof KIND_WORDS, number>();
+  for (const { type, count: n } of relations) {
+    counts.set(KIND_OF[type], (counts.get(KIND_OF[type]) ?? 0) + n);
+  }
+  const unsure = (["uncertain", "inferred"] as const).find((level) =>
+    relations.some(({ confidence }) => confidence === level),
+  );
+  const isAll = relations.every(({ confidence }) => confidence === unsure);
+  return [
+    ...[...counts].map(([kind, n]) =>
+      n === 1 ? KIND_WORDS[kind][0] : `${n.toLocaleString()} ${KIND_WORDS[kind][1]}`,
+    ),
+    ...(unsure === undefined ? [] : [isAll ? unsure : `at least one ${unsure}`]),
+  ].join(", ");
+}
+
 const VERBS: Readonly<Record<AnalysisRelation["type"], string>> = {
   IMPORTS: "import",
   RE_EXPORTS: "",
@@ -109,8 +136,7 @@ export function packageNote(relation: AnalysisRelation): string {
 }
 
 /** The one thing to do next. */
-export const actionClass =
-  "mt-4 inline-block rounded-lg bg-accent px-4 py-2 text-sm font-medium text-on-accent outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas";
+export const actionClass = "dp-button dp-strong mt-4";
 
 /** Fixed texts for the API's fixed codes. */
 export function loadErrorText(code: string | undefined): string {
