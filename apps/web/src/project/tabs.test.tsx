@@ -477,7 +477,7 @@ describe("Break this", () => {
     click(button("Break only closeAppointment"));
     await screen.findByRole("heading", { name: "Could affect 1 page and 3 flows" });
     click(button(/^Show all/));
-    const flows = within(screen.getByRole("region", { name: "Flows" }));
+    const flows = within(screen.getByRole("region", { name: "What users notice first" }));
     expect(flows.getAllByRole("listitem")).toHaveLength(3);
     // Two start on the other website only: that is said.
     expect(flows.getAllByRole("button", { name: /Admin website/ })).toHaveLength(2);

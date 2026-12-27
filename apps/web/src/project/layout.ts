@@ -99,7 +99,8 @@ export function around(frame: Frame, lands: readonly LandKey[], open: LandKey): 
     (before.length < after.length ? before : after).push("shared");
   }
   const width = frame.right - frame.left;
-  const small = clamp(width * 0.125, 128, 230);
+  // In a narrow window they need a larger share: their names have to be readable.
+  const small = clamp(Math.max(width * 0.125, Math.min(168, width * 0.17)), 128, 230);
   const gap = clamp(width * 0.032, 34, 64);
   const boxes = new Map<LandKey, Box>();
   const column = (keys: readonly LandKey[], x: number) => {

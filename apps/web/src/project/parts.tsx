@@ -368,24 +368,24 @@ export function Messages({
   hasCard: boolean;
 }) {
   const { damage } = state;
-  if (damage) {
+  if (damage && !hasCard) {
     return (
       <div className="dp-message dp-message-red" role="status">
         <p className="min-w-0 grow">
           <strong>{displayText(damage.name)}</strong> is broken. What turns red could be affected.
         </p>
-        {!hasCard && (
-          <button className="dp-button dp-strong" onClick={state.heal} type="button">
-            Repair
-          </button>
-        )}
+        <button className="dp-button dp-strong" onClick={state.heal} type="button">
+          Repair
+        </button>
       </div>
     );
   }
   return (
     <div className="dp-message">
       {/* On a tour, its card has the word. */}
-      <p className={`grow text-center ${state.stop ? "invisible" : ""}`}>{displayText(hint)}</p>
+      <p className={`grow text-center ${state.stop || damage ? "invisible" : ""}`}>
+        {displayText(hint)}
+      </p>
       {state.saveFailed && <p role="alert">Your last change could not be saved.</p>}
     </div>
   );

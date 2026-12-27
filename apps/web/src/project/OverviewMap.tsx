@@ -1,4 +1,5 @@
 import {
+  type CSSProperties,
   type KeyboardEvent,
   type PointerEvent,
   useCallback,
@@ -30,7 +31,7 @@ import { TourCard } from "./TourCard";
 import { DamageCard } from "./DamageCard";
 import { shortOf } from "./explain";
 import { Explanation, LandExplanation } from "./explanation";
-import { EDGE, inside, spotFor } from "./card-place";
+import { EDGE, cardWidth, inside } from "./card-place";
 import { type Item, LANDS, LAND_TEXT, type LandKey, focusOn, focusOnLand } from "./model";
 import { leave } from "./leave";
 import { Messages } from "./parts";
@@ -56,12 +57,8 @@ const DRAG_FROM = 5;
 interface CardAt {
   x: number;
   y: number;
-  /** The damage, the open territory and the size of the map that it was placed for. */
+  /** What it was placed for. */
   damage?: unknown;
-  opened?: unknown;
-  frame?: unknown;
-  /** The map has moved aside for it. */
-  isAside: boolean;
   /** The user has put it there. */
   isOwn: boolean;
 }
@@ -114,7 +111,25 @@ function useHeights() {
 const radius = (item: Item) =>
   item.threads.size === 0 ? 5 : clamp(5.5 + Math.sqrt(item.threads.size) * 1.7, 6, 15);
 
-export function OverviewMap({ state }: { state: OverviewState }) {
+/** What tells two apart stays readable where there is little room: "Cancel an… (as admin)". */
+function RowName({ name }: { name: string }) {
+  const [, own = name, which = ""] = /^(.+?)( \([^()]+\))$/.exec(name) ?? [];
+  return (
+    <span className="dp-row-name" title={displayText(name)}>
+      <span>{displayText(own)}</span>
+      {which !== "" && <span>{displayText(which)}</span>}
+    </span>
+  );
+}
+
+export function OverviewMap({
+  state,
+  isNarrow = false,
+}: {
+  state: OverviewState;
+  /** Something stands beside it: then all of the map stays in sight. */
+  isNarrow?: boolean;
+}) {
   const { visible, personal, open, selected, focus, damage, stop } = state;
   const [stage] = useState(() => new Stage());
   const [size, setSize] = useState({ width: 1200, height: 620 });
@@ -128,13 +143,15 @@ export function OverviewMap({ state }: { state: OverviewState }) {
   const root = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const card = useRef<HTMLElement>(null);
-  const cardAt = useRef<CardAt>({ x: 0, y: 0, isAside: false, isOwn: false });
+  const cardAt = useRef<CardAt>({ x: 0, y: 0, isOwn: false });
   const drag = useRef<Drag | undefined>(undefined);
   const wasDragged = useRef(false);
 
+  /** The card about what could break has its own place: the map stands beside it. */
+  const taken = damage ? cardWidth(size.width) + EDGE : 0;
   const frame = useMemo<Frame>(
-    () => ({ left: 28, top: 6, right: size.width - 28, bottom: size.height - 34 }),
-    [size],
+    () => ({ left: 28, top: 6, right: size.width - taken - 28, bottom: size.height - 34 }),
+    [size, taken],
   );
 
   /** What decides which shapes are named outside the open territory. */
@@ -177,13 +194,15 @@ export function OverviewMap({ state }: { state: OverviewState }) {
         const isHome = items.some(({ key }) => key === selected);
         // What belongs to a selection elsewhere comes first.
         const order =
-          isOpen && near && !isHome
+          isOpen && near && (!isHome || damage)
             ? [...byDistance, ...items.filter(({ key }) => !near.has(key))]
             : items;
         const height = opened?.get(land)?.h ?? 0;
         const fits = Math.max(
           4,
-          Math.floor((height - (isHome ? 60 : 150)) / (isHome ? ROW : LIST_ROW)),
+          Math.floor(
+            (height - (isHome && !damage ? 60 : 150)) / (isHome && !damage ? ROW : LIST_ROW),
+          ),
         );
         // A few more are no reason to hide them.
         const isLong = isOpen && items.length > fits + 6;
@@ -193,7 +212,8 @@ export function OverviewMap({ state }: { state: OverviewState }) {
         const room = opened ? Math.max(1, Math.floor((height - 12) / LOW_ROW)) : named;
         // "and 2 more" needs a line, too.
         // A file without a shape: the whole map, and names would only be in the way.
-        const isWhole = stop !== undefined && !stop.item;
+        // What breaks: every dot stays where it is and turns red. The card has the names.
+        const isWhole = (stop !== undefined && !stop.item) || (damage !== undefined && !opened);
         const most = isWhole
           ? 0
           : opened && byDistance.length > room
@@ -202,7 +222,7 @@ export function OverviewMap({ state }: { state: OverviewState }) {
         const rows = isOpen ? main : byDistance.slice(0, most);
         // What is pointed at in the card is never only one of "and 2 more".
         const wanted = lookAt && byDistance.find(({ key }) => lookAt.has(key));
-        if (!isOpen && wanted && !rows.some(({ key }) => lookAt?.has(key))) {
+        if (!isOpen && !isWhole && wanted && !rows.some(({ key }) => lookAt?.has(key))) {
           rows.splice(-1, 1, wanted);
         }
         return {
@@ -210,7 +230,7 @@ export function OverviewMap({ state }: { state: OverviewState }) {
           items,
           isOpen,
           rows,
-          more: isOpen ? items.length - main.length : byDistance.length - rows.length,
+          more: isOpen ? items.length - main.length : isWhole ? 0 : byDistance.length - rows.length,
           isLong,
           rest: isOpen ? [] : items.filter((item) => !rows.includes(item)),
           isLit: items.length > 0 && (!near || damage !== undefined || lit.length > 0),
@@ -411,15 +431,16 @@ export function OverviewMap({ state }: { state: OverviewState }) {
       const part = boundsOf(own ? [own] : places.values());
       const into = { ...frame, top: frame.top + 14, bottom: frame.bottom - TOUR_CARD };
       if (part) stage.show(stage.viewOf(part, into, own ? 1.45 : 1), false);
-    } else if (!damage || !cardAt.current.isAside) stage.giveBack();
-  }, [damage, frame, opened, places, stage, stop]);
+    } else if (damage || isNarrow) {
+      const all = boundsOf(places.values());
+      if (all) stage.show(stage.viewOf(all, frame, 1), false);
+    } else stage.giveBack();
+  }, [damage, frame, isNarrow, opened, places, stage, stop]);
 
   const putCard = useCallback(
-    (x: number, y: number, isGliding = false) => {
+    (x: number, y: number) => {
       const element = card.current;
       if (!element) return;
-      // It goes to another place by itself: the eye can follow it there.
-      element.toggleAttribute("data-gliding", isGliding);
       const own = { width: element.offsetWidth, height: element.offsetHeight };
       const at = inside({ x, y }, own, size);
       Object.assign(cardAt.current, at);
@@ -439,89 +460,14 @@ export function OverviewMap({ state }: { state: OverviewState }) {
     [putCard],
   );
 
-  /**
-   * The card never hides what it is about. It takes the place where it covers nothing that could
-   * be affected. If there is none, the map moves aside. Then it stays there, until the user moves it.
-   */
+  // The card stands at the right edge, until the user moves it.
   useLayoutEffect(() => {
     const own = cardAt.current;
-    const element = card.current;
-    if (!damage) {
-      cardAt.current = { x: 0, y: 0, isAside: false, isOwn: false };
-      return;
-    }
-    if (opened) own.isAside = false;
-    if (!element) return;
-    if (own.damage === damage && own.opened === opened && own.frame === frame) return;
-    const wasThere = own.damage === damage;
-    if (!wasThere) own.isOwn = false;
-    Object.assign(own, { damage, opened, frame });
-    if (own.isOwn) return putCard(own.x, own.y);
-
-    const hurt = new Set(
-      [damage.key, ...damage.items.keys()].map((key) => visible.items.get(key)?.land),
-    );
-    const parts = [...boxes].flatMap(([land, box]) => {
-      const all = boundsOf([box]);
-      if (!all) return [];
-      // Of the open one, the list is what matters. The rest of it is free for the card.
-      const list = land === open && root.current?.querySelector<HTMLElement>(".dp-list");
-      const isHurt = hurt.has(land);
-      if (!list) return [{ all, isHurt }];
-      const isOwner = visible.items.get(damage.key)?.land === land;
-      const right = isOwner ? all.left + list.offsetWidth : all.right;
-      return [
-        { all: { ...all, right }, isHurt: true },
-        // The name of what is open.
-        { all: { ...all, bottom: all.top + (box.head ?? HEAD) }, isHurt: true },
-      ];
-    });
-    const isRed = (key: string) => damage.links.has(key);
-    const wires = visible.links.flatMap((link) => {
-      const [from, to] = [stage.pointOf(link.from), stage.pointOf(link.to)];
-      if (!isRed(link.key) || !from || !to) return [];
-      return [0.2, 0.35, 0.5, 0.65, 0.8].map((part) => ({
-        x: from.x + (to.x - from.x) * part,
-        y: from.y + (to.y - from.y) * part,
-      }));
-    });
-    const base = root.current?.getBoundingClientRect();
-    const tools = [...(root.current?.querySelectorAll(".dp-view") ?? [])].map((tool) => {
-      const { left, top, right, bottom } = tool.getBoundingClientRect();
-      const [x, y] = [base?.left ?? 0, base?.top ?? 0];
-      return { left: left - x, top: top - y, right: right - x, bottom: bottom - y };
-    });
-    const ownSize = { width: element.offsetWidth, height: element.offsetHeight };
-    const spotIn = ({ x, y, z }: { x: number; y: number; z: number }) => {
-      const point = (one: { x: number; y: number }) => ({ x: one.x * z + x, y: one.y * z + y });
-      const seen = ({ all }: { all: Frame }): Frame => ({
-        left: all.left * z + x,
-        top: all.top * z + y,
-        right: all.right * z + x,
-        bottom: all.bottom * z + y,
-      });
-      return spotFor(ownSize, size, {
-        affected: [...parts.filter(({ isHurt }) => isHurt).map(seen), ...tools],
-        others: parts.filter(({ isHurt }) => !isHurt).map(seen),
-        lines: wires.map(point),
-        from: point(stage.pointOf(damage.key) ?? { x: 0, y: 0 }),
-      });
-    };
-    const now = opened ? { x: 0, y: 0, z: 1 } : stage.aim;
-    let spot = spotIn(now);
-    const part = boundsOf([...boxes].flatMap(([land, box]) => (hurt.has(land) ? [box] : [])));
-    if (!spot.isFree && !opened && part) {
-      // There is no room: the map makes some, on the side that is further away.
-      const isRight = ((part.left + part.right) / 2) * now.z + now.x <= size.width / 2 + 40;
-      const wide = ownSize.width + EDGE + 20;
-      const into = isRight ? { ...frame, right: size.width - wide } : { ...frame, left: wide };
-      const view = stage.viewOf(part, into, Math.min(1, now.z));
-      own.isAside = true;
-      stage.show(view, false);
-      spot = spotIn(view);
-    }
-    putCard(spot.x, spot.y, wasThere);
-  });
+    if (own.damage !== damage) cardAt.current = { x: 0, y: 0, damage, isOwn: false };
+    if (!damage) return;
+    if (own.damage === damage && own.isOwn) putCard(own.x, own.y);
+    else putCard(size.width, EDGE);
+  }, [damage, putCard, size]);
 
   // After a reset, everything is at its place: also what is seen of it.
   const { resets } = state;
@@ -830,7 +776,7 @@ export function OverviewMap({ state }: { state: OverviewState }) {
     damage !== undefined && (damage.key === key || damage.items.has(key));
   const look = (key: string) =>
     lookAt === undefined || key === damage?.key ? "" : lookAt.has(key) ? "is-pointed" : "is-aside";
-  const broken = damage && state.isSettled ? visible.items.get(damage.key) : undefined;
+  const broken = damage ? visible.items.get(damage.key) : undefined;
 
   return (
     <>
@@ -846,6 +792,7 @@ export function OverviewMap({ state }: { state: OverviewState }) {
         onPointerMove={onPointerMove}
         onPointerUp={onPointerEnd}
         ref={root}
+        style={{ "--taken": `${taken}px` } as CSSProperties}
       >
         <canvas aria-hidden="true" className="absolute inset-0 size-full" ref={canvas} />
         {lands.map(({ land, items, isOpen, isLong, rows, more, isLit }) => {
@@ -854,7 +801,8 @@ export function OverviewMap({ state }: { state: OverviewState }) {
           const { name, meaning } = LAND_TEXT[land];
           const color = landColor(personal, land);
           const limit = visible.limits.get(land);
-          const chosen = isOpen && selected !== undefined ? visible.items.get(selected) : undefined;
+          const chosen =
+            isOpen && selected !== undefined && !damage ? visible.items.get(selected) : undefined;
           const about = `dp-about-${land}`;
           // Their address is worth a line. The name of a file is its address.
           const isAddressed = land === "pages" || land === "api";
@@ -901,9 +849,7 @@ export function OverviewMap({ state }: { state: OverviewState }) {
               </div>
               <div className="dp-body" data-body={land} data-height={box.h}>
                 {isOpen && (
-                  <div
-                    className={`dp-open ${chosen ? "" : "is-list"} ${broken?.land === land ? "has-card" : ""}`}
-                  >
+                  <div className={`dp-open ${chosen ? "" : "is-list"}`}>
                     <div className="dp-list" onScroll={() => follow(land)}>
                       {items.length === 0 && (
                         <p className="p-3 text-center text-muted">Nothing was found here.</p>
@@ -927,9 +873,7 @@ export function OverviewMap({ state }: { state: OverviewState }) {
                               >
                                 <span className="dp-dot" data-dot={item.key} />
                                 <span className="min-w-0 grow">
-                                  <span className="dp-row-name" title={displayText(item.name)}>
-                                    {displayText(item.name)}
-                                  </span>
+                                  <RowName name={item.name} />
                                   {isAddressed && (
                                     <span className="dp-row-detail">
                                       {displayText(item.detail)}
@@ -994,9 +938,7 @@ export function OverviewMap({ state }: { state: OverviewState }) {
                               type="button"
                             >
                               <span className="dp-dot" data-dot={item.key} />
-                              <span className="dp-row-name" title={displayText(item.name)}>
-                                {displayText(item.name)}
-                              </span>
+                              <RowName name={item.name} />
                             </button>
                           </li>
                         ))}
@@ -1050,7 +992,6 @@ export function OverviewMap({ state }: { state: OverviewState }) {
         {damage && broken && (
           <DamageCard
             damage={damage}
-            isBrief={opened !== undefined && open !== broken.land}
             key={`${damage.key} ${damage.symbol}`}
             float={float}
             ref={card}

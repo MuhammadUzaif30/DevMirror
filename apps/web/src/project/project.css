@@ -249,6 +249,7 @@
 }
 
 .dp-panels {
+  --sheet: min(28rem, 36vw);
   position: relative;
   flex: 1;
   min-height: 0;
@@ -264,6 +265,13 @@
   inset: 0;
   display: flex;
   flex-direction: column;
+}
+
+/* The sheet with the other files stands beside the map, not on it. */
+@media (width >= 48rem) {
+  .dp-panels:has(> .dp-inventory) > .dp-panel {
+    right: var(--sheet);
+  }
 }
 
 /* It keeps its size and what is open in it, but nobody can reach it. */
@@ -653,7 +661,7 @@
 
 .dp-open.is-list .dp-row > .grow {
   display: grid;
-  grid-template-columns: minmax(8rem, 15rem) minmax(0, 1fr) fit-content(16rem);
+  grid-template-columns: clamp(7rem, 38%, 15rem) minmax(0, 1fr) fit-content(16rem);
   gap: 1.25rem;
   align-items: baseline;
 }
@@ -898,7 +906,7 @@
 
 .dp-view {
   position: absolute;
-  right: 1.5rem;
+  right: calc(1.5rem + var(--taken, 0px));
   bottom: 0.4rem;
   z-index: 2;
   display: flex;
@@ -1031,11 +1039,19 @@
 }
 
 .dp-row-name {
-  display: block;
+  display: flex;
   overflow: hidden;
   font-weight: 550;
+  white-space: pre;
+}
+
+.dp-row-name > :first-child {
+  overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+}
+
+.dp-row-name > :last-child:not(:first-child) {
+  flex: none;
 }
 
 .dp-near .dp-row {
@@ -1260,7 +1276,7 @@
   display: none;
 }
 
-/* Next to the broken shape. It says what could be affected. */
+/* Beside the map. It says what could be affected. */
 .dp-damage {
   position: absolute;
   top: 0;
@@ -1269,9 +1285,8 @@
   display: flex;
   flex-direction: column;
   gap: 0.7rem;
-  width: min(24rem, calc(100% - 1rem));
-  /* The close button above it or the zoom below it stays free. */
-  max-height: calc(100% - 4.75rem);
+  width: calc(var(--taken, 24rem) - 8px);
+  max-height: calc(100% - 1rem);
   padding: 1rem 1.1rem;
   overflow-wrap: anywhere;
   background: #12080a;
@@ -1280,10 +1295,6 @@
   box-shadow: 0 0 34px rgb(255 75 85 / 0.16);
   cursor: default;
   animation: dp-beside 0.42s var(--ease);
-}
-
-.dp-damage[data-gliding] {
-  transition: transform 0.55s var(--ease);
 }
 
 @keyframes dp-beside {
@@ -1318,6 +1329,10 @@
   color: var(--muted);
 }
 
+.dm-project .dp-damage h3:focus {
+  outline: none;
+}
+
 .dp-damage h3 {
   color: #ff7a82;
   font-size: var(--t-xl);
@@ -1350,8 +1365,20 @@
   mask-image: linear-gradient(#000 calc(100% - 1.4rem), transparent);
 }
 
-.dp-damage-list > p,
-.dp-damage-list li:not(.dp-damage-line) {
+.dp-damage-list section > p {
+  color: var(--muted);
+  font-size: var(--t-sm);
+}
+
+/* Names only: several in one line. */
+.dp-damage-short {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.1rem 0.4rem;
+  margin: 0.15rem 0 0.5rem;
+}
+
+.dp-damage-list > p {
   margin-top: 0.4rem;
   color: var(--muted);
   font-size: var(--t-md);
@@ -1364,6 +1391,19 @@
   margin-inline: -0.5rem;
   border-radius: 0.7rem;
   animation: dp-in 0.25s;
+}
+
+.dp-damage-line.is-short {
+  max-width: 100%;
+  padding: 0.12rem 0.5rem 0.12rem 0.2rem;
+  margin: 0;
+  gap: 0.35rem;
+  border-radius: 99px;
+}
+
+.dp-damage-line.is-short b {
+  font-size: var(--t-sm);
+  font-weight: 500;
 }
 
 .dp-damage-line:hover,
@@ -1441,11 +1481,6 @@
 .dp-damage footer {
   display: flex;
   gap: 0.5rem;
-}
-
-/* The card is in front of it. */
-.dp-open.has-card .dp-explain {
-  visibility: hidden;
 }
 
 .dp-row.is-pointed {
@@ -1590,8 +1625,7 @@
   z-index: 30;
   display: flex;
   flex-direction: column;
-  width: 28rem;
-  max-width: 100%;
+  width: var(--sheet);
   background: #0b0b0f;
   border-left: 1px solid var(--line);
   animation: dp-sheet 0.42s var(--ease);

@@ -696,11 +696,12 @@ export class Stage {
       const start = dot.isRow ? (i % 2 === 0 ? -1 : 1) * Math.PI * 0.5 : (i / 7) * 2 * Math.PI;
       let angle = start + (random() - 0.5) * 0.6;
       const points = [{ x: Math.cos(angle) * 6, y: Math.sin(angle) * 6 }];
-      const length = (dot.isRow ? 6 + i * 3 : 6) + Math.floor(random() * 7);
+      // Short in a list: the texts above and below stay free.
+      const length = dot.isRow ? 2 : 6 + Math.floor(random() * 7);
       for (let k = 0; k < length; k += 1) {
         angle = dot.isRow ? start + (random() - 0.5) * 1.9 : angle + (random() - 0.5) * 1.5;
         const last = points[points.length - 1] as { x: number; y: number };
-        const step = 12 + random() * 22;
+        const step = dot.isRow ? 3 + random() * 3 : 12 + random() * 22;
         points.push({
           x: clamp(last.x + Math.cos(angle) * step, -strip, strip),
           y: last.y + Math.sin(angle) * step,
@@ -1825,9 +1826,10 @@ export class Stage {
       y: one.y.at * z.at + y.at,
     });
 
-    if (z.at >= FAR && lit?.broken === undefined) {
+    if (z.at >= FAR) {
       context.font = this.#font();
-      const isAsked = lit?.named !== undefined && lit.items.size - 1 <= FEW;
+      const asks = this.#asked();
+      const isAsked = asks !== undefined;
       const asked: (NameInput & { text: string })[] = [];
       const always: (NameInput & { text: string; land: LandKey; rank: number })[] = [];
       const dots: (Area & { key: string })[] = [];
@@ -1853,7 +1855,7 @@ export class Stage {
         if (!isLit) quiet.push(own);
         const home = { ...toPage(land), w: land.w.at * z.at - 10, h: land.h.at * z.at - 10 };
         const base = { key: dot.key, ...at, r, h: NAME_H, home };
-        if (isAsked && isLit) {
+        if (asks?.has(dot.key)) {
           asked.push({ ...base, text: dot.name, w: this.#width(dot.key, dot.name) + 10 });
         }
         if (dot.rank !== undefined && (!lit || isLit)) {
@@ -1918,6 +1920,16 @@ export class Stage {
       const own = { x: at.x + name.dx, y: at.y + name.dy, w: name.w, h: name.h };
       if ([...found.values()].some((one) => touches(one, own, 2))) this.#names.delete(key);
     }
+  }
+
+  /** Whose names belong to what is pointed at, or to what breaks. */
+  #asked(): ReadonlySet<string> | ReadonlyMap<string, number> | undefined {
+    const lit = this.#lit;
+    if (!lit) return undefined;
+    if (lit.named !== undefined) return lit.items.size - 1 <= FEW ? lit.items : undefined;
+    if (lit.broken === undefined) return undefined;
+    if (lit.pointed && lit.pointed.size <= FEW) return new Set([lit.broken, ...lit.pointed]);
+    return lit.items.size - 1 <= FEW ? lit.items : new Set([lit.broken]);
   }
 
   #font(): string {
@@ -2023,10 +2035,16 @@ export class Stage {
     const home = a.isRow ? start : undefined;
     const goal = this.#lands.get(b.land);
     const isRight = b.x.at > a.x.at;
-    // In a list, lines leave at the edge: the text stays free.
-    const x1 = home && isRight && a.land !== b.land ? home.x.at + home.w.at / 2 - 7 : a.x.at;
-    const x2 =
-      b.isRow && goal && !isRight && a.land !== b.land ? goal.x.at + goal.w.at / 2 - 7 : b.x.at;
+    // In a list, lines leave at the edge: the text stays free. What has no name there stands
+    // below the names, and its lines end at the edge, too.
+    const isInList = (dot: DotState, land: Land | undefined) => !dot.isRow && land?.calm.to === 1;
+    const [isLowA, isLowB] = [isInList(a, start), isInList(b, goal)];
+    if (a.land === b.land && isLowA !== isLowB) return undefined;
+    const side = (land: Land, isAtRight: boolean) =>
+      land.x.at + (isAtRight ? 1 : -1) * (land.w.at / 2 - 7);
+    const isApart = a.land !== b.land;
+    const x1 = isApart && start && ((home && isRight) || isLowA) ? side(start, isRight) : a.x.at;
+    const x2 = isApart && goal && ((b.isRow && !isRight) || isLowB) ? side(goal, !isRight) : b.x.at;
     const [y1, y2] = [a.y.at, b.y.at];
     const [sx, sy] = [(bx.at + tx.at) * 1.33, (by.at + ty.at) * 1.33];
     const [ex, ey] = [(bx.at - tx.at) * 1.33, (by.at - ty.at) * 1.33];
