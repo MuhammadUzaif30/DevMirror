@@ -64,7 +64,7 @@ describe("the overview", () => {
       "Shared UI 5On every page",
     ]);
     // Files without a dot: 39 of them, and no tests.
-    expect(screen.getByRole("button", { name: "Repository inventory 39" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Other files 39" })).toBeTruthy();
   });
 
   it("has one territory open at a time, and shows as many as fit first", async () => {
@@ -88,11 +88,8 @@ describe("the overview", () => {
         .map((one) => one.textContent),
     ).toEqual(["UserController.ts", "ThumbnailController.ts"]);
     expect(region("Models").getAllByRole("listitem")).toHaveLength(2);
-    expect(
-      screen.getByText(
-        "usage.ts works together with 4 pages, 2 routes, 3 checks, 2 controllers and 2 models.",
-      ),
-    ).toBeTruthy();
+    // How many it works together with says nothing: that sentence is gone.
+    expect(screen.queryByText(/works together with \d/)).toBeNull();
     fireEvent.keyDown(document.body, { key: "Escape" });
     expect(region("Controllers").queryAllByRole("listitem")).toHaveLength(0);
   });
@@ -109,16 +106,16 @@ describe("the overview", () => {
     await open("medislot");
     click(screen.getByRole("button", { name: "Admin website" }));
     openLand("Pages");
-    expect(row("Pages", /^AddDoctor/).textContent).toContain("Only admin");
-    expect(row("Pages", /^Profile/).textContent).toContain("Only doctor");
+    expect(row("Pages", /^Add a doctor/).textContent).toContain("Only admin");
+    expect(row("Pages", /^Doctor's profile/).textContent).toContain("Only doctor");
   });
 
   it("explains what is selected: what it is for, who says so, and what it does", async () => {
     await open("thumbify");
     openLand("Pages");
     expect(region("Pages").getByText(/A page is one screen of the website/)).toBeTruthy();
-    click(row("Pages", /^YtPreview/));
-    const card = within(region("Pages").getByRole("region", { name: "About YtPreview" }));
+    click(row("Pages", /^Preview/));
+    const card = within(region("Pages").getByRole("region", { name: "About Preview" }));
     expect(
       card.getByText("Shows how your thumbnail and title would look on a YouTube page."),
     ).toBeTruthy();
@@ -142,7 +139,7 @@ describe("the overview", () => {
   it("keeps the failures that every page has behind More", async () => {
     await open("medislot");
     openLand("Pages");
-    click(row("Pages", /^Appointments/));
+    click(row("Pages", /^My appointments/));
     const wrong = () => region("Pages").getByRole("region", { name: "What can go wrong" });
     const before = within(wrong()).getAllByRole("listitem").length;
     expect(before).toBeLessThanOrEqual(3);
@@ -153,10 +150,12 @@ describe("the overview", () => {
   it("shows text from a repository as text", async () => {
     const load = async () => {
       const data = await source("thumbify").load();
-      const [page, ...pages] = data.overview.pages;
+      const [page, next, ...pages] = data.overview.pages;
       return {
         ...data,
-        overview: { ...data.overview, pages: [{ ...page, name: HOSTILE }, ...pages] },
+        // Nobody has written a name: then the one of the code is used.
+        pages: [],
+        overview: { ...data.overview, pages: [page, { ...next, name: HOSTILE }, ...pages] },
       } as ProjectData;
     };
     await open("thumbify", { load });
@@ -355,11 +354,11 @@ describe("changing the map", () => {
   it("asks before it resets, and even that can be undone", async () => {
     const saved = await withUser();
     click(row("Models", /^pink$/));
-    click(screen.getByRole("button", { name: "Reset dashboard" }));
+    click(screen.getByRole("button", { name: "Reset" }));
     expect(saved.at(-1)).toHaveLength(1);
     click(screen.getByRole("button", { name: "Keep it" }));
     expect(saved.at(-1)).toHaveLength(1);
-    click(screen.getByRole("button", { name: "Reset dashboard" }));
+    click(screen.getByRole("button", { name: "Reset" }));
     click(screen.getByRole("button", { name: "Reset all" }));
     expect(saved.at(-1)).toEqual([]);
     click(screen.getByRole("button", { name: "Undo" }));

@@ -107,13 +107,7 @@ describe("the tabs", () => {
     fireEvent.pointerEnter(bar, { pointerType: "mouse" });
     await waitFor(() => expect(bar.dataset["is"]).toBe("near"));
     expect(within(bar).queryByRole("tab")).toBeNull();
-    for (const name of [
-      "Repository inventory 39",
-      "Reset dashboard",
-      "Undo",
-      "Redo",
-      "Give me a tour",
-    ]) {
+    for (const name of ["Other files 39", "Reset", "Undo", "Redo", "Give me a tour"]) {
       expect(within(bar).getByRole("button", { name })).toBeTruthy();
     }
     fireEvent.pointerLeave(bar, { pointerType: "mouse" });
@@ -122,13 +116,13 @@ describe("the tabs", () => {
     // Without a mouse: the keyboard goes into it, and comes back out.
     click(dots);
     expect(dots.getAttribute("aria-expanded")).toBe("true");
-    expect(document.activeElement?.textContent).toMatch(/^Repository inventory/);
+    expect(document.activeElement?.textContent).toMatch(/^Other files/);
     fireEvent.keyDown(document.activeElement as Element, { key: "Escape" });
     expect(bar.dataset["is"]).toBe("closed");
     expect(document.activeElement).toBe(dots);
     click(screen.getByRole("tab", { name: "Request flow" }));
-    expect(within(bar).queryByRole("button", { name: "Reset dashboard" })).toBeNull();
-    expect(within(bar).getByRole("button", { name: /^Repository inventory/ })).toBeTruthy();
+    expect(within(bar).queryByRole("button", { name: "Reset" })).toBeNull();
+    expect(within(bar).getByRole("button", { name: /^Other files/ })).toBeTruthy();
   });
 
   it("stand next to the name of the project, without a sentence about it", async () => {
@@ -205,11 +199,11 @@ describe("choosing a request", () => {
     const container = await open("medislot");
     const pages = within(await screen.findByRole("region", { name: "Pages" }));
     click(pages.getByRole("button", { expanded: false }));
-    click(pages.getByRole("button", { name: /^DoctorDetail/ }));
+    click(pages.getByRole("button", { name: /^One doctor/ }));
     click(button("See what happens"));
     expect(search().get("tab")).toBe("flow");
     const list = container.querySelector(".df-actions");
-    expect(list?.textContent).toContain("DoctorDetail takes part in");
+    expect(list?.textContent).toContain("One doctor takes part in");
     expect(list?.textContent).toContain("Book an appointment");
     expect(list?.textContent).not.toContain("Create an account");
     click(button("Show everything"));

@@ -7,8 +7,8 @@ import { EndButtons } from "./EndButtons";
 import type { FlowState } from "./use-flow";
 
 /** Without room for a stage: the same story, one card after the other. */
-export function FlowStory({ state }: { state: FlowState }) {
-  const { at, journey, message, note, screen, texts, way } = state;
+export function FlowStory({ state, page }: { state: FlowState; page: string }) {
+  const { at, journey, message, note, screen, texts } = state;
   const visit = journey?.visits[at];
   const place = journey?.places.get(visit?.place ?? "");
   if (!journey || !place || !visit || !note) return null;
@@ -43,7 +43,7 @@ export function FlowStory({ state }: { state: FlowState }) {
         </button>
         {message && <MessageCard isBroken={visit.fate === "lost"} message={message} />}
         <div className={`df-note is-${note.tone}`}>
-          <NoteBody note={note} page={way?.start.steps[0]?.name ?? ""} screen={screen} />
+          <NoteBody note={note} page={page} screen={screen} />
           {at === journey.visits.length - 1 && <EndButtons state={state} />}
         </div>
       </section>

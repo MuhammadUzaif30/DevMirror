@@ -7,7 +7,8 @@ import type {
   FlowTarget,
   RouteSummary,
 } from "./flows";
-import { type Item, type ProjectMap, readable, urlOf } from "./model";
+import { type Item, type ProjectMap, urlOf } from "./model";
+import { inside, namesOf, one, readable, several } from "./naming";
 import type { ProjectData } from "./source";
 
 /** One plain sentence about something, only from what was found in the code. */
@@ -31,7 +32,7 @@ export interface FactGroup {
   kind?: "failure" | "words";
 }
 
-type Asked = Pick<ProjectData, "overview" | "flows">;
+type Asked = Pick<ProjectData, "overview" | "flows" | "pages" | "actions" | "routes">;
 
 /** "a, b and c" */
 export function listed(all: readonly string[], last = "and"): string {
@@ -56,17 +57,6 @@ const stopped = (text: string) => (/[.!?…]”?$/.test(text) ? text : `${text}.
 
 const CHANGES =
   /^(create|save|insert|update|replace|delete|remove|bulkWrite|findOneAnd|findByIdAnd)/;
-
-/** "an appointment", "a user" */
-const one = (name: string) => `${/^([aeio]|un)/.test(name) ? "an" : "a"} ${name}`;
-
-/** "stories", "users" */
-const several = (name: string) =>
-  /[^aeiou]y$/.test(name)
-    ? `${name.slice(0, -1)}ies`
-    : /(s|x|ch|sh)$/.test(name)
-      ? `${name}es`
-      : `${name}s`;
 
 /** What the work with the database means, by the name of the method. */
 const DATABASE: readonly (readonly [RegExp, (name: string) => string])[] = [
@@ -290,14 +280,13 @@ function failuresOf(
 const routeKey = ({ method, path }: Pick<RouteSummary, "method" | "path">) =>
   `api:${method} ${path}`;
 
-const routeName = ({ controller, path }: RouteSummary) =>
-  controller?.name ? readable(controller.name) : path;
-
 const some = (title: string, facts: readonly Fact[], rest: Partial<FactGroup> = {}) =>
   facts.length > 0 ? [{ title, facts, ...rest }] : [];
 
 /** Of a page, or of a part that is on every page. */
-function ofScreen({ overview, flows }: Asked, map: ProjectMap, item: Item): FactGroup[] {
+function ofScreen(data: Asked, map: ProjectMap, item: Item): FactGroup[] {
+  const { overview, flows } = data;
+  const names = namesOf(data);
   const isPage = item.land === "pages";
   const ids = new Set(item.ids);
   const own = (start: FlowStart | undefined) =>
@@ -313,7 +302,13 @@ function ofScreen({ overview, flows }: Asked, map: ProjectMap, item: Item): Fact
     const isSeen = own(flow.starts[0]);
     for (const target of flow.targets) {
       const route = overview.routes.find(({ id }) => id === target.routeId);
-      const name = route ? routeName(route) : flow.title;
+      const [start] = starts;
+      const name =
+        flow.targets.length === 1 && start
+          ? names.action(flow.id, start.id)
+          : route
+            ? names.route(route.id)
+            : names.flow(flow.id);
       const success = target.endings.find(({ outcome }) => outcome === "success");
       const text =
         doing(ofController(target), 2) ||
@@ -339,16 +334,6 @@ function ofScreen({ overview, flows }: Asked, map: ProjectMap, item: Item): Fact
     }
   }
 
-  // Two that are called the same, such as "Cancel" of an admin and of a doctor.
-  for (const all of [opens, does]) {
-    const names = all.map(({ name }) => name);
-    for (const fact of all) {
-      if (fact.item !== undefined && names.filter((name) => name === fact.name).length > 1) {
-        const own = map.items.get(fact.item)?.name;
-        if (own !== undefined) fact.name = own;
-      }
-    }
-  }
   const failures = failuresOf(ends, flows);
   return [
     {
@@ -385,7 +370,8 @@ function ofScreen({ overview, flows }: Asked, map: ProjectMap, item: Item): Fact
   ];
 }
 
-function ofRoute({ overview, flows }: Asked, map: ProjectMap, item: Item): FactGroup[] {
+function ofRoute(data: Asked, map: ProjectMap, item: Item): FactGroup[] {
+  const { overview, flows } = data;
   const route = overview.routes.find(({ id }) => id === item.ids[0]);
   if (!route) return [];
   const own = flows.filter(({ id }) => route.flowIds.includes(id));
@@ -398,7 +384,7 @@ function ofRoute({ overview, flows }: Asked, map: ProjectMap, item: Item): FactG
     const found = [...map.items.values()].find(({ ids }) => ids.includes(part.id));
     const where = map.sites.length > 1 ? map.siteNames.get(part.appId) : undefined;
     callers.set(`${part.name} ${part.appId}`, {
-      name: found?.name ?? part.name,
+      name: found?.name ?? namesOf(data).page(part.id),
       text:
         "path" in part ? (where ? `A page of the ${where}.` : "A page.") : "It is on every page.",
       ...(found ? { item: found.key } : {}),
@@ -500,7 +486,9 @@ const worksWith = ({ models }: RouteSummary) =>
 const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** Everything a file with functions does: a controller, a service or a check. */
-function ofFile({ overview, flows }: Asked, map: ProjectMap, item: Item): FactGroup[] {
+function ofFile(data: Asked, map: ProjectMap, item: Item): FactGroup[] {
+  const { overview, flows } = data;
+  const names = namesOf(data);
   const facts: Fact[] = [];
   const targets = flows.flatMap((flow) => flow.targets);
 
@@ -544,7 +532,7 @@ function ofFile({ overview, flows }: Asked, map: ProjectMap, item: Item): FactGr
       isFunction: true,
       ...(route
         ? {
-            more: `Answers ${routes.map(({ method, path }) => `${method} ${path}`).join(", ")}`,
+            more: `For “${listed(routes.map(({ id }) => names.route(id)))}”`,
             item: routeKey(route),
           }
         : callers.size > 0
@@ -631,6 +619,51 @@ function ofModel({ overview, flows }: Asked, map: ProjectMap, item: Item): FactG
     ...some("Who reads it", facts(readers)),
     ...some("Also used by", facts(new Map(others.map(({ key, name }) => [key, new Set([name])])))),
   ];
+}
+
+/** "Book an appointment, log in and 4 more" */
+function shortly(all: readonly string[], most = 3): string {
+  const names = unique(all).map((name, i) => (i === 0 ? name : inside(name)));
+  const rest = names.length - most;
+  return rest > 0 ? `${names.slice(0, most).join(", ")} and ${rest} more` : listed(names);
+}
+
+/** One line about a shape: what it is for. What somebody has written about it comes first. */
+export function shortOf(data: Asked, map: ProjectMap, item: Item): string {
+  if (item.purpose) return item.purpose.text;
+  const facts = new Map(explain(data, map, item).map((group) => [group.title, group.facts]));
+  const all = (title: string) => facts.get(title) ?? [];
+  const named = (title: string) => all(title).flatMap(({ name }) => name ?? []);
+  const texts = (title: string) => unique(all(title).map(({ text }) => text));
+  switch (item.land) {
+    case "pages":
+    case "shared": {
+      const does = named("What people can do here");
+      if (does.length > 0) return `${shortly(does)}.`;
+      const opens = named(item.land === "pages" ? "When it opens" : "When a page opens");
+      return opens.length > 0 ? `When it opens: ${inside(shortly(opens))}.` : item.sentence;
+    }
+    case "api":
+      return item.sentence || (texts("What happens then")[0] ?? "");
+    case "models":
+      return item.detail === "" ? "" : `Keeps ${item.detail}.`;
+    case "controllers": {
+      const names = namesOf(data);
+      const answers = data.overview.routes
+        .filter(({ controller }) => controller?.place?.path === item.path)
+        .map(({ id }) => names.route(id));
+      return answers.length > 0
+        ? `${shortly(answers)}.`
+        : (texts("What each function does")[0] ?? "");
+    }
+    case "checks":
+      return texts("What each check does").slice(0, 2).join(" ") || item.sentence;
+    default:
+      return texts("What each function does")
+        .filter((text) => !text.startsWith("A small helper"))
+        .slice(0, 2)
+        .join(" ");
+  }
 }
 
 /** What is known about a shape, in plain words and without any guess. */

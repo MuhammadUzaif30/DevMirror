@@ -1,10 +1,8 @@
-import { type CSSProperties, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
 /** Near: only while the pointer is there. Held: until somebody closes it. */
 type Is = "closed" | "near" | "held";
 
-/** When each of them rises: one after the other, that is the wave. */
-const LATE = ["0s", "0.13s", "0.26s"];
 /** Long enough to read what they are. Who only passes opens nothing. */
 const REST_MS = 450;
 
@@ -81,9 +79,9 @@ export function Menu({ children }: { children: (close: () => void) => ReactNode 
         ref={button}
         type="button"
       >
-        {LATE.map((late) => (
-          <i key={late} style={{ "--late": late } as CSSProperties} />
-        ))}
+        <i />
+        <i />
+        <i />
       </button>
       <span aria-hidden="true" className="dp-tip">
         Menu

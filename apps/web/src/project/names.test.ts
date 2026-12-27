@@ -91,6 +91,16 @@ describe("the names that are always there", () => {
     expect(covered(names, placed, [])).toEqual([]);
   });
 
+  it("are clearly nearer to their own dot than to any other", () => {
+    // Below the first dot there is room, but the second one stands right under that place.
+    const names = [{ ...name("own", 200, 200), land: "a", home }];
+    const other = { key: "other", x: 200, y: 236, w: 10, h: 10 };
+    const placed = placeSome(names, [], [...dots(names), other], WINDOW, { land: 1, all: 1 });
+    const own = placed.get("own");
+    expect(own).toBeDefined();
+    expect(own?.y).toBeLessThan(210);
+  });
+
   it("stay in their territory, and are no more than wanted", () => {
     const names = some(25);
     const placed = placeSome(names, [], dots(names), WINDOW, { land: 2, all: 16 });

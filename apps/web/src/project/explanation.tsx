@@ -260,13 +260,7 @@ export function LandExplanation({ state, land }: { state: OverviewState; land: L
         <h3>What this is</h3>
         <p className="dp-purpose">{ABOUT[land]}</p>
       </header>
-      <div className="dp-facts">
-        <p>
-          {isEmpty
-            ? "Nothing was found here in this project."
-            : "Choose one from the list. Then you see here what it is for."}
-        </p>
-      </div>
+      {isEmpty && <p className="dp-facts">Nothing was found here in this project.</p>}
       <footer className="dp-actions">
         <Note
           onChange={(note) => edit(landWho(land), { note })}

@@ -28,6 +28,7 @@ import { importantOf } from "./labels";
 import { Guide } from "./Guide";
 import { TourCard } from "./TourCard";
 import { DamageCard } from "./DamageCard";
+import { shortOf } from "./explain";
 import { Explanation, LandExplanation } from "./explanation";
 import { EDGE, inside, spotFor } from "./card-place";
 import { type Item, LANDS, LAND_TEXT, type LandKey, focusOn, focusOnLand } from "./model";
@@ -36,10 +37,12 @@ import { Messages } from "./parts";
 import { HEX, itemColor, itemWho, landColor, landWho, personalOf, tint } from "./personal";
 import { type DotInput, type LandInput, type Lit, Stage, WAVE_MS } from "./stage";
 import type { OverviewState } from "./use-overview";
-import { connected, lockWords } from "./words";
+import { aloneWords, lockWords } from "./words";
 
 /** The height of a name in an open territory. More than fit are shown when asked for. */
 const ROW = 47;
+/** With all the room, a row has one line. */
+const LIST_ROW = 30;
 /** The height of a name in another one. */
 const LOW_ROW = 23;
 /** Named shapes in a territory that is not open. */
@@ -178,7 +181,10 @@ export function OverviewMap({ state }: { state: OverviewState }) {
             ? [...byDistance, ...items.filter(({ key }) => !near.has(key))]
             : items;
         const height = opened?.get(land)?.h ?? 0;
-        const fits = Math.max(4, Math.floor((height - 60) / ROW));
+        const fits = Math.max(
+          4,
+          Math.floor((height - (isHome ? 60 : 150)) / (isHome ? ROW : LIST_ROW)),
+        );
         // A few more are no reason to hide them.
         const isLong = isOpen && items.length > fits + 6;
         const main = order.filter(
@@ -211,6 +217,18 @@ export function OverviewMap({ state }: { state: OverviewState }) {
         };
       }),
     [all, damage, lookAt, named, near, open, opened, selected, state.hiddenLands, stop, visible],
+  );
+
+  /** What each one of the open territory is for. */
+  const shorts = useMemo(
+    () =>
+      new Map(
+        (open === undefined ? [] : (visible.byLand.get(open) ?? [])).map((item) => [
+          item.key,
+          shortOf(state.data, visible, item),
+        ]),
+      ),
+    [open, state.data, visible],
   );
 
   const { startHere } = state.data;
@@ -794,8 +812,12 @@ export function OverviewMap({ state }: { state: OverviewState }) {
   const spoken = visible.items.get(pointed.dot ?? selected ?? "");
   /** Empty while nothing is pointed at. Its line stays, so that the map does not jump. */
   const hint = useMemo(
-    () => (spoken ? connected(visible, spoken, focusOn(visible, spoken.key)) : ""),
-    [spoken, visible],
+    () =>
+      // What is chosen has its text beside the list already.
+      !spoken || (spoken.key === selected && spoken.land === open)
+        ? ""
+        : aloneWords(spoken) || shortOf(state.data, visible, spoken),
+    [open, selected, spoken, state.data, visible],
   );
   /** Rows turn red when the wave arrives. */
   const wave = (key: string) => {
@@ -834,6 +856,8 @@ export function OverviewMap({ state }: { state: OverviewState }) {
           const limit = visible.limits.get(land);
           const chosen = isOpen && selected !== undefined ? visible.items.get(selected) : undefined;
           const about = `dp-about-${land}`;
+          // Their address is worth a line. The name of a file is its address.
+          const isAddressed = land === "pages" || land === "api";
           return (
             <section
               aria-label={name}
@@ -877,7 +901,9 @@ export function OverviewMap({ state }: { state: OverviewState }) {
               </div>
               <div className="dp-body" data-body={land} data-height={box.h}>
                 {isOpen && (
-                  <div className={`dp-open ${broken?.land === land ? "has-card" : ""}`}>
+                  <div
+                    className={`dp-open ${chosen ? "" : "is-list"} ${broken?.land === land ? "has-card" : ""}`}
+                  >
                     <div className="dp-list" onScroll={() => follow(land)}>
                       {items.length === 0 && (
                         <p className="p-3 text-center text-muted">Nothing was found here.</p>
@@ -904,7 +930,16 @@ export function OverviewMap({ state }: { state: OverviewState }) {
                                   <span className="dp-row-name" title={displayText(item.name)}>
                                     {displayText(item.name)}
                                   </span>
-                                  <span className="dp-row-detail">{displayText(item.detail)}</span>
+                                  {isAddressed && (
+                                    <span className="dp-row-detail">
+                                      {displayText(item.detail)}
+                                    </span>
+                                  )}
+                                  {(!isAddressed || !chosen) && (
+                                    <span className="dp-row-about">
+                                      {displayText(shorts.get(item.key) ?? "")}
+                                    </span>
+                                  )}
                                 </span>
                                 {words !== null && (
                                   <span className="dp-lock" title={words}>

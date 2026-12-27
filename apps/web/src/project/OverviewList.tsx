@@ -3,6 +3,7 @@ import { useEffect, useRef } from "react";
 import { DamageCard } from "./DamageCard";
 import { Guide } from "./Guide";
 import { TourCard } from "./TourCard";
+import { shortOf } from "./explain";
 import { Explanation, LandExplanation } from "./explanation";
 import { Icon } from "./icons";
 import { LANDS, LAND_TEXT } from "./model";
@@ -91,7 +92,13 @@ export function OverviewList({ state }: { state: OverviewState }) {
                             />
                             <span className="min-w-0 grow">
                               <span className="dp-row-name">{displayText(item.name)}</span>
-                              <span className="dp-row-detail">{displayText(item.detail)}</span>
+                              <span className="dp-row-detail">
+                                {displayText(
+                                  land === "pages" || land === "api"
+                                    ? item.detail
+                                    : shortOf(state.data, visible, item),
+                                )}
+                              </span>
                               {danger && <span className="block text-xs">{danger}</span>}
                               {item.looseEnds.length > 0 && (
                                 <span className="block text-xs text-[#ffb469]">

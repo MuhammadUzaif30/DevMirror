@@ -37,7 +37,7 @@ describe("the map of a project", () => {
 
   it("shows one page behind many URLs as one shape, with all of them", async () => {
     const { data, map } = await sample("thumbify");
-    const info = [...map.items.values()].filter(({ name }) => name === "InfoPage");
+    const info = [...map.items.values()].filter(({ code }) => code === "InfoPage");
     expect(info).toHaveLength(1);
     expect(info[0]?.addresses.map(({ path }) => path)).toEqual(
       data.overview.pages.filter(({ name }) => name === "InfoPage").map(({ path }) => path),
@@ -49,9 +49,9 @@ describe("the map of a project", () => {
     const other = first.map.sites.find(({ id }) => id !== first.map.site);
     const second = await sample("medislot", other?.id);
     expect(first.map.sites).toHaveLength(2);
-    expect(names(first.map, "pages")).toContain("DoctorDetail");
-    expect(names(second.map, "pages")).toContain("AddDoctor");
-    expect(names(second.map, "pages")).not.toContain("DoctorDetail");
+    expect(names(first.map, "pages")).toContain("One doctor");
+    expect(names(second.map, "pages")).toContain("Add a doctor");
+    expect(names(second.map, "pages")).not.toContain("One doctor");
     expect(names(second.map, "api")).toEqual(names(first.map, "api"));
   });
 
@@ -73,7 +73,11 @@ describe("the map of a project", () => {
   it("tells shapes with the same name apart", async () => {
     const { map } = await sample("medislot");
     expect(names(map, "api")).toEqual(
-      expect.arrayContaining(["Cancel (admin)", "Cancel (doctorPanel)", "Cancel mine"]),
+      expect.arrayContaining([
+        "Cancel an appointment (as admin)",
+        "Cancel an appointment (as doctor)",
+        "Cancel an appointment (as patient)",
+      ]),
     );
     expect(new Set(names(map, "api")).size).toBe(names(map, "api").length);
   });

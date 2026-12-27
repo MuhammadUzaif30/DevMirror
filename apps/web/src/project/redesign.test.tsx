@@ -6,6 +6,7 @@ import type { FileRole } from "./flows";
 import { groupFiles } from "./inventory";
 import { buildMap } from "./model";
 import ProjectPage from "./ProjectPage";
+import css from "./project.css?raw";
 import { sampleSource } from "./sample";
 import type { ProjectSource } from "./source";
 
@@ -40,11 +41,11 @@ async function open(name: string) {
 }
 const click = (element: HTMLElement) => fireEvent.click(element);
 const guide = () => screen.queryByRole("region", { name: "How to read this" });
-const inventory = () => screen.getByRole("complementary", { name: "Repository inventory" });
+const inventory = () => screen.getByRole("complementary", { name: "Other files" });
 const dots = () => screen.getByRole("button", { name: "Menu" });
 function openInventory() {
   click(dots());
-  click(screen.getByRole("button", { name: /^Repository inventory/ }));
+  click(screen.getByRole("button", { name: /^Other files/ }));
   return within(inventory());
 }
 
@@ -131,6 +132,8 @@ describe("the three dots", () => {
   it("say what they are", async () => {
     await open("thumbify");
     expect(dots().querySelectorAll("i")).toHaveLength(3);
+    // They do not move by themselves.
+    expect(css).not.toContain("infinite");
     expect(document.querySelector(".dp-tip")?.textContent).toBe("Menu");
   });
 });
@@ -145,13 +148,13 @@ describe("the inventory", () => {
     })();
     const groups = groupFiles(map.others);
     const sizes = [map.tests.length, ...groups.map(({ files }) => files.length)];
-    expect(sizes).toEqual([36, 95, 14, 0]);
+    // There is no group for documentation, because it would have no files.
+    expect(sizes).toEqual([36, 95, 14]);
     const heads = own.getAllByRole("button", { expanded: false });
     expect(heads.map(({ textContent }) => textContent)).toEqual([
       "Tests 36",
       "Components and helpers 95",
       "Configuration and tooling 14",
-      "Documentation and miscellaneous 0",
     ]);
     expect(own.queryAllByRole("listitem")).toHaveLength(0);
     click(heads[0] as HTMLElement);
@@ -162,10 +165,11 @@ describe("the inventory", () => {
     expect(own.queryAllByRole("listitem")).toHaveLength(0);
   });
 
-  it("says so when there is nothing in a group", async () => {
+  it("has no empty group, and says so when there are no tests", async () => {
     await open("thumbify");
     const own = openInventory();
-    click(own.getByRole("button", { name: /^Tests/ }));
+    expect(own.queryByRole("button", { name: /^Tests/ })).toBeNull();
+    expect(own.queryByRole("button", { name: / 0$/ })).toBeNull();
     expect(own.getByText("No test files were found in this repository.")).toBeTruthy();
   });
 
@@ -174,10 +178,10 @@ describe("the inventory", () => {
     const before = screen.getAllByRole("region").length;
     openInventory();
     expect(document.querySelectorAll("[data-land]")).toHaveLength(7);
-    expect(screen.getAllByRole("region").length).toBe(before + 4);
+    expect(screen.getAllByRole("region").length).toBe(before + 3);
     expect(document.activeElement).toBe(inventory());
     fireEvent.keyDown(inventory(), { key: "Escape" });
-    expect(screen.queryByRole("complementary", { name: "Repository inventory" })).toBeNull();
+    expect(screen.queryByRole("complementary", { name: "Other files" })).toBeNull();
     expect(document.activeElement).toBe(dots());
   });
 

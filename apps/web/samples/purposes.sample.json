@@ -885,6 +885,38 @@
         "text": "Runs only if something went wrong: it deletes the unfinished entry, so that no empty card stays in the gallery.",
         "writtenBy": "ai"
       }
+    ],
+    "routes": [
+      {
+        "path": "POST /api/billing/webhook",
+        "name": "Hear from Stripe about a payment",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "GET /health",
+        "name": "Check that the server runs",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "GET /",
+        "name": "Say that the server is on",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "GET /api/user/usage",
+        "name": "See today's limit",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "GET /api/user/thumbnail/:id",
+        "name": "Open a saved thumbnail",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "GET /api/billing",
+        "name": "See the current plan",
+        "writtenBy": "ai"
+      }
     ]
   },
   "medislot": {
@@ -2329,6 +2361,53 @@
         "name": "Doctor.create",
         "label": "Saves the doctor",
         "text": "Writes the new doctor into the database. Every email may exist only once: a second one is refused here.",
+        "writtenBy": "ai"
+      }
+    ],
+    "routes": [
+      {
+        "path": "POST /api/payments/webhook",
+        "name": "Hear from Stripe about a payment",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "GET /api/health",
+        "name": "Check that the server runs",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "GET /api/doctors",
+        "name": "List the doctors",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "GET /api/doctors/:id",
+        "name": "Open a doctor's page",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "GET /api/users/me",
+        "name": "See own profile",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "GET /api/doctor/me",
+        "name": "See own profile",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "PATCH /api/doctor/appointments/:id/complete",
+        "name": "Complete an appointment",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "PATCH /api/doctor/appointments/:id/cancel",
+        "name": "Cancel an appointment",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "PUT /api/doctor/me",
+        "name": "Save a doctor's changes",
         "writtenBy": "ai"
       }
     ]

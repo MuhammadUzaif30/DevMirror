@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { displayText } from "../analysis-text";
 import { useMedia } from "../map/media";
-import { actionWords } from "./flow-choices";
+import { placeId } from "./flow-choices";
 import { ChoiceRow, TargetList } from "./FlowChoices";
 import type { CameraState, Point } from "./flow-stage";
 import { placeWords } from "./flow-text";
@@ -14,6 +14,7 @@ import { EndButtons } from "./EndButtons";
 import { FlowStory } from "./FlowStory";
 import { Glide } from "./Glide";
 import { Icon } from "./icons";
+import { namesOf } from "./naming";
 import type { ProjectData, ProjectSource } from "./source";
 import { type About, useStart } from "./use-start";
 import { SPEEDS, type FlowState, useChoices, useFlow } from "./use-flow";
@@ -247,7 +248,9 @@ export function FlowTab({
   }, [isReadyToPlay, opening]);
 
   const start = way?.start ?? chosen?.flow.starts[0];
-  const title = chosen && start ? `When someone ${actionWords(data, chosen.flow, start)}` : "";
+  const names = namesOf(data);
+  const page = start ? names.page(placeId(start)) : "";
+  const title = chosen && start ? names.action(chosen.flow.id, start.id) : "";
 
   const flow = chosen && (
     <div className={`df-flow ${isPresenting ? "is-presenting" : ""}`} data-flow="" ref={root}>
@@ -306,12 +309,13 @@ export function FlowTab({
                 isStill={isStill}
                 onCamera={setCamera}
                 onMoved={setIsMoved}
+                page={page}
                 ref={scene}
                 state={state}
                 takeOrigin={takeOrigin}
               />
             ) : (
-              <FlowStory state={state} />
+              <FlowStory page={page} state={state} />
             )}
             {opened && !isPresenting && (
               <FlowPanel

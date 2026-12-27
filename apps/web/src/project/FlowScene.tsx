@@ -45,6 +45,7 @@ export function FlowScene({
   isLarge,
   onCamera,
   onMoved,
+  page,
   takeOrigin,
   ref,
 }: {
@@ -53,6 +54,8 @@ export function FlowScene({
   isLarge: boolean;
   onCamera: (camera: CameraState) => void;
   onMoved: (isMoved: boolean) => void;
+  /** What the page is called on which it starts. */
+  page: string;
   /** Where it was opened in the window, once. The picture grows from there. */
   takeOrigin: () => Point | null;
   ref: Ref<SceneHandle>;
@@ -246,7 +249,7 @@ export function FlowScene({
       >
         {note && (
           <div key={landed}>
-            <NoteBody note={note} page={way?.start.steps[0]?.name ?? ""} screen={screen} />
+            <NoteBody note={note} page={page} screen={screen} />
           </div>
         )}
       </div>

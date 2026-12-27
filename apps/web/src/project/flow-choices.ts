@@ -1,5 +1,6 @@
 import type { FlowDetail, FlowEnding, FlowStart, FlowStep, FlowTarget } from "./flows";
 import { sitesOf } from "./model";
+import { inside, namesOf } from "./naming";
 import type { ProjectData } from "./source";
 
 /** What can be chosen in "Request flow", and what it is called in plain words. */
@@ -15,8 +16,22 @@ export interface PageChoice {
 export interface Action {
   flow: FlowDetail;
   start: FlowStart;
+  /** Its name, the same everywhere: "Book an appointment". */
+  name: string;
+  /** What somebody does for it: "By sending the form". Empty: it is not known. */
+  by: string;
+  /** The same as a part of a sentence, for the search: "sends the login form". */
   words: string;
 }
+
+const BY: Record<FlowStart["trigger"], string> = {
+  load: "When the page opens",
+  click: "With a click",
+  submit: "By sending the form",
+  change: "By changing something",
+  timer: "By itself, again after a while",
+  other: "",
+};
 
 const HAPPENS: Record<FlowStart["trigger"], string> = {
   load: "opens the page",
@@ -32,23 +47,27 @@ export function actionWords(data: ProjectData, flow: FlowDetail, start: FlowStar
   const written = data.actions.find(
     (one) => one.flowId === flow.id && (one.startId === null || one.startId === start.id),
   );
-  return written?.text ?? `${HAPPENS[start.trigger]}: ${flow.title}`;
+  return (
+    written?.text ?? `${HAPPENS[start.trigger]}: ${inside(namesOf(data).action(flow.id, start.id))}`
+  );
 }
 
 export const placeId = ({ pageId, sharedId }: FlowStart) => pageId ?? sharedId ?? "";
 
 /** The pages of a website with something to show, then what is on every page. */
-export function pagesOf({ overview, flows }: ProjectData, site: string | undefined): PageChoice[] {
+export function pagesOf(data: ProjectData, site: string | undefined): PageChoice[] {
+  const { overview, flows } = data;
+  const names = namesOf(data);
   const used = new Set(flows.flatMap(({ starts }) => starts.map(placeId)));
   const isHere = (one: { id: string; appId: string }) =>
     used.has(one.id) && (site === undefined || one.appId === site);
   return [
     ...overview.pages
       .filter(isHere)
-      .map(({ id, name, path }) => ({ id, name, path, isShared: false })),
+      .map(({ id, path }) => ({ id, name: names.page(id), path, isShared: false })),
     ...overview.shared
       .filter(isHere)
-      .map(({ id, name }) => ({ id, name, path: null, isShared: true })),
+      .map(({ id }) => ({ id, name: names.page(id), path: null, isShared: true })),
   ];
 }
 
@@ -58,11 +77,18 @@ export const byTrigger = ({ trigger }: FlowStart) =>
 
 /** What people do there. */
 export function actionsOf(data: ProjectData, page: string): Action[] {
+  const names = namesOf(data);
   return data.flows
     .flatMap((flow) =>
       flow.starts
         .filter((start) => placeId(start) === page)
-        .map((start) => ({ flow, start, words: actionWords(data, flow, start) })),
+        .map((start) => ({
+          flow,
+          start,
+          name: names.action(flow.id, start.id),
+          by: BY[start.trigger],
+          words: actionWords(data, flow, start),
+        })),
     )
     .sort((a, b) => byTrigger(a.start) - byTrigger(b.start));
 }

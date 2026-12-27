@@ -33,13 +33,17 @@ function groupOf({ detail, path, role }: FileRole): FileGroup["key"] {
   return /(^|\/)(scripts?|tools?|bin)\//.test(path) ? "tooling" : "rest";
 }
 
-/** The files without a dot, in three groups. Each of them is there, also if it is empty. */
+/** The files without a dot, in up to three groups. One without files is not there. */
 export function groupFiles(files: readonly FileRole[]): FileGroup[] {
-  return (["helpers", "tooling", "rest"] as const).map((key) => ({
-    key,
-    name: NAMES[key],
-    files: files.filter((file) => groupOf(file) === key).sort((a, b) => (a.path < b.path ? -1 : 1)),
-  }));
+  return (["helpers", "tooling", "rest"] as const)
+    .map((key) => ({
+      key,
+      name: NAMES[key],
+      files: files
+        .filter((file) => groupOf(file) === key)
+        .sort((a, b) => (a.path < b.path ? -1 : 1)),
+    }))
+    .filter((group) => group.files.length > 0);
 }
 
 export const isDocument = ({ path }: FileRole) => /\.(mdx?|txt|rst|adoc)$/i.test(fileName(path));
