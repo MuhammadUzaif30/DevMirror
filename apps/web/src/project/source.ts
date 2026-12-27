@@ -28,6 +28,14 @@ export interface PageName {
   writtenBy: "ai" | "person";
 }
 
+/** What a route is called, if no action has a name for it. Not in the contract yet. */
+export interface RouteName {
+  /** "METHOD /path" */
+  path: string;
+  name: string;
+  writtenBy: "ai" | "person";
+}
+
 /** What somebody does to start a request: "sends the login form". Not in the contract yet. */
 export interface ActionText {
   flowId: string;
@@ -67,6 +75,7 @@ export interface ProjectData {
   /** The same: without them, the sentences of the contract are shown. */
   pages: readonly PageName[];
   actions: readonly ActionText[];
+  routes: readonly RouteName[];
   steps: readonly StepText[];
 }
 

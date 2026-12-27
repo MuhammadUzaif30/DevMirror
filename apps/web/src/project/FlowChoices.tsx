@@ -98,7 +98,17 @@ function ActionList({
             onClick={() => onChoose(action)}
             type="button"
           >
-            <span>{displayText(action.words)}</span>
+            <span>{displayText(action.name)}</span>
+            <small>
+              {displayText(
+                // Twice with the same words: then the code says which one is which.
+                actions.some(
+                  (one) => one !== action && one.name === action.name && one.by === action.by,
+                )
+                  ? action.start.sentence
+                  : action.by,
+              )}
+            </small>
           </button>
         </li>
       ))}
@@ -251,7 +261,7 @@ export function ChoiceRow({
         key={pending?.id ?? "chosen"}
         label={
           <Label what="Action">
-            {pending ? "Choose what the user does" : (current?.words ?? "Choose")}
+            {pending ? "Choose what the user does" : (current?.name ?? "Choose")}
           </Label>
         }
       >

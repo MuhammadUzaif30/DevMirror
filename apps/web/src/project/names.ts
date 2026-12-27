@@ -67,6 +67,19 @@ function placeAt({ x, y, r, w, h }: NameInput, spot: number): Area {
   };
 }
 
+/** From the edge of a dot to a text. */
+const gapTo = (name: Area, x: number, y: number, r: number) =>
+  Math.hypot(
+    Math.max(0, Math.abs(name.x - x) - name.w / 2),
+    Math.max(0, Math.abs(name.y - y) - name.h / 2),
+  ) - r;
+/** Another dot as near as this would look as if the name were its own. */
+const CLEAR = 4;
+const isUnclear = (name: Area, { x, y, r }: NameInput, others: readonly Area[]) => {
+  const own = gapTo(name, x, y, r) + CLEAR;
+  return others.some((other) => gapTo(name, other.x, other.y, other.w / 2) < own);
+};
+
 /** Points on the way from a dot to its name. */
 const wayTo = ({ x, y }: NameInput, name: Area): Area[] =>
   [0.3, 0.45, 0.6, 0.75].map((part) => ({
@@ -119,6 +132,13 @@ export function placeNames(
         const total =
           cost +
           quiet.filter((one) => touches(area, one)).length * 0.8 +
+          (isUnclear(
+            area,
+            name,
+            dots.filter(({ key }) => key !== name.key),
+          )
+            ? 3
+            : 0) +
           (name.home && !isInside(area, name.home) ? 5 : 0);
         if (total >= least) continue;
         least = total;
@@ -142,7 +162,8 @@ export function placeNames(
 /**
  * For names that are always there, the most important one first. Here, one without a good place
  * is left out: nobody asked for it, and pointing at its dot shows it. The next one of its
- * territory has a chance then. All of them stay inside of their territory.
+ * territory has a chance then. All of them stay inside of their territory, and each is clearly
+ * nearer to its own dot than to any other.
  */
 export function placeSome(
   names: readonly (NameInput & { land: string })[],
@@ -157,6 +178,7 @@ export function placeSome(
   const placed = new Map<string, Name>();
   const counts = new Map<string, number>();
   for (const name of names) {
+    const others = dots.filter(({ key }) => key !== name.key);
     const count = counts.get(name.land) ?? 0;
     if (placed.size >= most.all) break;
     if (count >= most.land) continue;
@@ -170,7 +192,7 @@ export function placeSome(
       const area = placeAt(name, spot);
       if (!isInside(area, window) || (name.home && !isInside(area, name.home))) continue;
       if (blocked.some((one) => touches(area, one, AIR))) continue;
-      if (dots.some((one) => one.key !== name.key && touches(area, one, 1))) continue;
+      if (others.some((one) => touches(area, one, 1)) || isUnclear(area, name, others)) continue;
       if ([...placed.values()].some((one) => touches(area, one, AIR * 2))) continue;
       least = cost;
       best = { ...area, spot, isFar: false };

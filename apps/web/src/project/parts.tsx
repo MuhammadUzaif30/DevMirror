@@ -246,8 +246,7 @@ export function Toolbar({
         }}
         type="button"
       >
-        Repository inventory{" "}
-        <span className="dp-count">{map.tests.length + map.others.length}</span>
+        Other files <span className="dp-count">{map.tests.length + map.others.length}</span>
       </button>
       {isOverview && <MapTools close={close} state={state} />}
     </div>
@@ -323,7 +322,7 @@ function MapTools({ state, close: closeMenu }: { state: OverviewState; close: ()
       )}
       <UndoRedo state={state} />
       {state.canReset ? (
-        <Popover label="Reset dashboard">
+        <Popover label="Reset">
           {(close) => (
             <div className="dp-ask">
               <p>
@@ -350,7 +349,7 @@ function MapTools({ state, close: closeMenu }: { state: OverviewState; close: ()
         </Popover>
       ) : (
         <button className="dp-button" disabled type="button">
-          Reset dashboard
+          Reset
         </button>
       )}
     </>

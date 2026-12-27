@@ -12,7 +12,10 @@ import type {
   ProjectOverview,
   RouteSummary,
 } from "./flows";
+import { namesOf, readable } from "./naming";
 import type { ProjectData, Purpose } from "./source";
+
+export { readable };
 
 /** The territories, in the order of a request, and beside them what is on every page. */
 export const LANDS = [
@@ -63,8 +66,11 @@ export interface Item {
   /** What it is for. Null: nobody has written it yet. */
   purpose: Purpose | null;
   land: LandKey;
+  /** What it is called on the whole page. */
   name: string;
-  /** Under the name. */
+  /** The same in the code. */
+  code: string;
+  /** Under the name, small: its address, or what is in it. */
   detail: string;
   sentence: string;
   path: string;
@@ -113,16 +119,6 @@ export interface ProjectMap {
   tests: readonly FileRole[];
   others: readonly FileRole[];
   limits: ReadonlyMap<LandKey, OverviewLimit>;
-}
-
-/** "registerUser" as people read it: "Register user". */
-export function readable(name: string): string {
-  const words = name
-    .replace(/([a-z\d])([A-Z])/g, "$1 $2")
-    .replace(/[_-]+/g, " ")
-    .trim()
-    .toLowerCase();
-  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 export const fileName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
@@ -185,6 +181,12 @@ export function nameSites(
     : new Map(sites.map(({ id, name }) => [id, name]));
 }
 
+/** "name, email, password and 4 more" */
+function some(all: readonly string[]): string {
+  const rest = all.length - 3;
+  return all.slice(0, 3).join(", ") + (rest > 0 ? ` and ${rest} more` : "");
+}
+
 /** Instead of a request: a route that no page is known to use. */
 const ALONE = "alone";
 
@@ -240,9 +242,10 @@ export function buildMap(data: ProjectData, chosen?: string): ProjectMap {
   >();
   const paths = new Map<string, readonly string[]>();
 
-  const purposeOf = ({ personal: { path, role }, name }: Plain) =>
+  const names = namesOf(data);
+  const purposeOf = ({ personal: { path, role }, code }: Plain) =>
     data.purposes.find(
-      (one) => one.role === role && one.path === path && (one.name === null || one.name === name),
+      (one) => one.role === role && one.path === path && (one.name === null || one.name === code),
     ) ?? null;
   const add = (one: Plain) => {
     const found = items.get(one.key);
@@ -263,6 +266,7 @@ export function buildMap(data: ProjectData, chosen?: string): ProjectMap {
       key: `${land}:${path}`,
       land,
       name: fileName(path),
+      code: fileName(path),
       detail: path.slice(0, Math.max(0, path.lastIndexOf("/"))),
       sentence: reason,
       path,
@@ -288,7 +292,8 @@ export function buildMap(data: ProjectData, chosen?: string): ProjectMap {
     add({
       key,
       land: "pages",
-      name: page.name,
+      name: names.page(page.id),
+      code: page.name,
       ids: all.map(({ id }) => id),
       detail: all.length === 1 ? urlOf(page.path) : `${all.length} URLs`,
       sentence: "",
@@ -316,9 +321,10 @@ export function buildMap(data: ProjectData, chosen?: string): ProjectMap {
     add({
       key,
       land: "shared",
-      name: part.name,
+      name: names.page(part.id),
+      code: part.name,
       ids: [part.id],
-      detail: "On every page",
+      detail: part.name,
       sentence: "It is on every page.",
       path,
       fileId: part.place?.fileId ?? null,
@@ -330,8 +336,8 @@ export function buildMap(data: ProjectData, chosen?: string): ProjectMap {
   }
   for (const role of overview.roles) {
     if (role.role !== "check") continue;
-    ofFile("checks", role).detail =
-      role.detail === null ? "Runs before the controller" : readable(role.detail);
+    const item = ofFile("checks", role);
+    if (role.detail !== null) item.detail = readable(role.detail);
   }
 
   for (const model of overview.models) {
@@ -339,8 +345,9 @@ export function buildMap(data: ProjectData, chosen?: string): ProjectMap {
       key: `models:${model.name}`,
       land: "models",
       name: model.name,
+      code: model.name,
       ids: [model.id],
-      detail: count(model.fields.length, "field"),
+      detail: some(model.fields) || count(0, "field"),
       sentence: "",
       path: model.place.path,
       fileId: model.place.fileId,
@@ -393,8 +400,9 @@ export function buildMap(data: ProjectData, chosen?: string): ProjectMap {
       ids: [route.id],
       key: `api:${route.method} ${route.path}`,
       land: "api",
-      name: route.controller?.name ? readable(route.controller.name) : route.path,
-      detail: route.controller?.name ? `${route.method} ${route.path}` : route.method,
+      name: names.route(route.id),
+      code: `${route.method} ${route.path}`,
+      detail: `${route.method} ${route.path}`,
       sentence:
         purposes[route.purpose] ||
         (route.flowIds.length === 0 ? "No page of this project was found that calls it." : ""),
@@ -464,7 +472,12 @@ export function buildMap(data: ProjectData, chosen?: string): ProjectMap {
     item?.looseEnds.push(end);
   }
 
-  tellApart([...items.values()], overview.routes);
+  // What is in a file says more than the folder that all of them are in.
+  for (const item of items.values()) {
+    const inIt = some([...item.functions.keys()]);
+    if (inIt !== "" && item.land !== "shared") item.detail = inIt;
+  }
+  tellApart([...items.values()]);
 
   const byLand = new Map(
     LANDS.map((land) => [
@@ -500,16 +513,10 @@ export function buildMap(data: ProjectData, chosen?: string): ProjectMap {
 }
 
 /**
- * "Cancel" of two controllers: "Cancel (admin)" and "Cancel (doctorPanel)". Files with the same
- * name in different territories say what they are: "stats.js (service)".
+ * Files with the same name say where they are: "users.js (admin)". In different territories
+ * they say what they are: "stats.js (service)". Pages and routes have their own names already.
  */
-function tellApart(items: readonly Draft[], routes: readonly RouteSummary[]): void {
-  const files = new Map(
-    routes.map(({ method, path, controller }) => [
-      `api:${method} ${path}`,
-      controller?.place?.path,
-    ]),
-  );
+function tellApart(items: readonly Draft[]): void {
   const groups = (keyOf: (item: Draft) => string) => {
     const found = new Map<string, Draft[]>();
     for (const item of items) {
@@ -521,10 +528,7 @@ function tellApart(items: readonly Draft[], routes: readonly RouteSummary[]): vo
 
   for (const same of groups(({ land, name }) => `${land} ${name}`)) {
     for (const item of same) {
-      const where =
-        item.land === "api"
-          ? fileName(files.get(item.key) ?? "").replace(/\.\w+$/, "")
-          : fileName(item.path.slice(0, Math.max(0, item.path.lastIndexOf("/"))));
+      const where = fileName(item.path.slice(0, Math.max(0, item.path.lastIndexOf("/"))));
       if (where !== "") item.name += ` (${where})`;
     }
   }
@@ -663,13 +667,13 @@ export function itemFor(
 ): Item | undefined {
   if (kind === "database") {
     const model = name.slice(0, name.indexOf("."));
-    const found = byLand.get("models")?.find((item) => item.name === model);
+    const found = byLand.get("models")?.find((item) => item.code === model);
     if (found) return found;
   }
   const own = [...items.values()].filter((item) => item.path === path);
   return (
     own.find(({ functions }) => functions.has(name)) ??
-    own.find((item) => item.name === name) ??
+    own.find((item) => item.code === name) ??
     own[0]
   );
 }

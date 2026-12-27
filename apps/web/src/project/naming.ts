@@ -1,0 +1,402 @@
+import type { FlowSummary, PageSummary, RouteSummary, SharedPart } from "./flows";
+import type { ProjectData } from "./source";
+
+/**
+ * What a page, an action and a route are called. This is the only place that decides it, so that
+ * the same thing has the same name on the map, in a request, in a list and in the search. A name
+ * that somebody has written comes first. Without one it is built from the code by general rules.
+ */
+export interface Names {
+  /** A page, or a part that is on every page. */
+  page: (id: string) => string;
+  route: (id: string) => string;
+  /** A request, whoever starts it. */
+  flow: (id: string) => string;
+  /** What somebody does on a page, or what the page does by itself. */
+  action: (flow: string, start: string) => string;
+}
+
+/** What the names are made of. The requests in detail are not needed. */
+type Known = Pick<ProjectData, "overview" | "pages" | "actions" | "routes">;
+
+const split = (name: string) =>
+  name
+    .replace(/([a-z\d])([A-Z])/g, "$1 $2")
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
+    .split(/[\s_.-]+/)
+    .filter((word) => word !== "")
+    .map((word) => word.toLowerCase());
+
+const start = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** "registerUser" as people read it: "Register user". */
+export const readable = (name: string) => start(split(name).join(" "));
+
+/** "a doctor", "an appointment", "a user" */
+export const one = (name: string) => `${/^([aeio]|un(?!i))/.test(name) ? "an" : "a"} ${name}`;
+
+/** "stories", "users" */
+export const several = (name: string) =>
+  /[^aeiou]y$/.test(name)
+    ? `${name.slice(0, -1)}ies`
+    : /(s|x|ch|sh)$/.test(name)
+      ? `${name}es`
+      : `${name}s`;
+
+/** "stories" is one "story". A word that only looks like several stays. */
+const single = (name: string) =>
+  /(ss|us|is|news|series|stats|settings|analytics|details|credentials|statistics)$/.test(name)
+    ? name
+    : /ies$/.test(name)
+      ? `${name.slice(0, -3)}y`
+      : /(x|ch|sh|ss)es$/.test(name)
+        ? name.slice(0, -2)
+        : name.replace(/s$/, "");
+
+const isSeveral = (name: string) => single(name) !== name;
+
+/* ------------------------------------------------------------------- Pages */
+
+/** Says nothing about a page: then its address says more. */
+const EMPTY_WORDS = new Set([
+  "index",
+  "main",
+  "view",
+  "screen",
+  "app",
+  "root",
+  "info",
+  "content",
+  "default",
+  "container",
+]);
+/** Short, and still a word. Others with two letters are an abbreviation. */
+const SHORT_WORDS = new Set([
+  "my",
+  "me",
+  "us",
+  "in",
+  "on",
+  "to",
+  "of",
+  "up",
+  "by",
+  "go",
+  "no",
+  "ai",
+  "qr",
+  "tv",
+  "id",
+  "do",
+]);
+
+const isParameter = (part: string) => /^[:*…]|\{|…/.test(part);
+const partsOf = (path: string) => path.split("/").filter((part) => part !== "");
+
+function pageName(code: string, paths: readonly string[]): string {
+  // Not a name that code can have: it is shown as it is.
+  if (!/^[\w$]+$/.test(code)) return code;
+  if (paths.every((path) => path.endsWith("*")) || /^(not_?found|error_?404|404)/i.test(code)) {
+    return "Page not found";
+  }
+  if (paths.includes("/")) return "Front page";
+  const all = split(code);
+  while (all.length > 1 && /^(page|screen|view|route|container)$/.test(all.at(-1) ?? "")) all.pop();
+  const isClear =
+    !all.every((word) => EMPTY_WORDS.has(word)) &&
+    all.every((word) => word.length > 2 || SHORT_WORDS.has(word));
+  if (isClear) return start(all.join(" "));
+  if (paths.length > 1) return `${start(all.join(" "))} pages`;
+  const address = partsOf(paths[0] ?? "").findLast((part) => !isParameter(part));
+  return address === undefined ? start(all.join(" ")) : readable(address);
+}
+
+/** Words that people who write code use for things that everybody knows. */
+const PARTS: Record<string, string> = {
+  navbar: "navigation bar",
+  nav: "navigation bar",
+  auth: "login state",
+  toast: "pop-up messages",
+};
+
+function partName(code: string): string {
+  if (!/^[\w$]+$/.test(code)) return code;
+  const all = split(code);
+  while (
+    all.length > 1 &&
+    /^(provider|context|wrapper|component|container)$/.test(all.at(-1) ?? "")
+  )
+    all.pop();
+  return start(all.map((word) => PARTS[word] ?? word).join(" "));
+}
+
+/* ------------------------------------------------------------------ Routes */
+
+const LOGIN: Record<string, string> = {
+  login: "Log in",
+  signin: "Log in",
+  logout: "Log out",
+  signout: "Log out",
+  register: "Create an account",
+  signup: "Create an account",
+};
+
+/** At the end of an address, these say what is done. */
+const DOING = new Set(
+  (
+    "accept activate add approve archive assign block cancel close complete confirm create deactivate " +
+    "decline delete disable download edit enable export follow generate import invite join leave like " +
+    "mark move open pause pay publish refresh reject remove rename reorder reply report request resend " +
+    "reset restore resume retry return save schedule search send share start stop submit subscribe " +
+    "sync toggle track unfollow unlike unsubscribe update upload verify vote"
+  ).split(" "),
+);
+const OWN = new Set(["me", "mine", "my", "self", "own", "current"]);
+const PEOPLE = new Set(["user", "users", "account", "accounts", "auth"]);
+
+/** "PATCH /api/appointments/:id/cancel" in words: "Cancel an appointment". */
+export function routeWords(
+  method: string,
+  path: string,
+  { controller, people = [] }: { controller?: string | undefined; people?: readonly string[] } = {},
+): string {
+  const all = partsOf(path).filter((part, i) => i > 1 || !/^(api|rest|v\d+)$/i.test(part));
+  const known = all.filter((part) => !isParameter(part));
+  const last = known.at(-1);
+  if (last === undefined) return "Check that the server runs";
+  const words = split(last);
+  const [first = ""] = words;
+  const login = LOGIN[words.join("")];
+  if (login !== undefined) return login;
+  if (/^(health|healthz|healthcheck|ping|status|ready|live)$/.test(last)) {
+    return "Check that the server runs";
+  }
+  const before = known.at(-2);
+  /** What the address before the last part is about. */
+  const about =
+    before === undefined || PEOPLE.has(before.toLowerCase())
+      ? "account"
+      : single(split(before).join(" "));
+  if (words.length > 1 && (DOING.has(first) || /^(get|fetch|list|make|set|change)$/.test(first))) {
+    return start(words.join(" "));
+  }
+  if (first === "webhook" || first === "webhooks") return `Hear from another service (${about})`;
+  if (first === "verify" && about === "account") return "Check who is logged in";
+  if (first === "checkout") return "Start a payment";
+  if (words.length === 1 && DOING.has(first)) return `${start(first)} ${one(about)}`;
+
+  // "POST /auth/google"
+  if (method === "POST" && about === "account" && /^o?auth$/.test(before ?? "")) {
+    return `Log in with ${readable(last)}`;
+  }
+  const isOwn = OWN.has(first);
+  const name = isOwn
+    ? before === undefined
+      ? "account"
+      : split(before).join(" ")
+    : words.join(" ");
+  const isPeople = PEOPLE.has(name) || (isOwn && people.includes(name));
+  const thing = isPeople && isOwn ? "account" : single(name);
+  const own = (word: string) => (isOwn ? `own ${word}` : undefined);
+  /** The part of the address that names one of several. */
+  const isOne = all.length > 0 && isParameter(all.at(-1) ?? "");
+  // "/doctors/:id/slots": the slots of one doctor.
+  const parent =
+    !isOwn && !isOne && all.length > 2 && isParameter(all.at(-2) ?? "") && before !== undefined
+      ? ` of ${one(single(split(before).join(" ")))}`
+      : "";
+  // "config" alone says nothing: "google config".
+  const isVague = /^(config|configuration|status|info|data|settings|options)$/.test(name);
+  const whose = isVague && before !== undefined && about !== "account" ? `${about} ` : "";
+  switch (method) {
+    case "GET":
+    case "HEAD":
+      return isOne
+        ? `Open ${one(thing)}`
+        : isSeveral(name) && !(isPeople && isOwn)
+          ? `List ${own(name) ?? name}${parent}`
+          : `See ${own(thing) ?? whose + name}${parent}`;
+    case "POST":
+      // Not one more of several: then the code has the better word for it.
+      if (!isOwn && !isOne && !isSeveral(name) && controller !== undefined) {
+        return readable(controller);
+      }
+      return `Add ${own(thing) ?? one(thing)}${parent}`;
+    case "PUT":
+    case "PATCH":
+      return `Change ${own(thing) ?? (parent === "" ? one(thing) : `the ${thing}`)}${parent}`;
+    case "DELETE":
+      return `Delete ${own(thing) ?? one(thing)}${parent}`;
+    default:
+      return `Answer at ${path}`;
+  }
+}
+
+/** What is different about a route. Nothing: it is the plain one of them. */
+function difference(route: RouteSummary, others: readonly RouteSummary[]): string {
+  const known = (path: string) => partsOf(path).filter((part) => !isParameter(part));
+  const { role } = route.lock;
+  if (role !== null && others.every((other) => other === route || other.lock.role !== role)) {
+    return `as ${role.toLowerCase()}`;
+  }
+  const own = known(route.path).find((part) =>
+    others.every((other) => other === route || !known(other.path).includes(part)),
+  );
+  if (own === undefined || PEOPLE.has(own.toLowerCase())) return "";
+  return others.some(({ lock }) => lock.role !== null) || route.lock.login === "not_required"
+    ? `as ${split(own).join(" ")}`
+    : split(own).join(" ");
+}
+
+/** Two with the same name: each says what is different about it. */
+function tellApart<T>(
+  all: readonly { key: string; name: string; address: string; one: T }[],
+  what: (one: T, same: readonly T[]) => string,
+): Map<string, string> {
+  return new Map(
+    all.map(({ address, key, name, one: own }) => {
+      const same = all.filter((other) => other.name === name).map((other) => other.one);
+      if (same.length === 1) return [key, name];
+      const word = what(own, same);
+      const isOnly = same.filter((other) => what(other, same) === word).length === 1;
+      if (isOnly) return [key, word === "" ? name : `${name} (${word})`];
+      return [key, `${name} (${address})`];
+    }),
+  );
+}
+
+/* ------------------------------------------------------------ All together */
+
+/** "book an appointment", in the middle of a sentence. */
+export const inside = (name: string) =>
+  /^[A-Z][a-z]/.test(name) || /^A /.test(name)
+    ? name.charAt(0).toLowerCase() + name.slice(1)
+    : name;
+
+const only = <T>(all: readonly T[]) => {
+  const [first, ...others] = new Set(all);
+  return others.length === 0 ? first : undefined;
+};
+
+function namePages({ overview, pages }: Known): Map<string, string> {
+  // One page can have many addresses.
+  const groups = new Map<string, PageSummary[]>();
+  for (const page of overview.pages) {
+    const key = `${page.appId} ${page.place?.path ?? page.id} ${page.name}`;
+    groups.set(key, [...(groups.get(key) ?? []), page]);
+  }
+  const written = (all: readonly { id: string }[]) =>
+    pages.find(({ pageId }) => all.some(({ id }) => id === pageId))?.name;
+  const found = new Map<string, string>();
+  for (const { id } of overview.apps) {
+    const own = [...groups.values()].filter(([first]) => first?.appId === id);
+    const names = tellApart(
+      own.map((all) => ({
+        key: all[0]?.id ?? "",
+        name:
+          written(all) ??
+          pageName(
+            all[0]?.name ?? "",
+            all.map(({ path }) => path),
+          ),
+        address: all[0]?.path ?? "",
+        one: all,
+      })),
+      () => "",
+    );
+    for (const all of own) {
+      for (const page of all) found.set(page.id, names.get(all[0]?.id ?? "") ?? page.name);
+    }
+  }
+  const parts: readonly SharedPart[] = overview.shared;
+  for (const part of parts) found.set(part.id, written([part]) ?? partName(part.name));
+  return found;
+}
+
+function build(data: Known): Names {
+  const { actions, overview, routes: written } = data;
+  const pages = namePages(data);
+  const labels = (flow: string) =>
+    actions.flatMap(({ flowId, label }) => (flowId === flow && label !== null ? [label] : []));
+  const flows = new Map(overview.flows.map((flow) => [flow.id, flow]));
+
+  const people = overview.routes.flatMap(({ lock }) => lock.role?.toLowerCase() ?? []);
+  // A route that one action uses is called like it.
+  const plain = new Map(
+    overview.routes.map((route) => {
+      const own = written.find(({ path }) => path === `${route.method} ${route.path}`)?.name;
+      const [flow, ...others] = route.flowIds;
+      const isAlone =
+        flow !== undefined && others.length === 0 && flows.get(flow)?.routeIds.length === 1;
+      return [
+        route.id,
+        own ??
+          (isAlone ? only(labels(flow)) : undefined) ??
+          (route.purpose === "website"
+            ? "Open the address of the server"
+            : routeWords(route.method, route.path, { controller: route.controller?.name, people })),
+      ];
+    }),
+  );
+  const routes = tellApart(
+    overview.routes.map((route) => ({
+      key: route.id,
+      name: plain.get(route.id) ?? "",
+      address: `${route.method} ${route.path}`,
+      one: route,
+    })),
+    difference,
+  );
+
+  const flowName = ({ id, routeIds, title }: FlowSummary) => {
+    const own = labels(id);
+    const [route, ...others] = routeIds;
+    if (route !== undefined && others.length === 0) return routes.get(route) ?? readable(title);
+    const names = [...new Set(routeIds.flatMap((one) => plain.get(one) ?? []))];
+    return only(own) ?? either(names) ?? readable(title);
+  };
+  const requests = new Map(overview.flows.map((flow) => [flow.id, flowName(flow)]));
+
+  return {
+    page: (id) => pages.get(id) ?? "A page",
+    route: (id) => routes.get(id) ?? "A route",
+    flow: (id) => requests.get(id) ?? "A request",
+    action: (flow, begin) => {
+      const label =
+        actions.find((one) => one.flowId === flow && one.startId === begin)?.label ??
+        actions.find((one) => one.flowId === flow && one.startId === null)?.label;
+      const request = requests.get(flow) ?? "A request";
+      // Its route says which of several it is: "Cancel an appointment (admin)".
+      return label == null || request.startsWith(`${label} (`) ? request : label;
+    },
+  };
+}
+
+/** "Cancel or complete an appointment" */
+export function either(names: readonly string[]): string | undefined {
+  const [first, second, ...others] = names;
+  if (first === undefined || others.length > 0) return undefined;
+  if (second === undefined) return first;
+  const [verb = "", ...rest] = first.split(" ");
+  const [other = "", ...same] = second.split(" ");
+  return rest.join(" ") === same.join(" ")
+    ? `${verb} or ${other.toLowerCase()} ${rest.join(" ")}`
+    : `${first} or ${second.charAt(0).toLowerCase()}${second.slice(1)}`;
+}
+
+const known = new WeakMap<ProjectData["overview"], { from: Known; names: Names }>();
+
+/** The names of a project. They are worked out once. */
+export function namesOf(data: Known): Names {
+  const before = known.get(data.overview);
+  if (
+    before &&
+    before.from.pages === data.pages &&
+    before.from.actions === data.actions &&
+    before.from.routes === data.routes
+  )
+    return before.names;
+  const names = build(data);
+  known.set(data.overview, { from: data, names });
+  return names;
+}

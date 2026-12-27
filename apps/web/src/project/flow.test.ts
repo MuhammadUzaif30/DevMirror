@@ -195,9 +195,9 @@ describe("the choices", () => {
     const siteOfFlow = (id: string) =>
       siteOf(medislot, medislot.flows.find((flow) => flow.id === id)?.starts[0]);
     const [patient, admin] = [siteOfFlow(BOOK), siteOfFlow("f118f8873468b")];
-    expect(pagesOf(medislot, patient).map(({ name }) => name)).toContain("DoctorDetail");
-    expect(pagesOf(medislot, admin).map(({ name }) => name)).toContain("AddDoctor");
-    expect(pagesOf(medislot, admin).map(({ name }) => name)).not.toContain("DoctorDetail");
+    expect(pagesOf(medislot, patient).map(({ name }) => name)).toContain("One doctor");
+    expect(pagesOf(medislot, admin).map(({ name }) => name)).toContain("Add a doctor");
+    expect(pagesOf(medislot, admin).map(({ name }) => name)).not.toContain("One doctor");
   });
 
   it("has a text for every action of both samples", () => {

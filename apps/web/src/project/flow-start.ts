@@ -9,13 +9,14 @@ import {
 } from "./flow-choices";
 import type { Searchable } from "./flow-search";
 import type { AccessLock, FlowTarget } from "./flows";
-import { readable, sitesOf } from "./model";
+import { sitesOf } from "./model";
+import { readable } from "./naming";
 import type { ProjectData } from "./source";
 
 /** The start of "Request flow": everything that can be watched, in words that everybody reads. */
 
 export interface Entry extends Action, Searchable {
-  /** A few words: "Generate a thumbnail". */
+  /** Its name: "Generate a thumbnail". */
   label: string;
   /** Every way to do the same on this page: a click, or Ctrl + Enter. */
   keys: string[];
@@ -43,19 +44,17 @@ function placesOf(data: ProjectData, pages: readonly PageChoice[]) {
     const known = found.get(key);
     if (known) known.ids.push(id);
     else {
-      const written = data.pages.find(({ pageId }) => pageId === id)?.name;
-      found.set(key, { name: isShared ? EVERYWHERE : (written ?? readable(name)), ids: [id] });
+      found.set(key, { name: isShared ? EVERYWHERE : name, ids: [id] });
     }
   }
   return [...found.values()];
 }
 
 function entryOf(data: ProjectData, action: Action, page: string, component: string): Entry {
-  const { flow, start, words } = action;
+  const { flow, name: label, start, words } = action;
   const written = data.actions.find(
     (one) => one.flowId === flow.id && (one.startId === null || one.startId === start.id),
   );
-  const label = written?.label ?? flow.title;
   const about = written?.about ?? `${flow.sentence} ${start.sentence}`;
   const endings = flow.targets.flatMap((target) => endingsOf(data.flows, target));
   const said = (isCommon: boolean) =>
@@ -86,12 +85,14 @@ function entryOf(data: ProjectData, action: Action, page: string, component: str
 
 function groupsIn(data: ProjectData, site: string | undefined): EntryGroup[] {
   const pages = pagesOf(data, site);
-  const names = new Map(pages.map(({ id, name }) => [id, name]));
+  const codes = new Map(
+    [...data.overview.pages, ...data.overview.shared].map(({ id, name }) => [id, name]),
+  );
   return placesOf(data, pages).map(({ ids, name }) => {
     const own = new Map<string, Entry>();
     for (const id of ids) {
       for (const action of actionsOf(data, id)) {
-        const entry = entryOf(data, action, name, names.get(id) ?? "");
+        const entry = entryOf(data, action, name, codes.get(id) ?? "");
         const known = own.get(`${entry.flow.id} ${entry.label}`);
         if (known) known.keys.push(entry.key);
         else own.set(`${entry.flow.id} ${entry.label}`, entry);

@@ -123,24 +123,11 @@
   display: none;
 }
 
-/* One after the other rises a little and sinks again: a wave, and nothing else. */
 .dp-dots i {
   width: 9px;
   height: 9px;
   background: currentcolor;
   border-radius: 99px;
-  animation: dp-wave 2.6s var(--late) ease-in-out infinite;
-}
-
-@keyframes dp-wave {
-  0%,
-  50%,
-  100% {
-    transform: none;
-  }
-  25% {
-    transform: translateY(-7px);
-  }
 }
 
 .dp-tip {
@@ -566,7 +553,7 @@
 
 /* Lines may pass behind it. A shadow around the letters would make opening stutter. */
 .dp-title {
-  background: rgb(0 0 0 / calc(0.6 * var(--room, 1)));
+  background: rgb(0 0 0 / calc(0.85 * var(--room, 1)));
 }
 
 .dp-name {
@@ -635,6 +622,49 @@
   /* The engine says when there is room for it, and where the left edge is on the way. */
   opacity: var(--room, 1);
   translate: calc((100% - var(--w, 100%)) / 2) 0;
+}
+
+/* Nothing is chosen: the list has all the room, and one line for each. */
+.dp-open.is-list {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+  padding-inline: 1rem 1.6rem;
+}
+
+.dp-open.is-list .dp-explain {
+  display: contents;
+}
+
+.dp-open.is-list .dp-explain-head {
+  order: -1;
+  padding: 0.3rem 0.5rem 0.7rem;
+}
+
+.dp-open.is-list .dp-explain-head h3 {
+  display: none;
+}
+
+.dp-open.is-list .dp-explain-head .dp-purpose {
+  max-width: none;
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--t-md);
+}
+
+.dp-open.is-list .dp-row > .grow {
+  display: grid;
+  grid-template-columns: minmax(8rem, 15rem) minmax(0, 1fr) fit-content(16rem);
+  gap: 1.25rem;
+  align-items: baseline;
+}
+
+.dp-open.is-list .dp-row-about {
+  order: 1;
+  font-size: var(--t-sm);
+}
+
+.dp-open.is-list .dp-row-detail {
+  order: 2;
 }
 
 .dp-list {
@@ -1016,6 +1046,7 @@
   font-size: var(--t-sm);
 }
 
+.dp-row-about,
 .dp-row-detail {
   display: block;
   overflow: hidden;

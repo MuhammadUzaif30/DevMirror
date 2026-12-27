@@ -54,7 +54,6 @@ function File({
 function Group({
   name,
   files,
-  empty,
   note,
   isOpen,
   onToggle,
@@ -64,7 +63,6 @@ function Group({
 }: {
   name: string;
   files: readonly FileRole[];
-  empty: string;
   note?: string | undefined;
   isOpen: boolean;
   onToggle: () => void;
@@ -83,20 +81,17 @@ function Group({
       </h3>
       {isOpen && (
         <>
-          {files.length === 0 && <p className="dp-inventory-note">{empty}</p>}
-          {files.length > 0 && (
-            <ul>
-              {files.map((file) => (
-                <File
-                  file={file}
-                  isOpen={opened === file.path}
-                  key={file.path}
-                  onToggle={() => onFile(file.path)}
-                  state={state}
-                />
-              ))}
-            </ul>
-          )}
+          <ul>
+            {files.map((file) => (
+              <File
+                file={file}
+                isOpen={opened === file.path}
+                key={file.path}
+                onToggle={() => onFile(file.path)}
+                state={state}
+              />
+            ))}
+          </ul>
           {note !== undefined && <p className="dp-inventory-note">{note}</p>}
         </>
       )}
@@ -156,7 +151,7 @@ export function Inventory({
 
   return (
     <aside
-      aria-label="Repository inventory"
+      aria-label="Other files"
       className="dp-inventory"
       onKeyDown={(event) => {
         if (event.key !== "Escape") return;
@@ -168,11 +163,11 @@ export function Inventory({
     >
       <header>
         <div className="grow">
-          <h2>Repository inventory</h2>
+          <h2>Other files</h2>
           <p>Files of this repository that have no dot on the map, and why.</p>
         </div>
         <button
-          aria-label="Close the inventory"
+          aria-label="Close the other files"
           className="dp-round"
           onClick={onClose}
           type="button"
@@ -181,26 +176,21 @@ export function Inventory({
         </button>
       </header>
       <div className="dp-inventory-list">
-        <Group
-          {...common}
-          empty="No test files were found in this repository."
-          files={map.tests}
-          isOpen={open.has("tests")}
-          name="Tests"
-          note={
-            map.tests.length > 0
-              ? "These files were found. What they cover is not measured."
-              : undefined
-          }
-          onToggle={() => toggle("tests")}
-        />
-        <h2 className="dp-inventory-head">
-          Other files <span className="dp-count">{map.others.length}</span>
-        </h2>
+        {map.tests.length > 0 ? (
+          <Group
+            {...common}
+            files={map.tests}
+            isOpen={open.has("tests")}
+            name="Tests"
+            note="These files were found. What they cover is not measured."
+            onToggle={() => toggle("tests")}
+          />
+        ) : (
+          <p className="dp-inventory-note">No test files were found in this repository.</p>
+        )}
         {groups.map(({ files, key, name }) => (
           <Group
             {...common}
-            empty="No files."
             files={files}
             isOpen={open.has(key)}
             key={key}
