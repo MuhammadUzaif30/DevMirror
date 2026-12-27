@@ -114,7 +114,7 @@ describe("the map of a project", () => {
 describe("what could break", () => {
   it("follows the requests backwards, never to what is only used", async () => {
     const { map } = await sample("thumbify");
-    const { items, sentence } = damageFrom(
+    const { items, parts, sentence, unseen } = damageFrom(
       map,
       get(map, "services:server/services/usage.ts"),
       null,
@@ -123,15 +123,22 @@ describe("what could break", () => {
     expect(items.get("api:GET /api/user/usage")).toBe(2);
     expect(items.get("pages:client/src/pages/Billing.tsx:Billing")).toBe(3);
     expect([...items.keys()].filter((key) => key.startsWith("models:"))).toEqual([]);
-    expect(sentence).toContain("could break");
+    expect(sentence).toBe("Could affect 4 pages and 2 flows");
+    // Nearest first, each with what it uses.
+    expect(parts).toHaveLength(items.size);
+    const steps = parts.map(({ id }) => items.get(id) ?? 0);
+    expect(steps).toEqual([...steps].sort((a, b) => a - b));
+    expect(parts[0]?.reason).toBe("It uses usage.ts directly.");
+    expect(parts.at(-1)?.reason).toMatch(/^It uses .+, which could be affected\.$/);
+    expect(unseen).toContain("not listed here");
   });
 
   it("says so when nothing uses it", async () => {
     const { map } = await sample("thumbify");
     const login = get(map, "pages:client/src/components/Login.tsx:Login");
-    const { items, requests, sentence } = damageFrom(map, login, null);
-    expect([items.size, requests]).toEqual([0, 0]);
-    expect(sentence).toBe("Nothing was found that could break with Login");
+    const { flows, items, parts, sentence } = damageFrom(map, login, null);
+    expect([items.size, flows.length, parts.length]).toEqual([0, 0, 0]);
+    expect(sentence).toBe("Nothing was found that uses it");
   });
 
   it("takes the answer of the change check where there is one", async () => {
@@ -141,18 +148,26 @@ describe("what could break", () => {
     expect(await source.changeCheck(item.fileId as string, "bookAppointment")).toBeNull();
     if (!answer) throw new Error("The sample has no answer.");
     const damage = damageOf(map, item, answer);
-    expect(damage.sentence).toBe("closeAppointment could break 9 files and 3 requests");
+    expect(damage.sentence).toBe("Could affect 1 page and 3 flows");
+    expect(damage.flows.map(({ id }) => id)).toEqual(answer.flows.map(({ flowId }) => flowId));
+    expect(damage.flows.every(({ shapes }) => shapes.length > 0)).toBe(true);
     expect(damage.items.get("controllers:backend/src/controllers/admin.js")).toBe(2);
     expect(damage.items.get("pages:frontend/src/pages/Appointments.jsx:Appointments")).toBe(4);
     expect(damage.elsewhere).toEqual(["Admin website"]);
-    expect(damage.basis).toContain(answer.unaffected.sentence);
-    expect(damage.basis).toContain(answer.untraced.sentence);
-    // Every affected file is on the map or named next to it.
-    for (const { path } of answer.affected) {
-      const isShown = [...damage.items.keys()].some((key) => map.items.get(key)?.path === path);
-      const isNamed = damage.files.some((file) => file.path === path);
-      expect(isShown || isNamed || path === item.path, path).toBe(true);
+    expect(damage.unaffected).toBe("187 other files and 23 other flows");
+    expect(damage.unseen).toBe(answer.untraced.sentence);
+    // Every affected file has a line, with the reason of the answer.
+    for (const { path, sentence } of answer.affected) {
+      const own = damage.parts.filter(({ id }) => id.startsWith(`${path} `));
+      expect(
+        own.map(({ reason }) => reason),
+        path,
+      ).toContain(sentence);
     }
+    // Two functions are called "cancel": their files tell them apart.
+    const names = damage.parts.map(({ name }) => name);
+    expect(names).toContain("cancel in admin.js");
+    expect(new Set(names).size).toBe(names.length);
   });
 });
 

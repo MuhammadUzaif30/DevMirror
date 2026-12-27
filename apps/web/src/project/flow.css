@@ -168,7 +168,7 @@
 /* ----------------------------------------------------------------- The start */
 
 .df-tab {
-  --list: 25rem;
+  --list: 24rem;
   --strip: 2.9rem;
   position: relative;
   display: flex;
@@ -265,18 +265,20 @@
 
 .df-ask {
   display: grid;
-  gap: 0.6rem;
-  padding: 0.85rem 1rem 0.5rem 1.5rem;
+  gap: 0.9rem;
+  padding: 1.1rem 1.25rem 0.3rem 1.5rem;
 }
 
 .df-ask .dp-field {
-  padding: 0.6rem 0.9rem;
-  border-radius: 0.9rem;
+  padding: 0.75rem 1.05rem;
+  font-size: 1rem;
+  border-radius: 1rem;
 }
 
 .df-ask h2 {
-  font-size: 1.05rem;
-  font-weight: 650;
+  color: var(--muted);
+  font-size: 0.95rem;
+  font-weight: 500;
 }
 
 .df-ask > .dp-button {
@@ -286,28 +288,38 @@
 .df-scroll {
   flex: 1;
   min-height: 0;
-  padding: 0 0.6rem 1.5rem 0.9rem;
+  padding: 0 0.75rem 2rem;
   overflow-y: auto;
+  scrollbar-color: #34343e transparent;
+  scrollbar-width: thin;
+}
+
+.df-scroll section + section {
+  margin-top: 1.5rem;
 }
 
 .df-scroll h3 {
   position: sticky;
   top: 0;
   z-index: 1;
-  padding: 0.75rem 0.6rem 0.25rem;
-  color: var(--muted);
-  font-size: 0.78rem;
-  font-weight: 600;
+  padding: 0.6rem 0.75rem 0.5rem;
+  font-size: 1.3rem;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.015em;
   background: #000;
 }
 
 .df-entry {
   width: 100%;
-  padding: 0.42rem 0.6rem;
-  scroll-margin: 2.6rem 0 1rem;
+  padding: 0.6rem 0.75rem;
+  scroll-margin: 3.4rem 0 1rem;
+  color: #c3c7d6;
+  font-size: 1.05rem;
+  line-height: 1.35;
   text-align: left;
   overflow-wrap: anywhere;
-  border-radius: 0.6rem;
+  border-radius: 0.75rem;
   cursor: pointer;
 }
 
@@ -316,52 +328,57 @@
 }
 
 .df-entry[data-current] {
+  color: #fff;
+  font-weight: 600;
   background: #18203a;
-  box-shadow: inset 3px 0 #7aa5ff;
 }
 
 .df-preview {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 1.1rem;
+  align-items: flex-start;
   min-width: 0;
   min-height: 0;
-  padding: 1.3rem 2.5rem 0.9rem;
-}
-
-/* Always as high as the longest one: nothing below it jumps. */
-.df-said {
-  display: grid;
-  align-content: start;
-  gap: 0.45rem;
-  min-height: 9.6rem;
+  padding: clamp(1.5rem, 9vh, 6rem) clamp(1.5rem, 6vw, 6rem) 0.9rem;
+  overflow-y: auto;
 }
 
 .df-where {
-  color: var(--muted);
+  color: #7aa5ff;
+  font-size: 1.05rem;
+  font-weight: 600;
 }
 
 .df-preview h2 {
-  font-size: 1.5rem;
-  font-weight: 650;
-  line-height: 1.25;
-  letter-spacing: -0.015em;
+  margin-top: 0.35rem;
+  font-size: 2.5rem;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.025em;
   overflow-wrap: anywhere;
 }
 
+/* Always as high as the longest text: nothing below it jumps. */
 .df-about {
-  max-width: 46rem;
-  min-height: 2.9em;
-  font-size: 1rem;
-  line-height: 1.45;
+  max-width: 42rem;
+  min-height: 9.8rem;
+  margin-top: 1.2rem;
+}
+
+.df-about p {
+  color: #dcdfea;
+  font-size: 1.2rem;
+  line-height: 1.6;
 }
 
 .df-facts {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.3rem 1.5rem;
+  gap: 0.4rem 1.75rem;
+  margin-top: 1.4rem;
   color: var(--muted);
+  font-size: 1rem;
 }
 
 .df-facts li {
@@ -403,17 +420,20 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.6rem 1rem;
+  gap: 0.8rem 1.2rem;
+  margin-top: 1.9rem;
 }
 
 .dp-button.df-go {
-  min-height: 2.6rem;
-  padding: 0 1.3rem;
+  gap: 0.6rem;
+  min-height: 3.2rem;
+  padding: 0 1.75rem;
   color: #000;
-  font-size: 0.95rem;
+  font-size: 1.1rem;
   font-weight: 650;
   background: var(--ink);
   border-color: var(--ink);
+  box-shadow: 0 0 34px rgb(122 165 255 / 0.32);
 }
 
 .dp-button.df-go:hover {
@@ -422,89 +442,15 @@
 }
 
 .df-preview > .df-basis {
-  align-self: end;
-}
-
-/* The small picture. The same boxes stay and move to where the next action has them. */
-.df-picture {
-  flex: 1;
-  width: 100%;
-  min-height: 0;
-  max-height: 27rem;
-}
-
-.df-picture-world,
-.df-picture-place {
-  transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.df-picture-place {
-  animation: df-shown 0.3s;
-}
-
-.df-picture-area {
-  fill: color-mix(in srgb, var(--own) 5%, #000);
-  stroke: color-mix(in srgb, var(--own) 36%, #000);
-  stroke-width: 1.5;
-  transition:
-    x 0.38s cubic-bezier(0.22, 1, 0.36, 1),
-    width 0.38s cubic-bezier(0.22, 1, 0.36, 1),
-    height 0.38s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.df-picture-head {
-  fill: var(--own);
-  font-size: 19px;
-  font-weight: 650;
-}
-
-.df-picture-line {
-  fill: none;
-  stroke: #dfe4ff;
-  stroke-width: 2;
-  opacity: 0.42;
-  animation: df-shown 0.45s;
-}
-
-.df-picture-line.is-back {
-  opacity: 0.2;
-  stroke-dasharray: 5 6;
-}
-
-.df-picture-name {
-  fill: var(--ink);
-  font-weight: 620;
-}
-
-.df-picture-gap {
-  fill: #000;
-  stroke: var(--line-strong);
-  stroke-dasharray: 4 4;
+  align-self: flex-end;
+  margin-top: auto;
+  padding-top: 1rem;
 }
 
 @keyframes df-shown {
   from {
     opacity: 0;
   }
-}
-
-.df-path {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem 0.4rem;
-}
-
-.df-path li {
-  display: flex;
-  align-items: center;
-  gap: 0.35rem;
-  font-size: 0.82rem;
-}
-
-.df-path li:not(:last-child)::after {
-  margin-left: 0.1rem;
-  color: var(--muted);
-  content: "→";
 }
 
 /* ----------------------------------------------------------------- The stage */
@@ -1331,237 +1277,6 @@
   font-size: 1.15rem;
 }
 
-/* --------------------------------------------------------------- Change check */
-
-.dc-tab {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-height: 0;
-}
-
-.dc-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem 1.5rem;
-  padding: 0.6rem 1.5rem;
-}
-
-.dc-head h2 {
-  font-size: 1.3rem;
-  font-weight: 650;
-  letter-spacing: -0.01em;
-}
-
-.dc-empty {
-  display: grid;
-  gap: 0.8rem;
-  justify-items: center;
-  margin: auto;
-  padding: 1.5rem;
-  font-size: 0.95rem;
-  text-align: center;
-}
-
-.dc-result {
-  display: grid;
-  flex: 1;
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
-  gap: 1rem;
-  min-height: 0;
-}
-
-.dc-lists {
-  padding: 0.3rem 1rem 2rem 1.5rem;
-  overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--line-strong) transparent;
-}
-
-.dc-sentence {
-  font-size: 1.05rem;
-  font-weight: 600;
-}
-
-.dc-hint {
-  color: var(--muted);
-}
-
-.dc-cut {
-  margin: 0.4rem 0;
-  padding: 0.4rem 0.8rem;
-  font-weight: 600;
-  border: 1px solid var(--line-strong);
-  border-radius: 0.7rem;
-}
-
-.dc-group {
-  margin-top: 1rem;
-}
-
-.dc-group h3 {
-  padding-bottom: 0.25rem;
-  color: var(--muted);
-  font-size: 0.82rem;
-  font-weight: 600;
-}
-
-.dc-line {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 0 0.7rem;
-  padding: 0 0.7rem;
-  border-radius: 0.8rem;
-}
-
-.dc-line.is-pointed,
-.dc-line:hover {
-  background: rgb(255 255 255 / 0.07);
-}
-
-.dc-tick {
-  width: 1.05rem;
-  height: 1.05rem;
-  accent-color: #dfe4ff;
-  cursor: pointer;
-}
-
-.dc-open {
-  display: grid;
-  padding: 0.38rem 0;
-  text-align: left;
-  overflow-wrap: anywhere;
-  cursor: pointer;
-}
-
-.dc-open:disabled {
-  cursor: default;
-}
-
-.dc-open b {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  font-weight: 620;
-}
-
-.dc-open em {
-  color: var(--muted);
-  font-size: 0.76rem;
-  font-style: normal;
-  font-weight: 400;
-}
-
-.dc-open i {
-  flex: none;
-  width: 0.6rem;
-  height: 0.6rem;
-  background: var(--own);
-  border-radius: 99px;
-}
-
-.dc-open small,
-.dc-plain small,
-.dc-where {
-  color: var(--muted);
-  font-size: 0.76rem;
-}
-
-.dc-line.is-ticked .dc-open {
-  opacity: 0.45;
-}
-
-.dc-more {
-  display: grid;
-  grid-column: 2 / -1;
-  gap: 0.35rem;
-  justify-items: start;
-  padding: 0.1rem 0 0.7rem;
-  animation: dp-in 0.2s;
-}
-
-.dc-plain {
-  padding: 0.1rem 0.7rem;
-}
-
-.dc-plain small {
-  display: block;
-}
-
-.dc-rings {
-  place-self: center;
-  width: 100%;
-  height: 100%;
-  max-height: 44rem;
-  padding: 0.5rem 1.5rem 1rem 0;
-}
-
-.dc-ring {
-  fill: none;
-  stroke: #2c3040;
-}
-
-.dc-path {
-  stroke: #5a6284;
-  stroke-width: 1.2;
-  opacity: 0.55;
-  transition: opacity 0.15s;
-}
-
-.dc-path.is-lit {
-  stroke: #dfe4ff;
-  stroke-width: 2.4;
-  opacity: 1;
-}
-
-.dc-middle circle {
-  fill: var(--own);
-}
-
-.dc-middle circle:first-child {
-  opacity: 0.18;
-}
-
-.dc-dot {
-  cursor: pointer;
-}
-
-.dc-dot circle {
-  fill: var(--own);
-}
-
-.dc-dot .dc-hit {
-  opacity: 0;
-}
-
-.dc-dot .dc-glow {
-  opacity: 0.14;
-  transition: opacity 0.15s;
-}
-
-.dc-dot.is-lit .dc-glow {
-  opacity: 0.5;
-}
-
-.dc-rings text {
-  fill: var(--ink);
-  font-size: 15px;
-  font-weight: 600;
-  text-anchor: middle;
-  dominant-baseline: central;
-}
-
-.dc-label {
-  pointer-events: none;
-}
-
-.dc-label rect {
-  fill: #101014;
-  stroke: var(--line-strong);
-}
-
 /* ------------------------------------------------------------ The phone story */
 
 .df-story {
@@ -1664,22 +1379,26 @@
   }
 
   .df-scroll {
-    padding-inline: 0.4rem;
-  }
-
-  .df-entry {
-    padding-block: 0.7rem;
+    padding-inline: 0.25rem;
   }
 
   .df-preview {
-    gap: 0.9rem;
-    padding: 0.6rem 0.6rem 1.2rem;
+    padding: 0.5rem 0.75rem 1.4rem;
     animation: df-shown 0.25s;
   }
 
-  .df-said,
   .df-about {
     min-height: 0;
+    margin-top: 0;
+  }
+
+  .df-about p {
+    font-size: 1.05rem;
+  }
+
+  .df-watch {
+    width: 100%;
+    margin-top: 1.2rem;
   }
 
   .df-go {
@@ -1688,7 +1407,6 @@
   }
 
   .df-top,
-  .dc-head,
   .df-controls {
     padding-inline: 1rem;
   }
@@ -1735,19 +1453,5 @@
     z-index: 5;
     width: auto;
     border: 0;
-  }
-
-  .dc-result {
-    display: block;
-    overflow-y: auto;
-  }
-
-  .dc-lists {
-    padding: 0.3rem 1rem 2rem;
-    overflow: visible;
-  }
-
-  .dc-head h2 {
-    font-size: 1.1rem;
   }
 }

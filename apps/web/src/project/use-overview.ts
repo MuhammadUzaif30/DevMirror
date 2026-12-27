@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useMedia } from "../map/media";
 import { type Damage, damageFrom, damageOf } from "./breaking";
 import { type Item, type LandKey, type ProjectMap, LANDS, buildMap, focusOn } from "./model";
 import {
@@ -14,6 +15,7 @@ import {
   undo,
 } from "./personal";
 import type { ProjectData, ProjectSource } from "./source";
+import { WAVE_MS } from "./stage";
 import { tourOf } from "./tour";
 
 type Who = ReturnType<typeof itemWho>;
@@ -42,7 +44,7 @@ export interface Links {
   /** The website at the start. */
   site?: string | undefined;
   onFlows?: (item: Item) => void;
-  onList?: (item: Item, symbol: string | null) => void;
+  onFlow?: (flow: string) => void;
 }
 
 /** What is open, selected, broken and changed: the same for the map and for the list. */
@@ -56,7 +58,12 @@ export function useOverview(
   const [history, setHistory] = useState(() => startHistory(saved));
   const [open, setOpen] = useState<LandKey | undefined>(undefined);
   const [selected, setSelected] = useState<string | undefined>(undefined);
-  const [damage, setDamage] = useState<Damage | undefined>(undefined);
+  const [broken, setBroken] = useState<Damage | undefined>(undefined);
+  /** The one whose wave has arrived everywhere. */
+  const [settled, setSettled] = useState<Damage | undefined>(undefined);
+  /** The shapes of the line that is pointed at. */
+  const [pointed, setPointed] = useState<ReadonlySet<string> | undefined>(undefined);
+  const isStill = useMedia("(prefers-reduced-motion: reduce)");
   const [breakFailed, setBreakFailed] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
   const [tourAt, setTourAt] = useState<number | undefined>(undefined);
@@ -99,6 +106,15 @@ export function useOverview(
     [visible, current],
   );
 
+  // What is hidden cannot be broken.
+  const damage = broken && visible.items.has(broken.key) ? broken : undefined;
+  useEffect(() => {
+    if (!damage) return;
+    const steps = Math.max(0, ...damage.items.values()) + 1;
+    const timer = setTimeout(() => setSettled(damage), isStill ? 0 : steps * WAVE_MS + 150);
+    return () => clearTimeout(timer);
+  }, [damage, isStill]);
+
   // What the user changed is kept, whichever way it was changed.
   useEffect(() => {
     if (personal === kept.current) return;
@@ -117,7 +133,8 @@ export function useOverview(
 
   const heal = useCallback(() => {
     asked.current += 1;
-    setDamage(undefined);
+    setBroken(undefined);
+    setPointed(undefined);
     setBreakFailed(false);
   }, []);
 
@@ -138,7 +155,8 @@ export function useOverview(
         const answer = item.fileId === null ? null : await source.changeCheck(item.fileId, symbol);
         // Something else was asked for in the meantime.
         if (own !== asked.current) return;
-        setDamage(answer ? damageOf(map, item, answer) : damageFrom(map, item, symbol));
+        setPointed(undefined);
+        setBroken(answer ? damageOf(map, item, answer) : damageFrom(map, item, symbol));
       } catch {
         if (own === asked.current) setBreakFailed(true);
       }
@@ -179,7 +197,7 @@ export function useOverview(
     source,
     data,
     onFlows: links.onFlows,
-    onList: links.onList,
+    onFlow: links.onFlow,
     map,
     visible,
     personal,
@@ -187,6 +205,13 @@ export function useOverview(
     selected: current,
     focus,
     damage,
+    /** The wave is over: now there is time to read. */
+    isSettled: damage !== undefined && settled === damage,
+    pointed: damage && pointed,
+    point: useCallback(
+      (keys: readonly string[] | undefined) => setPointed(keys && new Set(keys)),
+      [],
+    ),
     breakFailed,
     saveFailed,
     hiddenLands,

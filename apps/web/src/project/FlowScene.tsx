@@ -11,7 +11,7 @@ import {
 } from "react";
 import { displayText } from "../analysis-text";
 import { DETAILED, SIMPLE, columnsFor, edgesOf, layoutOf } from "./flow-layout";
-import { FlowStage, AREA_COLOR, type CameraState } from "./flow-stage";
+import { FlowStage, AREA_COLOR, type CameraState, type Point } from "./flow-stage";
 import { colorOf, fitting, lookOf } from "./flow-look";
 import { AREA_TEXT, placeWords } from "./flow-text";
 import { MessageCard, NoteBody, Shape, StepIcon } from "./FlowParts";
@@ -31,13 +31,6 @@ function originIn(before: Journey, now: Journey) {
       ? (place.group ?? undefined) && groupKey(place.group as FlowGroupKind)
       : place.box?.steps[0]?.id;
   };
-}
-
-/** Its upper left corner, and how large it was. */
-export interface PictureAt {
-  x: number;
-  y: number;
-  z: number;
 }
 
 export interface SceneHandle {
@@ -60,8 +53,8 @@ export function FlowScene({
   isLarge: boolean;
   onCamera: (camera: CameraState) => void;
   onMoved: (isMoved: boolean) => void;
-  /** Where the small picture was in the window, once after it was opened. */
-  takeOrigin: () => PictureAt | null;
+  /** Where it was opened in the window, once. The picture grows from there. */
+  takeOrigin: () => Point | null;
   ref: Ref<SceneHandle>;
 }) {
   const { at, isMoving, landed, message, note, screen, speed, texts, way } = state;
@@ -155,7 +148,7 @@ export function FlowScene({
     const { left, top } = root.current.getBoundingClientRect();
     // The message and its note wait until there is room for them.
     root.current.dataset["grows"] = "";
-    stage.growFrom({ x: from.x - left, y: from.y - top, z: from.z });
+    stage.growFrom({ x: from.x - left, y: from.y - top });
   }, [stage, route, takeOrigin]);
 
   const chosen = state.opened?.place;

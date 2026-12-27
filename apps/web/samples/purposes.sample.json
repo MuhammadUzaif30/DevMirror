@@ -359,210 +359,240 @@
         "flowId": "fdf733729f72e",
         "startId": "a1",
         "text": "opens the website",
-        "about": "Asks the server who is logged in. Every page needs to know that, to show either the account or the login button.",
+        "label": "Stay logged in",
+        "about": "Nobody wants to log in again on every page. When the website opens, it finds out if the person is still logged in. Then it shows either their account or the login button.",
         "writtenBy": "ai"
       },
       {
         "flowId": "f18aa4fc31619",
         "startId": "a1",
         "text": "creates an account",
-        "about": "Saves a new account with a name, an email and a scrambled password. The person is logged in right away.",
+        "label": "Create an account",
+        "about": "For people who are new here. A name, an email and a password are enough, and they are logged in right away. An email that already has an account is refused.",
         "writtenBy": "ai"
       },
       {
         "flowId": "f595c6da06b61",
         "startId": "a1",
         "text": "logs in with email and password",
-        "about": "Compares the password with the scrambled one that was saved. If it fits, the server remembers this browser.",
+        "label": "Log in",
+        "about": "For people who already have an account. The email and the password are compared with what was saved. If both are right, the website remembers the person. If not, it doesn't say which of the two was wrong.",
         "writtenBy": "ai"
       },
       {
         "flowId": "f1cce165d5325",
         "startId": "a1",
         "text": "signs in with Google",
-        "about": "Google confirms who the person is. The server then finds their account, or creates one.",
+        "label": "Sign in with Google",
+        "about": "A way in without a new password: Google confirms who the person is. Someone new gets an account automatically. Someone who already signed up with the same email keeps their account.",
         "writtenBy": "ai"
       },
       {
         "flowId": "fb5405bcabee9",
         "startId": "a1",
         "text": "clicks Log out",
-        "about": "Ends the login on the server. After that, the website treats the browser like a stranger again.",
+        "label": "Log out",
+        "about": "Ends the visit, for example on a shared computer. The website forgets who was using it. To see their thumbnails again, the person has to log in.",
         "writtenBy": "ai"
       },
       {
         "flowId": "fb5405bcabee9",
         "startId": "a2",
         "text": "clicks Log out in the phone menu",
-        "about": "Ends the login on the server. After that, the website treats the browser like a stranger again.",
+        "label": "Log out",
+        "about": "Ends the visit, for example on a shared computer. The website forgets who was using it. To see their thumbnails again, the person has to log in.",
         "writtenBy": "ai"
       },
       {
         "flowId": "f1cbdf4970bd5",
         "startId": "a1",
         "text": "opens the page, to see if Google sign-in is available",
-        "about": "Asks the server if signing in with Google is set up. If it is not, the Google button stays hidden.",
+        "label": "Show the Google button",
+        "about": "Signing in with Google only works if the owner of the website has set it up. The page checks that first. If it is not set up, the button stays hidden, so nobody clicks something that can't work.",
         "writtenBy": "ai"
       },
       {
         "flowId": "f1cbdf4970bd5",
         "startId": "a2",
         "text": "opens the page, to draw the Google button",
-        "about": "Asks the server if signing in with Google is set up. If it is not, the Google button stays hidden.",
+        "label": "Show the Google button",
+        "about": "Signing in with Google only works if the owner of the website has set it up. The page checks that first. If it is not set up, the button stays hidden, so nobody clicks something that can't work.",
         "writtenBy": "ai"
       },
       {
         "flowId": "fcf7bd10ed496",
         "startId": "a1",
         "text": "opens the page and sees how many thumbnails are left today",
-        "about": "Counts the thumbnails that were made today and compares them with the limit of the plan. The page then shows how many are left.",
+        "label": "See today's limit",
+        "about": "Each plan allows a certain number of thumbnails per day. This counts how many were made today and shows how many are left. Deleted ones count too, and every day starts at zero again.",
         "writtenBy": "ai"
       },
       {
         "flowId": "fcf7bd10ed496",
         "startId": "a2",
         "text": "opens the page and sees how many thumbnails are left today",
-        "about": "Counts the thumbnails that were made today and compares them with the limit of the plan. The page then shows how many are left.",
+        "label": "See today's limit",
+        "about": "Each plan allows a certain number of thumbnails per day. This counts how many were made today and shows how many are left. Deleted ones count too, and every day starts at zero again.",
         "writtenBy": "ai"
       },
       {
         "flowId": "fcf7bd10ed496",
         "startId": "a3",
         "text": "clicks Generate Thumbnail, to count again what is left today",
-        "about": "Counts the thumbnails that were made today and compares them with the limit of the plan. The page then shows how many are left.",
+        "label": "See today's limit",
+        "about": "Each plan allows a certain number of thumbnails per day. This counts how many were made today and shows how many are left. Deleted ones count too, and every day starts at zero again.",
         "writtenBy": "ai"
       },
       {
         "flowId": "fcf7bd10ed496",
         "startId": "a4",
         "text": "presses Ctrl + Enter, to count again what is left today",
-        "about": "Counts the thumbnails that were made today and compares them with the limit of the plan. The page then shows how many are left.",
+        "label": "See today's limit",
+        "about": "Each plan allows a certain number of thumbnails per day. This counts how many were made today and shows how many are left. Deleted ones count too, and every day starts at zero again.",
         "writtenBy": "ai"
       },
       {
         "flowId": "fcf7bd10ed496",
         "startId": "a5",
         "text": "opens a saved thumbnail and sees how many are left today",
-        "about": "Counts the thumbnails that were made today and compares them with the limit of the plan. The page then shows how many are left.",
+        "label": "See today's limit",
+        "about": "Each plan allows a certain number of thumbnails per day. This counts how many were made today and shows how many are left. Deleted ones count too, and every day starts at zero again.",
         "writtenBy": "ai"
       },
       {
         "flowId": "fcf7bd10ed496",
         "startId": "a6",
         "text": "opens the page and sees how many thumbnails are left today",
-        "about": "Counts the thumbnails that were made today and compares them with the limit of the plan. The page then shows how many are left.",
+        "label": "See today's limit",
+        "about": "Each plan allows a certain number of thumbnails per day. This counts how many were made today and shows how many are left. Deleted ones count too, and every day starts at zero again.",
         "writtenBy": "ai"
       },
       {
         "flowId": "fcf7bd10ed496",
         "startId": "a7",
         "text": "opens the page and sees how many thumbnails are left today",
-        "about": "Counts the thumbnails that were made today and compares them with the limit of the plan. The page then shows how many are left.",
+        "label": "See today's limit",
+        "about": "Each plan allows a certain number of thumbnails per day. This counts how many were made today and shows how many are left. Deleted ones count too, and every day starts at zero again.",
         "writtenBy": "ai"
       },
       {
         "flowId": "fcf7bd10ed496",
         "startId": "a8",
         "text": "waits after paying, until the new daily limit counts",
-        "about": "Asks again and again until the new daily limit is there. A payment takes a moment to arrive.",
+        "label": "Wait for the new limit",
+        "about": "Right after someone pays for a bigger plan, the payment needs a moment to arrive. The page keeps looking until the higher daily limit is there. Nobody has to reload it.",
         "writtenBy": "ai"
       },
       {
         "flowId": "f155a189afab3",
         "startId": "a1",
         "text": "clicks Generate Thumbnail",
-        "about": "Checks the daily limit, lets an AI draw the picture, and saves it. The page then opens the finished thumbnail.",
+        "label": "Generate a thumbnail",
+        "about": "This is what the website is made for. Someone describes the thumbnail they want: a title, a style, the colors. If today's limit allows one more, an AI draws the picture. The finished thumbnail is saved and opens by itself.",
         "writtenBy": "ai"
       },
       {
         "flowId": "f155a189afab3",
         "startId": "a2",
         "text": "presses Ctrl + Enter to generate",
-        "about": "Checks the daily limit, lets an AI draw the picture, and saves it. The page then opens the finished thumbnail.",
+        "label": "Generate a thumbnail",
+        "about": "This is what the website is made for. Someone describes the thumbnail they want: a title, a style, the colors. If today's limit allows one more, an AI draws the picture. The finished thumbnail is saved and opens by itself.",
         "writtenBy": "ai"
       },
       {
         "flowId": "f08e0692d8e3e",
         "startId": "a1",
         "text": "opens a saved thumbnail",
-        "about": "Gets one saved thumbnail, if it belongs to the person who asks. The page fills in its title, style and colors again.",
+        "label": "Open a saved thumbnail",
+        "about": "Brings back a thumbnail that was made earlier, together with its title, style and colors. Everybody can open only their own. If it was deleted, the person is told that it can't be found.",
         "writtenBy": "ai"
       },
       {
         "flowId": "f08e0692d8e3e",
         "startId": "a2",
         "text": "waits while the thumbnail is being made",
-        "about": "Asks again and again until the picture is finished. Then the page shows it.",
+        "label": "Wait for the picture",
+        "about": "Drawing a picture takes a moment. The page keeps looking until it is finished, and then shows it. Nobody has to reload the page.",
         "writtenBy": "ai"
       },
       {
         "flowId": "f77ebd2c6f18b",
         "startId": "a1",
         "text": "opens the page with all their thumbnails",
-        "about": "Gets the thumbnails of the person who is logged in, so that the page can show them as a gallery.",
+        "label": "See all thumbnails",
+        "about": "The personal gallery: every thumbnail this person has made, the newest first. Deleted ones are left out. Nobody sees the thumbnails of somebody else.",
         "writtenBy": "ai"
       },
       {
         "flowId": "f8b56ba9b04a2",
         "startId": "a1",
         "text": "clicks Delete on a thumbnail",
-        "about": "Marks the thumbnail as deleted and removes its picture file. It still counts for today's limit.",
+        "label": "Delete a thumbnail",
+        "about": "Removes a thumbnail that is not wanted anymore. It disappears from the gallery, and its picture is deleted. It still counts for today's limit, so deleting does not give another try.",
         "writtenBy": "ai"
       },
       {
         "flowId": "f59fe77160392",
         "startId": "a1",
         "text": "opens the page and sees the current plan",
-        "about": "Looks up which plan the person is on, so that the page can show it.",
+        "label": "See the current plan",
+        "about": "Shows which plan the person has, free or paid, and how many thumbnails a day it includes. That helps to decide if it is still the right one.",
         "writtenBy": "ai"
       },
       {
         "flowId": "f59fe77160392",
         "startId": "a2",
         "text": "waits after paying, until the plan has changed",
-        "about": "Asks again and again until the payment has arrived and the plan has changed.",
+        "label": "Wait for the new plan",
+        "about": "Right after paying, the payment needs a moment to arrive. The page keeps looking until the new plan is active. Nobody has to reload it.",
         "writtenBy": "ai"
       },
       {
         "flowId": "fb5ca1d442ebb",
         "startId": "a1",
         "text": "clicks Manage subscription",
-        "about": "Asks Stripe for a private page where the plan can be changed or cancelled. The browser then goes there.",
+        "label": "Manage the subscription",
+        "about": "For people who already pay. They are taken to a private page of Stripe, the payment company, where they can change or cancel their plan. Afterwards they come back to this website.",
         "writtenBy": "ai"
       },
       {
         "flowId": "fb32d3764b786",
         "startId": "a1",
         "text": "chooses a paid plan",
-        "about": "Prepares a payment page at Stripe for the chosen plan. The browser then goes there to pay.",
+        "label": "Buy a plan",
+        "about": "For people who want more thumbnails per day. They choose a plan and pay on the page of Stripe, the payment company. The plan is paid every month. Someone who already pays is told to change the existing plan instead.",
         "writtenBy": "ai"
       },
       {
         "flowId": "fb32d3764b786",
         "startId": "a2",
         "text": "chooses a paid plan",
-        "about": "Prepares a payment page at Stripe for the chosen plan. The browser then goes there to pay.",
+        "label": "Buy a plan",
+        "about": "For people who want more thumbnails per day. They choose a plan and pay on the page of Stripe, the payment company. The plan is paid every month. Someone who already pays is told to change the existing plan instead.",
         "writtenBy": "ai"
       },
       {
         "flowId": "ff2e55aa25e15",
         "startId": "a1",
         "text": "clicks Download",
-        "about": "Fetches the picture so that it can be saved as a file. Its address is only known when the app runs, so the code does not show who answers.",
+        "label": "Download a picture",
+        "about": "Saves the finished picture on the person's own computer, ready to be used somewhere else. Where the picture comes from is only known while the website is running, so this story ends early.",
         "writtenBy": "ai"
       },
       {
         "flowId": "ff2e55aa25e15",
         "startId": "a2",
         "text": "clicks Download",
-        "about": "Fetches the picture so that it can be saved as a file. Its address is only known when the app runs, so the code does not show who answers.",
+        "label": "Download a picture",
+        "about": "Saves the finished picture on the person's own computer, ready to be used somewhere else. Where the picture comes from is only known while the website is running, so this story ends early.",
         "writtenBy": "ai"
       },
       {
         "flowId": "ff2e55aa25e15",
         "startId": "a3",
         "text": "clicks Download",
-        "about": "Fetches the picture so that it can be saved as a file. Its address is only known when the app runs, so the code does not show who answers.",
+        "label": "Download a picture",
+        "about": "Saves the finished picture on the person's own computer, ready to be used somewhere else. Where the picture comes from is only known while the website is running, so this story ends early.",
         "writtenBy": "ai"
       }
     ],
@@ -1479,252 +1509,288 @@
         "flowId": "f022f2ccbecf9",
         "startId": "a1",
         "text": "opens the page, to count the doctors in each field",
-        "about": "Gets the doctors from the database. The list can be narrowed down to one field, such as heart or skin.",
+        "label": "Count doctors by field",
+        "about": "Helps people find the right kind of doctor. The front page shows the medical fields, such as heart or skin, and how many doctors work in each of them.",
         "writtenBy": "ai"
       },
       {
         "flowId": "f022f2ccbecf9",
         "startId": "a2",
         "text": "opens the page and sees a few top doctors",
-        "about": "Gets the doctors from the database. The list can be narrowed down to one field, such as heart or skin.",
+        "label": "See top doctors",
+        "about": "Shows a few doctors right on the front page, so that visitors get a first impression. Doctors who can be booked come first.",
         "writtenBy": "ai"
       },
       {
         "flowId": "f022f2ccbecf9",
         "startId": "a3",
         "text": "opens the list of all doctors",
-        "about": "Gets the doctors from the database. The list can be narrowed down to one field, such as heart or skin.",
+        "label": "Browse all doctors",
+        "about": "The full list of doctors at this clinic. It can be narrowed down to one medical field. Doctors who can be booked come first.",
         "writtenBy": "ai"
       },
       {
         "flowId": "f022f2ccbecf9",
         "startId": "a4",
         "text": "opens the page, to find similar doctors",
-        "about": "Gets the doctors from the database. The list can be narrowed down to one field, such as heart or skin.",
+        "label": "See similar doctors",
+        "about": "Suggests a few other doctors, those from the same field first. That helps when this one has no free time that fits.",
         "writtenBy": "ai"
       },
       {
         "flowId": "fdaa1e09e7523",
         "startId": "a1",
         "text": "opens the page and sees the numbers of the clinic",
-        "about": "Counts the doctors, their fields and the appointments, so that the front page can show the numbers.",
+        "label": "See clinic numbers",
+        "about": "Shows how many doctors, medical fields and appointments the clinic has. New visitors get an idea of how big and busy it is.",
         "writtenBy": "ai"
       },
       {
         "flowId": "fea67c0510da7",
         "startId": "a1",
         "text": "opens the page of one doctor",
-        "about": "Looks up everything about one doctor. If that doctor does not exist, the answer says so.",
+        "label": "Open a doctor's page",
+        "about": "What a patient wants to know before booking: who the doctor is, what they do and what a visit costs. If the doctor is no longer there, the page says so.",
         "writtenBy": "ai"
       },
       {
         "flowId": "fea67c0510da7",
         "startId": "a2",
         "text": "opens a doctor, to show the name in the browser tab",
-        "about": "Looks up the doctor, so that the tab of the browser can show the name.",
+        "label": "Show the doctor's name",
+        "about": "When someone opens a doctor, the tab of the browser shows the doctor's name. That helps when many tabs are open.",
         "writtenBy": "ai"
       },
       {
         "flowId": "f3d0ee33c8fa5",
         "startId": "a1",
         "text": "picks a day and sees the free times",
-        "about": "Works out which times of that day are still free. Times that somebody has booked are left out.",
+        "label": "See free times",
+        "about": "The patient picks a day and sees which times are still free. Times that are over or already booked are left out. If the doctor takes no bookings right now, no times are offered.",
         "writtenBy": "ai"
       },
       {
         "flowId": "fb17f0a92121b",
         "startId": "a1",
         "text": "clicks Book an appointment",
-        "about": "Saves a visit for one doctor, day and time. If somebody else was faster, the patient is asked to choose another time.",
+        "label": "Book an appointment",
+        "about": "The most important step for a patient: a visit with this doctor, on the chosen day and time. From then on the time is taken. If somebody else was faster, the patient is asked to choose another one.",
         "writtenBy": "ai"
       },
       {
         "flowId": "f93e1e710cd47",
         "startId": "a1",
         "text": "sends the login form",
-        "about": "Compares the email and the password with the saved account. If they fit, the patient gets a token that proves who they are.",
+        "label": "Log in",
+        "about": "For patients who already have an account. The email and the password are compared with what was saved. If both are right, the patient can go on with what they wanted to do.",
         "writtenBy": "ai"
       },
       {
         "flowId": "f103b5f79dbb4",
         "startId": "a1",
         "text": "creates an account",
-        "about": "Saves a new patient with a scrambled password, and logs them in right away.",
+        "label": "Create an account",
+        "about": "For new patients, because booking needs an account. A name, an email and a password are enough. They are logged in right away and can look for a doctor.",
         "writtenBy": "ai"
       },
       {
         "flowId": "f99ba79d1fe05",
         "startId": "a1",
         "text": "opens their profile",
-        "about": "Gets the patient's own details, so that the form can show them.",
+        "label": "See own profile",
+        "about": "Shows the patient's own details, such as name, phone and address, ready to be checked or changed. Each patient sees only their own.",
         "writtenBy": "ai"
       },
       {
         "flowId": "f99ba79d1fe05",
         "startId": "a2",
         "text": "opens any page while logged in, to show the account menu",
-        "about": "Gets the patient's own details, so that the menu can show who is logged in.",
+        "label": "Show who is logged in",
+        "about": "The menu at the top shows the person who is logged in. That is how patients can tell, on every page, that the website still knows them.",
         "writtenBy": "ai"
       },
       {
         "flowId": "fc8d9d2a37e42",
         "startId": "a1",
         "text": "opens the list of their appointments",
-        "about": "Gets the visits of the patient who is logged in, and only those.",
+        "label": "See own appointments",
+        "about": "All visits of this patient in one list, the open ones as well as the cancelled ones. Each patient sees only their own.",
         "writtenBy": "ai"
       },
       {
         "flowId": "f8743271f4daa",
         "startId": "a1",
         "text": "cancels an appointment",
-        "about": "Marks the visit as cancelled, if it belongs to this patient. A payment page that is still open at Stripe is closed as well.",
+        "label": "Cancel an appointment",
+        "about": "For when a patient can't come. The visit is marked as cancelled, and the time is free for others again. A visit that already took place can't be cancelled anymore.",
         "writtenBy": "ai"
       },
       {
         "flowId": "fba93c52c57d1",
         "startId": "a1",
         "text": "clicks Pay for an appointment",
-        "about": "Prepares a payment page at Stripe for one visit, and the browser goes there to pay. A visit that is already paid is refused.",
+        "label": "Pay for an appointment",
+        "about": "Takes the patient to the payment page of Stripe, the payment company. The card details are entered there, not on this website. A visit that is already paid can't be paid twice.",
         "writtenBy": "ai"
       },
       {
         "flowId": "f3a376fcb7597",
         "startId": "a1",
         "text": "comes back from paying",
-        "about": "Asks Stripe if the money has really arrived. Only then is the visit marked as paid.",
+        "label": "Confirm the payment",
+        "about": "When the patient comes back from paying, the website asks the payment company if the money has really arrived. Only then is the visit marked as paid.",
         "writtenBy": "ai"
       },
       {
         "flowId": "f80d3c1cd98e5",
         "startId": "a1",
         "text": "saves changes to their profile",
-        "about": "Checks the changed details and saves them. If there is a new photo, it takes the place of the old one.",
+        "label": "Save profile changes",
+        "about": "The patient can correct their name, phone, address, birthday or photo. The changes are checked and saved. A new photo takes the place of the old one.",
         "writtenBy": "ai"
       },
       {
         "flowId": "f96f237e5f97c",
         "startId": "a1",
         "text": "sends the login form of the panel",
-        "about": "The admin and the doctors use the same form. The server checks each of them in a different place.",
+        "label": "Log in to the panel",
+        "about": "The way in for the people who run the clinic. The admin and the doctors use the same form, but each of them is checked separately. The account of a patient doesn't work here.",
         "writtenBy": "ai"
       },
       {
         "flowId": "f7cf83b8be578",
         "startId": "a1",
         "text": "opens the overview of the clinic",
-        "about": "Counts the doctors, patients and appointments, and adds up the money earned. The latest bookings come along.",
+        "label": "See the clinic overview",
+        "about": "How the clinic is doing, at a glance: the number of doctors, patients and appointments, the money earned and the latest bookings. Only the admin sees this.",
         "writtenBy": "ai"
       },
       {
         "flowId": "f21092449e945",
         "startId": "a1",
         "text": "opens their overview as a doctor",
-        "about": "Adds up the appointments and the money of the doctor who is logged in. The latest bookings come along.",
+        "label": "See a doctor's overview",
+        "about": "The same overview for one doctor: their own appointments, patients and earnings, and their latest bookings. Each doctor sees only their own numbers.",
         "writtenBy": "ai"
       },
       {
         "flowId": "f7c9e63d8987e",
         "startId": "a1",
         "text": "opens the list of all appointments",
-        "about": "Gets the appointments of the whole clinic. Only the admin may see all of them.",
+        "label": "See all appointments",
+        "about": "Every appointment of the whole clinic in one list, the newest first. It helps the admin to keep track and to step in when something has to change.",
         "writtenBy": "ai"
       },
       {
         "flowId": "f250e6d046e04",
         "startId": "a1",
         "text": "opens their list of appointments as a doctor",
-        "about": "Gets the appointments of the doctor who is logged in, and only those.",
+        "label": "See a doctor's appointments",
+        "about": "The list a doctor works with: all visits that were booked with them, the newest first. Appointments of other doctors are not shown.",
         "writtenBy": "ai"
       },
       {
         "flowId": "f942393cc95a5",
         "startId": "a1",
         "text": "opens the list of doctors",
-        "about": "Gets all doctors of the clinic, so that the admin can manage them.",
+        "label": "See all doctors",
+        "about": "All doctors of the clinic, the newest first. From here the admin decides who can be booked.",
         "writtenBy": "ai"
       },
       {
         "flowId": "f19c9ac7ee5e9",
         "startId": "a1",
         "text": "opens the page, to show the name in the menu",
-        "about": "Gets the doctor's own details, so that the menu can show the name.",
+        "label": "Show the doctor's name",
+        "about": "The menu of the panel shows which doctor is logged in. On a shared computer, that helps to avoid mix-ups.",
         "writtenBy": "ai"
       },
       {
         "flowId": "f19c9ac7ee5e9",
         "startId": "a2",
         "text": "opens the page, to show the name in the menu",
-        "about": "Gets the doctor's own details, so that the menu can show the name.",
+        "label": "Show the doctor's name",
+        "about": "The menu of the panel shows which doctor is logged in. On a shared computer, that helps to avoid mix-ups.",
         "writtenBy": "ai"
       },
       {
         "flowId": "f19c9ac7ee5e9",
         "startId": "a3",
         "text": "opens their profile",
-        "about": "Gets the doctor's own details, so that the form can show them.",
+        "label": "See own profile",
+        "about": "What patients read about the doctor, such as price, address and description. Here the doctor can check it and change it.",
         "writtenBy": "ai"
       },
       {
         "flowId": "f19c9ac7ee5e9",
         "startId": "a4",
         "text": "opens the page, to show the name in the menu",
-        "about": "Gets the doctor's own details, so that the menu can show the name.",
+        "label": "Show the doctor's name",
+        "about": "The menu of the panel shows which doctor is logged in. On a shared computer, that helps to avoid mix-ups.",
         "writtenBy": "ai"
       },
       {
         "flowId": "f19c9ac7ee5e9",
         "startId": "a5",
         "text": "opens the page, to show the name in the menu",
-        "about": "Gets the doctor's own details, so that the menu can show the name.",
+        "label": "Show the doctor's name",
+        "about": "The menu of the panel shows which doctor is logged in. On a shared computer, that helps to avoid mix-ups.",
         "writtenBy": "ai"
       },
       {
         "flowId": "f335b9068bdc6",
         "startId": "a1",
         "text": "cancels an appointment for a patient",
-        "about": "Marks a patient's visit as cancelled. The admin may do this for every visit, and a payment page that is still open is closed.",
+        "label": "Cancel an appointment",
+        "about": "For when a visit can't take place. The admin can cancel every appointment that is still open. The time is then free for others again.",
         "writtenBy": "ai"
       },
       {
         "flowId": "f077e73ae525e",
         "startId": "a1",
         "text": "cancels or completes an appointment",
-        "about": "Marks one of the doctor's visits as cancelled or as completed. Which of the two depends on the button.",
+        "label": "Complete or cancel a visit",
+        "about": "After a visit, the doctor marks it as completed. If it can't take place, they cancel it. Doctors can do this only with their own appointments.",
         "writtenBy": "ai"
       },
       {
         "flowId": "fcbeb92e4d256",
         "startId": "a1",
         "text": "switches a doctor on or off for bookings",
-        "about": "Decides if patients can book this doctor. While it is switched off, new bookings are refused.",
+        "label": "Switch bookings on or off",
+        "about": "For when a doctor goes on holiday or comes back. While it is switched off, patients can't book this doctor. Appointments that already exist stay as they are.",
         "writtenBy": "ai"
       },
       {
         "flowId": "fcbeb92e4d256",
         "startId": "a2",
         "text": "switches a doctor on or off for bookings, on a phone",
-        "about": "Decides if patients can book this doctor. While it is switched off, new bookings are refused.",
+        "label": "Switch bookings on or off",
+        "about": "For when a doctor goes on holiday or comes back. While it is switched off, patients can't book this doctor. Appointments that already exist stay as they are.",
         "writtenBy": "ai"
       },
       {
         "flowId": "fd97e6b8a7f42",
         "startId": "a1",
         "text": "switches bookings on or off",
-        "about": "The doctor decides if patients can book. While it is switched off, new bookings are refused.",
+        "label": "Switch bookings on or off",
+        "about": "The doctor decides if patients can book, for example before a holiday. While it is switched off, nobody can book a new visit. Appointments that already exist stay as they are.",
         "writtenBy": "ai"
       },
       {
         "flowId": "f8564874461a5",
         "startId": "a1",
         "text": "saves changes to price, address and text",
-        "about": "Checks the new price, address and description of the doctor, and saves them.",
+        "label": "Save profile changes",
+        "about": "The doctor can update their price, address and description. Patients read the new version from then on. Appointments that are already booked keep the old price.",
         "writtenBy": "ai"
       },
       {
         "flowId": "f118f8873468b",
         "startId": "a1",
         "text": "clicks Add doctor",
-        "about": "Saves a new doctor with photo, price and a scrambled password. The doctor can log in with it from then on.",
+        "label": "Add a doctor",
+        "about": "For when a new doctor joins the clinic. The admin fills in the name, a photo, the medical field, the price and a password. With that password the doctor can log in.",
         "writtenBy": "ai"
       }
     ],

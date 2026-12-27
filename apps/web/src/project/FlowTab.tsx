@@ -3,10 +3,10 @@ import { displayText } from "../analysis-text";
 import { useMedia } from "../map/media";
 import { actionWords } from "./flow-choices";
 import { ChoiceRow, TargetList } from "./FlowChoices";
-import type { CameraState } from "./flow-stage";
+import type { CameraState, Point } from "./flow-stage";
 import { placeWords } from "./flow-text";
 import { FlowPanel, type Wanted } from "./FlowPanel";
-import { FlowScene, type PictureAt, type SceneHandle } from "./FlowScene";
+import { FlowScene, type SceneHandle } from "./FlowScene";
 import { ActionList, Preview } from "./FlowStart";
 import type { Entry } from "./flow-start";
 import { colorOf, lookOf } from "./flow-look";
@@ -112,20 +112,19 @@ export function FlowTab({
   const [listOf, setListOf] = useState<string | null>(null);
   const isListOpen = opening === undefined || listOf === opening;
   const isOverStage = opening !== undefined && isListOpen;
-  const picture = useRef<PictureAt | null>(null);
+  const origin = useRef<Point | null>(null);
   const takeOrigin = useCallback(() => {
-    const from = picture.current;
-    picture.current = null;
+    const from = origin.current;
+    origin.current = null;
     return from;
   }, []);
 
   const watch = (entry: Entry) => {
-    const world = tab.current?.querySelector<SVGGraphicsElement>(".df-picture-world");
-    const seen = world?.getScreenCTM?.();
-    // Only the picture that is seen grows, and only if nothing has to be chosen first.
-    picture.current =
-      seen && beginning.entry?.key === entry.key && entry.flow.targets.length === 1
-        ? { x: seen.e, y: seen.f, z: seen.a }
+    // The picture grows out of the button, if nothing has to be chosen first.
+    const from = tab.current?.querySelector(".df-go")?.getBoundingClientRect();
+    origin.current =
+      from && entry.flow.targets.length === 1
+        ? { x: from.left + from.width / 2, y: from.top + from.height / 2 }
         : null;
     setListOf(null);
     if (beginning.query !== "") beginning.search("");
@@ -402,20 +401,11 @@ export function FlowTab({
             onOpen={watch}
             opened={opening}
             start={beginning}
-            texts={state.texts}
           />
         </div>
       </div>
       {flow ??
-        (isWide && beginning.entry && (
-          <Preview
-            entry={beginning.entry}
-            isWide
-            onOpen={watch}
-            start={beginning}
-            texts={state.texts}
-          />
-        ))}
+        (isWide && beginning.entry && <Preview entry={beginning.entry} isWide onOpen={watch} />)}
     </div>
   );
 }

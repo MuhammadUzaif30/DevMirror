@@ -1,5 +1,6 @@
 import { displayText } from "../analysis-text";
 import { useEffect, useRef } from "react";
+import { DamageCard } from "./DamageCard";
 import { TourCard } from "./TourCard";
 import { Explanation, LandExplanation } from "./explanation";
 import { Icon } from "./icons";
@@ -16,6 +17,9 @@ export function OverviewList({ state }: { state: OverviewState }) {
   const open = stop ? shown?.land : state.open;
   const selected = stop ? shown?.key : state.selected;
   const root = useRef<HTMLDivElement>(null);
+  /** The card stands below its row, if that is there. */
+  const broken = damage && state.isSettled ? visible.items.get(damage.key) : undefined;
+  const hasCard = broken !== undefined && !stop && open === broken.land;
 
   // The tour goes to each stop.
   useEffect(() => {
@@ -42,7 +46,7 @@ export function OverviewList({ state }: { state: OverviewState }) {
           return (
             <section
               aria-label={name}
-              className="dp-phone-land"
+              className={`dp-phone-land ${!isOpen && items.some(({ key }) => state.pointed?.has(key)) ? "is-pointed" : ""}`}
               key={land}
               style={tint(landColor(personal, land))}
             >
@@ -75,7 +79,7 @@ export function OverviewList({ state }: { state: OverviewState }) {
                         <li key={item.key}>
                           <button
                             aria-expanded={isSelected}
-                            className={`dp-row ${isSelected ? "is-selected" : ""} ${danger ? "is-hurt" : ""}`}
+                            className={`dp-row ${isSelected ? "is-selected" : ""} ${danger ? "is-hurt" : ""} ${state.pointed?.has(item.key) ? "is-pointed" : ""}`}
                             onClick={() => state.select(isSelected ? undefined : item)}
                             type="button"
                           >
@@ -100,6 +104,13 @@ export function OverviewList({ state }: { state: OverviewState }) {
                               </span>
                             )}
                           </button>
+                          {damage && hasCard && item.key === damage.key && (
+                            <DamageCard
+                              damage={damage}
+                              key={`${damage.key} ${damage.symbol}`}
+                              state={state}
+                            />
+                          )}
                           {isSelected && !stop && <Explanation item={item} state={state} />}
                         </li>
                       );
@@ -120,7 +131,9 @@ export function OverviewList({ state }: { state: OverviewState }) {
           );
         })}
       </div>
-      {!stop && <Messages hint="Tap a part of the project to open it." state={state} />}
+      {!stop && (
+        <Messages hasCard={hasCard} hint="Tap a part of the project to open it." state={state} />
+      )}
       {stop && <TourCard state={state} />}
     </>
   );

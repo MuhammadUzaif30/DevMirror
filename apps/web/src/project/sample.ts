@@ -43,8 +43,6 @@ interface Known {
   name: string;
   /** On GitHub. Only these have copies of their files. */
   repository?: string;
-  /** The only function with a real answer of the change check. */
-  changed?: { path: string; symbol: string };
   read: () => Promise<Sample | undefined>;
 }
 
@@ -52,13 +50,11 @@ const SAMPLES: Record<string, Known> = {
   thumbify: {
     name: "Thumbify",
     repository: "MuhammadUzaif30/thumbify",
-    changed: { path: "server/services/usage.ts", symbol: "getDailyUsage" },
     read: async () => (await load("thumbify")) as Sample,
   },
   medislot: {
     name: "MediSlot",
     repository: "MuhammadUzaif30/medislot",
-    changed: { path: "backend/src/services/appointments.js", symbol: "closeAppointment" },
     read: async () => (await load("medislot")) as Sample,
   },
   java: { name: "A Java backend", read: inStates("unsupportedBackend") },
@@ -82,7 +78,6 @@ export function sampleSource(key: string): ProjectSource | undefined {
   return {
     name: sample.name,
     repository: sample.repository ?? null,
-    suggested: sample.changed ? [sample.changed] : [],
     load: async () => {
       const { overview, flows, looseEnds, startHere } = await read();
       const words = ((await load("purposes")) as Record<string, Words>)[key];

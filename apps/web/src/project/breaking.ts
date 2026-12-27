@@ -1,24 +1,50 @@
 import { count } from "../analysis-text";
-import type { ChangeCheckResponse } from "./flows";
-import type { Item, ProjectMap } from "./model";
+import type { AffectedCode, ChangeCheckResponse } from "./flows";
+import { type Item, LAND_TEXT, type LandKey, type ProjectMap, fileName } from "./model";
+
+/** One part that could be affected, and why. */
+export interface Affected {
+  id: string;
+  name: string;
+  reason: string;
+  /** Its shapes on the map. None: it is not there. */
+  shapes: readonly string[];
+  land: LandKey | undefined;
+}
+
+export interface AffectedStory {
+  /** Of the flow. */
+  id: string;
+  title: string | undefined;
+  reason: string;
+  shapes: readonly string[];
+}
 
 /** What could break, and how far away it is. */
 export interface Damage {
   /** The shape that was broken, and its function if only that was meant. */
   key: string;
   symbol: string | null;
+  /** What to call it. */
+  name: string;
   /** Steps away, without the broken shape itself. */
   items: ReadonlyMap<string, number>;
   /** Links from the nearer to the further end. */
   links: ReadonlyMap<string, number>;
-  /** Files that are on the map only as a number: tests and others. */
-  files: readonly { path: string; distance: number }[];
-  requests: number;
+  /** "Could affect 2 pages and 3 flows" */
+  sentence: string;
+  /** Nearest first. */
+  parts: readonly Affected[];
+  flows: readonly AffectedStory[];
+  /** Null: nobody looked for them. */
+  tests: readonly Affected[] | null;
   /** Other websites of the project, whose pages are not on this map. */
   elsewhere: readonly string[];
-  sentence: string;
-  /** How it was found out, and what may be missing. */
-  basis: string;
+  /** There is more than is listed. */
+  isCut: boolean;
+  unaffected: string;
+  /** What cannot be seen from the code, so that it may be affected, too. */
+  unseen: string;
 }
 
 /** Of every link that leads to something that could break. */
@@ -40,16 +66,52 @@ function linksOf(
   return found;
 }
 
+const flowOf = (thread: string) => thread.split(" ")[0] ?? "";
+
 /** The other websites that start one of these requests. */
 const elsewhere = ({ starts, sites, site, siteNames }: ProjectMap, threads: ReadonlySet<string>) =>
   sites
     .filter(({ id }) => id !== site && [...threads].some((one) => starts.get(one)?.has(id)))
     .map(({ id, name }) => siteNames.get(id) ?? name);
 
+/** The shapes of a request that turn red. */
+const shapesOf = (map: ProjectMap, flow: string, hurt: ReadonlySet<string>) =>
+  [...map.items.values()].flatMap(({ key, threads }) =>
+    hurt.has(key) && [...threads].some((one) => flowOf(one) === flow) ? [key] : [],
+  );
+
+/** In the words of the change check. */
+const usesIt = (what: string, isDirect: boolean) =>
+  isDirect ? `It uses ${what} directly.` : `It uses ${what}, which could be affected.`;
+
+/** Two with the same name: then something else tells them apart. */
+function tellApart<T extends { name: string }>(all: readonly T[], where: (one: T) => string): T[] {
+  const names = all.map(({ name }) => name);
+  return all.map((one) =>
+    names.filter((name) => name === one.name).length > 1
+      ? { ...one, name: `${one.name} ${where(one)}` }
+      : one,
+  );
+}
+
+function sentenceOf(pages: number, flows: number, parts: number): string {
+  const all = [
+    ...(pages > 0 ? [count(pages, "page")] : []),
+    ...(flows > 0 ? [count(flows, "flow")] : []),
+  ];
+  if (all.length > 0) return `Could affect ${all.join(" and ")}`;
+  return parts > 0 ? `Could affect ${count(parts, "part")}` : "Nothing was found that uses it";
+}
+
+const pagesIn = (map: ProjectMap, items: ReadonlyMap<string, number>) =>
+  [...items.keys()].filter((key) => map.items.get(key)?.land === "pages").length;
+
 /** Follows the traced requests backwards: for code that has no answer of its own. */
 export function damageFrom(map: ProjectMap, item: Item, symbol: string | null): Damage {
   const threads = (symbol === null ? undefined : item.functions.get(symbol)) ?? item.threads;
   const items = new Map<string, number>();
+  /** The nearer part that each of them uses. */
+  const uses = new Map<string, string>();
 
   for (const thread of threads) {
     const own = map.links.filter((link) => link.threads.has(thread));
@@ -58,88 +120,140 @@ export function damageFrom(map: ProjectMap, item: Item, symbol: string | null): 
       wave = own.flatMap(({ from, to }) => {
         if (!wave.includes(to) || near.has(from)) return [];
         near.set(from, step);
+        // The shortest way counts, whichever request it is in.
+        if (step < (items.get(from) ?? Infinity)) {
+          items.set(from, step);
+          uses.set(from, to);
+        }
         return [from];
       });
     }
-    // The shortest way counts, whichever request it is in.
-    for (const [key, distance] of near) {
-      if (key !== item.key) items.set(key, Math.min(distance, items.get(key) ?? Infinity));
-    }
   }
+  const name = symbol ?? item.name;
   const flows = new Set(
-    [...threads].flatMap((one) => (one.startsWith("alone") ? [] : one.split(" ")[0])),
+    items.size === 0
+      ? []
+      : [...threads].flatMap((one) => (one.startsWith("alone") ? [] : flowOf(one))),
   );
-  const requests = items.size === 0 ? 0 : flows.size;
+  const hurt = new Set([item.key, ...items.keys()]);
+  const parts = [...items]
+    .sort(([, a], [, b]) => a - b)
+    .flatMap(([key, distance]) => {
+      const one = map.items.get(key);
+      const used = map.items.get(uses.get(key) ?? "");
+      if (!one) return [];
+      const reason = usesIt(distance === 1 ? name : (used?.name ?? name), distance === 1);
+      return [{ id: key, name: one.name, reason, shapes: [key], land: one.land }];
+    });
 
   return {
     key: item.key,
     symbol,
+    name,
     items,
     links: linksOf(map, item.key, items, threads),
-    files: [],
-    requests,
+    sentence: sentenceOf(pagesIn(map, items), flows.size, items.size),
+    parts: tellApart(parts, ({ land }) => `in ${LAND_TEXT[land].name}`),
+    flows: [...flows].map((id) => ({
+      id,
+      title: undefined,
+      reason: `${name} is a part of it.`,
+      shapes: shapesOf(map, id, hurt),
+    })),
+    tests: null,
     elsewhere: elsewhere(map, items.size === 0 ? new Set() : threads),
-    sentence: sentenceOf(symbol ?? item.name, items.size, "part"),
-    basis:
-      "Worked out from the requests on this map. Code that uses it in another way is not included.",
+    isCut: false,
+    unaffected: `${count(map.items.size - hurt.size, "other part")} of this map`,
+    unseen: "Code that uses it outside of the requests on this map is not listed here.",
   };
 }
 
 /** The answer of the change check, on the shapes of this map. */
 export function damageOf(map: ProjectMap, item: Item, answer: ChangeCheckResponse): Damage {
   const items = new Map<string, number>();
-  const files = new Map<string, number>();
   const flows = new Set(answer.flows.map(({ flowId }) => flowId));
-  const inFlows = ({ threads }: Item) =>
-    [...threads].some((one) => flows.has(one.split(" ")[0] ?? ""));
+  const isIn = (threads: ReadonlySet<string>) => [...threads].some((one) => flows.has(flowOf(one)));
   const reach = (key: string, distance: number) => {
     if (key !== item.key) items.set(key, Math.min(distance, items.get(key) ?? Infinity));
   };
 
-  for (const { path, distance } of [...answer.affected, ...answer.tests]) {
+  const lineOf = ({ distance, path, sentence, symbol }: AffectedCode) => {
     const found = [...map.items.values()].filter((one) => one.path === path);
     // A file with routes: only those that belong to a request that could break.
-    const hit = found.filter((one) => one.land !== "api" || inFlows(one));
+    const hit = found.filter((one) => one.land !== "api" || isIn(one.threads));
     for (const { key } of hit) reach(key, distance);
-    if (hit.length === 0) files.set(path, Math.min(distance, files.get(path) ?? Infinity));
-  }
+    return {
+      id: `${path} ${symbol ?? ""}`,
+      name: symbol ?? fileName(path),
+      reason: sentence,
+      shapes: hit.map(({ key }) => key),
+      land: hit[0]?.land,
+      path,
+      distance,
+    };
+  };
+  const inFile = ({ path }: { path: string }) => `in ${fileName(path)}`;
+  // The file as a whole says nothing new next to what is in it.
+  const code = answer.affected.filter(
+    ({ path, symbol }) =>
+      symbol !== null || !answer.affected.some((one) => one.path === path && one.symbol !== null),
+  );
+  const affected = tellApart(code.map(lineOf), inFile);
+  const tests = tellApart(answer.tests.map(lineOf), inFile);
+  const isNamed = new Set([...affected, ...tests].flatMap(({ shapes }) => shapes));
+
   // Pages are named by their requests only.
+  const uses = new Map<string, string>();
   for (const { from, to, threads } of map.links) {
     const distance = items.get(to);
     const start = map.items.get(from);
     const isStart =
       start?.land === "pages" || (start?.land === "shared" && map.items.get(to)?.land === "api");
-    if (
-      isStart &&
-      distance !== undefined &&
-      [...threads].some((one) => flows.has(one.split(" ")[0] ?? ""))
-    ) {
-      reach(from, distance + 1);
-    }
+    if (!isStart || distance === undefined || !isIn(threads)) continue;
+    if (distance + 1 < (items.get(from) ?? Infinity)) uses.set(from, to);
+    reach(from, distance + 1);
   }
+  const starts = [...uses].flatMap(([key, used]) => {
+    const one = map.items.get(key);
+    if (!one || isNamed.has(key)) return [];
+    const reason = usesIt(map.items.get(used)?.name ?? "", false);
+    const distance = items.get(key) ?? 0;
+    return [{ id: key, name: one.name, reason, shapes: [key], land: one.land, distance }];
+  });
 
-  const paths = new Set(answer.affected.map(({ path }) => path));
+  const hurt = new Set([item.key, ...items.keys()]);
+  const { unaffected, untraced } = answer;
+  // Pages that the map does not have, such as those of another website.
+  const others = new Set(
+    answer.affected.flatMap(({ path, role }) =>
+      role === "page" && ![...map.items.values()].some((one) => one.path === path) ? [path] : [],
+    ),
+  );
+
   return {
     key: item.key,
     symbol: answer.target.symbol,
+    name: answer.target.symbol ?? item.name,
     items,
     links: linksOf(map, item.key, items),
-    files: [...files].map(([path, distance]) => ({ path, distance })),
-    requests: flows.size,
+    sentence: sentenceOf(pagesIn(map, items) + others.size, flows.size, affected.length),
+    parts: [...affected, ...starts].sort(
+      (a, b) =>
+        a.distance - b.distance || Number(a.shapes.length === 0) - Number(b.shapes.length === 0),
+    ),
+    flows: answer.flows.map(({ flowId, sentence, title }) => ({
+      id: flowId,
+      title,
+      reason: sentence,
+      shapes: shapesOf(map, flowId, hurt),
+    })),
+    tests,
     elsewhere: elsewhere(
       map,
-      new Set([...map.starts.keys()].filter((one) => flows.has(one.split(" ")[0] ?? ""))),
+      new Set([...map.starts.keys()].filter((one) => flows.has(flowOf(one)))),
     ),
-    sentence: sentenceOf(answer.target.symbol ?? item.name, paths.size, "file", flows.size),
-    basis: [
-      answer.unaffected.sentence,
-      answer.untraced.sentence,
-      ...(answer.truncated ? ["The list was cut: there can be more."] : []),
-    ].join(" "),
+    isCut: answer.truncated,
+    unaffected: `${count(unaffected.files, "other file")} and ${count(unaffected.flows, "other flow")}`,
+    unseen: untraced.sentence,
   };
-}
-
-function sentenceOf(name: string, n: number, noun: string, requests = 0): string {
-  if (n === 0 && requests === 0) return `Nothing was found that could break with ${name}`;
-  return `${name} could break ${count(n, noun)}${requests > 0 ? ` and ${count(requests, "request")}` : ""}`;
 }

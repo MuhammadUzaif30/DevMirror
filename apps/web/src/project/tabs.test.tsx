@@ -77,14 +77,24 @@ describe("the tabs", () => {
     const flow = screen.getByRole("tab", { name: "Request flow" });
     expect(flow.getAttribute("aria-selected")).toBe("true");
     fireEvent.keyDown(flow, { key: "ArrowRight" });
-    expect(document.activeElement?.textContent).toBe("Change check");
-    expect(search().get("tab")).toBe("change");
+    expect(document.activeElement?.textContent).toBe("Overview");
+    expect(search().get("tab")).toBe("overview");
     key("ArrowRight");
-    click(screen.getByRole("tab", { name: "Overview" }));
     expect(await screen.findByRole("region", { name: "Pages" })).toBeTruthy();
     click(screen.getByRole("tab", { name: "Request flow" }));
     expect(count(container)).toBe("3 of 7");
     expect(search().get("step")).toBe("3");
+  });
+
+  it("are two, and an old link to the change check opens the Overview", async () => {
+    await open("medislot", "tab=change&path=backend%2Fsrc%2Fapp.js&symbol=createApp");
+    expect(screen.getAllByRole("tab").map(({ textContent }) => textContent)).toEqual([
+      "Overview",
+      "Request flow",
+    ]);
+    const overview = screen.getByRole("tab", { name: "Overview" });
+    expect(overview.getAttribute("aria-selected")).toBe("true");
+    expect(await screen.findByRole("region", { name: "Pages" })).toBeTruthy();
   });
 
   it("are not there for a project that cannot be traced", async () => {
@@ -110,10 +120,10 @@ describe("the tabs", () => {
 describe("choosing a request", () => {
   it("starts with all actions and the preview of the first one", async () => {
     const container = await open("medislot", "tab=flow");
-    expect(screen.getByRole("heading", { name: /What happens when someone/ })).toBeTruthy();
-    expect(heading()).toBe("When someone opens the page, to count the doctors in each field");
+    expect(screen.getByRole("heading", { name: "All actions" })).toBeTruthy();
+    expect(heading()).toBe("Count doctors by field");
     expect(screen.getByRole("region", { name: "On every page" })).toBeTruthy();
-    click(button(/^clicks Book an appointment/));
+    click(button(/^Book an appointment/));
     expect(count(container)).toBe("1 of 7");
     expect(document.activeElement).toBe(button(/Play/));
     expect(screen.getByText("Read from the code. Nothing was run.")).toBeTruthy();
@@ -130,7 +140,7 @@ describe("choosing a request", () => {
 
   it("says when a request does not exist any more", async () => {
     await open("medislot", "tab=flow&flow=gone");
-    expect(screen.getByRole("heading", { name: /What happens when/ })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "All actions" })).toBeTruthy();
     expect(screen.getByRole("alert").textContent).toMatch(/not exist/);
     expect(button("Watch it happen")).toBeTruthy();
   });
@@ -139,7 +149,9 @@ describe("choosing a request", () => {
     await open("medislot", BOOK);
     click(button("Admin website"));
     expect(search().get("flow")).toBeNull();
-    expect(document.body.textContent).not.toContain("clicks Book an appointment");
+    const list = () => document.querySelector(".df-actions")?.textContent;
+    expect(list()).toContain("Add a doctor");
+    expect(list()).not.toContain("Book an appointment");
   });
 
   it("comes from an explanation in the Overview", async () => {
@@ -150,11 +162,11 @@ describe("choosing a request", () => {
     click(button("See what happens"));
     expect(search().get("tab")).toBe("flow");
     const list = container.querySelector(".df-actions");
-    expect(list?.textContent).toContain("DoctorDetail takes part when someone...");
-    expect(list?.textContent).toContain("clicks Book an appointment");
-    expect(list?.textContent).not.toContain("creates an account");
+    expect(list?.textContent).toContain("DoctorDetail takes part in");
+    expect(list?.textContent).toContain("Book an appointment");
+    expect(list?.textContent).not.toContain("Create an account");
     click(button("Show everything"));
-    expect(list?.textContent).toContain("creates an account");
+    expect(list?.textContent).toContain("Create an account");
   });
 });
 
@@ -173,14 +185,14 @@ describe("the start", () => {
 
   it("shows the action that is pointed at, and keeps the last one", async () => {
     const container = await open("thumbify", "tab=flow");
-    point(/^clicks Delete on a thumbnail/);
-    expect(heading()).toBe("When someone clicks Delete on a thumbnail");
+    point(/^Delete a thumbnail/);
+    expect(heading()).toBe("Delete a thumbnail");
     const preview = container.querySelector(".df-preview") as HTMLElement;
     for (const text of ["My thumbnails", "Needs a login", "1 way to succeed", "8 ways to fail"]) {
       expect(preview.textContent).toContain(text);
     }
     fireEvent.pointerLeave(container.querySelector(".df-scroll") as HTMLElement);
-    expect(heading()).toBe("When someone clicks Delete on a thumbnail");
+    expect(heading()).toBe("Delete a thumbnail");
     expect(search().get("flow")).toBeNull();
     click(button("Watch it happen"));
     expect(search().get("flow")).toBe("f8b56ba9b04a2");
@@ -188,11 +200,11 @@ describe("the start", () => {
 
   it("does not count what the pointer crosses on its way to the preview", async () => {
     await open("thumbify", "tab=flow");
-    point(/^clicks Delete on a thumbnail/, 100, 300);
-    point(/^opens the page with all/, 160, 310);
+    point(/^Delete a thumbnail/, 100, 300);
+    point(/^See all thumbnails/, 160, 310);
     fireEvent.pointerLeave(document.querySelector(".df-scroll") as HTMLElement);
     await act(async () => new Promise((done) => setTimeout(done, 250)));
-    expect(heading()).toBe("When someone clicks Delete on a thumbnail");
+    expect(heading()).toBe("Delete a thumbnail");
   });
 
   it("goes with the arrows, and Enter opens", async () => {
@@ -203,9 +215,9 @@ describe("the start", () => {
     press("ArrowDown");
     press("ArrowDown");
     expect(document.activeElement?.textContent).toBe(all[2]);
-    expect(heading()).toBe(`When someone ${all[2]}`);
+    expect(heading()).toBe(all[2]);
     press("End");
-    expect(heading()).toBe(`When someone ${all.at(-1)}`);
+    expect(heading()).toBe(all.at(-1));
     press("Home");
     press("ArrowUp");
     expect(document.activeElement).toBe(field());
@@ -219,7 +231,7 @@ describe("the start", () => {
     const container = await open("thumbify", "tab=flow");
     const all = entries(container);
     await ask("delete");
-    expect(entries(container)[0]).toBe("clicks Delete on a thumbnail");
+    expect(entries(container)[0]).toBe("Delete a thumbnail");
     await ask("weather forecast");
     expect(screen.getByText("This project has no action like that")).toBeTruthy();
     expect(entries(container)).toHaveLength(3);
@@ -233,7 +245,7 @@ describe("the start", () => {
     await open("medislot", "tab=flow");
     await ask("add doctor");
     expect(screen.getByText("Not on this website, but on another one")).toBeTruthy();
-    click(button(/^clicks Add doctor/));
+    click(button(/^Add a doctor/));
     expect(button("Admin website").getAttribute("aria-pressed")).toBe("true");
     expect(search().get("flow")).toBe("f118f8873468b");
   });
@@ -245,7 +257,7 @@ describe("the start", () => {
     expect(drawer.hasAttribute("inert")).toBe(true);
     click(strip);
     expect(drawer.hasAttribute("inert")).toBe(false);
-    expect(document.activeElement?.textContent).toBe("clicks Book an appointment");
+    expect(document.activeElement?.textContent).toBe("Book an appointment");
     // The arrows belong to the list now.
     press("ArrowDown");
     expect(count(container)).toBe("1 of 7");
@@ -253,7 +265,7 @@ describe("the start", () => {
     expect(drawer.hasAttribute("inert")).toBe(true);
     expect(document.activeElement).toBe(strip);
     click(strip);
-    click(button("creates an account"));
+    click(button("Create an account"));
     expect(drawer.hasAttribute("inert")).toBe(true);
     expect(search().get("flow")).toBe("f103b5f79dbb4");
   });
@@ -261,7 +273,7 @@ describe("the start", () => {
   it("shows the preview below the action on a phone", async () => {
     isWide = false;
     const container = await open("thumbify", "tab=flow");
-    const action = button(/^clicks Delete on a thumbnail/);
+    const action = button(/^Delete a thumbnail/);
     click(action);
     expect(search().get("flow")).toBeNull();
     expect(action.getAttribute("aria-expanded")).toBe("true");
@@ -415,78 +427,25 @@ describe("on a phone", () => {
   });
 });
 
-describe("the change check", () => {
-  const CLOSE = `tab=change&path=${encodeURIComponent("backend/src/services/appointments.js")}&symbol=closeAppointment`;
-
-  it("has its groups in order, and says what it cannot see", async () => {
-    await open("medislot", CLOSE);
-    await screen.findByRole("heading", { name: "Check first" });
-    expect(screen.getAllByRole("heading", { level: 3 }).map((one) => one.textContent)).toEqual([
-      "Check first",
-      "Check next",
-      "What users could notice",
-      "Tests to run",
-      "Not affected, as far as the code shows",
-      "What DevMirror cannot see",
-    ]);
-    const group = (name: string) => within(screen.getByRole("region", { name }));
-    expect(group("Check first").getAllByRole("listitem")).toHaveLength(2);
-    expect(group("Check next").getAllByRole("listitem")).toHaveLength(9);
-    expect(group("Tests to run").getByText("No test covers this.")).toBeTruthy();
-    expect(screen.getByText(/This is not saved/)).toBeTruthy();
-    const tick = group("Check first").getAllByRole("checkbox")[0] as HTMLInputElement;
-    click(tick);
-    expect(tick.checked).toBe(true);
-    click(group("What users could notice").getAllByRole("button")[0] as HTMLElement);
-    expect(search().get("tab")).toBe("flow");
-    expect(search().get("flow")).toBeTruthy();
-  });
-
-  it("lights the dot of a line, and the line of a dot", async () => {
-    const container = await open("medislot", CLOSE);
-    const line = (await screen.findByRole("button", { name: /^cancelMine/ })).closest("li");
-    fireEvent.pointerEnter(line as HTMLElement);
-    expect(container.querySelectorAll(".dc-dot.is-lit")).toHaveLength(2);
-    expect(container.querySelector(".dc-label")?.textContent).toBe("cancelMine");
-    fireEvent.pointerLeave(line as HTMLElement);
-    fireEvent.pointerEnter(container.querySelector(".dc-dot") as Element);
-    expect(container.querySelectorAll(".dc-line.is-pointed")).toHaveLength(1);
-  });
-
-  it("says when the sample has no answer, and invents none", async () => {
-    await open(
-      "medislot",
-      `tab=change&path=${encodeURIComponent("backend/src/services/appointments.js")}`,
-    );
-    expect(await screen.findByText("Not in the sample data.")).toBeTruthy();
-    expect(screen.queryByRole("heading", { name: "Check first" })).toBeNull();
-  });
-
-  it("says when the list is cut, and can ask again after a failure", async () => {
-    const own = sampleSource("medislot") as ProjectSource;
-    let isFirst = true;
-    await open("medislot", CLOSE, {
-      changeCheck: async (fileId, symbol) => {
-        if (isFirst) {
-          isFirst = false;
-          throw new Error("no");
-        }
-        const check = await own.changeCheck(fileId, symbol);
-        return check && { ...check, truncated: true };
-      },
-    });
-    click(await screen.findByRole("button", { name: "Try again" }));
-    expect(await screen.findByText(/This list is not complete/)).toBeTruthy();
-  });
-
-  it("opens with the item that was broken in the Overview", async () => {
+describe("Break this", () => {
+  it("opens the flow that is clicked, and the card is still there afterwards", async () => {
     await open("medislot");
     const land = within(await screen.findByRole("region", { name: "Services" }));
     click(land.getByRole("button", { expanded: false }));
     click(land.getByRole("button", { name: /^appointments\.js/ }));
-    click(screen.getAllByRole("button", { name: /Break this/ })[0] as HTMLElement);
-    click(await screen.findByRole("button", { name: "Show the list" }));
-    expect(search().get("tab")).toBe("change");
-    expect(search().get("path")).toBe("backend/src/services/appointments.js");
+    click(button("Break only closeAppointment"));
+    await screen.findByRole("heading", { name: "Could affect 1 page and 3 flows" });
+    click(button(/^Show all/));
+    const flows = within(screen.getByRole("region", { name: "Flows" }));
+    expect(flows.getAllByRole("listitem")).toHaveLength(3);
+    // Two start on the other website only: that is said.
+    expect(flows.getAllByRole("button", { name: /Admin website/ })).toHaveLength(2);
+    click(flows.getByRole("button", { name: /^Cancel an appointment.*My appointments/ }));
+    expect(search().get("tab")).toBe("flow");
+    expect(search().get("flow")).toBe("f8743271f4daa");
+    click(screen.getByRole("tab", { name: "Overview" }));
+    expect(screen.getByRole("heading", { name: /^Could affect/ })).toBeTruthy();
+    key("Escape");
+    expect(screen.queryByRole("heading", { name: /^Could affect/ })).toBeNull();
   });
 });

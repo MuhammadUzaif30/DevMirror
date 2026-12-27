@@ -28,6 +28,8 @@ const NEAREST = 2;
 const FURTHEST = 0.4;
 /** Below it the names are hard to read: then the camera goes along instead of showing all. */
 const READABLE = 0.8;
+/** How small the picture is when it starts to grow. */
+const SEED = 0.2;
 const COOL_MS = 2600;
 const WAY = "#dfe4ff";
 
@@ -338,14 +340,15 @@ export class FlowStage {
     this.wake();
   }
 
-  /** Begins as the small picture that was just seen there, and grows from it. */
-  growFrom({ x, y, z }: Point & { z: number }): void {
+  /** Begins small at this point, and grows from there. */
+  growFrom({ x, y }: Point): void {
     const { metrics } = this.#layout ?? {};
     if (!metrics) return;
-    Object.assign(this.#camera.x, { at: x, v: 0 });
-    Object.assign(this.#camera.y, { at: y, v: 0 });
-    Object.assign(this.#camera.z, { at: z, v: 0 });
-    // The picture has no room for a note.
+    const { h, w } = this.#extent();
+    Object.assign(this.#camera.x, { at: x - (w * SEED) / 2, v: 0 });
+    Object.assign(this.#camera.y, { at: y - (h * SEED) / 2, v: 0 });
+    Object.assign(this.#camera.z, { at: SEED, v: 0 });
+    // There is no room for a note yet.
     this.#rows.forEach((one, row) =>
       Object.assign(one, { at: HEAD + row * (metrics.h + metrics.gapY), v: 0 }),
     );

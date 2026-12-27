@@ -4,11 +4,11 @@ import { useMedia } from "../map/media";
 import { navigate, useSearch } from "../navigation";
 import { OverviewList } from "./OverviewList";
 import { OverviewMap } from "./OverviewMap";
-import { TABS, type Tab, changeSearch, flowAddress, flowSearch, tabOf } from "./address";
-import { ChangeTab } from "./ChangeTab";
+import { TABS, type Tab, flowAddress, flowSearch, tabOf } from "./address";
 import { siteOf } from "./flow-choices";
 import { FlowTab } from "./FlowTab";
 import { Glide } from "./Glide";
+import { Icon } from "./icons";
 import { type Item, flowsOf, itemFor } from "./model";
 import { move, slide } from "./motion";
 import { LooseEnds, SiteSwitch, Toolbar } from "./parts";
@@ -92,6 +92,24 @@ export default function ProjectPage({
   );
 }
 
+/** Which project this is, always in sight. */
+function Opened({ name, sentence }: { name: string; sentence?: string }) {
+  return (
+    <div className="dp-who">
+      <span aria-hidden="true" className="dp-folder">
+        <Icon className="size-5" name="folder" />
+      </span>
+      <div className="min-w-0">
+        <div className="dp-opened">
+          <p>Opened project:</p>
+          <h1>{displayText(name)}</h1>
+        </div>
+        {sentence !== undefined && <p className="dp-sentence">{displayText(sentence)}</p>}
+      </div>
+    </div>
+  );
+}
+
 /** Nothing to trace: the page says why, and the folder map stays. */
 function NotTraced({
   data: { overview },
@@ -106,7 +124,7 @@ function NotTraced({
   return (
     <>
       <header className="dp-header">
-        <h1>{displayText(name)}</h1>
+        <Opened name={name} />
       </header>
       <main className="m-auto grid max-w-xl gap-3 p-6 text-center">
         <p className="text-lg font-semibold">{displayText(overview.sentence)}</p>
@@ -124,7 +142,6 @@ function NotTraced({
 const TAB_NAMES: Record<Tab, string> = {
   overview: "Overview",
   flow: "Request flow",
-  change: "Change check",
 };
 
 const goTo = (search: string) => navigate(window.location.pathname + search);
@@ -185,7 +202,6 @@ function Project({
   const [kept, setKept] = useState<Record<Tab, string>>(() => ({
     overview: "?tab=overview",
     flow: "?tab=flow",
-    change: "?tab=change",
     [tab]: search,
   }));
   if (kept[tab] !== search) setKept({ ...kept, [tab]: search });
@@ -218,7 +234,7 @@ function Project({
       setAbout({ name: item.name, flows });
       goTo("?tab=flow");
     },
-    onList: ({ path }, symbol) => goTo(changeSearch({ path, symbol: symbol ?? undefined })),
+    onFlow: openFlow,
   });
   const isWide = useMedia(ROOMY);
   const { overview } = data;
@@ -284,10 +300,7 @@ function Project({
   return (
     <>
       <header className="dp-header">
-        <div className="dp-who">
-          <h1>{displayText(source.name)}</h1>
-          <p className="truncate text-muted">{displayText(overview.sentence)}</p>
-        </div>
+        <Opened name={source.name} sentence={overview.sentence} />
         <SiteSwitch
           map={state.map}
           onChoose={(site) => {
@@ -336,19 +349,6 @@ function Project({
               }}
               search={kept.flow}
               site={state.map.site}
-              source={source}
-            />
-          </div>
-        )}
-        {visited.has("change") && (
-          <div {...panel("change")}>
-            <ChangeTab
-              data={data}
-              isWide={isWide}
-              map={state.map}
-              onFlow={openFlow}
-              onOverview={showItem}
-              search={kept.change}
               source={source}
             />
           </div>

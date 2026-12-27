@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { type Found, findActions } from "./flow-search";
-import { type Entry, type EntryGroup, frameOf, regroup, startOf } from "./flow-start";
+import { type Entry, type EntryGroup, regroup, startOf } from "./flow-start";
 import { nameSites, sitesOf } from "./model";
 import type { ProjectData } from "./source";
 
@@ -71,16 +71,14 @@ export function useStart(
   }, [about, all, answer, asked, site, start]);
 
   const entries = useMemo(() => groups.flatMap((group) => group.entries), [groups]);
-  // The largest one decides: the picture never changes its size while somebody looks around.
-  const frame = useMemo(() => frameOf(all), [all]);
 
   return {
     groups,
     entries,
     shown,
     query,
-    frame,
-    entry: entries.find(({ key }) => key === selected) ?? entries[0],
+    entry:
+      entries.find(({ keys }) => selected !== undefined && keys.includes(selected)) ?? entries[0],
     select: setSelected,
     siteNameOf: (entry: Entry) =>
       entry.site === site || entry.site === undefined ? undefined : siteNames.get(entry.site),

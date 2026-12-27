@@ -2,7 +2,7 @@ import type { View } from "./journey";
 
 /** What is open is in the address, so that a reload, Back and a bookmark find it again. */
 
-export const TABS = ["overview", "flow", "change"] as const;
+export const TABS = ["overview", "flow"] as const;
 export type Tab = (typeof TABS)[number];
 
 export interface FlowAddress {
@@ -15,11 +15,6 @@ export interface FlowAddress {
   view: View;
   /** From 0. In the address from 1, as people count. */
   step: number;
-}
-
-export interface ChangeAddress {
-  path: string | undefined;
-  symbol: string | undefined;
 }
 
 export function tabOf(search: string): Tab {
@@ -46,11 +41,6 @@ export function flowAddress(search: string): FlowAddress {
   };
 }
 
-export function changeAddress(search: string): ChangeAddress {
-  const get = read(search);
-  return { path: get("path"), symbol: get("symbol") };
-}
-
 const write = (all: Record<string, string | undefined>) => {
   const params = new URLSearchParams();
   for (const [name, value] of Object.entries(all)) if (value !== undefined) params.set(name, value);
@@ -65,6 +55,3 @@ export const flowSearch = ({ failing, flow, step, view, ...rest }: FlowAddress) 
       ? {}
       : { ...rest, fails: failing, view, step: step > 0 ? String(step + 1) : undefined }),
   });
-
-export const changeSearch = ({ path, symbol }: ChangeAddress) =>
-  write({ tab: "change", path, symbol });

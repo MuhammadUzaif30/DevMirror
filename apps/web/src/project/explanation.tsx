@@ -49,11 +49,11 @@ function FactLine({ fact, item, state }: { fact: Fact; item: Item; state: Overvi
           )}
           {isFunction && (
             <button
-              aria-label={isBroken ? `Put ${name} back` : `Break only ${name}`}
+              aria-label={isBroken ? `Repair ${name}` : `Break only ${name}`}
               aria-pressed={isBroken}
               className="dp-crack"
               onClick={() => (isBroken ? state.heal() : void state.breakIt(item, name))}
-              title={isBroken ? "Put it back" : "Break only this"}
+              title={isBroken ? "Repair" : "Break only this"}
               type="button"
             >
               <Icon className="size-3.5" name="crack" />
@@ -210,7 +210,7 @@ export function Explanation({
           type="button"
         >
           <Icon className="size-3.5" name="crack" />
-          {isBroken ? "Put it back" : "Break this"}
+          {isBroken ? "Repair" : "Break this"}
         </button>
         {state.onFlows && flowsOf(item).size > 0 && (
           <button className="dp-small" onClick={() => state.onFlows?.(item)} type="button">
