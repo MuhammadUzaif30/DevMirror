@@ -49,21 +49,22 @@ const openLand = (name: string) => click(region(name).getByRole("button", { expa
 const row = (land: string, name: RegExp) => region(land).getByRole("button", { name });
 
 describe("the overview", () => {
-  it("names the five territories and Shared, with what each is", async () => {
+  it("names the six territories and Shared UI, with what each is", async () => {
     await open("thumbify");
-    const heads = ["Pages", "API", "Controllers", "Services", "Models", "Shared"].map(
+    const heads = ["Pages", "API", "Checks", "Controllers", "Services", "Models", "Shared UI"].map(
       (name) => region(name).getByRole("button").textContent,
     );
     expect(heads).toEqual([
       "Pages 10What people see",
       "API 17Where pages send requests",
+      "Checks 3Can stop a request",
       "Controllers 4Decide what happens",
       "Services 2Do the detailed work",
       "Models 2What gets saved",
-      "Shared 8Used in many places",
+      "Shared UI 5On every page",
     ]);
-    expect(screen.getByRole("button", { name: "Tests 0" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Other files 39" })).toBeTruthy();
+    // Files without a dot: 39 of them, and no tests.
+    expect(screen.getByRole("button", { name: "Repository inventory 39" })).toBeTruthy();
   });
 
   it("has one territory open at a time, and shows as many as fit first", async () => {
@@ -89,7 +90,7 @@ describe("the overview", () => {
     expect(region("Models").getAllByRole("listitem")).toHaveLength(2);
     expect(
       screen.getByText(
-        "usage.ts works together with 4 pages, 2 routes, 2 controllers, 2 models and 3 shared parts.",
+        "usage.ts works together with 4 pages, 2 routes, 3 checks, 2 controllers and 2 models.",
       ),
     ).toBeTruthy();
     fireEvent.keyDown(document.body, { key: "Escape" });
@@ -354,11 +355,11 @@ describe("changing the map", () => {
   it("asks before it resets, and even that can be undone", async () => {
     const saved = await withUser();
     click(row("Models", /^pink$/));
-    click(screen.getByRole("button", { name: "Reset" }));
+    click(screen.getByRole("button", { name: "Reset dashboard" }));
     expect(saved.at(-1)).toHaveLength(1);
     click(screen.getByRole("button", { name: "Keep it" }));
     expect(saved.at(-1)).toHaveLength(1);
-    click(screen.getByRole("button", { name: "Reset" }));
+    click(screen.getByRole("button", { name: "Reset dashboard" }));
     click(screen.getByRole("button", { name: "Reset all" }));
     expect(saved.at(-1)).toEqual([]);
     click(screen.getByRole("button", { name: "Undo" }));

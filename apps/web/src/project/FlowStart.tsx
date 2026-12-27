@@ -1,39 +1,9 @@
-import { type KeyboardEvent, type PointerEvent, useId, useLayoutEffect, useRef } from "react";
+import { type KeyboardEvent, useId, useLayoutEffect, useRef } from "react";
 import { displayText } from "../analysis-text";
 import { ByAi } from "./explanation";
 import { type Entry, factsOf } from "./flow-start";
 import { Icon } from "./icons";
 import type { About, StartState } from "./use-start";
-
-/** On the way to the preview, the pointer crosses other actions: they do not count. */
-const PASSING_MS = 160;
-
-/** Which action the pointer means. */
-function usePointing(select: (key: string) => void) {
-  const last = useRef<{ x: number; y: number } | null>(null);
-  const timer = useRef(0);
-  const forget = () => window.clearTimeout(timer.current);
-  return {
-    onPointerLeave: () => {
-      forget();
-      last.current = null;
-    },
-    onPointerMove: (event: PointerEvent<HTMLElement>) => {
-      if (event.pointerType === "touch") return;
-      const { clientX: x, clientY: y } = event;
-      const from = last.current;
-      // The list scrolled under a pointer that stands still.
-      if (from?.x === x && from.y === y) return;
-      last.current = { x, y };
-      const key = (event.target as Element).closest<HTMLElement>("[data-entry]")?.dataset["entry"];
-      forget();
-      if (key === undefined) return;
-      const isPassing = from !== null && x - from.x > Math.abs(y - from.y) * 0.5;
-      if (isPassing) timer.current = window.setTimeout(() => select(key), PASSING_MS);
-      else select(key);
-    },
-  };
-}
 
 const HEADS = {
   found: "Found",
@@ -65,7 +35,6 @@ export function ActionList({
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
-  const pointing = usePointing(select);
   const isPart = about !== null && query.trim() === "";
 
   // On a phone the preview of another action closes above it: what was tapped stays in place.
@@ -105,6 +74,12 @@ export function ActionList({
       event.preventDefault();
       // What is only near is not what was asked for.
       if (current && shown !== "closest") onOpen(current);
+      return;
+    }
+    if (event.key === "Enter" && isWide && current?.key === target.dataset["entry"]) {
+      // Its details are there already: the next step is to watch it.
+      event.preventDefault();
+      if (current) onOpen(current);
       return;
     }
     if (isField && (event.key === "Home" || event.key === "End")) return;
@@ -157,13 +132,7 @@ export function ActionList({
           </button>
         )}
       </div>
-      <div
-        aria-labelledby={id}
-        className="df-scroll"
-        ref={scroller}
-        role="group"
-        {...(isWide ? pointing : {})}
-      >
+      <div aria-labelledby={id} className="df-scroll" ref={scroller} role="group">
         {groups.map(({ entries: own, name }) => (
           <section aria-label={name} key={name}>
             <h3>{displayText(name)}</h3>
@@ -178,11 +147,17 @@ export function ActionList({
                         opened !== undefined && entry.keys.includes(opened) ? "page" : undefined
                       }
                       aria-expanded={isWide ? undefined : isCurrent}
+                      aria-pressed={isWide && opened === undefined ? isCurrent : undefined}
                       className="df-entry"
                       data-current={isCurrent ? "" : undefined}
                       data-entry={entry.key}
                       onClick={({ currentTarget }) => {
-                        if (isWide) return onOpen(entry);
+                        if (isWide) {
+                          // While one plays, there are no details next to the list.
+                          if (opened === undefined) select(entry.key);
+                          else onOpen(entry);
+                          return;
+                        }
                         const { top } = currentTarget.getBoundingClientRect();
                         tapped.current = { key: entry.key, top };
                         select(entry.key);

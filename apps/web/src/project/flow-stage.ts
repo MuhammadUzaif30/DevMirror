@@ -11,7 +11,7 @@ import {
 } from "./flow-layout";
 import { clamp } from "./layout";
 import { HEX } from "./personal";
-import { type Spring, RED, noiseAround, paint, pull, spring } from "./stage";
+import { type Spring, RED, noiseAround, paint, pull, spring, stepsOf } from "./stage";
 
 /**
  * Moves and draws a request on its way. React says which stop it is; this class brings the
@@ -23,7 +23,6 @@ const FOOT = 18;
 /** Room for the message and its note, so that the picture keeps its height. In pixels. */
 const ROOM = 176;
 const AIR = 9;
-const STEP = 1 / 120;
 const NEAREST = 2;
 const FURTHEST = 0.4;
 /** Below it the names are hard to read: then the camera goes along instead of showing all. */
@@ -159,7 +158,6 @@ export class FlowStage {
   #isLarge = false;
   #request = 0;
   #last = 0;
-  #rest = 0;
   #release: (() => void) | undefined;
   #wasDragged = false;
 
@@ -650,9 +648,9 @@ export class FlowStage {
   #frame(time: number): void {
     this.#request = 0;
     if (!this.#canvas) return;
-    this.#rest += Math.min(0.05, Math.max(0, (time - this.#last) / 1000));
+    const passed = Math.max(0, (time - this.#last) / 1000);
     this.#last = time;
-    let isMoving = this.#move();
+    let isMoving = this.#move(passed);
     if (this.#isStill) {
       const springs = [
         ...Object.values(this.#camera),
@@ -666,7 +664,6 @@ export class FlowStage {
       }
       isMoving = false;
     }
-    this.#rest %= STEP;
     const isCooling = !this.#isStill && time - (this.#since.get(this.#at) ?? 0) < COOL_MS;
     this.#put(time);
     this.#draw(time);
@@ -675,24 +672,26 @@ export class FlowStage {
     }
   }
 
-  #move(): boolean {
+  #move(passed: number): boolean {
     let isMoving = false;
     const active = this.#journey?.places.get(this.#journey.visits[this.#landed]?.place ?? "")?.area;
     for (const [key, { glow }] of this.#areas) glow.to = key === active ? 1 : 0;
     const { x, y, z } = this.#camera;
-    for (let left = this.#rest; left >= STEP; left -= STEP) {
+    const { count, step } = stepsOf(passed);
+    for (let i = 0; i < count; i += 1) {
       isMoving = false;
       // One after the other: every spring has to move.
-      for (const one of [x, y]) if (pull(one, 90, 19)) isMoving = true;
-      if (pull(z, 90, 19, 0.0005)) isMoving = true;
-      for (const row of this.#rows) if (pull(row, 120, 21)) isMoving = true;
+      for (const one of [x, y]) if (pull(one, 78, 17.4, 0.05, step)) isMoving = true;
+      if (pull(z, 78, 17.4, 0.0005, step)) isMoving = true;
+      for (const row of this.#rows) if (pull(row, 110, 20.5, 0.05, step)) isMoving = true;
       for (const { dx, dy } of this.#moved.values()) {
-        if (pull(dx, 130, 20)) isMoving = true;
-        if (pull(dy, 130, 20)) isMoving = true;
+        if (pull(dx, 130, 21, 0.05, step)) isMoving = true;
+        if (pull(dy, 130, 21, 0.05, step)) isMoving = true;
       }
-      for (const { glow } of this.#areas.values()) if (pull(glow, 40, 13, 0.004)) isMoving = true;
+      for (const { glow } of this.#areas.values())
+        if (pull(glow, 40, 13, 0.004, step)) isMoving = true;
     }
-    return isMoving || this.#rest < STEP;
+    return isMoving;
   }
 
   /** The texts are elements of the page: they get their places. */
@@ -896,8 +895,8 @@ export class FlowStage {
     const context = canvas.getContext("2d");
     if (context) {
       const glow = context.createRadialGradient(64, 64, 0, 64, 64, 64);
-      glow.addColorStop(0, paint(color, 0.6));
-      glow.addColorStop(0.45, paint(color, 0.2));
+      glow.addColorStop(0, paint(color, 0.5));
+      glow.addColorStop(0.45, paint(color, 0.15));
       glow.addColorStop(1, paint(color, 0));
       context.fillStyle = glow;
       context.fillRect(0, 0, 128, 128);

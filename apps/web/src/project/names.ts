@@ -138,3 +138,46 @@ export function placeNames(
   }
   return undefined;
 }
+
+/**
+ * For names that are always there, the most important one first. Here, one without a good place
+ * is left out: nobody asked for it, and pointing at its dot shows it. The next one of its
+ * territory has a chance then. All of them stay inside of their territory.
+ */
+export function placeSome(
+  names: readonly (NameInput & { land: string })[],
+  blocked: readonly Area[],
+  /** All of them, also those without a name: none is covered. */
+  dots: readonly (Area & { key: string })[],
+  window: Area,
+  /** How many in one territory, and in all. */
+  most: { land: number; all: number },
+  before: ReadonlyMap<string, number> = new Map(),
+): Map<string, Name> {
+  const placed = new Map<string, Name>();
+  const counts = new Map<string, number>();
+  for (const name of names) {
+    const count = counts.get(name.land) ?? 0;
+    if (placed.size >= most.all) break;
+    if (count >= most.land) continue;
+    let best: Name | undefined;
+    let least = Infinity;
+    for (let spot = 0; spot < WAYS.length * 2; spot += 1) {
+      const step = Math.floor(spot / WAYS.length);
+      const kept = before.get(name.key) === spot ? -2.5 : 0;
+      const cost = step * 3 + (spot % WAYS.length) * 0.12 + kept;
+      if (cost >= least) continue;
+      const area = placeAt(name, spot);
+      if (!isInside(area, window) || (name.home && !isInside(area, name.home))) continue;
+      if (blocked.some((one) => touches(area, one, AIR))) continue;
+      if (dots.some((one) => one.key !== name.key && touches(area, one, 1))) continue;
+      if ([...placed.values()].some((one) => touches(area, one, AIR * 2))) continue;
+      least = cost;
+      best = { ...area, spot, isFar: false };
+    }
+    if (!best) continue;
+    placed.set(name.key, best);
+    counts.set(name.land, count + 1);
+  }
+  return placed;
+}

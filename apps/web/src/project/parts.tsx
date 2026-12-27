@@ -1,11 +1,8 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { count, displayText } from "../analysis-text";
-import type { FileRole } from "./flows";
 import { Glide } from "./Glide";
-import { Icon } from "./icons";
 import { LAND_TEXT, type ProjectMap } from "./model";
-import { move } from "./motion";
-import { COLORS, type OwnColor, itemWho, tint } from "./personal";
+import { COLORS, type LandColor, type OwnColor, itemWho, tint } from "./personal";
 import type { OverviewState } from "./use-overview";
 
 /** A button with a list under it. It closes with Escape and with a click next to it. */
@@ -74,15 +71,30 @@ export function Popover({
 
 export function Swatches({
   value,
+  start,
   label,
   onChoose,
 }: {
-  value: OwnColor;
+  value: LandColor;
+  /** What it has when nobody has chosen. */
+  start: LandColor;
   label: string;
-  onChoose: (color: OwnColor) => void;
+  /** Null: back to that. */
+  onChoose: (color: OwnColor | null) => void;
 }) {
   return (
     <div aria-label={label} className="flex items-center gap-1" role="group">
+      {start === "cyan" && (
+        <button
+          aria-label="cyan"
+          aria-pressed={value === "cyan"}
+          className="dp-swatch"
+          onClick={() => onChoose(null)}
+          style={tint("cyan")}
+          title="cyan"
+          type="button"
+        />
+      )}
       {COLORS.map((color) => (
         <button
           aria-label={color}
@@ -151,22 +163,6 @@ export function Note({ value, onChange }: { value: string; onChange: (note: stri
   );
 }
 
-/** Files that are only counted on the map. */
-export function FileList({ files, empty }: { files: readonly FileRole[]; empty: string }) {
-  return files.length === 0 ? (
-    <p className="p-2 text-muted">{empty}</p>
-  ) : (
-    <ul className="dp-files">
-      {files.map(({ path, reason }) => (
-        <li key={path}>
-          <span className="dp-path">{displayText(path)}</span>
-          <span className="block text-muted">{displayText(reason)}</span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 /** Which website of the project. It counts for every tab. */
 export function SiteSwitch({
   map: { siteNames, sites },
@@ -189,86 +185,101 @@ export function SiteSwitch({
   );
 }
 
-/** They turn when they are used, also with the keyboard. */
+const KEY = typeof navigator !== "undefined" && /Mac|iP/.test(navigator.platform) ? "⌘" : "Ctrl";
+
+/** Both are meant for the keyboard. Here somebody finds out how, or uses them without one. */
 function UndoRedo({ state: { undos, redos, undo, redo } }: { state: OverviewState }) {
-  const root = useRef<HTMLSpanElement>(null);
-  const before = useRef({ undos, redos });
-
-  useEffect(() => {
-    const was = before.current;
-    before.current = { undos, redos };
-    const way =
-      undos < was.undos ? "back" : undos > was.undos && redos === was.redos - 1 ? "on" : undefined;
-    if (way === undefined) return;
-    move(
-      root.current?.querySelector(`[data-way="${way}"] svg`),
-      [{ transform: "none" }, { transform: `rotate(${way === "back" ? -360 : 360}deg)` }],
-      620,
-      "cubic-bezier(0.3, 1.35, 0.5, 1)",
-    );
-  }, [undos, redos]);
-
   return (
-    <span className="contents" ref={root}>
+    <>
       <button
-        aria-label="Undo"
-        className="dp-button dp-icon dp-tool"
-        data-way="back"
+        aria-keyshortcuts="Control+Z Meta+Z"
+        className="dp-button"
         disabled={undos === 0}
         onClick={undo}
-        title="Undo (Ctrl+Z)"
         type="button"
       >
-        <Icon name="undo" />
+        Undo
+        <Keys all={[KEY, "Z"]} />
       </button>
       <button
-        aria-label="Redo"
-        className="dp-button dp-icon dp-tool"
-        data-way="on"
+        aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y"
+        className="dp-button"
         disabled={redos === 0}
         onClick={redo}
-        title="Redo (Ctrl+Shift+Z)"
         type="button"
       >
-        <Icon name="redo" />
+        Redo
+        <Keys all={[KEY, "Shift", "Z"]} />
       </button>
-    </span>
+    </>
   );
 }
 
-/** Everything above the map, in one line. */
-export function Toolbar({ state, isAway = false }: { state: OverviewState; isAway?: boolean }) {
-  const { map, hiddenCount } = state;
+const Keys = ({ all }: { all: readonly string[] }) => (
+  <span aria-hidden="true" className="dp-keys">
+    {all.map((one) => (
+      <kbd key={one}>{one}</kbd>
+    ))}
+  </span>
+);
+
+/** What is needed less often: it is behind the three dots. */
+export function Toolbar({
+  state,
+  isOverview,
+  onInventory,
+  close,
+}: {
+  state: OverviewState;
+  isOverview: boolean;
+  onInventory: () => void;
+  close: () => void;
+}) {
+  const { map } = state;
+  return (
+    <div aria-label="Tools" className="dp-toolbar" role="group">
+      <button
+        className="dp-button"
+        onClick={() => {
+          close();
+          onInventory();
+        }}
+        type="button"
+      >
+        Repository inventory{" "}
+        <span className="dp-count">{map.tests.length + map.others.length}</span>
+      </button>
+      {isOverview && <MapTools close={close} state={state} />}
+    </div>
+  );
+}
+
+/** What can be done with the whole map. */
+function MapTools({ state, close: closeMenu }: { state: OverviewState; close: () => void }) {
+  const { hiddenCount } = state;
   const missing = [...state.personal.values()].filter(
     ({ path, hidden }) =>
       hidden && path !== "" && !state.hiddenItems.some((one) => one.personal.path === path),
   );
 
   return (
-    <div
-      aria-hidden={isAway || undefined}
-      className="dp-toolbar"
-      data-away={isAway ? "" : undefined}
-      inert={isAway}
-    >
+    <>
       {state.tour.stops.length > 0 && (
         <button
           aria-pressed={state.stop !== undefined}
-          className="dp-button dp-strong"
-          onClick={() => (state.stop ? state.endTour() : state.goToStop(0))}
+          className="dp-button"
+          onClick={() => {
+            closeMenu();
+            if (state.stop) state.endTour();
+            else state.goToStop(0);
+          }}
           type="button"
         >
           Give me a tour
         </button>
       )}
-      <Popover label={<>Tests {map.tests.length}</>}>
-        {() => <FileList empty="No tests were found." files={map.tests} />}
-      </Popover>
-      <Popover label={<>Other files {map.others.length}</>}>
-        {() => <FileList empty="There are no other files." files={map.others} />}
-      </Popover>
       {hiddenCount > 0 && (
-        <Popover className="dp-strong" label={`${hiddenCount} hidden`}>
+        <Popover label={`${hiddenCount} hidden`}>
           {() => (
             <ul className="dp-files">
               {state.hiddenLands.map((land) => (
@@ -310,10 +321,9 @@ export function Toolbar({ state, isAway = false }: { state: OverviewState; isAwa
           )}
         </Popover>
       )}
-      <span className="grow" />
       <UndoRedo state={state} />
       {state.canReset ? (
-        <Popover className="dp-tool" label="Reset">
+        <Popover label="Reset dashboard">
           {(close) => (
             <div className="dp-ask">
               <p>
@@ -340,10 +350,10 @@ export function Toolbar({ state, isAway = false }: { state: OverviewState; isAwa
         </Popover>
       ) : (
         <button className="dp-button" disabled type="button">
-          Reset
+          Reset dashboard
         </button>
       )}
-    </div>
+    </>
   );
 }
 
@@ -375,7 +385,8 @@ export function Messages({
   }
   return (
     <div className="dp-message">
-      <p className="grow text-center">{displayText(hint)}</p>
+      {/* On a tour, its card has the word. */}
+      <p className={`grow text-center ${state.stop ? "invisible" : ""}`}>{displayText(hint)}</p>
       {state.saveFailed && <p role="alert">Your last change could not be saved.</p>}
     </div>
   );

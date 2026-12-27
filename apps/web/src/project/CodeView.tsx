@@ -27,13 +27,17 @@ const Pieces = ({ of }: { of: readonly Piece[] }) =>
     ),
   );
 
-function Text({ text, marked }: { text: string; marked: Lines }) {
+function Text({ text, marked }: { text: string; marked: Lines | undefined }) {
   const scroller = useRef<HTMLDivElement>(null);
   const lines = useMemo(() => lineCount(text), [text]);
   const numbers = useMemo(() => lineNumbers(lines), [lines]);
-  const { startLine, endLine } = marked;
+  const startLine = marked?.startLine;
+  const endLine = marked?.endLine;
   const own = useMemo(
-    () => linesWithin({ startLine, endLine }, lines),
+    () =>
+      startLine === undefined || endLine === undefined
+        ? undefined
+        : linesWithin({ startLine, endLine }, lines),
     [startLine, endLine, lines],
   );
   const parts = useMemo(() => cut(text, own).map(pieces), [text, own]);
@@ -75,15 +79,18 @@ function Text({ text, marked }: { text: string; marked: Lines }) {
 
 type Loaded = { kind: "ok"; text: string } | { kind: "none" } | { kind: "failed" };
 
-/** The real code of one place, as plain text. */
+/** The real code of one place, or of a whole file, as plain text. */
 export function CodeView({
   source,
   place,
   commitSha,
+  isWhole = false,
 }: {
   source: ProjectSource;
   place: CodePlace;
   commitSha: string;
+  /** The file is meant, no lines of it. */
+  isWhole?: boolean;
 }) {
   const [answer, setAnswer] = useState<{ of: string; loaded: Loaded } | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -110,13 +117,14 @@ export function CodeView({
   const link =
     source.repository === null
       ? undefined
-      : gitHubUrl({ repository: source.repository, commitSha, path }, place);
+      : gitHubUrl({ repository: source.repository, commitSha, path }, isWhole ? undefined : place);
   return (
     <div className="df-source">
       <p className="df-source-head">
         <span className="dp-path">
-          {displayText(path)}:{place.startLine}
-          {place.endLine > place.startLine && `–${place.endLine}`}
+          {displayText(path)}
+          {!isWhole && `:${place.startLine}`}
+          {!isWhole && place.endLine > place.startLine && `–${place.endLine}`}
         </span>
         {link !== undefined && (
           <a className="dp-small" href={link} rel="noreferrer" target="_blank">
@@ -126,7 +134,7 @@ export function CodeView({
         )}
       </p>
       {loaded?.kind === "ok" ? (
-        <Text marked={place} text={loaded.text} />
+        <Text marked={isWhole ? undefined : place} text={loaded.text} />
       ) : (
         <div className="df-code df-code-empty" role="status">
           {loaded === undefined && "Loading the code..."}

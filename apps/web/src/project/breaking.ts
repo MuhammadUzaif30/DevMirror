@@ -56,9 +56,10 @@ function linksOf(
 ) {
   const found = new Map<string, number>();
   const far = (key: string) => (key === start ? 0 : items.get(key));
-  for (const { key, from, to, threads: own } of links) {
+  for (const { key, from, to, uses: own } of links) {
     const [user, used] = [far(from), far(to)];
-    // The wave goes from what is used to what uses it.
+    // The wave goes from what is used to what uses it, not to what only comes before it.
+    if (own.size === 0) continue;
     if (user === undefined || used === undefined || user <= used) continue;
     if (threads && ![...own].some((one) => threads.has(one))) continue;
     found.set(key, user);
@@ -114,7 +115,7 @@ export function damageFrom(map: ProjectMap, item: Item, symbol: string | null): 
   const uses = new Map<string, string>();
 
   for (const thread of threads) {
-    const own = map.links.filter((link) => link.threads.has(thread));
+    const own = map.links.filter((link) => link.uses.has(thread));
     const near = new Map([[item.key, 0]]);
     for (let step = 1, wave = [item.key]; wave.length > 0; step += 1) {
       wave = own.flatMap(({ from, to }) => {
@@ -203,17 +204,17 @@ export function damageOf(map: ProjectMap, item: Item, answer: ChangeCheckRespons
   const isNamed = new Set([...affected, ...tests].flatMap(({ shapes }) => shapes));
 
   // Pages are named by their requests only.
-  const uses = new Map<string, string>();
-  for (const { from, to, threads } of map.links) {
+  const reasons = new Map<string, string>();
+  for (const { from, to, uses: threads } of map.links) {
     const distance = items.get(to);
     const start = map.items.get(from);
     const isStart =
       start?.land === "pages" || (start?.land === "shared" && map.items.get(to)?.land === "api");
     if (!isStart || distance === undefined || !isIn(threads)) continue;
-    if (distance + 1 < (items.get(from) ?? Infinity)) uses.set(from, to);
+    if (distance + 1 < (items.get(from) ?? Infinity)) reasons.set(from, to);
     reach(from, distance + 1);
   }
-  const starts = [...uses].flatMap(([key, used]) => {
+  const starts = [...reasons].flatMap(([key, used]) => {
     const one = map.items.get(key);
     if (!one || isNamed.has(key)) return [];
     const reason = usesIt(map.items.get(used)?.name ?? "", false);

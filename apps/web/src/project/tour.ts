@@ -128,7 +128,7 @@ export function tourOf({ overview, startHere, purposes }: ProjectData, map: Proj
   );
   const answered = !page
     ? []
-    : map.links.flatMap(({ from, to, threads }) => {
+    : map.links.flatMap(({ from, to, uses: threads }) => {
         const route = map.items.get(from);
         const isAsked = [...threads].some((thread) => page.threads.has(thread));
         return to === controller?.key && route?.land === "api" && isAsked ? [route.name] : [];

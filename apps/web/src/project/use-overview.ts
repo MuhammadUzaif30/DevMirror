@@ -1,7 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMedia } from "../map/media";
 import { type Damage, damageFrom, damageOf } from "./breaking";
-import { type Item, type LandKey, type ProjectMap, LANDS, buildMap, focusOn } from "./model";
+import {
+  type Item,
+  type LandKey,
+  type ProjectMap,
+  LANDS,
+  buildMap,
+  focusOn,
+  followPaths,
+} from "./model";
 import {
   type Change,
   type Personal,
@@ -20,20 +28,22 @@ import { tourOf } from "./tour";
 
 type Who = ReturnType<typeof itemWho>;
 
-const seenKey = (id: string) => `devmirror:loose-ends-seen:${id}`;
+const looseEndsKey = (id: string) => `devmirror:loose-ends-seen:${id}`;
+/** Not for each project: who can read one map can read all of them. */
+const GUIDE_KEY = "devmirror:overview-guide-seen";
 
 /** The browser may refuse to keep anything. Then the message comes again. */
-function wasSeen(id: string): boolean {
+function wasSeen(key: string): boolean {
   try {
-    return localStorage.getItem(seenKey(id)) !== null;
+    return localStorage.getItem(key) !== null;
   } catch {
     return false;
   }
 }
 
-function keepSeen(id: string): void {
+function keepSeen(key: string): void {
   try {
-    localStorage.setItem(seenKey(id), "1");
+    localStorage.setItem(key, "1");
   } catch {
     // See above.
   }
@@ -69,7 +79,8 @@ export function useOverview(
   const [tourAt, setTourAt] = useState<number | undefined>(undefined);
   /** Counts how often the map was put back: then it is shown from the start, too. */
   const [resets, setResets] = useState(0);
-  const [isNew, setIsNew] = useState(() => !wasSeen(data.overview.analysisId));
+  const [isNew, setIsNew] = useState(() => !wasSeen(looseEndsKey(data.overview.analysisId)));
+  const [isGuideOpen, setIsGuideOpen] = useState(() => !wasSeen(GUIDE_KEY));
   const asked = useRef(0);
   const kept = useRef(saved);
   const personal = history.now;
@@ -91,7 +102,11 @@ export function useOverview(
       byLand: new Map(
         [...map.byLand].map(([land, list]) => [land, list.filter(({ key }) => items.has(key))]),
       ),
-      links: map.links.filter(({ from, to }) => items.has(from) && items.has(to)),
+      links: followPaths(
+        map.links.filter(({ from, to }) => items.has(from) && items.has(to)),
+        map.paths,
+        (key) => items.has(key),
+      ),
     };
     return { visible: shown, hiddenLands: lands, hiddenItems: hidden };
   }, [map, personal]);
@@ -189,9 +204,14 @@ export function useOverview(
   );
 
   const seen = useCallback(() => {
-    keepSeen(data.overview.analysisId);
+    keepSeen(looseEndsKey(data.overview.analysisId));
     setIsNew(false);
   }, [data]);
+
+  const closeGuide = useCallback(() => {
+    keepSeen(GUIDE_KEY);
+    setIsGuideOpen(false);
+  }, []);
 
   return {
     source,
@@ -221,6 +241,9 @@ export function useOverview(
     tourAt,
     stop,
     resets,
+    isGuideOpen,
+    openGuide: useCallback(() => setIsGuideOpen(true), []),
+    closeGuide,
     looseEndsAreNew: isNew && data.looseEnds.length > 0,
     undos: history.past.length,
     redos: history.future.length,

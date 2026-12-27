@@ -20,11 +20,12 @@ export function Glide({ children, ...props }: ComponentProps<"div">) {
       const chosen = row.querySelector<HTMLElement>(CHOSEN);
       if (!chosen) return;
       const at = chosen.offsetLeft;
+      const end = row.clientWidth - at - chosen.offsetWidth;
       if (left.current !== undefined && Math.abs(at - left.current) > 1) {
-        own.dataset.way = at > left.current ? "right" : "left";
+        own.dataset.way = at > left.current ? "on" : "back";
       }
       own.style.left = `${at}px`;
-      own.style.right = `${row.clientWidth - at - chosen.offsetWidth}px`;
+      own.style.right = `${end}px`;
       left.current = at;
     };
     place();

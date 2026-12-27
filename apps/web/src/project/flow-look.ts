@@ -27,8 +27,11 @@ const FORMS: Partial<Record<StopKind, Form>> = {
 
 export const formOf = (kind: StopKind): Form => FORMS[kind] ?? "sheet";
 
-/** As large as it can be, so that a long name is not cut off. */
-export const fitting = (text: string, room: number, size: number, least = 8.5) =>
+/**
+ * A little smaller, so that a long name is not cut off, but never too small to read. Then its
+ * end is missing instead: all of it is shown when somebody points at the step or opens it.
+ */
+export const fitting = (text: string, room: number, size: number, least = 12.5) =>
   Math.max(least, Math.min(size, room / (Math.max(1, text.length) * 0.56)));
 
 /** The same colors as in the Overview. */
@@ -45,6 +48,7 @@ export function colorOf({ area, kind }: Place): string {
       return HEX.purple;
     case "check":
     case "checks":
+      return HEX.cyan;
     case "library":
     case "handler":
     case "gap":

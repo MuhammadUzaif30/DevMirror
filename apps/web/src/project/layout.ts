@@ -21,17 +21,18 @@ export interface Frame {
 
 /** The room that a name needs above its territory. */
 export const HEAD = 62;
-/** Shared has it on the left: lines come from above. */
+/** Shared UI has it on the left: lines come from above. */
 export const SIDE = 150;
 const GAP = 22;
-const ROW = ["pages", "api", "controllers", "services", "models"] as const;
+const ROW = ["pages", "api", "checks", "controllers", "services", "models"] as const;
 /** Not quite in a line, like islands. */
 const SWAY: Record<(typeof ROW)[number], number> = {
   pages: -16,
-  api: 22,
-  controllers: -26,
-  services: 18,
-  models: -10,
+  api: 20,
+  checks: -24,
+  controllers: 16,
+  services: -20,
+  models: 12,
 };
 
 export const clamp = (value: number, least: number, most: number) =>
@@ -39,9 +40,9 @@ export const clamp = (value: number, least: number, most: number) =>
 
 /** On a very large screen they grow, too: otherwise they are lost in it. */
 export const widthFor = ({ left, right }: Frame) =>
-  clamp((right - left - 4 * 48) / 5, 104, Math.max(236, (right - left) * 0.135));
+  clamp((right - left - 5 * 44) / 6, 104, Math.max(236, (right - left) * 0.135));
 
-/** Each in its place, from left to right in the order of a request, Shared below. */
+/** Each in its place, from left to right in the order of a request, Shared UI below. */
 export function homes(
   frame: Frame,
   sizes: ReadonlyMap<LandKey, { w: number; h: number }>,

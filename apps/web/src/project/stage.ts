@@ -1,6 +1,18 @@
 import { type Box, type Frame, clamp, makeRoom } from "./layout";
-import { type Area, FEW, type Name, type NameInput, placeNames, touches } from "./names";
+import { type Area, FEW, type Name, type NameInput, placeNames, placeSome, touches } from "./names";
 import type { LandKey } from "./model";
+import {
+  type Corner,
+  type Way,
+  awayFrom,
+  bump,
+  falloff,
+  knock,
+  massOf,
+  pitch,
+  skinOf,
+  stretch,
+} from "./physics";
 
 /**
  * Moves and draws the map. React says where everything belongs; from there on, springs
@@ -33,12 +45,18 @@ export interface DotInput {
   isGone: boolean;
   isQuiet: boolean;
   isLoose: boolean;
+  /** Selected: it keeps a ring, whatever is pointed at. */
+  isChosen?: boolean;
+  /** One of the most important: its name is always there, if it has room. 0 comes first. */
+  rank?: number | undefined;
 }
 
 export interface LineInput {
   key: string;
   from: string;
   to: string;
+  /** No request passes here: it is only drawn when something breaks along it. */
+  isHidden?: boolean;
 }
 
 export interface Lit {
@@ -74,8 +92,21 @@ interface Land extends LandInput {
   isOut: boolean;
   /** Thrown: it runs out softly instead of being pulled. */
   isGliding: boolean;
+  /** How fast it really moves, also in a hand. */
+  vx: number;
+  vy: number;
+  /** How fast it was one step before. */
+  wasX: number;
+  wasY: number;
+  /** The same for its size. */
+  wasW: number;
+  wasH: number;
+  /** How much of it is there: it comes and goes softly. */
+  seen: Spring;
+  /** Seconds until it comes. */
+  wait: number;
   /** The outline: every corner hangs on a spring of its own. */
-  corners: { x: number; y: number; vx: number; vy: number }[];
+  corners: Corner[];
   noise: number[];
 }
 
@@ -88,13 +119,25 @@ interface DotState extends Omit<DotInput, "x" | "y" | "r"> {
   light: Spring;
   halo: Spring;
   hurt: Spring;
+  ring: Spring;
+  /** It grows a little under the pointer. */
+  swell: Spring;
+  wait: number;
   isOut: boolean;
 }
 
 interface LineState extends LineInput {
-  /** How far its middle hangs behind. */
+  seen: Spring;
+  wait: number;
+  isOut: boolean;
+  /** It swings like a string: how far its middle is from where it belongs. */
   bx: Spring;
   by: Spring;
+  /** The second way to swing: one half goes there while the other half comes back. */
+  tx: Spring;
+  ty: Spring;
+  /** Its light has arrived, and has given the shape there a push. */
+  hasHit: boolean;
   light: Spring;
   /** How much of it is drawn bright, from the near end. */
   drawn: number;
@@ -104,8 +147,31 @@ interface LineState extends LineInput {
   hurt: Spring;
 }
 
+/** A name that is on the map now. It moves with its dot. */
+interface Shown {
+  text: string;
+  spot: number;
+  isFar: boolean;
+  /** From the dot, on the page. */
+  dx: number;
+  dy: number;
+  w: number;
+  h: number;
+  /** How much of it is seen: names come and go softly. */
+  at: number;
+  isOn: boolean;
+}
+
+interface Named {
+  text: string;
+}
+
 const CORNERS = 44;
+const SKIN = skinOf(CORNERS);
+/** The longest step that is reckoned with. Every frame is a whole number of steps, however long. */
 const STEP = 1 / 120;
+/** After a longer pause, things go on from where they are. They do not jump. */
+const LONGEST = 1 / 30;
 export const RED = "#ff4b55";
 const ORANGE = "#ff9d3d";
 /** From one step of the wave to the next. */
@@ -113,6 +179,14 @@ export const WAVE_MS = 420;
 
 /** How fast something thrown gets slower. */
 const GLIDE = 3.4;
+/** From one territory to the next, when they come. In seconds. */
+const ENTER = 0.055;
+/** So long, what was lit waits for the pointer to come back. In milliseconds. */
+const LINGER = 90;
+/** How far around the pointer it is felt, in pixels. */
+const FELT = { line: 40, dot: 52, skin: 64 };
+/** So long after a territory was moved, they still bump into each other. In milliseconds. */
+const LOOSE_MS = 1100;
 /** Slower than this, it was put down, not thrown. In pixels per second. */
 const THROWN = 140;
 const FASTEST = 4200;
@@ -120,6 +194,11 @@ const NEAREST = 2.6;
 const FURTHEST = 0.25;
 /** Below it, the names in the territories are too small to read. */
 const FAR = 0.56;
+/** The size of the names, on the page: they do not shrink with the map. */
+const NAME = 13;
+const NAME_H = 19;
+/** While something moves, names that are always there look for a new place only this often. */
+const PLACE_MS = 90;
 /** Text and buttons of the page that no name may cover. */
 const TEXTS = ".dp-title, .dp-open, .dp-near .dp-row, .dp-near .dp-more, .dp-view, .dp-news";
 
@@ -132,10 +211,20 @@ export interface View {
 
 export const spring = (at: number): Spring => ({ at, v: 0, to: at });
 
+/**
+ * A frame in equal steps. So the picture always shows this very moment: on every screen, fast or
+ * slow, the same movement takes the same time, and no frame is without any.
+ */
+export function stepsOf(seconds: number): { count: number; step: number } {
+  const passed = clamp(seconds, 0.001, LONGEST);
+  const count = Math.max(1, Math.ceil(passed / STEP - 0.2));
+  return { count, step: passed / count };
+}
+
 /** Without being pulled: every moment a share of what is left. True while it moves. */
-function glide(one: Spring): boolean {
+function glide(one: Spring, step: number): boolean {
   one.v = (one.to - one.at) * GLIDE;
-  one.at += one.v * STEP;
+  one.at += one.v * step;
   if (Math.abs(one.to - one.at) > 0.25) return true;
   one.at = one.to;
   one.v = 0;
@@ -143,9 +232,17 @@ function glide(one: Spring): boolean {
 }
 
 /** True while it moves. */
-export function pull(one: Spring, stiffness: number, damping: number, small = 0.05): boolean {
-  one.v += ((one.to - one.at) * stiffness - one.v * damping) * STEP;
-  one.at += one.v * STEP;
+export function pull(
+  one: Spring,
+  stiffness: number,
+  damping: number,
+  small = 0.05,
+  step = STEP,
+  /** What it belongs to moves this fast: it goes along, and does not lag behind. */
+  along = 0,
+): boolean {
+  one.v += ((one.to - one.at) * stiffness - (one.v - along) * damping) * step;
+  one.at += one.v * step;
   if (Math.abs(one.to - one.at) < small && Math.abs(one.v) < small * 12) {
     one.at = one.to;
     one.v = 0;
@@ -153,6 +250,10 @@ export function pull(one: Spring, stiffness: number, damping: number, small = 0.
   }
   return true;
 }
+
+/** Light comes quickly and goes slowly: then nothing flickers while the pointer passes. */
+const shine = (one: Spring, step: number, small = 0.004): boolean =>
+  one.to > one.at ? pull(one, 230, 30, small, step) : pull(one, 62, 15.8, small, step);
 
 const channels = (hex: string) =>
   [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16)) as [number, number, number];
@@ -227,6 +328,26 @@ const SHEET = (() => {
 })();
 const ROUND = 34;
 
+/** How large it is, compared with what it is going to be. */
+const grown = ({ at, to }: Spring) => (to < 1 ? 1 : clamp(at / to, 0.1, 6));
+
+/** Where a shape belongs now: while its territory grows or shrinks, always inside of it. */
+const spotOf = (land: Land, { place, isRow }: DotState): { x: number; y: number } =>
+  isRow
+    ? {
+        // Next to its name, which stands as far from the left edge.
+        x: land.x.at - land.w.at / 2 + place.x + land.w.to / 2,
+        y: land.y.at - land.h.at / 2 + Math.min(place.y, Math.max(14, land.h.at - 14)),
+      }
+    : { x: land.x.at + place.x * grown(land.w), y: land.y.at + place.y * grown(land.h) };
+
+/** It has almost the size that it is going to have. */
+const isGrown = (land: Land) =>
+  Math.abs(grown(land.w) - 1) < 0.04 && Math.abs(grown(land.h) - 1) < 0.04;
+
+/** How soft it is: a balloon, or a sheet with text on it, which stays calm. */
+const softness = (land: Land) => 1 - clamp(Math.max(land.calm.at, land.flat.at), 0, 1);
+
 const isIn = (land: Land, x: number, y: number) => {
   const [dx, dy] = [x - land.x.at, y - land.y.at];
   if (land.flat.at > 0.5) {
@@ -249,15 +370,16 @@ export class Stage {
   #context: CanvasRenderingContext2D | null = null;
   #label: HTMLElement | null = null;
   #labelKey: string | undefined;
-  /** The card next to a shape, and how far its row reaches to both sides. */
-  #beside: { element: HTMLElement; key: string; left: number; right: number } | undefined;
-  #names: ReadonlyMap<string, Name> = new Map();
-  /** They appear softly. */
-  #namesAt = 0;
+  readonly #names = new Map<string, Shown>();
+  /** When they were placed, and for what. */
+  #placedAt = 0;
+  #placedFor: Lit | undefined;
   readonly #widths = new Map<string, { text: string; w: number }>();
   #root: HTMLElement | undefined;
   readonly #view = { x: spring(0), y: spring(0), z: spring(1) };
   #isCoasting = false;
+  /** The page moves the map, not a hand: that is slower, so that the eye can follow. */
+  #isLed = false;
   /** Where the user was, while the page shows something itself. */
   #kept: View | undefined;
   /** A territory is open: the map stays as it is. */
@@ -282,7 +404,23 @@ export class Stage {
   #pen = 1;
   #request = 0;
   #last = 0;
-  #rest = 0;
+  /** How long a frame takes on this screen. */
+  #pace = 1 / 60;
+  /** While something is lit, all other lines step back. */
+  readonly #hush = spring(0);
+  /** Where the hand has the territory that it holds. */
+  #hand: { x: number; y: number } | undefined;
+  #later = 0;
+  /** Where the pointer was last, on the page. */
+  #wind: { x: number; y: number; time: number } | undefined;
+  /** Until then, territories bump into each other. */
+  #looseUntil = 0;
+  /** How fast the hand moves the shape that it holds, and where the shape was. */
+  readonly #grip = { x: 0, y: 0, vx: 0, vy: 0, isNew: true };
+  /** What hangs on that shape: how much of its way it is pulled along. */
+  #pulled = new Map<string, number>();
+  /** The texts of the page, looked up once in a frame. */
+  #found: Area[] | undefined;
   #isStill = false;
   #site: string | undefined;
 
@@ -296,6 +434,7 @@ export class Stage {
 
   unmount(): void {
     cancelAnimationFrame(this.#request);
+    window.clearTimeout(this.#later);
     this.#request = 0;
     this.#canvas = undefined;
     this.#context = null;
@@ -319,23 +458,15 @@ export class Stage {
     this.#moveText();
   }
 
-  /** Keeps a card next to a shape, wherever that goes. */
-  beside(
-    card: { element: HTMLElement; key: string; left: number; right: number } | undefined,
-  ): void {
-    this.#beside = card;
-    this.#moveCard();
-  }
-
-  /** The card has become larger or smaller. */
-  readonly moveCard = (): void => this.#moveCard();
-
   resize(width: number, height: number, ratio: number): void {
     const canvas = this.#canvas;
     this.#size = { width, height, ratio };
-    if (canvas) {
-      canvas.width = Math.round(width * ratio);
-      canvas.height = Math.round(height * ratio);
+    const [w, h] = [Math.round(width * ratio), Math.round(height * ratio)];
+    if (canvas && (canvas.width !== w || canvas.height !== h)) {
+      canvas.width = w;
+      canvas.height = h;
+      // Another size empties it: without this, one frame would be black.
+      this.#draw(performance.now());
     }
     this.wake();
   }
@@ -350,6 +481,12 @@ export class Stage {
     const isOther = !isFirst && site !== this.#site;
     this.#site = site;
 
+    // They come one after the other, in the order of a request.
+    const order = new Map(
+      [...lands].sort((a, b) => a.box.x - b.box.x).map(({ key }, i) => [key, i * ENTER]),
+    );
+    const waits = (key: LandKey) => (isFirst || isOther ? (order.get(key) ?? 0) : 0);
+
     for (const land of this.#lands.values()) land.isOut = true;
     for (const input of lands) {
       const { box, key } = input;
@@ -358,13 +495,21 @@ export class Stage {
         land = {
           ...input,
           x: spring(box.x),
-          y: spring(box.y + (isFirst ? 26 : 0)),
-          w: spring(isFirst ? box.w * 0.86 : 30),
-          h: spring(isFirst ? box.h * 0.86 : 30),
+          y: spring(box.y + (isFirst ? 18 : 0)),
+          w: spring(isFirst ? box.w * 0.9 : 30),
+          h: spring(isFirst ? box.h * 0.9 : 30),
           calm: spring(input.isList ? 1 : 0),
           flat: spring(input.isOpen ? 1 : 0),
           glow: spring(0),
           hurt: spring(0),
+          vx: 0,
+          vy: 0,
+          wasX: 0,
+          wasY: 0,
+          wasW: 0,
+          wasH: 0,
+          seen: spring(0),
+          wait: waits(key),
           isOut: false,
           isGliding: false,
           corners: [],
@@ -373,19 +518,22 @@ export class Stage {
         this.#lands.set(key, land);
       }
       Object.assign(land, input, { isOut: false });
-      land.w.to = box.w;
-      land.h.to = box.h;
+      land.seen.to = 1;
+      // On whole pixels: then the text does not twitch when it comes to rest.
+      land.w.to = Math.round(box.w);
+      land.h.to = 2 * Math.round(box.h / 2);
       land.calm.to = input.isList ? 1 : 0;
       land.flat.to = input.isOpen ? 1 : 0;
       if (this.#held.land !== key) {
         // Undone, or opened, while it was still on its way.
         if (Math.hypot(land.x.to - box.x, land.y.to - box.y) > 8) land.isGliding = false;
-        land.x.to = box.x;
-        land.y.to = box.y;
+        land.x.to = Math.round(box.x);
+        land.y.to = Math.round(box.y);
       }
     }
     for (const land of this.#lands.values()) {
       if (land.isOut) {
+        land.seen.to = 0;
         land.w.to = 0;
         land.h.to = 0;
       }
@@ -407,6 +555,10 @@ export class Stage {
           light: spring(0),
           halo: spring(0),
           hurt: spring(0),
+          ring: spring(0),
+          swell: spring(0),
+          // From the middle outwards.
+          wait: waits(input.land) + (isFirst ? 0.1 + Math.hypot(x, y) * 0.0009 : 0),
           isOut: false,
         };
         this.#dots.set(input.key, dot);
@@ -423,21 +575,41 @@ export class Stage {
     if (isOther && !this.#isStill) this.#ripple();
 
     const wanted = new Set(lines.map(({ key }) => key));
-    for (const key of this.#lines.keys()) if (!wanted.has(key)) this.#lines.delete(key);
+    for (const [key, line] of this.#lines) {
+      if (wanted.has(key)) continue;
+      line.isOut = true;
+      line.seen.to = 0;
+    }
     for (const input of lines) {
-      if (this.#lines.has(input.key)) continue;
+      const line = this.#lines.get(input.key);
+      if (line) {
+        line.isHidden = input.isHidden === true;
+        line.isOut = false;
+        line.seen.to = 1;
+        continue;
+      }
+      const start = this.#dots.get(input.from)?.land;
       this.#lines.set(input.key, {
         ...input,
         bx: spring(0),
         by: spring(0),
+        tx: spring(0),
+        ty: spring(0),
+        hasHit: false,
         light: spring(0),
         drawn: 0,
         since: 0,
         isReversed: false,
         hurt: spring(0),
+        seen: { at: 0, v: 0, to: 1 },
+        // First the places, then what joins them.
+        wait: isFirst || isOther ? 0.34 + (start ? waits(start) : 0) : 0,
+        isOut: false,
       });
     }
     this.#aim();
+    // Before it is seen for the first time: nothing is at an old place for one frame.
+    this.#moveText();
     this.wake();
   }
 
@@ -458,10 +630,23 @@ export class Stage {
 
   /** What is lit from now on, or what breaks. */
   light(lit: Lit | undefined): void {
+    window.clearTimeout(this.#later);
+    const old = this.#lit;
+    const isLeaving =
+      old !== undefined &&
+      old.broken === undefined &&
+      lit?.broken === undefined &&
+      (lit === undefined || (old.named !== undefined && lit.named === undefined));
+    // Between two shapes the pointer is on none for a moment.
+    if (isLeaving && !this.#isStill)
+      this.#later = window.setTimeout(() => this.#light(lit), LINGER);
+    else this.#light(lit);
+  }
+
+  #light(lit: Lit | undefined): void {
     const before = this.#lit;
     if (before === lit) return;
     this.#lit = lit;
-    if (lit?.named !== before?.named) this.#names = new Map();
     this.#litAt = performance.now();
     // Pointing at a part of it is not another wave.
     const isSame = lit?.broken === before?.broken && lit?.links === before?.links;
@@ -482,9 +667,12 @@ export class Stage {
       const [near, far] = [lit.items.get(line.from) ?? 0, lit.items.get(line.to) ?? 0];
       line.isReversed = near > far;
       if (!wasLit) {
-        line.drawn = this.#isStill ? 1 : 0;
+        // What is still bright stays, and is not drawn a second time.
+        if (this.#isStill) line.drawn = 1;
+        else if (lit.broken !== undefined || line.light.at < 0.12) line.drawn = 0;
+        line.hasHit = line.drawn > 0;
         line.since =
-          this.#litAt + (lit.broken === undefined ? step * 90 : (step - 1) * WAVE_MS + 160);
+          this.#litAt + (lit.broken === undefined ? step * 70 : (step - 1) * WAVE_MS + 160);
       }
     }
     this.wake();
@@ -542,8 +730,9 @@ export class Stage {
     return this.#view.z.at;
   }
 
-  #aimView({ x, y, z }: View): void {
+  #aimView({ x, y, z }: View, isLed: boolean): void {
     this.#isCoasting = false;
+    this.#isLed = isLed;
     this.#view.x.to = x;
     this.#view.y.to = y;
     this.#view.z.to = z;
@@ -555,7 +744,7 @@ export class Stage {
     if (this.#isFixed) return;
     const point = this.toMap(x, y);
     const z = clamp(this.#view.z.to * factor, Math.min(FURTHEST, this.#view.z.to), NEAREST);
-    this.#aimView({ x: x - point.x * z, y: y - point.y * z, z });
+    this.#aimView({ x: x - point.x * z, y: y - point.y * z, z }, false);
   }
 
   pan(dx: number, dy: number): void {
@@ -570,6 +759,7 @@ export class Stage {
       one.v = 0;
     }
     this.#view.z.to = this.#view.z.at;
+    this.#slosh(dx / this.zoom, dy / this.zoom);
     this.wake();
   }
 
@@ -584,18 +774,23 @@ export class Stage {
     };
   }
 
+  /** Where the map is going, or has arrived. */
+  get aim(): View {
+    const { x, y, z } = this.#view;
+    return { x: x.to, y: y.to, z: z.to };
+  }
+
   /** The user goes there. */
   goTo(view: View): void {
     this.#kept = undefined;
-    this.#aimView(view);
+    this.#aimView(view, true);
   }
 
   /** The page shows something. Afterwards, `giveBack` goes to where the user was. */
   show(view: View, isFixed: boolean): void {
-    const { x, y, z } = this.#view;
-    this.#kept ??= { x: x.to, y: y.to, z: z.to };
+    this.#kept ??= this.aim;
     this.#isFixed = isFixed;
-    this.#aimView(view);
+    this.#aimView(view, true);
   }
 
   giveBack(): void {
@@ -640,6 +835,122 @@ export class Stage {
   pointOf(key: string): { x: number; y: number } | undefined {
     const dot = this.#dots.get(key);
     return dot && { x: dot.x.at, y: dot.y.at };
+  }
+
+  /**
+   * The pointer passes, like a hand through water: strings are plucked, skins are dented, and
+   * shapes sway. A slow hand moves nothing: what somebody aims at stays where it is.
+   */
+  brush(pageX: number, pageY: number): void {
+    const time = performance.now();
+    const last = this.#wind;
+    this.#wind = { x: pageX, y: pageY, time };
+    if (!last || this.#isStill || time - last.time > 120) return;
+    const [from, to] = [this.toMap(last.x, last.y), this.toMap(pageX, pageY)];
+    const way: Way = { ...from, dx: to.x - from.x, dy: to.y - from.y };
+    const far = Math.hypot(pageX - last.x, pageY - last.y);
+    const speed = far / Math.max(0.004, (time - last.time) / 1000);
+    const force = clamp((speed - 90) / 800, 0, 1);
+    if (force > 0) this.#stir(way, force);
+  }
+
+  /** The pointer is somewhere else now. */
+  leave(): void {
+    this.#wind = undefined;
+  }
+
+  #stir(way: Way, force: number): void {
+    const scale = Math.max(0.6, this.zoom);
+    let isFelt = false;
+    for (const line of this.#lines.values()) {
+      if (line.isHidden && line.light.at < 0.05) continue;
+      const curve = this.#curve(line);
+      if (!curve) continue;
+      const [x1, y1, x2, y2, x3, y3, x4, y4] = curve;
+      const radius = FELT.line / scale;
+      // Its curve is always inside of these four points.
+      const [left, right] = [Math.min(way.x, way.x + way.dx), Math.max(way.x, way.x + way.dx)];
+      const [top, bottom] = [Math.min(way.y, way.y + way.dy), Math.max(way.y, way.y + way.dy)];
+      if (Math.min(x1, x2, x3, x4) > right + radius || Math.max(x1, x2, x3, x4) < left - radius)
+        continue;
+      if (Math.min(y1, y2, y3, y4) > bottom + radius || Math.max(y1, y2, y3, y4) < top - radius)
+        continue;
+      let [least, where] = [radius, 0];
+      for (let i = 1; i < 10; i += 1) {
+        const [px, py] = pointAt(curve, i / 10);
+        const away = awayFrom(way, px, py);
+        if (away < least) [least, where] = [away, i / 10];
+      }
+      if (where === 0) continue;
+      // A string gives way to the side, not along itself.
+      const [a, b] = [pointAt(curve, where - 0.03), pointAt(curve, where + 0.03)];
+      const long = Math.max(0.01, Math.hypot(b[0] - a[0], b[1] - a[1]));
+      const [nx, ny] = [-(b[1] - a[1]) / long, (b[0] - a[0]) / long];
+      const push = (way.dx * nx + way.dy * ny) * 4.4 * force * falloff(least, radius);
+      if (Math.abs(push) < 0.4) continue;
+      const [first, second] = [Math.sin(Math.PI * where), Math.sin(2 * Math.PI * where)];
+      knock(line.bx, line.by, nx * push * first, ny * push * first, 300);
+      knock(line.tx, line.ty, nx * push * second, ny * push * second, 300);
+      isFelt = true;
+    }
+    for (const dot of this.#dots.values()) {
+      if (dot.isRow || dot.isOut || dot.key === this.#lit?.named) continue;
+      const part = falloff(awayFrom(way, dot.x.at, dot.y.at), FELT.dot / scale);
+      if (part === 0) continue;
+      const push = (part * force * 2.3) / massOf(dot.r.to);
+      knock(dot.x, dot.y, way.dx * push, way.dy * push, 150);
+      isFelt = true;
+    }
+    for (const land of this.#lands.values()) {
+      const soft = softness(land);
+      if (soft < 0.5) continue;
+      for (const corner of land.corners) {
+        const part = falloff(awayFrom(way, corner.x, corner.y), FELT.skin / scale) * soft;
+        if (part === 0) continue;
+        isFelt = true;
+        const push = part * force * 5;
+        if (Math.hypot(corner.vx, corner.vy) > 330) continue;
+        corner.vx += way.dx * push;
+        corner.vy += way.dy * push;
+      }
+    }
+    if (isFelt) this.wake();
+  }
+
+  /** A finger on it: it gives way around that point. */
+  poke(pageX: number, pageY: number): void {
+    if (this.#isStill) return;
+    const { x, y } = this.toMap(pageX, pageY);
+    const out = (toX: number, toY: number, radius: number, speed: number) => {
+      const [dx, dy] = [toX - x, toY - y];
+      const far = Math.max(6, Math.hypot(dx, dy));
+      const push = (falloff(far, radius) * speed) / far;
+      return [dx * push, dy * push] as const;
+    };
+    for (const dot of this.#dots.values()) {
+      if (dot.isRow || dot.isOut || Math.hypot(dot.x.at - x, dot.y.at - y) < dot.r.at + 9) continue;
+      knock(dot.x, dot.y, ...out(dot.x.at, dot.y.at, 130, 150), 170);
+    }
+    for (const land of this.#lands.values()) {
+      const soft = softness(land);
+      for (const corner of land.corners) {
+        const [dx, dy] = out(corner.x, corner.y, 170, 330 * soft);
+        corner.vx += dx;
+        corner.vy += dy;
+      }
+    }
+    this.wake();
+  }
+
+  /** The whole map is pulled away under it: what is light stays behind for a moment. */
+  #slosh(dx: number, dy: number): void {
+    if (this.#isStill || (dx === 0 && dy === 0)) return;
+    for (const line of this.#lines.values()) knock(line.bx, line.by, -dx * 1.5, -dy * 1.5, 170);
+    for (const dot of this.#dots.values()) {
+      if (dot.isRow || dot.isOut) continue;
+      const push = 0.9 / massOf(dot.r.to);
+      knock(dot.x, dot.y, -dx * push, -dy * push, 90);
+    }
   }
 
   /** For the speed at the end. */
@@ -692,8 +1003,8 @@ export class Stage {
 
   throwView(): void {
     const { x, y } = this.#speed();
-    this.#view.x.to = this.#view.x.at + x / GLIDE;
-    this.#view.y.to = this.#view.y.at + y / GLIDE;
+    this.#view.x.to = Math.round(this.#view.x.at + x / GLIDE);
+    this.#view.y.to = Math.round(this.#view.y.at + y / GLIDE);
     this.#isCoasting = x !== 0 || y !== 0;
     this.wake();
   }
@@ -737,6 +1048,10 @@ export class Stage {
     const dot = this.#dots.get(key);
     const land = dot && this.#lands.get(dot.land);
     if (!dot || !land) return;
+    if (this.#held.dot !== key) {
+      this.#grip.isNew = true;
+      this.#pulled = this.#hangingOn(key);
+    }
     this.#held = { dot: key };
     const [dx, dy] = [x - land.x.at, y - land.y.at];
     const far = Math.hypot(dx, dy);
@@ -752,6 +1067,20 @@ export class Stage {
       axis.v = 0;
     }
     this.wake();
+  }
+
+  /** What a string joins to it comes along a little, and what hangs on that, a little less. */
+  #hangingOn(key: string): Map<string, number> {
+    const found = new Map([[key, 1]]);
+    for (const part of [0.2, 0.07]) {
+      const known = new Set(found.keys());
+      for (const { from, isHidden, isOut, to } of this.#lines.values()) {
+        if (isHidden || isOut || known.has(from) === known.has(to)) continue;
+        found.set(known.has(from) ? to : from, part);
+      }
+    }
+    found.delete(key);
+    return found;
   }
 
   /** Both sides follow the pointer, so that the middle stays. */
@@ -777,11 +1106,19 @@ export class Stage {
   }
 
   drop(): void {
+    const thrown = this.#held.dot === undefined ? undefined : this.#dots.get(this.#held.dot);
+    if (thrown) {
+      // Let go while it was moving: it swings around its new place.
+      const { x, y } = this.#speed();
+      const part = 0.4 / this.zoom;
+      knock(thrown.x, thrown.y, x * part, y * part, 520);
+    }
     this.#held = {};
+    this.#pulled = new Map();
     for (const land of this.#lands.values()) {
       if (land.isOut) continue;
-      land.x.to = land.box.x;
-      land.y.to = land.box.y;
+      land.x.to = Math.round(land.box.x);
+      land.y.to = Math.round(land.box.y);
     }
     this.#aim();
     this.wake();
@@ -807,8 +1144,9 @@ export class Stage {
       const land = this.#lands.get(dot.land);
       const isHurt = isBroken && step !== undefined && reached(step);
       if (land && this.#held.dot !== dot.key) {
-        dot.x.to = land.x.at + dot.place.x;
-        dot.y.to = land.y.at + dot.place.y - (dot.isRow ? land.h.at / 2 : 0);
+        const spot = spotOf(land, dot);
+        dot.x.to = spot.x;
+        dot.y.to = spot.y;
       }
       if (pointed ? pointed.has(dot.key) : step !== undefined) lands.add(dot.land);
       if (isHurt) hurt.add(dot.land);
@@ -823,7 +1161,7 @@ export class Stage {
               : 0.5
           : lit
             ? step === undefined
-              ? 0.16
+              ? 0.2
               : 1
             : dot.isQuiet
               ? 0.34
@@ -841,8 +1179,10 @@ export class Stage {
               ? 0
               : 0.26
             : step === 0
-              ? 1
-              : 0.75;
+              ? 1.25
+              : 0.7;
+      dot.swell.to = !dot.isOut && !isBroken && lit?.named === dot.key ? 1 : 0;
+      dot.ring.to = dot.isOut || isBroken ? 0 : dot.isChosen ? 1 : lit?.named === dot.key ? 0.6 : 0;
     }
     for (const land of this.#lands.values()) {
       land.glow.to = land.isOut
@@ -855,7 +1195,7 @@ export class Stage {
             : 0.62
           : lit
             ? lands.has(land.key)
-              ? 1
+              ? 0.78
               : 0.2
             : 0.42;
       land.hurt.to = hurt.has(land.key) ? 1 : 0;
@@ -864,6 +1204,7 @@ export class Stage {
         this.#shove(land);
       }
     }
+    this.#hush.to = lit ? 1 : 0;
     for (const line of this.#lines.values()) {
       const step = lit?.links.get(line.key);
       const isOn = step !== undefined && now >= line.since;
@@ -912,20 +1253,23 @@ export class Stage {
 
   readonly #tick = (now: number): void => {
     this.#request = 0;
-    const passed = this.#last === 0 ? 1 / 60 : Math.min(0.05, (now - this.#last) / 1000);
+    const passed = this.#last === 0 ? this.#pace : clamp((now - this.#last) / 1000, 0, LONGEST);
+    if (this.#last !== 0 && passed > 0.003) this.#pace += (passed - this.#pace) * 0.1;
     this.#last = now;
+    this.#found = undefined;
     let isMoving = false;
 
     if (this.#isStill) {
       this.#jump();
     } else {
-      this.#rest += passed;
-      for (const land of this.#lands.values()) if (land.isGliding) this.#makeRoom(land);
-      this.#aim();
-      while (this.#rest >= STEP) {
-        this.#rest -= STEP;
-        isMoving = this.#move() || isMoving;
+      for (const land of this.#lands.values()) {
+        if (land.isGliding) this.#makeRoom(land);
+        if (land.isGliding || land.key === this.#held.land) this.#looseUntil = now + LOOSE_MS;
       }
+      this.#aim();
+      this.#follow(passed);
+      const { count, step } = stepsOf(passed);
+      for (let i = 0; i < count; i += 1) isMoving = this.#move(step);
       const isWaiting = this.#lit
         ? [...this.#lines.values()].some(
             ({ key, drawn }) => this.#lit?.links.has(key) === true && drawn < 1,
@@ -936,12 +1280,84 @@ export class Stage {
     for (const [key, dot] of this.#dots) if (dot.isOut && dot.r.at < 0.3) this.#dots.delete(key);
     for (const [key, land] of this.#lands)
       if (land.isOut && land.w.at < 12) this.#lands.delete(key);
+    for (const [key, line] of this.#lines) {
+      if (line.isOut && line.seen.at < 0.02) this.#lines.delete(key);
+    }
     this.#moveText();
-    isMoving = this.#nameDots() || isMoving;
+    isMoving = this.#nameDots(now, isMoving, passed) || isMoving;
     this.#draw(now);
     this.#look();
     if (isMoving) this.#request = requestAnimationFrame(this.#tick);
   };
+
+  /** How fast each territory moves. In a hand, that is how fast the hand is. */
+  #follow(passed: number): void {
+    const held = this.#held.land;
+    for (const land of this.#lands.values()) {
+      if (land.key !== held) continue;
+      const last = this.#hand ?? { x: land.x.at, y: land.y.at };
+      const soft = 1 - Math.exp(-passed * 22);
+      land.vx += ((land.x.at - last.x) / Math.max(0.004, passed) - land.vx) * soft;
+      land.vy += ((land.y.at - last.y) / Math.max(0.004, passed) - land.vy) * soft;
+      this.#hand = { x: land.x.at, y: land.y.at };
+    }
+    if (held === undefined) this.#hand = undefined;
+    const dot = this.#held.dot === undefined ? undefined : this.#dots.get(this.#held.dot);
+    if (!dot) return;
+    const grip = this.#grip;
+    const soft = grip.isNew ? 0 : 1 - Math.exp(-passed * 26);
+    if (grip.isNew) [grip.vx, grip.vy] = [0, 0];
+    grip.vx += ((dot.x.at - grip.x) / Math.max(0.004, passed) - grip.vx) * soft;
+    grip.vy += ((dot.y.at - grip.y) / Math.max(0.004, passed) - grip.vy) * soft;
+    Object.assign(grip, { x: dot.x.at, y: dot.y.at, isNew: false });
+  }
+
+  /** Two balloons that meet: both skins give way, and both are pushed off. */
+  #touch(step: number): void {
+    const all = [...this.#lands.values()].filter(({ isOut, wait }) => !isOut && wait <= 0);
+    const isLed = (land: Land) => land.isGliding || land.key === this.#held.land;
+    for (const land of all) {
+      for (const other of all) {
+        if (land === other) continue;
+        const [dx, dy] = [land.x.at - other.x.at, land.y.at - other.y.at];
+        if (Math.abs(dx) > (land.w.at + other.w.at) / 2 + 12) continue;
+        if (Math.abs(dy) > (land.h.at + other.h.at) / 2 + 12) continue;
+        for (const corner of land.corners) {
+          const [cx, cy] = [corner.x - other.x.at, corner.y - other.y.at];
+          const far = Math.max(1, Math.hypot(cx, cy));
+          const edge = reach(other.w.at, other.h.at, Math.atan2(cy, cx), squareness(other));
+          const deep = Math.min(36, edge + 7 - far);
+          if (deep <= 0) continue;
+          const [nx, ny] = [cx / far, cy / far];
+          corner.vx += nx * deep * 420 * step;
+          corner.vy += ny * deep * 420 * step;
+          const push = deep * 30 * step;
+          if (!isLed(land)) knock(land.x, land.y, nx * push, ny * push, 520);
+          if (!isLed(other)) knock(other.x, other.y, -nx * push, -ny * push, 520);
+        }
+      }
+    }
+  }
+
+  /** The strings between two territories: the one that is moved takes the others along a little. */
+  #tow(step: number): void {
+    for (const land of this.#lands.values()) {
+      if (!land.isGliding && land.key !== this.#held.land) continue;
+      const strings = new Map<LandKey, number>();
+      for (const { from, isHidden, isOut, to } of this.#lines.values()) {
+        const [a, b] = [this.#dots.get(from)?.land, this.#dots.get(to)?.land];
+        if (isHidden || isOut || !a || !b || (a === land.key) === (b === land.key)) continue;
+        const other = a === land.key ? b : a;
+        strings.set(other, (strings.get(other) ?? 0) + 1);
+      }
+      for (const [key, count] of strings) {
+        const other = this.#lands.get(key);
+        if (!other || other.isGliding) continue;
+        const part = 3.2 * Math.min(1, 0.3 + count / 12) * step;
+        knock(other.x, other.y, land.vx * part, land.vy * part, 420);
+      }
+    }
+  }
 
   /** Nothing of the map is in the window: the way back should be easy to see. */
   #look(): void {
@@ -949,6 +1365,8 @@ export class Stage {
     const [from, to] = [this.toMap(30, 30), this.toMap(width - 30, height - 30)];
     const isLost =
       this.#lands.size > 0 &&
+      width > 1 &&
+      [...this.#lands.values()].every(({ wait }) => wait <= 0) &&
       [...this.#lands.values()].every(
         ({ x, y, w, h }) =>
           x.at + w.at / 2 < from.x ||
@@ -971,59 +1389,109 @@ export class Stage {
     };
     all([this.#view.x, this.#view.y, this.#view.z]);
     for (const land of this.#lands.values()) {
-      all([land.x, land.y, land.w, land.h, land.calm, land.flat]);
+      all([land.x, land.y, land.w, land.h, land.calm, land.flat, land.seen]);
       land.corners = [];
+      [land.vx, land.vy, land.wait] = [0, 0, 0];
     }
     this.#aim();
     for (const land of this.#lands.values()) all([land.glow, land.hurt]);
-    for (const dot of this.#dots.values())
-      all([dot.x, dot.y, dot.r, dot.light, dot.halo, dot.hurt]);
+    for (const dot of this.#dots.values()) {
+      all([dot.x, dot.y, dot.r, dot.light, dot.halo, dot.hurt, dot.ring, dot.swell]);
+      dot.wait = 0;
+    }
     for (const line of this.#lines.values()) {
-      all([line.light, line.hurt]);
+      all([line.light, line.hurt, line.seen, line.bx, line.by, line.tx, line.ty]);
+      line.wait = 0;
       line.light.at = line.light.to = this.#lit?.links.has(line.key)
         ? (this.#lit.strength ?? 1)
         : 0;
       line.hurt.at = line.hurt.to = this.#lit?.broken !== undefined ? line.light.at : 0;
       line.drawn = 1;
     }
-    all([this.#heal]);
+    all([this.#heal, this.#hush]);
     for (const land of this.#lands.values()) this.#shape(land);
   }
 
-  #move(): boolean {
+  #move(step: number): boolean {
     const { x, y, z } = this.#view;
     let isMoving = false;
+    const go = (
+      one: Spring,
+      stiffness: number,
+      damping: number,
+      small?: number,
+      along?: number,
+    ) => {
+      if (pull(one, stiffness, damping, small, step, along)) isMoving = true;
+    };
+    const shift = (one: Spring) => {
+      if (shine(one, step)) isMoving = true;
+    };
+    /** It is not there yet. */
+    const waits = (one: { wait: number }) => {
+      if (one.wait <= 0) return false;
+      one.wait -= step;
+      isMoving = true;
+      return true;
+    };
+
     // The same pull on all three: then the point under the pointer stays where it is.
-    if (this.#isCoasting) isMoving = [glide(x), glide(y)].includes(true);
+    if (this.#isCoasting) isMoving = [glide(x, step), glide(y, step)].includes(true);
     else {
-      isMoving = pull(x, 200, 28) || isMoving;
-      isMoving = pull(y, 200, 28) || isMoving;
-      isMoving = pull(z, 200, 28, 0.0003) || isMoving;
+      const [stiffness, damping] = this.#isLed ? [78, 17.4] : [200, 28];
+      go(x, stiffness, damping);
+      go(y, stiffness, damping);
+      go(z, stiffness, damping, 0.0003);
     }
     this.#isCoasting &&= isMoving;
+    const isLoose = !this.#isFixed && this.#last < this.#looseUntil;
+    if (isLoose) {
+      this.#touch(step);
+      this.#tow(step);
+    }
     for (const land of this.#lands.values()) {
+      if (waits(land)) continue;
       if (land.isGliding) {
-        land.isGliding = [glide(land.x), glide(land.y)].includes(true);
+        land.isGliding = [glide(land.x, step), glide(land.y, step)].includes(true);
         if (!land.isGliding && this.#held.land === undefined) this.drop();
         isMoving = true;
       } else {
-        isMoving = pull(land.x, 150, 19) || isMoving;
-        isMoving = pull(land.y, 150, 19) || isMoving;
+        // Pushed, it floats back. With text on it, it goes straight to its place.
+        const damping = isLoose ? 11.5 : 20;
+        go(land.x, 108, damping);
+        go(land.y, 108, damping);
       }
-      isMoving = pull(land.w, 150, 18) || isMoving;
-      isMoving = pull(land.h, 150, 18) || isMoving;
-      isMoving = pull(land.calm, 120, 22, 0.005) || isMoving;
-      isMoving = pull(land.flat, 120, 22, 0.005) || isMoving;
-      isMoving = pull(land.glow, 190, 26, 0.004) || isMoving;
-      isMoving = pull(land.hurt, 120, 20, 0.004) || isMoving;
-      isMoving = this.#shape(land) || isMoving;
+      if (this.#held.land !== land.key) [land.vx, land.vy] = [land.x.v, land.y.v];
+      // What gets smaller is out of the way before something else comes.
+      for (const side of [land.w, land.h]) {
+        if (side.to < side.at) go(side, 210, 28);
+        else go(side, 112, 20.5);
+      }
+      go(land.calm, 112, 21, 0.005);
+      go(land.flat, 112, 21, 0.005);
+      go(land.seen, 90, 19, 0.004);
+      shift(land.glow);
+      go(land.hurt, 90, 19, 0.004);
+      isMoving = this.#shape(land, step) || isMoving;
     }
     const held = this.#held.dot === undefined ? undefined : this.#dots.get(this.#held.dot);
+    const home = held && this.#lands.get(held.land);
+    const from = held && home && spotOf(home, held);
+    const pulledBy = from
+      ? { x: clamp(held.x.at - from.x, -130, 130), y: clamp(held.y.at - from.y, -130, 130) }
+      : undefined;
+    const groups = new Map<LandKey, DotState[]>();
     for (const dot of this.#dots.values()) {
       const land = this.#lands.get(dot.land);
+      if (land && !dot.isRow && !dot.isOut && dot.wait <= 0 && softness(land) > 0.5) {
+        const group = groups.get(dot.land);
+        if (group) group.push(dot);
+        else groups.set(dot.land, [dot]);
+      }
       if (land && dot !== held) {
-        dot.x.to = land.x.at + dot.place.x;
-        dot.y.to = land.y.at + dot.place.y - (dot.isRow ? land.h.at / 2 : 0);
+        const spot = spotOf(land, dot);
+        dot.x.to = spot.x;
+        dot.y.to = spot.y;
         if (held && held.land === dot.land) {
           // Room for the one that is dragged through.
           const [dx, dy] = [dot.x.to - held.x.at, dot.y.to - held.y.at];
@@ -1034,47 +1502,126 @@ export class Stage {
             dot.y.to += (dy / far) * lacking;
           }
         }
-        const stiff = dot.isRow ? 420 : 210;
-        const damping = dot.isRow ? 36 : 19;
-        isMoving = pull(dot.x, stiff, damping) || isMoving;
-        isMoving = pull(dot.y, stiff, damping) || isMoving;
+        const pulled = dot.isRow ? undefined : this.#pulled.get(dot.key);
+        if (pulled !== undefined && pulledBy) {
+          dot.x.to += pulledBy.x * pulled;
+          dot.y.to += pulledBy.y * pulled;
+        }
+        // Next to its name it is part of the text: there it moves with it.
+        const soft = dot.isRow ? 0 : softness(land);
+        // In a hand it is shaken. Otherwise they stay close to their place.
+        const share = dot.isRow ? 1 : 0.68 - (isLoose ? 0.36 : 0) * soft;
+        const part = (of: number, { to }: Spring) => (to < 1 ? 0 : of / to);
+        const side = land.vx + (dot.isRow ? -land.w.v / 2 : part(dot.place.x, land.w) * land.w.v);
+        const down = land.vy + (dot.isRow ? -land.h.v / 2 : part(dot.place.y, land.h) * land.h.v);
+        const mass = 1 + (massOf(dot.r.to) - 1) * soft;
+        const [stiffness, damping] = dot.isRow
+          ? [420, 40]
+          : [210 / mass, (25 - 13.5 * soft) / Math.sqrt(mass)];
+        go(dot.x, stiffness, damping, 0.05, side * share);
+        go(dot.y, stiffness, damping, 0.05, down * share);
+        if (soft > 0.5) this.#wall(land, dot);
       }
-      isMoving = pull(dot.r, 240, 21, 0.03) || isMoving;
-      isMoving = pull(dot.light, 260, 32, 0.004) || isMoving;
-      isMoving = pull(dot.halo, 260, 32, 0.004) || isMoving;
-      isMoving = pull(dot.hurt, 260, 30, 0.004) || isMoving;
+      if (waits(dot)) continue;
+      go(dot.r, 215, 17, 0.03);
+      shift(dot.light);
+      shift(dot.halo);
+      shift(dot.ring);
+      go(dot.hurt, 170, 25, 0.004);
+      go(dot.swell, 260, 23, 0.004);
     }
+    for (const group of groups.values()) bump(group, held, step);
+    const speedOf = (dot: DotState): [number, number] =>
+      dot === held ? [this.#grip.vx, this.#grip.vy] : [dot.x.v, dot.y.v];
     for (const line of this.#lines.values()) {
       const from = this.#dots.get(line.from);
       const to = this.#dots.get(line.to);
-      if (!from || !to) continue;
-      // The middle of a line is heavier than its ends: it follows later, and swings.
-      line.bx.v -= (from.x.v + to.x.v) * 0.5 * STEP * 9;
-      line.by.v -= (from.y.v + to.y.v) * 0.5 * STEP * 9;
-      if (this.#held.dot === line.from || this.#held.dot === line.to || this.#held.land) {
-        line.bx.to = 0;
-        line.by.to = 0;
+      if (!from || !to) {
+        if (line.isOut) line.seen.at = 0;
+        continue;
       }
-      isMoving = pull(line.bx, 130, 8) || isMoving;
-      isMoving = pull(line.by, 130, 8) || isMoving;
-      isMoving = pull(line.light, 240, 30, 0.004) || isMoving;
-      isMoving = pull(line.hurt, 240, 30, 0.004) || isMoving;
+      // The middle of a string is heavier than its ends: it follows later, and swings.
+      const [ax, ay] = speedOf(from);
+      const [bx, by] = speedOf(to);
+      const long = Math.hypot(to.x.at - from.x.at, to.y.at - from.y.at);
+      const turn = pitch(long);
+      // Next to an open territory there is text: there it comes to rest soon.
+      const loss = this.#isFixed ? 0.6 : 0.19;
+      const [one, two] = [turn * turn, (turn * 1.8) ** 2];
+      line.bx.v -= (ax + bx) * 0.5 * 0.085 * one * step;
+      line.by.v -= (ay + by) * 0.5 * 0.085 * one * step;
+      line.tx.v -= (ax - bx) * 0.5 * 0.05 * two * step;
+      line.ty.v -= (ay - by) * 0.5 * 0.05 * two * step;
+      go(line.bx, one, 2 * loss * turn, 0.12);
+      go(line.by, one, 2 * loss * turn, 0.12);
+      go(line.tx, two, 3.6 * loss * turn, 0.12);
+      go(line.ty, two, 3.6 * loss * turn, 0.12);
+      const most = 24 + long * 0.28;
+      for (const bend of [line.bx, line.by, line.tx, line.ty]) {
+        bend.at = clamp(bend.at, -most, most);
+      }
+      if (!waits(line)) go(line.seen, 46, 13.6, 0.004);
+      shift(line.light);
+      go(line.hurt, 170, 25, 0.004);
       if (line.light.to > 0 && line.drawn < 1) {
-        line.drawn = Math.min(1, line.drawn + STEP * (this.#lit?.broken === undefined ? 5 : 3));
+        line.drawn = Math.min(1, line.drawn + step * (this.#lit?.broken === undefined ? 2.9 : 2.5));
         isMoving = true;
+        // It moves fast at first: here, the light has almost arrived.
+        if (line.drawn > 0.6 && !line.hasHit) this.#hit(line, from, to, long);
       }
     }
-    isMoving = pull(this.#heal, 60, 15, 0.004) || isMoving;
+    shift(this.#hush);
+    go(this.#heal, 60, 15, 0.004);
     return isMoving;
   }
 
-  /** The outline follows its territory like jelly. */
-  #shape(land: Land): boolean {
+  /** The light arrives: the shape there gets a small push, and the string trembles. */
+  #hit(line: LineState, from: DotState, to: DotState, long: number): void {
+    line.hasHit = true;
+    const isBroken = this.#lit?.broken !== undefined;
+    const force = isBroken ? 170 : (this.#lit?.strength ?? 1) < 1 ? 22 : 80;
+    const way = (line.isReversed ? -1 : 1) / Math.max(1, long);
+    const [dx, dy] = [(to.x.at - from.x.at) * way, (to.y.at - from.y.at) * way];
+    const goal = line.isReversed ? from : to;
+    if (!goal.isRow && goal.key !== this.#lit?.named) {
+      const push = force / massOf(goal.r.to);
+      knock(goal.x, goal.y, dx * push, dy * push, force * 1.5);
+    }
+    const side = line.key.length % 2 === 0 ? 0.6 : -0.6;
+    knock(line.bx, line.by, -dy * force * side, dx * force * side, 190);
+  }
+
+  /** The skin holds what is inside. A shape that flies against it comes back, and leaves a bump. */
+  #wall(land: Land, dot: DotState): void {
+    const [dx, dy] = [dot.x.at - land.x.at, dot.y.at - land.y.at];
+    const far = Math.max(1, Math.hypot(dx, dy));
+    const [nx, ny] = [dx / far, dy / far];
+    const angle = Math.atan2(dy, dx);
+    const inner = reach(land.w.at, land.h.at, angle, squareness(land)) - dot.r.at - 5;
+    // Somebody may have put it close to the edge.
+    const most = Math.max(inner, Math.hypot(dot.x.to - land.x.at, dot.y.to - land.y.at) + 2);
+    if (far < most) return;
+    // Never outside, however fast its territory is.
+    dot.x.at = land.x.at + nx * most;
+    dot.y.at = land.y.at + ny * most;
+    const out = dot.x.v * nx + dot.y.v * ny - land.vx * nx - land.vy * ny;
+    if (out <= 0) return;
+    dot.x.v -= nx * out * 1.5;
+    dot.y.v -= ny * out * 1.5;
+    if (out < 30) return;
+    for (const corner of land.corners) {
+      const part = falloff(Math.hypot(corner.x - dot.x.at, corner.y - dot.y.at), 60);
+      corner.vx += nx * out * part * 0.8;
+      corner.vy += ny * out * part * 0.8;
+    }
+  }
+
+  /** The outline is the skin of a balloon around its territory. */
+  #shape(land: Land, step = STEP): boolean {
     const { corners, noise } = land;
     const isNew = corners.length === 0;
     const held = this.#held.dot === undefined ? undefined : this.#dots.get(this.#held.dot);
     const own = held?.land === land.key ? held : undefined;
-    let isMoving = false;
     for (let i = 0; i < CORNERS; i += 1) {
       const angle = (i / CORNERS) * 2 * Math.PI;
       let far =
@@ -1099,46 +1646,38 @@ export class Stage {
         x += (sx - x) * flat;
         y += (sy - y) * flat;
       }
-      const corner = corners[i];
-      if (isNew || !corner) {
-        corners[i] = { x, y, vx: 0, vy: 0 };
-        continue;
-      }
-      corner.vx += ((x - corner.x) * 330 - corner.vx * 21) * STEP;
-      corner.vy += ((y - corner.y) * 330 - corner.vy * 21) * STEP;
-      corner.x += corner.vx * STEP;
-      corner.y += corner.vy * STEP;
-      if (
-        Math.abs(x - corner.x) + Math.abs(y - corner.y) > 0.12 ||
-        Math.abs(corner.vx) + Math.abs(corner.vy) > 1.4
-      ) {
-        isMoving = true;
+      if (isNew) corners[i] = { x, y, vx: 0, vy: 0 };
+      // It goes along with the place and with the size.
+      SKIN.x[i] = x;
+      SKIN.y[i] = y;
+      SKIN.vx[i] = land.vx + ((x - land.x.at) / Math.max(20, land.w.at)) * land.w.v;
+      SKIN.vy[i] = land.vy + ((y - land.y.at) / Math.max(20, land.h.at)) * land.h.v;
+    }
+    // On the way to another picture, nothing may stick out of it.
+    const isLoose = this.#last < this.#looseUntil;
+    const drag = isLoose ? 1 : 0.35;
+    if (!isLoose && !isNew) {
+      // When its territory stops, the skin stops with it, and does not run on.
+      const [bx, by] = [(land.vx - land.wasX) * 0.8, (land.vy - land.wasY) * 0.8];
+      const wide = (land.w.v - land.wasW) / Math.max(20, land.w.at);
+      const high = (land.h.v - land.wasH) / Math.max(20, land.h.at);
+      for (const corner of corners) {
+        corner.vx += bx + (corner.x - land.x.at) * wide;
+        corner.vy += by + (corner.y - land.y.at) * high;
       }
     }
-    return isMoving;
-  }
-
-  #moveCard(): void {
-    const own = this.#beside;
-    const dot = own && this.#dots.get(own.key);
-    if (!own || !dot) return;
-    const { x: ox, y: oy, z } = this.#view;
-    const [x, y] = [dot.x.at * z.at + ox.at, dot.y.at * z.at + oy.at];
-    const { offsetHeight: h, offsetWidth: w } = own.element;
-    const { height, width } = this.#size;
-    const room = { right: x + own.right * z.at + 16, left: x - own.left * z.at - 16 - w };
-    // What uses it stands to its left, mostly.
-    const isRight = room.right + w <= width - 8 || room.left < 8;
-    const at = clamp(isRight ? room.right : room.left, 8, Math.max(8, width - w - 8));
-    const top = clamp(y - 56, 8, Math.max(8, height - h - 8));
-    const { style, dataset } = own.element;
-    dataset["side"] = isRight ? "right" : "left";
-    style.setProperty("--tip", `${clamp(y - top, 24, Math.max(24, h - 24)).toFixed(1)}px`);
-    style.transform = `translate3d(${Math.round(at)}px, ${Math.round(top)}px, 0)`;
+    [land.wasX, land.wasY, land.wasW, land.wasH] = [land.vx, land.vy, land.w.v, land.h.v];
+    return (
+      !isNew &&
+      stretch(corners, SKIN, softness(land), step, {
+        vx: land.vx * drag,
+        vy: land.vy * drag,
+      })
+    );
   }
 
   #moveText(): void {
-    this.#moveCard();
+    this.#found = undefined;
     const view = this.#view;
     const z = view.z.at;
     const isViewResting = view.x.v === 0 && view.y.v === 0 && view.z.v === 0;
@@ -1157,6 +1696,13 @@ export class Stage {
       const isResting = isViewResting && land.x.v === 0 && land.y.v === 0;
       const [x, y] = [land.x.at * z + view.x.at, (land.y.at - land.h.at / 2) * z + view.y.at];
       element.style.transform = `translate3d(${isResting ? Math.round(x) : x.toFixed(2)}px, ${isResting ? Math.round(y) : y.toFixed(2)}px, 0)${scale}`;
+      element.style.setProperty("--seen", land.seen.at >= 0.995 ? "1" : land.seen.at.toFixed(3));
+      // Text comes when there is room for it, so it never sticks out.
+      const near = Math.min(
+        ...[land.w, land.h].map(({ at, to }) => (to < 1 ? 1 : Math.min(at / to, to / at))),
+      );
+      const room = clamp((near - 0.86) / 0.12, 0, 1);
+      element.style.setProperty("--room", room.toFixed(3));
       element.style.setProperty("--h", `${land.h.at.toFixed(1)}px`);
       element.style.setProperty("--w", `${land.w.at.toFixed(1)}px`);
     }
@@ -1204,6 +1750,11 @@ export class Stage {
 
   /** Where the page itself has text: names keep away from it. */
   #texts(): Area[] {
+    this.#found ??= this.#findTexts();
+    return this.#found;
+  }
+
+  #findTexts(): Area[] {
     const root = this.#root;
     if (!root) return [];
     const { left, top } = root.getBoundingClientRect();
@@ -1226,61 +1777,152 @@ export class Stage {
     return w;
   }
 
-  /** Finds a place for the names of what lights up. True while they still appear. */
-  #nameDots(): boolean {
+  /** As much of a name as there is room for. All of it is shown when somebody points at it. */
+  #cut(text: string, most: number): string {
     const context = this.#context;
-    const named = this.#lit?.named;
-    const lit = this.#lit?.items;
-    const { x, y, z } = this.#view;
-    if (!context || named === undefined || !lit || lit.size - 1 > FEW || z.at < FAR) {
-      this.#names = new Map();
-      return false;
+    if (!context || context.measureText(text).width <= most) return text;
+    let length = text.length - 1;
+    while (length > 4 && context.measureText(`${text.slice(0, length)}…`).width > most) length -= 1;
+    return `${text.slice(0, length).trimEnd()}…`;
+  }
+
+  /**
+   * Finds a place for the names on the map: of everything that lights up with the dot that is
+   * pointed at, or else of the most important dots. True while they still come or go.
+   */
+  #nameDots(now: number, isMoving: boolean, passed: number): boolean {
+    const context = this.#context;
+    if (!context) return false;
+    const isDue =
+      this.#lit?.named !== undefined ||
+      this.#lit !== this.#placedFor ||
+      now - this.#placedAt >= PLACE_MS;
+    // They ride along with their dots. When everything has come to rest, they are placed again.
+    if (isDue || !isMoving) {
+      this.#placedAt = now;
+      this.#placedFor = this.#lit;
+      this.#placeAll(context);
     }
+    let isFading = false;
+    for (const [key, name] of this.#names) {
+      const dot = this.#dots.get(key);
+      const to = name.isOn && dot && !dot.isOut && !dot.isGone ? 1 : 0;
+      if (this.#isStill) name.at = to;
+      else name.at = to === 1 ? Math.min(1, name.at + passed / 0.2) : name.at - passed / 0.12;
+      if (!dot || name.at <= 0) this.#names.delete(key);
+      else if (name.at !== to) isFading = true;
+    }
+    return isFading;
+  }
+
+  #placeAll(context: CanvasRenderingContext2D): void {
+    const lit = this.#lit;
+    const { x, y, z } = this.#view;
     const { width, height } = this.#size;
+    const found = new Map<string, Name & { text: string }>();
     const toPage = (one: { x: Spring; y: Spring }) => ({
       x: one.x.at * z.at + x.at,
       y: one.y.at * z.at + y.at,
     });
-    context.font = this.#font();
-    const names: NameInput[] = [];
-    const quiet: Area[] = [];
-    const blocked = this.#texts();
-    if (this.#card) blocked.push(this.#card);
-    for (const dot of this.#dots.values()) {
-      if (dot.isOut || dot.isGone) continue;
-      const at = toPage(dot);
-      const r = Math.max(3, dot.r.at * z.at);
-      if (at.x < 0 || at.y < 0 || at.x > width || at.y > height) continue;
-      const own = { ...at, w: 2 * r, h: 2 * r };
-      if (dot.key === named) blocked.push(own);
-      if (dot.key === named || dot.isRow) continue;
-      const land = this.#lands.get(dot.land);
-      if (!lit.has(dot.key) || !land) {
-        quiet.push(own);
-        continue;
+
+    if (z.at >= FAR && lit?.broken === undefined) {
+      context.font = this.#font();
+      const isAsked = lit?.named !== undefined && lit.items.size - 1 <= FEW;
+      const asked: (NameInput & { text: string })[] = [];
+      const always: (NameInput & { text: string; land: LandKey; rank: number })[] = [];
+      const dots: (Area & { key: string })[] = [];
+      const quiet: Area[] = [];
+      const blocked = this.#texts();
+      if (this.#card) blocked.push(this.#card);
+      for (const dot of this.#dots.values()) {
+        const land = this.#lands.get(dot.land);
+        if (dot.isOut || dot.isGone || !land) continue;
+        // First the shape, then its name.
+        if (dot.wait > 0 || dot.r.at < dot.r.to * 0.6 || !isGrown(land)) continue;
+        // On its way it keeps the names that it has. New ones come when it is there.
+        const isFast = Math.hypot(land.x.v, land.y.v) > 60;
+        if (isFast && lit?.named === undefined && !this.#names.has(dot.key)) continue;
+        const at = toPage(dot);
+        const r = Math.max(3, dot.r.at * z.at);
+        if (at.x < 0 || at.y < 0 || at.x > width || at.y > height) continue;
+        const own = { ...at, w: 2 * r, h: 2 * r };
+        dots.push({ key: dot.key, ...own });
+        if (dot.key === lit?.named) blocked.push(own);
+        if (dot.key === lit?.named || dot.isRow) continue;
+        const isLit = lit?.items.has(dot.key) === true;
+        if (!isLit) quiet.push(own);
+        const home = { ...toPage(land), w: land.w.at * z.at - 10, h: land.h.at * z.at - 10 };
+        const base = { key: dot.key, ...at, r, h: NAME_H, home };
+        if (isAsked && isLit) {
+          asked.push({ ...base, text: dot.name, w: this.#width(dot.key, dot.name) + 10 });
+        }
+        if (dot.rank !== undefined && (!lit || isLit)) {
+          const text = this.#cut(dot.name, clamp(home.w - 14, 84, 200));
+          const w = Math.ceil(context.measureText(text).width) + 10;
+          always.push({ ...base, text, w, land: dot.land, rank: dot.rank });
+        }
       }
-      names.push({
-        key: dot.key,
-        ...at,
-        r,
-        w: this.#width(dot.key, dot.name) + 10,
-        h: 17,
-        home: { ...toPage(land), w: land.w.at * z.at - 10, h: land.h.at * z.at - 10 },
+      const window = { x: width / 2, y: height / 2, w: width - 8, h: height - 4 };
+      const keep = (names: ReadonlyMap<string, Name>, all: readonly (NameInput & Named)[]) => {
+        for (const { key, text } of all) {
+          const name = names.get(key);
+          if (name) found.set(key, { ...name, text });
+        }
+      };
+      if (isAsked) {
+        // What is nearest to the dot chooses first.
+        const near = (key: string) => lit?.items.get(key) ?? 0;
+        asked.sort((a, b) => near(a.key) - near(b.key) || a.y - b.y);
+        const before = new Map<string, Name>();
+        for (const [key, name] of this.#names) before.set(key, { ...name, x: 0, y: 0 });
+        const placed = placeNames(asked, blocked, quiet, window, before);
+        if (placed) keep(placed, asked);
+      }
+      if (found.size === 0) {
+        // In a small window there is room for fewer, and seen from nearby for more.
+        const most = {
+          all: clamp(Math.round((width * height * Math.max(1, z.at)) / 95_000), 3, 16),
+          land: z.at < 1.3 ? 2 : z.at < 1.9 ? 3 : 4,
+        };
+        always.sort((a, b) => a.rank - b.rank);
+        const before = new Map([...this.#names].map(([key, { spot }]) => [key, spot]));
+        keep(placeSome(always, blocked, dots, window, most, before), always);
+      }
+    }
+
+    for (const [key, name] of this.#names) if (!found.has(key)) name.isOn = false;
+    for (const [key, { isFar, spot, text, ...area }] of found) {
+      const dot = this.#dots.get(key);
+      if (!dot) continue;
+      const at = toPage(dot);
+      const old = this.#names.get(key);
+      const isSame = old?.spot === spot && old.text === text;
+      this.#names.set(key, {
+        text,
+        spot,
+        isFar,
+        dx: area.x - at.x,
+        dy: area.y - at.y,
+        w: area.w,
+        h: area.h,
+        // Another place: it appears there, it does not jump.
+        at: this.#isStill ? 1 : old ? (isSame ? old.at : Math.min(old.at, 0.3)) : 0,
+        isOn: true,
       });
     }
-    // What is nearest to the dot chooses first.
-    names.sort((a, b) => (lit.get(a.key) ?? 0) - (lit.get(b.key) ?? 0) || a.y - b.y);
-    const window = { x: width / 2, y: height / 2, w: width - 8, h: height - 4 };
-    const isNew = this.#names.size === 0;
-    this.#names = placeNames(names, blocked, quiet, window, this.#names) ?? new Map();
-    if (isNew) this.#namesAt = this.#isStill ? 1 : 0;
-    this.#namesAt = Math.min(1, this.#namesAt + 0.12);
-    return this.#names.size > 0 && this.#namesAt < 1;
+    // One that goes makes room at once: two texts never cover each other.
+    for (const [key, name] of this.#names) {
+      const dot = this.#dots.get(key);
+      if (name.isOn || !dot) continue;
+      const at = toPage(dot);
+      const own = { x: at.x + name.dx, y: at.y + name.dy, w: name.w, h: name.h };
+      if ([...found.values()].some((one) => touches(one, own, 2))) this.#names.delete(key);
+    }
   }
 
   #font(): string {
     this.#family ??= this.#root ? getComputedStyle(this.#root).fontFamily : "sans-serif";
-    return `600 11.5px ${this.#family}`;
+    return `600 ${NAME}px ${this.#family}`;
   }
 
   #drawNames(context: CanvasRenderingContext2D): void {
@@ -1288,33 +1930,37 @@ export class Stage {
     const { x, y, z } = this.#view;
     const { ratio } = this.#size;
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
-    context.globalAlpha = this.#namesAt;
     context.font = this.#font();
     context.textAlign = "center";
     context.textBaseline = "middle";
-    for (const [key, name] of this.#names) {
+    const all = [...this.#names].flatMap(([key, name]) => {
       const dot = this.#dots.get(key);
-      if (!dot?.isOut && dot && name.isFar) {
-        context.beginPath();
-        context.moveTo(dot.x.at * z.at + x.at, dot.y.at * z.at + y.at);
-        context.lineTo(name.x, name.y);
-        context.lineWidth = 1;
-        context.strokeStyle = paint(dot.color, 0.55);
-        context.stroke();
-      }
+      if (!dot) return [];
+      const [dotX, dotY] = [dot.x.at * z.at + x.at, dot.y.at * z.at + y.at];
+      return [{ dot, dotX, dotY, name, x: dotX + name.dx, y: dotY + name.dy }];
+    });
+    for (const { dot, dotX, dotY, name, x: nameX, y: nameY } of all) {
+      if (!name.isFar) continue;
+      context.globalAlpha = name.at;
+      context.beginPath();
+      context.moveTo(dotX, dotY);
+      context.lineTo(nameX, nameY);
+      context.lineWidth = 1;
+      context.strokeStyle = paint(dot.color, 0.55);
+      context.stroke();
     }
-    for (const [key, name] of this.#names) {
-      const dot = this.#dots.get(key);
-      if (!dot) continue;
+    for (const { dot, name, x: nameX, y: nameY } of all) {
+      const isLit = this.#lit?.items.has(dot.key) === true;
+      context.globalAlpha = name.at * name.at * (3 - 2 * name.at);
       // Lines pass behind it.
       context.beginPath();
-      context.roundRect(name.x - name.w / 2, name.y - name.h / 2, name.w, name.h, 6);
-      context.fillStyle = "rgb(8 8 11 / 0.82)";
+      context.roundRect(nameX - name.w / 2, nameY - name.h / 2, name.w, name.h, 6);
+      context.fillStyle = isLit ? "rgb(8 8 11 / 0.82)" : "rgb(0 0 0 / 0.62)";
       context.fill();
       // In the color of its territory: then it is clear where it belongs.
       context.fillStyle = "#f2f2f5";
-      context.fillStyle = `color-mix(in srgb, ${dot.color} 50%, white)`;
-      context.fillText(dot.name, name.x, name.y + 0.5);
+      context.fillStyle = `color-mix(in srgb, ${dot.color} ${isLit ? 50 : 42}%, ${isLit ? "white" : "#c4c4cd"})`;
+      context.fillText(name.text, nameX, nameY + 0.5);
     }
     context.globalAlpha = 1;
   }
@@ -1351,8 +1997,8 @@ export class Stage {
     const context = canvas.getContext("2d");
     if (context) {
       const glow = context.createRadialGradient(48, 48, 0, 48, 48, 48);
-      glow.addColorStop(0, paint(color, 0.75));
-      glow.addColorStop(0.35, paint(color, 0.22));
+      glow.addColorStop(0, paint(color, 0.68));
+      glow.addColorStop(0.35, paint(color, 0.165));
       glow.addColorStop(1, paint(color, 0));
       context.fillStyle = glow;
       context.fillRect(0, 0, 96, 96);
@@ -1367,6 +2013,8 @@ export class Stage {
     to,
     bx,
     by,
+    tx,
+    ty,
   }: LineState): [number, number, number, number, number, number, number, number] | undefined {
     const a = this.#dots.get(from);
     const b = this.#dots.get(to);
@@ -1380,17 +2028,18 @@ export class Stage {
     const x2 =
       b.isRow && goal && !isRight && a.land !== b.land ? goal.x.at + goal.w.at / 2 - 7 : b.x.at;
     const [y1, y2] = [a.y.at, b.y.at];
-    const [sx, sy] = [bx.at * 1.33, by.at * 1.33];
+    const [sx, sy] = [(bx.at + tx.at) * 1.33, (by.at + ty.at) * 1.33];
+    const [ex, ey] = [(bx.at - tx.at) * 1.33, (by.at - ty.at) * 1.33];
     if (a.land === b.land) {
       // Within a territory: a small bow to the side.
       const bow = 26 + Math.abs(y2 - y1) * 0.25;
       const side = a.isRow ? -14 : bow;
-      return [x1, y1, x1 + side + sx, y1 + sy, x2 + side + sx, y2 + sy, x2, y2];
+      return [x1, y1, x1 + side + sx, y1 + sy, x2 + side + ex, y2 + ey, x2, y2];
     }
     if (this.#isFixed && start && goal && Math.abs(start.x.at - goal.x.at) < 40) {
       // One above the other, next to an open one: around the outside of the names.
       const side = Math.min(44, 20 + Math.abs(y2 - y1) * 0.12);
-      return [a.x.at, y1, a.x.at - side + sx, y1 + sy, b.x.at - side + sx, y2 + sy, b.x.at, y2];
+      return [a.x.at, y1, a.x.at - side + sx, y1 + sy, b.x.at - side + ex, y2 + ey, b.x.at, y2];
     }
     if (!this.#isFixed && (a.land === "shared" || b.land === "shared")) {
       // Out of a list at its lower edge, not across the names.
@@ -1402,48 +2051,79 @@ export class Stage {
       };
       const [[ax, ay], [bx, by]] = [under(a), under(b)];
       const k = (by - ay) * 0.5;
-      return [ax, ay, ax + sx, ay + k + sy, bx + sx, by - k + sy, bx, by];
+      return [ax, ay, ax + sx, ay + k + sy, bx + ex, by - k + ey, bx, by];
     }
     const k = Math.max(30, Math.abs(x2 - x1) * 0.46) * (isRight ? 1 : -1);
-    return [x1, y1, x1 + k + sx, y1 + sy, x2 - k + sx, y2 + sy, x2, y2];
+    return [x1, y1, x1 + k + sx, y1 + sy, x2 - k + ex, y2 + ey, x2, y2];
   }
 
   #lineColor(line: LineState): string {
     return this.#dots.get(line.from)?.color ?? "#a9adb8";
   }
 
-  /** All of a line, or only what is in one of the territories that it joins. */
-  #drawLine(context: CanvasRenderingContext2D, line: LineState, within?: Land): void {
+  /**
+   * All of a line, or only what is in one of the territories that it joins. First the quiet
+   * part of all lines and then the bright one of some, so that nothing crosses over these.
+   */
+  #drawLine(
+    context: CanvasRenderingContext2D,
+    line: LineState,
+    isBright: boolean,
+    within?: Land,
+  ): void {
+    if (isBright ? line.light.at < 0.01 : line.isHidden) return;
     const curve = this.#curve(line);
     if (!curve) return;
     const [x1, y1, , , , , x2, y2] = curve;
     const [start, end] = within ? this.#rangeIn(within, line, curve) : [0, 1];
     const color = this.#lineColor(line);
     const isShared = line.from.startsWith("shared") || line.to.startsWith("shared");
-    const idle = isShared ? 0 : this.#lit ? 0.055 : 0.2;
-    const alpha = idle * (1 - line.light.at);
-    if (alpha > 0.01) {
+    const seen = clamp(line.seen.at, 0, 1);
+    const light = line.light.at * seen;
+    if (!isBright) {
+      const idle = isShared ? 0 : 0.16 - 0.115 * clamp(this.#hush.at, 0, 1);
+      // Plucked, it shines a little.
+      const swing = Math.hypot(line.bx.v, line.by.v) + Math.hypot(line.tx.v, line.ty.v);
+      const alpha = idle * (1 + Math.min(1.4, swing / 130)) * (1 - light) * seen;
+      if (alpha <= 0.01) return;
       // Pulled long, a line gets thin.
       const far = Math.hypot(x2 - x1, y2 - y1);
       context.lineWidth = clamp(1.25 - far / 2400, 0.7, 1.2) * this.#pen;
       context.strokeStyle = paint(color, alpha);
       follow(context, slice(curve, start, end));
       context.stroke();
+      return;
     }
-    const light = line.light.at;
-    if (light < 0.01) return;
-    const part = 1 - (1 - line.drawn) ** 2;
+    // It sets off quickly and arrives softly.
+    const part = 1 - (1 - line.drawn) ** 3;
     const [first, last] = line.isReversed
       ? [Math.max(start, 1 - part), end]
       : [start, Math.min(end, part)];
     if (first >= last) return;
     follow(context, slice(curve, first, last));
-    context.lineWidth = 7 * this.#pen;
-    context.strokeStyle = paint(color, 0.13 * light, line.hurt.at);
+    // Dark at both sides: where two cross, each can still be followed.
+    context.lineWidth = 6 * this.#pen;
+    context.strokeStyle = `rgb(0 0 0 / ${(0.6 * light).toFixed(3)})`;
     context.stroke();
-    context.lineWidth = 1.8 * this.#pen;
+    context.strokeStyle = paint(color, 0.12 * light, line.hurt.at);
+    context.stroke();
+    context.lineWidth = 2.1 * this.#pen;
     context.strokeStyle = paint(color, 0.95 * light, line.hurt.at);
     context.stroke();
+    // A spark runs ahead while it is drawn: it shows the way.
+    const spark = 4 * line.drawn * (1 - line.drawn) * light;
+    if (spark < 0.03 || (this.#lit?.strength ?? 1) < 1) return;
+    const [px, py] = pointAt(curve, line.isReversed ? first : last);
+    const size = 11 * this.#pen;
+    context.globalAlpha = clamp(spark, 0, 1);
+    context.drawImage(
+      this.#halo(line.hurt.at > 0.5 ? RED : color),
+      px - size,
+      py - size,
+      size * 2,
+      size * 2,
+    );
+    context.globalAlpha = 1;
   }
 
   #draw(now: number): void {
@@ -1464,17 +2144,20 @@ export class Stage {
     for (const land of this.#lands.values()) {
       if (land.corners.length === 0) continue;
       for (const [grow, alpha] of [
-        [9, 0.2],
-        [19, 0.11],
-        [31, 0.055],
+        [9, 0.155],
+        [19, 0.085],
+        [31, 0.04],
       ] as const) {
         this.#trace(context, land, grow);
         context.lineWidth = 1;
-        context.strokeStyle = paint(land.color, alpha * (0.35 + land.glow.at), land.hurt.at);
+        const light = alpha * (0.35 + land.glow.at) * clamp(land.seen.at, 0, 1);
+        context.strokeStyle = paint(land.color, light, land.hurt.at);
         context.stroke();
       }
     }
-    for (const line of lines) this.#drawLine(context, line);
+    for (const isBright of [false, true]) {
+      for (const line of lines) this.#drawLine(context, line, isBright);
+    }
     for (const land of this.#lands.values()) this.#drawLand(context, land, lines);
     for (const dot of this.#dots.values()) this.#drawDot(context, dot);
     this.#drawWave(context, now);
@@ -1501,6 +2184,8 @@ export class Stage {
     const { color } = land;
     const glow = land.glow.at;
     const red = land.hurt.at;
+    const seen = clamp(land.seen.at, 0, 1);
+    if (seen < 0.01) return;
     this.#trace(context, land);
     // Not see-through: a line that only passes goes behind it.
     context.fillStyle = "#000";
@@ -1508,24 +2193,26 @@ export class Stage {
     const [x, y] = [land.x.at, land.y.at];
     const far = Math.max(land.w.at, land.h.at) * 0.62;
     const fill = context.createRadialGradient(x, y - land.h.at * 0.2, 0, x, y, far);
-    fill.addColorStop(0, paint(color, 0.07 + glow * 0.1, red));
-    fill.addColorStop(1, paint(color, 0.035 + glow * 0.075, red));
+    fill.addColorStop(0, paint(color, (0.07 + glow * 0.1) * seen, red));
+    fill.addColorStop(1, paint(color, (0.035 + glow * 0.075) * seen, red));
     context.fillStyle = fill;
     context.fill();
 
-    for (const line of lines) {
-      const a = this.#dots.get(line.from)?.land;
-      const b = this.#dots.get(line.to)?.land;
-      if (a === land.key || b === land.key) this.#drawLine(context, line, land);
+    const own = lines.filter(
+      ({ from, to }) =>
+        this.#dots.get(from)?.land === land.key || this.#dots.get(to)?.land === land.key,
+    );
+    for (const isBright of [false, true]) {
+      for (const line of own) this.#drawLine(context, line, isBright, land);
     }
     if (this.#crackLand === land.key && this.#heal.at > 0.01) this.#drawCracks(context, land);
 
     this.#trace(context, land);
     context.lineWidth = 9;
-    context.strokeStyle = paint(color, 0.03 + glow * 0.075, red);
+    context.strokeStyle = paint(color, (0.024 + glow * 0.058) * seen, red);
     context.stroke();
     context.lineWidth = 1.5 * this.#pen;
-    context.strokeStyle = paint(color, 0.3 + glow * 0.6, red);
+    context.strokeStyle = paint(color, (0.3 + glow * 0.6) * seen, red);
     context.stroke();
   }
 
@@ -1558,28 +2245,31 @@ export class Stage {
   }
 
   #drawDot(context: CanvasRenderingContext2D, dot: DotState): void {
-    const r = dot.r.at;
+    const r = dot.r.at * (1 + 0.2 * dot.swell.at);
     if (r < 0.4) return;
     const [x, y] = [dot.x.at, dot.y.at];
     const light = clamp(dot.light.at, 0, 1);
     const red = dot.hurt.at;
     if (dot.halo.at > 0.02) {
       const size = r * (2.6 + dot.halo.at * 1.6);
-      context.globalAlpha = clamp(dot.halo.at * light * 0.75, 0, 1);
-      context.drawImage(
-        this.#halo(red > 0.5 ? RED : dot.color),
-        x - size,
-        y - size,
-        size * 2,
-        size * 2,
-      );
+      const all = clamp(dot.halo.at * light * 0.75, 0, 1);
+      // From its own color into red, not from one frame to the next.
+      const mixed = clamp(red, 0, 1);
+      for (const [color, part] of [
+        [dot.color, 1 - mixed],
+        [RED, mixed],
+      ] as const) {
+        if (part < 0.02) continue;
+        context.globalAlpha = all * part;
+        context.drawImage(this.#halo(color), x - size, y - size, size * 2, size * 2);
+      }
       context.globalAlpha = 1;
     }
     const isBroken = this.#broken === dot.key && this.#heal.at > 0.05;
     context.fillStyle = paint(dot.color, light, red);
     if (isBroken) {
       // Two halves, apart.
-      const gap = 1.6 + this.#heal.at * 2.2;
+      const gap = clamp(this.#heal.at, 0, 1.2) * 3.8;
       for (const side of [-1, 1]) {
         context.beginPath();
         context.arc(
@@ -1598,6 +2288,13 @@ export class Stage {
       context.beginPath();
       context.arc(x, y, r, 0, 2 * Math.PI);
       context.fill();
+    }
+    if (dot.ring.at > 0.02) {
+      context.beginPath();
+      context.arc(x, y, r + 4.5, 0, 2 * Math.PI);
+      context.lineWidth = 1.6 * this.#pen;
+      context.strokeStyle = paint("#ffffff", 0.95 * dot.ring.at);
+      context.stroke();
     }
     if (dot.isLoose) {
       const size = 3.4;
@@ -1656,9 +2353,11 @@ function slice(curve: Curve, start: number, end: number): Curve {
   return start <= 0 ? first : turned(cut(turned(first), 1 - start / end));
 }
 
-function pointAt(curve: Curve, part: number): [number, number] {
-  const first = cut(curve, part);
-  return [first[6], first[7]];
+function pointAt([x1, y1, x2, y2, x3, y3, x4, y4]: Curve, part: number): [number, number] {
+  const rest = 1 - part;
+  const [a, b] = [rest * rest * rest, 3 * rest * rest * part];
+  const [c, d] = [3 * rest * part * part, part * part * part];
+  return [a * x1 + b * x2 + c * x3 + d * x4, a * y1 + b * y2 + c * y3 + d * y4];
 }
 
 function follow(context: CanvasRenderingContext2D, [a, b, c, d, e, f, g, h]: Curve): void {

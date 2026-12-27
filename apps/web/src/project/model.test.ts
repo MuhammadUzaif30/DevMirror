@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { damageFrom, damageOf } from "./breaking";
 import { HEAD, type Box, makeRoom } from "./layout";
-import { type Item, type ProjectMap, buildMap, focusOn } from "./model";
+import { importantOf } from "./labels";
+import { type Item, type ProjectMap, buildMap, flowsOf, focusOn, followPaths } from "./model";
 import {
   change,
   itemWho,
@@ -89,6 +90,112 @@ describe("the map of a project", () => {
     expect(used.sort()).toEqual(["models:Thumbnail", "models:User"]);
   });
 
+  it("has the checks in the order in which they run, between the route and the controller", async () => {
+    for (const name of ["thumbify", "medislot"]) {
+      const { data, map } = await sample(name);
+      expect(map.byLand.get("checks")?.length).toBeGreaterThan(0);
+      let withChecks = 0;
+      let without = 0;
+      let compared = 0;
+      for (const route of data.overview.routes) {
+        const own = [...map.paths].filter(
+          ([, path]) => path[0] === `api:${route.method} ${route.path}`,
+        );
+        expect(own.length, route.path).toBeGreaterThan(0);
+        // One file can check twice: that is one shape, twice in the way.
+        const traced = route.checks.flatMap(({ place }) =>
+          place && map.items.has(`checks:${place.path}`) ? [`checks:${place.path}`] : [],
+        );
+        for (const [, path] of own) {
+          const last = path.at(-1) ?? "";
+          const hasController = last.startsWith("controllers:");
+          expect(path.slice(1, hasController ? -1 : undefined), route.path).toEqual(traced);
+        }
+        // The traced steps say the same.
+        for (const { steps } of data.flows
+          .flatMap(({ targets }) => targets)
+          .filter(({ routeId }) => routeId === route.id)) {
+          const ran = steps.flatMap(({ depth, kind, place }) =>
+            depth === 0 && kind === "check" && place && map.items.has(`checks:${place.path}`)
+              ? [`checks:${place.path}`]
+              : [],
+          );
+          expect(ran, route.path).toEqual(traced);
+          compared += 1;
+        }
+        if (traced.length > 0) withChecks += 1;
+        else without += 1;
+      }
+      expect(withChecks).toBeGreaterThan(0);
+      expect(compared).toBeGreaterThan(5);
+      if (name === "thumbify") expect(without).toBeGreaterThan(0);
+    }
+  });
+
+  it("does not send a request through checks that it does not have", async () => {
+    const { data, map } = await sample("thumbify");
+    const webhook = data.overview.routes.find(({ purpose }) => purpose === "webhook");
+    const path =
+      [...map.paths.values()].find(
+        ([route]) => route === `api:${webhook?.method} ${webhook?.path}`,
+      ) ?? [];
+    expect(path.map((key) => key.split(":")[0])).toEqual(["api", "controllers"]);
+    expect(
+      map.links.some(
+        ({ from, threads, to }) => from === path[0] && to === path[1] && threads.size > 0,
+      ),
+    ).toBe(true);
+  });
+
+  it("keeps the way of a request together when the checks are hidden", async () => {
+    const { map } = await sample("thumbify");
+    const isShown = (key: string) => !key.startsWith("checks:");
+    const links = followPaths(
+      map.links.filter(({ from, to }) => isShown(from) && isShown(to)),
+      map.paths,
+      isShown,
+    );
+    for (const path of map.paths.values()) {
+      const [from, to] = [path[0], path.find((key) => key.startsWith("controllers:"))];
+      if (from === undefined || to === undefined) continue;
+      expect(
+        links.some((link) => link.from === from && link.to === to && link.threads.size > 0),
+      ).toBe(true);
+    }
+  });
+
+  it("has only parts of the pages in Shared UI", async () => {
+    for (const name of ["thumbify", "medislot"]) {
+      const { map } = await sample(name);
+      const checks = new Set((map.byLand.get("checks") ?? []).map(({ path }) => path));
+      for (const { path } of map.byLand.get("shared") ?? []) {
+        expect(checks.has(path), path).toBe(false);
+        expect(path).toMatch(/^(client|frontend|admin)\//);
+      }
+    }
+  });
+
+  it("names some important dots, always the same ones, never all", async () => {
+    for (const name of ["thumbify", "medislot"]) {
+      const { data, map } = await sample(name);
+      const start = new Set(data.startHere?.files.map(({ path }) => path));
+      const ranks = importantOf(map, start);
+      const turned = new Map([...map.byLand].map(([land, all]) => [land, [...all].reverse()]));
+      const again = importantOf({ byLand: turned, links: [...map.links].reverse() }, start);
+      expect([...again].sort()).toEqual([...ranks].sort());
+      expect(new Set(ranks.values()).size).toBe(ranks.size);
+      for (const [land, items] of map.byLand) {
+        const named = items.filter(({ key }) => ranks.has(key));
+        if (items.length > 1) expect(named.length, land).toBeLessThanOrEqual(items.length / 2);
+        // What takes part in no request is never one of them, except where the app starts.
+        for (const item of named) {
+          const isStart = start.has(item.path) || item.addresses.some(({ path }) => path === "/");
+          expect(flowsOf(item).size > 0 || isStart, item.name).toBe(true);
+        }
+      }
+    }
+  });
+
   it("lights up only what shares a request, with the distance", async () => {
     const { map } = await sample("thumbify");
     const { items } = focusOn(map, "api:POST /api/auth/login");
@@ -131,6 +238,19 @@ describe("what could break", () => {
     expect(parts[0]?.reason).toBe("It uses usage.ts directly.");
     expect(parts.at(-1)?.reason).toMatch(/^It uses .+, which could be affected\.$/);
     expect(unseen).toContain("not listed here");
+  });
+
+  it("does not break a check that only comes before the broken controller", async () => {
+    const { map } = await sample("thumbify");
+    const controller = get(map, "controllers:server/controllers/ThumbnailController.ts");
+    const broken = damageFrom(map, controller, null);
+    expect([...broken.items.keys()].filter((key) => key.startsWith("checks:"))).toEqual([]);
+    expect([...broken.items.keys()].some((key) => key.startsWith("api:"))).toBe(true);
+    // The other way round: without the check, no request gets through.
+    const check = get(map, "checks:server/configs/rateLimits.ts");
+    const keys = [...damageFrom(map, check, null).items.keys()];
+    expect(keys.some((key) => key.startsWith("api:"))).toBe(true);
+    expect(keys.some((key) => key.startsWith("controllers:"))).toBe(false);
   });
 
   it("says so when nothing uses it", async () => {

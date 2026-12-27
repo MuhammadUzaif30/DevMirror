@@ -31,9 +31,12 @@ function outlines(form: Form, w: number, h: number): { body: string; more?: stri
         more: `M1 5C1 9.500 ${w - 1} 9.500 ${w - 1} 5`,
       };
     case "cloud": {
-      const step = w / 5;
+      // Flat bumps, all above the name, and the same round end on both sides.
+      const r = (h - 6.5) / 2;
+      const step = (w - 2 - 2 * r) / 5;
+      const bumps = `q${step / 2} -9 ${step} 0`.repeat(5);
       return {
-        body: `M14 ${h - 2}H${w - 14}a11 11 0 0 0 2-${m}c4-12-10-14-15-8c-4-7-${step * 0.8}-8-${step} 0c-5-8-${step * 0.8}-7-${step} 0c-5-8-${step * 0.8}-7-${step} 0c-6-5-20 0-14 9a11 11 0 0 0 3 ${m - 1}z`,
+        body: `M${r + 1} 5.5${bumps}a${r} ${r} 0 0 1 0 ${2 * r}H${r + 1}a${r} ${r} 0 0 1 0 ${-2 * r}z`,
       };
     }
     case "tool":

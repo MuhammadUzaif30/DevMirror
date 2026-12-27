@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type Area, type NameInput, placeNames, touches } from "./names";
+import { type Area, type NameInput, placeNames, placeSome, touches } from "./names";
 
 const WINDOW: Area = { x: 400, y: 300, w: 800, h: 600 };
 const name = (key: string, x: number, y: number, w = 80): NameInput => ({
@@ -69,5 +69,37 @@ describe("the names of dots that light up", () => {
     // The better place is free again, but the name does not jump there.
     const second = placeNames([name("a", 202, 200)], [], [], WINDOW, first);
     expect(second?.get("a")?.spot).toBe(spot);
+  });
+});
+
+describe("the names that are always there", () => {
+  const home: Area = { x: 200, y: 200, w: 300, h: 300 };
+  const some = (n: number, land = "a") =>
+    Array.from({ length: n }, (_, i) => ({
+      ...name(`${land}${i}`, 90 + (i % 5) * 55, 90 + Math.floor(i / 5) * 60),
+      land,
+      home,
+    }));
+  const dots = (names: ReturnType<typeof some>) =>
+    names.map(({ key, r, x, y }) => ({ key, x, y, w: 2 * r, h: 2 * r }));
+
+  it("leave out what has no good place, and never cover each other or a dot", () => {
+    const names = some(25);
+    const placed = placeSome(names, [], dots(names), WINDOW, { land: 25, all: 25 });
+    expect(placed.size).toBeGreaterThan(0);
+    expect(placed.size).toBeLessThan(25);
+    expect(covered(names, placed, [])).toEqual([]);
+  });
+
+  it("stay in their territory, and are no more than wanted", () => {
+    const names = some(25);
+    const placed = placeSome(names, [], dots(names), WINDOW, { land: 2, all: 16 });
+    expect(placed.size).toBe(2);
+    for (const { x, y, w, h } of placed.values()) {
+      expect(x - w / 2).toBeGreaterThanOrEqual(home.x - home.w / 2);
+      expect(x + w / 2).toBeLessThanOrEqual(home.x + home.w / 2);
+      expect(y - h / 2).toBeGreaterThanOrEqual(home.y - home.h / 2);
+      expect(y + h / 2).toBeLessThanOrEqual(home.y + home.h / 2);
+    }
   });
 });

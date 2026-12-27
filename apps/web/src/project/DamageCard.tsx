@@ -13,29 +13,49 @@ import { count, displayText } from "../analysis-text";
 import type { Affected, AffectedStory, Damage } from "./breaking";
 import { startOf } from "./flow-start";
 import { Icon } from "./icons";
+import { leave } from "./leave";
 import { HEX, landColor } from "./personal";
 import type { OverviewState } from "./use-overview";
 
 /** So many are shown before somebody asks for all. */
 const FEW = 5;
 
-/** What could be affected by the broken shape, right next to it. */
+/** The card can be moved on the map. */
+export interface Float {
+  at: () => { x: number; y: number };
+  to: (x: number, y: number) => void;
+  /** It has become larger or smaller: all of it stays on the map. */
+  keep: () => void;
+}
+
+const ARROWS: Record<string, readonly [number, number]> = {
+  ArrowLeft: [-24, 0],
+  ArrowRight: [24, 0],
+  ArrowUp: [0, -24],
+  ArrowDown: [0, 24],
+};
+
+/** What could be affected by the broken shape. */
 export function DamageCard({
   state,
   damage,
-  isBrief = false,
-  onGrow,
+  isBrief: isBriefFirst = false,
+  float,
   ref,
 }: {
   state: OverviewState;
   damage: Damage;
   /** Something else has the middle: then only the most important. */
   isBrief?: boolean;
-  onGrow?: () => void;
+  float?: Float;
   ref?: Ref<HTMLElement>;
 }) {
   const { data, map, personal } = state;
   const [isAll, setIsAll] = useState(false);
+  /** Folded or not by the user. */
+  const [folded, setFolded] = useState<boolean>();
+  const isBrief = folded ?? isBriefFirst;
+  const grab = useRef<{ x: number; y: number } | undefined>(undefined);
   const head = useRef<HTMLHeadingElement>(null);
   const entries = useMemo(
     () => [...startOf(data).values()].flatMap((all) => all.flatMap((group) => group.entries)),
@@ -47,7 +67,7 @@ export function DamageCard({
     if (document.activeElement?.closest(".dp-explain"))
       head.current?.focus({ preventScroll: true });
   }, []);
-  useLayoutEffect(() => onGrow?.(), [isAll, isBrief, onGrow]);
+  useLayoutEffect(() => float?.keep(), [isAll, isBrief, float]);
 
   const part = (one: Affected) => (
     <Line
@@ -112,12 +132,50 @@ export function DamageCard({
       className={`dp-damage ${isBrief ? "is-brief" : ""}`}
       ref={ref}
     >
-      <header aria-live="polite">
-        <p>If {displayText(damage.name)} breaks</p>
-        <h3 ref={head} tabIndex={-1}>
-          {damage.sentence}
-        </h3>
-      </header>
+      <div
+        className={`dp-damage-top ${float ? "is-loose" : ""}`}
+        onLostPointerCapture={() => {
+          grab.current = undefined;
+        }}
+        onPointerDown={(event) => {
+          if (!float || event.button !== 0) return;
+          if ((event.target as HTMLElement).closest("button")) return;
+          const { x, y } = float.at();
+          grab.current = { x: event.clientX - x, y: event.clientY - y };
+          event.currentTarget.setPointerCapture(event.pointerId);
+        }}
+        onPointerMove={({ clientX, clientY }) => {
+          if (grab.current) float?.to(clientX - grab.current.x, clientY - grab.current.y);
+        }}
+      >
+        <header aria-live="polite">
+          <p>If {displayText(damage.name)} breaks</p>
+          <h3 ref={head} tabIndex={-1}>
+            {damage.sentence}
+          </h3>
+        </header>
+        {float && (
+          <button
+            aria-expanded={!isBrief}
+            aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown"
+            aria-label={isBrief ? "Show the details" : "Hide the details"}
+            className="dp-round"
+            onClick={() => setFolded(!isBrief)}
+            onKeyDown={(event) => {
+              const by = ARROWS[event.key];
+              if (!by) return;
+              // The same as dragging, for the keyboard.
+              event.preventDefault();
+              const { x, y } = float.at();
+              float.to(x + by[0], y + by[1]);
+            }}
+            title={isBrief ? "Show the details" : "Hide the details"}
+            type="button"
+          >
+            <Icon className={isBrief ? "" : "rotate-180"} name="down" />
+          </button>
+        )}
+      </div>
       {!isBrief && (
         <div className={`dp-damage-list ${isAll ? "is-all" : ""}`}>
           {isAll ? (
@@ -159,6 +217,7 @@ export function DamageCard({
           onClick={({ currentTarget }) => {
             // The keyboard goes back to where it was.
             const stage = currentTarget.closest(".dp-stage");
+            leave(currentTarget.closest(".dp-damage"));
             state.heal();
             [...(stage?.querySelectorAll<HTMLElement>("[data-row]") ?? [])]
               .find(({ dataset }) => dataset["row"] === damage.key)
