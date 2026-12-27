@@ -11,11 +11,12 @@ import { Glide } from "./Glide";
 import { Icon } from "./icons";
 import { Inventory } from "./Inventory";
 import { Menu } from "./Menu";
+import { LoadFailure, Name, Notice } from "./Notice";
 import { type Item, flowsOf, itemFor } from "./model";
 import { move, slide } from "./motion";
 import { LooseEnds, SiteSwitch, Toolbar } from "./parts";
 import { type Personal, toPersonal } from "./personal";
-import type { ProjectData, ProjectSource } from "./source";
+import { type ProjectData, type ProjectSource, SourceError } from "./source";
 import { useFlows } from "./use-flows";
 import { useOverview } from "./use-overview";
 import "./project.css";
@@ -25,17 +26,20 @@ const ROOMY = "(min-width: 1024px)";
 
 type Loaded =
   | { kind: "loading" }
-  | { kind: "failed" }
+  | { kind: "failed"; error: SourceError }
   | { kind: "ready"; data: ProjectData; saved: Personal; version: number };
 
 /** What a project consists of, and how it works together. */
 export default function ProjectPage({
   source,
   folderMap,
+  menu,
 }: {
   source: ProjectSource;
   /** What to show instead for a project that cannot be traced. */
   folderMap?: ReactNode;
+  /** The ways to other pages. */
+  menu?: ReactNode;
 }) {
   const [loaded, setLoaded] = useState<Loaded>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
@@ -47,8 +51,10 @@ export default function ProjectPage({
         if (isOld) return;
         setLoaded({ kind: "ready", data, saved: toPersonal(items), version });
       },
-      () => {
-        if (!isOld) setLoaded({ kind: "failed" });
+      (reason: unknown) => {
+        if (isOld) return;
+        const error = reason instanceof SourceError ? reason : new SourceError();
+        setLoaded({ kind: "failed", error });
       },
     );
     return () => {
@@ -64,26 +70,23 @@ export default function ProjectPage({
         </p>
       )}
       {loaded.kind === "failed" && (
-        <div className="m-auto grid justify-items-center gap-3" role="alert">
-          <p>The project could not be loaded.</p>
-          <button
-            className="dp-button dp-strong"
-            onClick={() => {
-              setLoaded({ kind: "loading" });
-              setAttempt(attempt + 1);
-            }}
-            type="button"
-          >
-            Try again
-          </button>
-        </div>
+        <LoadFailure
+          error={loaded.error}
+          menu={menu}
+          name={source.name}
+          onRetry={() => {
+            setLoaded({ kind: "loading" });
+            setAttempt(attempt + 1);
+          }}
+        />
       )}
       {loaded.kind === "ready" &&
         (loaded.data.overview.state === "unsupported" || loaded.data.overview.state === "empty" ? (
-          <NotTraced data={loaded.data} folderMap={folderMap} name={source.name} />
+          <NotTraced data={loaded.data} folderMap={folderMap} menu={menu} name={source.name} />
         ) : (
           <Project
             data={loaded.data}
+            menu={menu}
             saved={loaded.saved}
             source={source}
             version={loaded.version}
@@ -93,39 +96,28 @@ export default function ProjectPage({
   );
 }
 
-/** Which project this is. */
-const Name = ({ name }: { name: string }) => (
-  <h1 className="dp-who" title={displayText(name)}>
-    {displayText(name)}
-  </h1>
-);
-
 /** Nothing to trace: the page says why, and the folder map stays. */
 function NotTraced({
   data: { overview },
   name,
   folderMap,
+  menu,
 }: {
   data: ProjectData;
   name: string;
   folderMap: ReactNode;
+  menu: ReactNode;
 }) {
   const reasons = overview.reasons.filter(({ sentence }) => sentence !== overview.sentence);
   return (
-    <>
-      <header className="dp-header">
-        <Name name={name} />
-      </header>
-      <main className="m-auto grid max-w-xl gap-3 p-6 text-center">
-        <p className="text-lg font-semibold">{displayText(overview.sentence)}</p>
-        {reasons.map(({ code, sentence }) => (
-          <p className="text-muted" key={code + sentence}>
-            {displayText(sentence)}
-          </p>
-        ))}
-        {folderMap}
-      </main>
-    </>
+    <Notice menu={menu} name={name} title={overview.sentence}>
+      {reasons.map(({ code, sentence }) => (
+        <p className="text-muted" key={code + sentence}>
+          {displayText(sentence)}
+        </p>
+      ))}
+      {folderMap}
+    </Notice>
   );
 }
 
@@ -187,11 +179,13 @@ function Tabs({ tab, onChoose }: { tab: Tab; onChoose: (tab: Tab) => void }) {
 function Project({
   source,
   data: base,
+  menu,
   saved,
   version,
 }: {
   source: ProjectSource;
   data: ProjectData;
+  menu: ReactNode;
   saved: Personal;
   /** Of what was saved. */
   version: number;
@@ -350,6 +344,7 @@ function Project({
               <Toolbar
                 close={close}
                 isOverview={isOverview}
+                more={menu}
                 onInventory={() => setInventory({})}
                 state={state}
               />

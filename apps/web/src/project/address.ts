@@ -2,6 +2,13 @@ import type { View } from "./journey";
 
 /** What is open is in the address, so that a reload, Back and a bookmark find it again. */
 
+const PATH = /^\/project\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
+
+/** The page of a finished analysis. */
+export const projectPath = (runId: string) => `/project/${runId}`;
+
+export const projectRunId = (pathname: string): string | undefined => PATH.exec(pathname)?.[1];
+
 export const TABS = ["overview", "flow"] as const;
 export type Tab = (typeof TABS)[number];
 

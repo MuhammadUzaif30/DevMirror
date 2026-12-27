@@ -735,17 +735,19 @@ describe("texts", () => {
   });
 });
 
-describe("the way to the map", () => {
+describe("the way to the project and to the map", () => {
   it("is offered for finished analyses only", async () => {
     runs = [completed(1, parsed(), related())];
     const { unmount } = render(<Analyses />);
-    const link = await screen.findByRole("link", { name: "Open map of octo/hello" });
-    expect(link.getAttribute("href")).toBe(`/map/${RUN}`);
+    const link = await screen.findByRole("link", { name: "Open octo/hello" });
+    expect(link.getAttribute("href")).toBe(`/project/${RUN}`);
+    const map = screen.getByRole("link", { name: "Folder map of octo/hello" });
+    expect(map.getAttribute("href")).toBe(`/map/${RUN}`);
     unmount();
 
     runs = [run({ status: "FAILED", errorCode: "SCAN_FAILED" })];
     render(<Analyses />);
     await screen.findByText("octo/hello");
-    expect(screen.queryByRole("link", { name: /Open the map/ })).toBeNull();
+    expect(screen.queryByRole("link")).toBeNull();
   });
 });

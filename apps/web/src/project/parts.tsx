@@ -228,11 +228,14 @@ const Keys = ({ all }: { all: readonly string[] }) => (
 export function Toolbar({
   state,
   isOverview,
+  more,
   onInventory,
   close,
 }: {
   state: OverviewState;
   isOverview: boolean;
+  /** The ways to other pages. */
+  more?: ReactNode;
   onInventory: () => void;
   close: () => void;
 }) {
@@ -250,6 +253,7 @@ export function Toolbar({
         Other files <span className="dp-count">{map.tests.length + map.others.length}</span>
       </button>
       {isOverview && <MapTools close={close} state={state} />}
+      {more}
     </div>
   );
 }
