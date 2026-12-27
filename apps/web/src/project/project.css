@@ -67,6 +67,7 @@
 }
 
 .dp-tabs {
+  position: relative;
   display: flex;
   flex: none;
   gap: 1.4rem;
@@ -79,6 +80,11 @@
   font-size: 0.9rem;
   font-weight: 600;
   cursor: pointer;
+  transition: color 0.25s;
+}
+
+.dp-tabs button:active {
+  transform: scale(0.96);
 }
 
 .dp-tabs button:hover {
@@ -89,21 +95,46 @@
   color: var(--ink);
 }
 
-.dp-tabs button[aria-selected="true"]::after {
+/* What is chosen. It glides, and stretches on the way. */
+.dp-mark {
   position: absolute;
-  right: 0;
-  bottom: 0.1rem;
-  left: 0;
-  height: 2px;
   background: var(--ink);
-  border-radius: 2px;
-  content: "";
+  border-radius: 99px;
+  pointer-events: none;
+}
+
+.dp-mark[data-way="right"] {
+  transition:
+    right 0.24s cubic-bezier(0.3, 0.9, 0.4, 1),
+    left 0.46s cubic-bezier(0.34, 1.3, 0.5, 1);
+}
+
+.dp-mark[data-way="left"] {
+  transition:
+    left 0.24s cubic-bezier(0.3, 0.9, 0.4, 1),
+    right 0.46s cubic-bezier(0.34, 1.3, 0.5, 1);
+}
+
+.dp-tabs .dp-mark {
+  bottom: 0.1rem;
+  height: 2px;
+  box-shadow: 0 0 10px rgb(255 255 255 / 0.55);
+}
+
+.dp-switch .dp-mark {
+  top: 2px;
+  bottom: 2px;
 }
 
 .dp-panels {
   position: relative;
   flex: 1;
   min-height: 0;
+}
+
+/* Two of them are side by side for a moment. */
+.dp-panels[data-moving] {
+  overflow: clip;
 }
 
 .dp-panel {
@@ -114,11 +145,11 @@
 }
 
 /* It keeps its size and what is open in it, but nobody can reach it. */
-.dp-panel[data-behind] {
+.dp-panel[data-behind]:not([data-leaving]) {
   visibility: hidden;
 }
 
-.dp-panel[data-behind] * {
+.dp-panel[data-behind]:not([data-leaving]) * {
   visibility: hidden !important;
 }
 
@@ -129,6 +160,18 @@
   flex: 1 0 auto;
   align-items: center;
   gap: 0.4rem;
+  transition:
+    opacity 0.3s,
+    transform 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s;
+}
+
+/* The tools belong to the Overview and leave with it. */
+.dp-toolbar[data-away] {
+  opacity: 0;
+  visibility: hidden;
+  transform: translateX(-0.9rem);
+  transition-delay: 0s, 0s, 0.3s;
 }
 
 .dp-reasons {
@@ -147,6 +190,47 @@
   border-radius: 99px;
   white-space: nowrap;
   cursor: pointer;
+  transition:
+    color 0.2s,
+    border-color 0.2s,
+    opacity 0.3s,
+    background-color 0.2s,
+    transform 0.35s cubic-bezier(0.34, 1.7, 0.5, 1);
+}
+
+.dp-button:active:not(:disabled) {
+  transform: scale(0.92);
+  transition-duration: 0.2s, 0.2s, 0.3s, 0.2s, 0.08s;
+}
+
+/* There is something to undo now: it says so once. */
+.dp-tool:not(:disabled) {
+  color: var(--ink);
+  border-color: var(--line-strong);
+  animation: dp-ready 0.55s cubic-bezier(0.34, 1.5, 0.5, 1);
+}
+
+.dp-tool svg {
+  transition: transform 0.35s cubic-bezier(0.34, 1.7, 0.5, 1);
+}
+
+.dp-tool[data-way="back"]:hover:not(:disabled) svg {
+  transform: translateX(-2px) rotate(-18deg);
+}
+
+.dp-tool[data-way="on"]:hover:not(:disabled) svg {
+  transform: translateX(2px) rotate(18deg);
+}
+
+@keyframes dp-ready {
+  from {
+    transform: scale(0.8);
+    box-shadow: 0 0 0 0 rgb(255 255 255 / 0.5);
+  }
+  to {
+    transform: none;
+    box-shadow: 0 0 0 12px rgb(255 255 255 / 0);
+  }
 }
 
 .dp-button:hover:not(:disabled),
@@ -172,6 +256,7 @@
 }
 
 .dp-switch {
+  position: relative;
   display: inline-flex;
   padding: 2px;
   border: 1px solid var(--line);
@@ -179,16 +264,21 @@
 }
 
 .dp-switch button {
+  position: relative;
   min-height: 1.75rem;
   padding: 0 0.8rem;
   color: var(--muted);
   border-radius: 99px;
   cursor: pointer;
+  transition: color 0.22s;
+}
+
+.dp-switch button:hover {
+  color: var(--ink);
 }
 
 .dp-switch button[aria-pressed="true"] {
   color: #000;
-  background: var(--ink);
 }
 
 .dp-popover {
@@ -1053,6 +1143,11 @@
   .dp-toolbar {
     flex: 1 1 100%;
     flex-wrap: wrap;
+  }
+
+  /* No empty line where the tools were. */
+  .dp-toolbar[data-away] {
+    display: none;
   }
 
   .dp-reasons {

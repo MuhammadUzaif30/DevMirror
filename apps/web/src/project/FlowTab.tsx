@@ -10,6 +10,7 @@ import { FlowScene, type SceneHandle } from "./FlowScene";
 import { colorOf, lookOf } from "./flow-look";
 import { EndButtons } from "./EndButtons";
 import { FlowStory } from "./FlowStory";
+import { Glide } from "./Glide";
 import { Icon } from "./icons";
 import type { ProjectData, ProjectSource } from "./source";
 import { SPEEDS, type FlowState, useChoices, useFlow } from "./use-flow";
@@ -392,7 +393,7 @@ function Controls({
         {landed + 1} of {last + 1}
       </span>
       {isWide && (
-        <div aria-label="Speed" className="dp-switch" role="group">
+        <Glide aria-label="Speed" className="dp-switch" role="group">
           {SPEEDS.map((one) => (
             <button
               aria-pressed={one === speed}
@@ -403,9 +404,9 @@ function Controls({
               {one}x
             </button>
           ))}
-        </div>
+        </Glide>
       )}
-      <div aria-label="How much is shown" className="dp-switch" role="group">
+      <Glide aria-label="How much is shown" className="dp-switch" role="group">
         {(["simple", "detailed"] as const).map((one) => (
           <button
             aria-pressed={one === view}
@@ -417,7 +418,7 @@ function Controls({
             {one === "simple" ? "Simple" : "Detailed"}
           </button>
         ))}
-      </div>
+      </Glide>
       {isWide && (
         <button className="dp-button" onClick={onPresent} title="Present (P)" type="button">
           Present

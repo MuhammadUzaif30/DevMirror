@@ -280,6 +280,7 @@ export class Stage {
   #last = 0;
   #rest = 0;
   #isStill = false;
+  #site: string | undefined;
 
   mount(canvas: HTMLCanvasElement, root: HTMLElement, onLost: (isLost: boolean) => void): void {
     this.#canvas = canvas;
@@ -328,8 +329,11 @@ export class Stage {
     lands: readonly LandInput[],
     dots: readonly DotInput[],
     lines: readonly LineInput[],
+    site?: string,
   ): void {
     const isFirst = this.#lands.size === 0;
+    const isOther = !isFirst && site !== this.#site;
+    this.#site = site;
 
     for (const land of this.#lands.values()) land.isOut = true;
     for (const input of lands) {
@@ -395,7 +399,13 @@ export class Stage {
       Object.assign(dot, rest, { place: { x, y }, isOut: false });
       dot.r.to = input.isGone ? 0 : r;
     }
-    for (const dot of this.#dots.values()) if (dot.isOut) dot.r.to = 0;
+    for (const dot of this.#dots.values()) {
+      if (!dot.isOut) continue;
+      dot.r.to = 0;
+      // The other website: they go back to where the new ones come from.
+      if (isOther) dot.place = { x: 0, y: 0 };
+    }
+    if (isOther && !this.#isStill) this.#ripple();
 
     const wanted = new Set(lines.map(({ key }) => key));
     for (const key of this.#lines.keys()) if (!wanted.has(key)) this.#lines.delete(key);
@@ -837,6 +847,23 @@ export class Stage {
     for (const corner of land.corners) {
       corner.vx += (dx / far) * 260;
       corner.vy += (dy / far) * 260;
+    }
+  }
+
+  /** One territory after the other takes a breath, from left to right. */
+  #ripple(): void {
+    const row = [...this.#lands.values()].filter(({ isOut }) => !isOut);
+    row.sort((a, b) => a.x.to - b.x.to);
+    for (const [at, land] of row.entries()) {
+      window.setTimeout(() => {
+        for (const corner of land.corners) {
+          const [dx, dy] = [corner.x - land.x.at, corner.y - land.y.at];
+          const far = Math.max(40, Math.hypot(dx, dy));
+          corner.vx += (dx / far) * 330;
+          corner.vy += (dy / far) * 330;
+        }
+        this.wake();
+      }, at * 70);
     }
   }
 

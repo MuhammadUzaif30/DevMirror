@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { displayText } from "../analysis-text";
 import { useMedia } from "../map/media";
 import { navigate, useSearch } from "../navigation";
@@ -8,7 +8,9 @@ import { TABS, type Tab, changeSearch, flowAddress, flowSearch, tabOf } from "./
 import { ChangeTab } from "./ChangeTab";
 import { siteOf } from "./flow-choices";
 import { FlowTab } from "./FlowTab";
+import { Glide } from "./Glide";
 import { type Item, flowsOf, itemFor } from "./model";
+import { move, slide } from "./motion";
 import { LooseEnds, SiteSwitch, Toolbar } from "./parts";
 import { type Personal, toPersonal } from "./personal";
 import type { ProjectData, ProjectSource } from "./source";
@@ -130,7 +132,7 @@ const goTo = (search: string) => navigate(window.location.pathname + search);
 /** Real tabs: arrows go from one to the next. */
 function Tabs({ tab, onChoose }: { tab: Tab; onChoose: (tab: Tab) => void }) {
   return (
-    <div
+    <Glide
       aria-label="Views of the project"
       className="dp-tabs"
       onKeyDown={(event) => {
@@ -164,7 +166,7 @@ function Tabs({ tab, onChoose }: { tab: Tab; onChoose: (tab: Tab) => void }) {
           {TAB_NAMES[one]}
         </button>
       ))}
-    </div>
+    </Glide>
   );
 }
 
@@ -238,6 +240,34 @@ function Project({
     return () => document.removeEventListener("keydown", onKey);
   }, [undo, redo, isOverview]);
 
+  // The tabs are neighbors in one row, and so are the websites.
+  const row = useRef<HTMLElement>(null);
+  const site = state.map.site;
+  const shown = useRef({ tab, site });
+  useLayoutEffect(() => {
+    const was = shown.current;
+    shown.current = { tab, site };
+    const own = row.current;
+    if (!own) return;
+    const find = (one: Tab) => own.querySelector<HTMLElement>(`#panel-${one}`);
+    if (was.tab !== tab) {
+      const way = TABS.indexOf(tab) > TABS.indexOf(was.tab) ? 1 : -1;
+      return slide(own, find(was.tab), find(tab), way);
+    }
+    // The map of the Overview moves its shapes itself.
+    if (was.site === site || tab === "overview") return;
+    const at = (id: string | undefined) => data.overview.apps.findIndex((app) => app.id === id);
+    const from = at(site) > at(was.site) ? 90 : -90;
+    move(
+      find(tab),
+      [
+        { opacity: 0, transform: `translateX(${from}px)` },
+        { opacity: 1, transform: "none" },
+      ],
+      460,
+    );
+  }, [tab, site, data]);
+
   const showItem = (item: Item) => {
     state.heal();
     state.select(item);
@@ -275,14 +305,14 @@ function Project({
       </header>
       <div className="dp-bar">
         <Tabs onChoose={(one) => goTo(kept[one])} tab={tab} />
-        {isOverview && <Toolbar state={state} />}
+        <Toolbar isAway={!isOverview} state={state} />
       </div>
       {overview.reasons.length > 0 && (
         <p className="dp-reasons">
           {overview.reasons.map(({ sentence }) => displayText(sentence)).join(" ")}
         </p>
       )}
-      <main className="dp-panels">
+      <main className="dp-panels" ref={row}>
         {visited.has("overview") && (
           <div {...panel("overview")}>
             <LooseEnds state={state} />
