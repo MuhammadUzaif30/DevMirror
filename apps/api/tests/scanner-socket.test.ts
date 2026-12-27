@@ -11,7 +11,8 @@ import {
   loadScanLimits,
   parseScanLimits,
 } from "../src/scanner/limits.js";
-import { encodeRequest, parseRequest } from "../src/scanner/protocol.js";
+import { unfinishedFacts } from "../src/scanner/factcheck.js";
+import { encodeFacts, encodeRequest, parseRequest } from "../src/scanner/protocol.js";
 import { type ScannerServerOptions, createScannerServer } from "../src/scanner/server.js";
 import { SHA, archive, chunks, file, header, ROOT } from "./archive-fixtures.js";
 
@@ -336,11 +337,15 @@ describe("the worker never trusts the scanner", { timeout: 20_000 }, () => {
     kind: "outcomes",
     rows: files.map((index) => [index, 0, {}]),
   });
+  const FACTS = [...encodeFacts(unfinishedFacts())].join("");
   /** Answers with these lines after reading the whole upload. */
   const answer = (...lines: unknown[]) =>
     startHostile((socket) => {
       socket.resume().on("end", () => {
         for (const line of lines) {
+          // Every complete answer has facts; "without facts" below leaves them out.
+          const text = typeof line === "string" ? line : JSON.stringify(line);
+          if (text.startsWith('{"t":"done"')) socket.write(FACTS);
           socket.write((typeof line === "string" ? line : JSON.stringify(line)) + "\n");
         }
       });
@@ -529,6 +534,25 @@ describe("the worker never trusts the scanner", { timeout: 20_000 }, () => {
     ["an endless line", ["x".repeat(20_000)]],
   ])("refuses %s", async (_name, lines) => {
     await answer(...lines);
+    await expect(scan()).rejects.toEqual(code("SCANNER_FAILED"));
+  });
+
+  it.each([
+    ["without facts", []],
+    ["with facts that do not end", ['{"t":"facts","kind":"project","rows":[{}]}']],
+    [
+      "with links after the facts",
+      [...encodeFacts(unfinishedFacts()), '{"t":"links","kind":"packages","rows":["a"]}'],
+    ],
+    ["with a file after the facts", [...encodeFacts(unfinishedFacts()), entry]],
+    ["with a line of 210,000 bytes", [`{"t":"facts","kind":"${"x".repeat(210_000)}","rows":[]}`]],
+  ])("refuses an answer %s", async (_name, lines) => {
+    const done = { t: "done", summary: summary(0), parse: parse(), links: NO_LINKS };
+    // The blank keeps `answer` from adding facts.
+    await answer(
+      ...lines.map((line) => (typeof line === "string" ? line.trimEnd() : line)),
+      ` ${JSON.stringify(done)}`,
+    );
     await expect(scan()).rejects.toEqual(code("SCANNER_FAILED"));
   });
 

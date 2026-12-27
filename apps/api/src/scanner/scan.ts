@@ -1,5 +1,6 @@
 import { createGunzip } from "node:zlib";
 import { detectLanguage, inspectContents } from "./classify.js";
+import type { CodeStore } from "./codestore.js";
 import { isConfigFile } from "./configs.js";
 import { ScanError } from "./errors.js";
 import type { ScanLimits } from "./limits.js";
@@ -52,7 +53,8 @@ export interface ScanRequest {
  * file (maxFileBytes) and one chunk of small ones are held at a time and
  * nothing is written anywhere. JavaScript and TypeScript files go through
  * `parser`, one by one; meanwhile the stream waits. Kept files go to `emit` in
- * archive order, and to `linker` with their references; the summaries come last.
+ * archive order, to `linker` with their references, and to `store` with their
+ * code; the summaries come last.
  * Throws ScanError for a refused archive, never because of what parsing did.
  */
 export async function scanArchive(
@@ -61,6 +63,7 @@ export async function scanArchive(
   parser: Pick<FileParser, "parse">,
   emit: (file: ScannedFile) => Promise<void> | void,
   linker?: Pick<Linker, "file" | "config">,
+  store?: Pick<CodeStore, "file" | "contents">,
 ): Promise<{ summary: ScanSummary; parse: ParseSummary }> {
   const summary: ScanSummary = {
     entries: 0,
@@ -105,6 +108,8 @@ export async function scanArchive(
       linker.config(path, contents);
     }
 
+    store?.contents(path, contents);
+
     const parsable = parsableExtension(path) !== undefined;
     ready.push({
       file: {
@@ -121,9 +126,11 @@ export async function scanArchive(
 
   async function parseFile(file: ScannedFile, source: Buffer | undefined): Promise<void> {
     let references: FileReferences | null = null;
+    let code: Buffer | undefined;
 
     if (source) {
       const parsed = await parser.parse(file.path, source, file.lines);
+      code = parsed.code;
       file.parse = parsed.status;
       file.symbols = parsed.symbols;
       parse.symbols += parsed.symbols.length;
@@ -132,6 +139,7 @@ export async function scanArchive(
     }
 
     linker?.file(file, references);
+    store?.file(file.path, file.lines, code);
 
     if (file.parse !== null) {
       parse.files[file.parse] += 1;

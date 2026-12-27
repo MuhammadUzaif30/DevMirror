@@ -5,7 +5,13 @@ import type { ScanResult } from "../src/scanner/client.js";
 import { extractFile } from "../src/scanner/extract.js";
 import { SCAN_LIMITS, type ScanLimits } from "../src/scanner/limits.js";
 import { Linker } from "../src/scanner/link.js";
-import { ResultCollector, encodeLinks, encodeMessage } from "../src/scanner/protocol.js";
+import { unfinishedFacts } from "../src/scanner/factcheck.js";
+import {
+  ResultCollector,
+  encodeFacts,
+  encodeLinks,
+  encodeMessage,
+} from "../src/scanner/protocol.js";
 import type { Links, RelationFact } from "../src/scanner/relations.js";
 import { type ScannedFile, scanArchive } from "../src/scanner/scan.js";
 import { parsableExtension } from "../src/scanner/symbols.js";
@@ -43,6 +49,7 @@ export async function linkSources(
   );
   const links = linker.link(isLate);
   for (const line of encodeLinks(links)) send(line);
+  for (const line of encodeFacts(unfinishedFacts())) send(line);
   send(
     encodeMessage({
       t: "done",

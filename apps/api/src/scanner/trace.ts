@@ -4,6 +4,7 @@ import { installBuiltins } from "./builtins.js";
 import type { Code } from "./code.js";
 import { type ConfigReader, folderOf, readConfigs } from "./configs.js";
 import { Backend, type FoundRoute } from "./express.js";
+import { FACT_LIMITS, emptyFacts } from "./factcheck.js";
 import type {
   AppFact,
   FlowFact,
@@ -33,18 +34,6 @@ import { HOLE, type Obj, UNDEF } from "./values.js";
 import { type Website, Walk } from "./web.js";
 
 /** From the code of a repository to the facts about its pages, routes and requests. */
-
-export const FLOW_LIMITS = {
-  apps: 20,
-  pages: 400,
-  shared: 200,
-  routes: 1_500,
-  models: 300,
-  flows: 1_500,
-  forms: 100,
-  roles: 10_000,
-  uses: 40_000,
-} as const;
 
 /** Steps of the machine for loading one file with everything it needs. */
 const LOAD_STEPS = 1_000_000;
@@ -78,9 +67,14 @@ export function traceProject(input: TraceInput): FlowFacts {
   const isOther = technologies.website !== null && !files.hasReactEntry();
   const servers = traceServers(files, configs, input);
 
+  // Not everything was read: what is missing here may be in the rest.
+  const isShort = input.isCut || input.isLate();
+  const short: ReasonFact[] = isShort ? [{ code: "limit_reached", detail: "code" }] : [];
+
   if (isOther && servers.apps.length === 0) {
     return nothing("unsupported", technologies, [
       { code: "unsupported_framework", detail: technologies.website ?? "" },
+      ...short,
     ]);
   }
 
@@ -89,34 +83,21 @@ export function traceProject(input: TraceInput): FlowFacts {
   if (entries.length === 0 && servers.apps.length === 0) {
     const server = technologies.server;
     if (input.sources.length === 0) return nothing("empty", technologies, []);
-    return nothing(
-      "unsupported",
-      technologies,
-      server ? [{ code: "unsupported_framework", detail: server.language }] : [],
-    );
+    return nothing(isShort && !server ? "partial" : "unsupported", technologies, [
+      ...(server ? [{ code: "unsupported_framework" as const, detail: server.language }] : []),
+      ...short,
+    ]);
   }
 
   return new Assembly(input, configs, technologies, files, servers).run(entries, isOther);
 }
 
 function nothing(
-  state: "unsupported" | "empty",
+  state: "unsupported" | "empty" | "partial",
   { evidence }: Technologies,
   reasons: ReasonFact[],
 ): FlowFacts {
-  return {
-    project: { state, reasons, evidence, apps: [] },
-    pages: [],
-    shared: [],
-    routes: [],
-    models: [],
-    flows: [],
-    forms: [],
-    roles: [],
-    uses: [],
-    untraced: 0,
-    totals: { pages: 0, routes: 0, models: 0, flows: 0, roles: 0 },
-  };
+  return emptyFacts({ state, reasons, evidence, apps: [] });
 }
 
 /* ------------------------------------------------------------------- Files */
@@ -348,7 +329,7 @@ class Assembly {
       const key = appKey("backend", folder);
       if (!folders.has(folder)) folders.set(folder, place);
       for (const found of routes) {
-        if (this.#routes.length >= FLOW_LIMITS.routes) break;
+        if (this.#routes.length >= FACT_LIMITS.routes) break;
         const id = `${key} ${found.method} ${found.path}`;
         const nth = seen.get(id) ?? 0;
         seen.set(id, nth + 1);
@@ -513,21 +494,21 @@ class Assembly {
       flows,
       starts: this.#startFiles(entries),
     });
-    const { uses, isCut } = usesOf(files.links, files.resolve, FLOW_LIMITS.uses);
+    const { uses, isCut } = usesOf(files.links, files.resolve, FACT_LIMITS.uses);
     if (isCut) this.#cut.add("uses");
     if (input.isLate()) this.#cut.add("code");
 
     const cap = <T>(name: "pages" | "routes" | "models" | "flows" | "roles", list: T[]): T[] => {
-      if (list.length > FLOW_LIMITS[name]) this.#cut.add(name);
-      return list.slice(0, FLOW_LIMITS[name]);
+      if (list.length > FACT_LIMITS[name]) this.#cut.add(name);
+      return list.slice(0, FACT_LIMITS[name]);
     };
     const facts = {
       pages: cap("pages", pages),
-      shared: shared.slice(0, FLOW_LIMITS.shared),
+      shared: shared.slice(0, FACT_LIMITS.shared),
       routes: cap("routes", this.#routes),
       models: cap("models", models),
       flows: cap("flows", flows),
-      forms: forms.slice(0, FLOW_LIMITS.forms),
+      forms: forms.slice(0, FACT_LIMITS.forms),
       roles: cap("roles", roles),
       uses,
     };
@@ -538,7 +519,7 @@ class Assembly {
         state: all.length > 0 ? "partial" : "ready",
         reasons: all,
         evidence: this.technologies.evidence,
-        apps: this.#apps.slice(0, FLOW_LIMITS.apps),
+        apps: this.#apps.slice(0, FACT_LIMITS.apps),
       },
       ...facts,
       untraced: this.#untraced,

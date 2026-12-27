@@ -56,6 +56,24 @@ describe("who loads the parser", () => {
   });
 });
 
+describe("the tracer", () => {
+  it("loads nothing that reads files, connects or starts a process", () => {
+    const { files, packages } = moduleGraph("tracer.ts");
+    // Ids are hashes (keys.ts).
+    expect([...packages]).toEqual(["node:crypto"]);
+    expect([...files].some((path) => path.endsWith("/machine.ts"))).toBe(true);
+  });
+
+  it.each(["tracer.ts", "trace.ts", "machine.ts", "builtins.ts"])(
+    "%s has no way to run the code it follows",
+    (name) => {
+      expect(readFileSync(join(folder, name), "utf8")).not.toMatch(
+        /(?<![#.\w])(?:eval|Function|import|require)\s*\(/,
+      );
+    },
+  );
+});
+
 describe("scanner module boundary", () => {
   it.each(readdirSync(folder))("%s imports only allowed modules", (name) => {
     const source = readFileSync(join(folder, name), "utf8");

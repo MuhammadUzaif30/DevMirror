@@ -12,6 +12,7 @@ import { type AnalysisService, createAnalysisService } from "../src/analysis/ser
 import { type AnalysisStore, type ClaimedRun, createAnalysisStore } from "../src/analysis/store.js";
 import type { ScannedFile, ScanSummary } from "../src/scanner/scan.js";
 import { type FileParser, createFileParser } from "../src/scanner/parsing.js";
+import { unfinishedFacts } from "../src/scanner/factcheck.js";
 import { SCAN_LIMITS } from "../src/scanner/limits.js";
 import { type SymbolFact, SYMBOL_KINDS, emptyParseSummary } from "../src/scanner/symbols.js";
 import * as fixtures from "./archive-fixtures.js";
@@ -85,7 +86,9 @@ describe.skipIf(!shouldRun)("analysis service", { timeout: 30_000 }, () => {
     const run = (await store.claim(id))!;
     await confirm(run);
     if (!(await store.reuse(run)))
-      expect(await store.publish(run, { files, summary, parse, links })).toBe(true);
+      expect(
+        await store.publish(run, { files, summary, parse, links, facts: unfinishedFacts() }),
+      ).toBe(true);
     return id;
   }
 

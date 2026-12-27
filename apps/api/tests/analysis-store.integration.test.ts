@@ -20,6 +20,7 @@ import {
 } from "../src/scanner/relations.js";
 import { isPackageName } from "../src/scanner/modules.js";
 import { HTTP_METHODS } from "../src/scanner/references.js";
+import { unfinishedFacts } from "../src/scanner/factcheck.js";
 import { SCAN_LIMITS } from "../src/scanner/limits.js";
 import type { ScannedFile, ScanSummary } from "../src/scanner/scan.js";
 import { emptyParseSummary } from "../src/scanner/symbols.js";
@@ -83,7 +84,7 @@ const links: Links = {
   relations: [],
   outcomes: [{ status: "resolved", counts: {} }, null],
 };
-const result: ScanResult = { files, summary, parse, links };
+const result: ScanResult = { files, summary, parse, links, facts: unfinishedFacts() };
 
 const SYMBOLS = 1_500;
 /** Files with 1,500 symbols, 10 routes and 1,990 relations each. */
@@ -161,6 +162,7 @@ const sized = (size: number): ScanResult => ({
     }),
     outcomes: Array(size).fill({ status: "resolved", counts: { call_member: 3 } }),
   },
+  facts: unfinishedFacts(),
 });
 /** The most one run may have. */
 const largest = sized(100);
@@ -230,6 +232,7 @@ const small: ScanResult = {
       { status: "limit_reached", counts: { call_builtin: 4 } },
     ],
   },
+  facts: unfinishedFacts(),
 };
 
 describe.skipIf(!shouldRun)("analysis store", { timeout: 90_000 }, () => {

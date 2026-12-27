@@ -108,6 +108,59 @@ describe.runIf(process.env.DEVMIRROR_RUN_SCANNER_INTEGRATION === "1")(
       expect((await scan(gzipSync(archive(file("a.ts"))))).parse.files.parsed).toBe(1);
     });
 
+    const APP = {
+      "package.json": JSON.stringify({
+        dependencies: { express: "5", react: "19", "react-dom": "19" },
+      }),
+      "server.js": `import express from "express";
+const app = express();
+app.post("/api/items", (req, res) => { res.status(201).json({ message: "Saved." }); });
+app.listen(1);
+`,
+      "src/App.jsx": `export default function App() {
+  const save = () => fetch("/api/items", { method: "POST" });
+  return <button onClick={save}>Save</button>;
+}
+`,
+      "src/main.jsx": `import { createRoot } from "react-dom/client";
+import App from "./App.jsx";
+createRoot(document.body).render(<App />);
+`,
+    };
+    const app = (...more: Buffer[]) =>
+      gzipSync(
+        archive(...Object.entries(APP).map(([name, source]) => file(name, source)), ...more),
+      );
+
+    it("follows a request from the page to the answer", async () => {
+      const { facts } = await scan(app());
+      expect(facts.project.state).toBe("ready");
+      expect(facts.flows.map(({ name, method }) => [name, method])).toEqual([["save", "POST"]]);
+      expect(facts.flows[0]?.targets[0]?.route).toBe(facts.routes[0]?.key);
+      expect(facts.routes[0]?.endings[0]).toMatchObject({ status: 201, messages: ["Saved."] });
+    });
+
+    it("keeps the files when the time to follow the code runs out", async () => {
+      const { files, facts } = await scan(app(), { maxTraceMs: 1 });
+      expect(files).toHaveLength(4);
+      expect(facts.project.reasons.map(({ code }) => code)).toContain("limit_reached");
+    });
+
+    it("follows hostile code within its memory limit", async () => {
+      const { files, facts } = await scan(
+        app(
+          file("src/deep.js", `export const a = ${"[".repeat(900)}${"]".repeat(900)};\n`),
+          file("src/wide.js", `export const a = [${"{a:1},".repeat(60_000)}];\n`),
+          ...Array.from({ length: 30 }, (_, index) =>
+            file(`src/many${index}.js`, `export const a = [${"[1],".repeat(60_000)}];\n`),
+          ),
+        ),
+      );
+      expect(files).toHaveLength(36);
+      expect(["ready", "partial"]).toContain(facts.project.state);
+      expect((await scan(app())).facts.routes).toHaveLength(1);
+    });
+
     it("scans the largest allowed file count within its memory limit", async () => {
       const files = Array.from({ length: SCAN_LIMITS.maxFiles }, (_value, index) =>
         file(`${"folder-".repeat(20)}/${index}.ts`, "x\n".repeat(500)),
