@@ -134,11 +134,12 @@ function EndingRow({
         onClick={() => onChoose(choice)}
         type="button"
       >
-        <b>{ending.status ?? (ending.kind === "no_answer" ? "—" : "?")}</b>
+        <i aria-hidden="true" />
         <span>
           {displayText(label)}
           {more !== null && <small>{displayText(more)}</small>}
         </span>
+        {ending.status !== null && <small>{ending.status}</small>}
       </button>
     </li>
   );
@@ -208,10 +209,19 @@ function EndingList({
   );
 }
 
-const Label = ({ what, children }: { what: string; children: string }) => (
+const Label = ({
+  what,
+  children,
+  status,
+}: {
+  what: string;
+  children: string;
+  status?: number | null | undefined;
+}) => (
   <>
     <span className="df-what">{what}</span>
     <span className="df-value">{displayText(children)}</span>
+    {status != null && <small className="df-status">{status}</small>}
     <Icon className="size-3.5 opacity-60" name="down" />
   </>
 );
@@ -302,12 +312,10 @@ export function ChoiceRow({
         <Popover
           className="df-choice"
           label={
-            <Label what="Ending">
+            <Label status={way.failing === undefined ? ending?.ending.status : null} what="Ending">
               {way.failing !== undefined
                 ? `If this fails: ${ending?.label ?? "not known"}`
-                : ending
-                  ? `${ending.ending.status ?? ""} ${ending.label}`.trim()
-                  : "What is known"}
+                : (ending?.label ?? "What is known")}
             </Label>
           }
         >

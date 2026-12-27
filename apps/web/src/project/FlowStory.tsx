@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react";
 import { displayText } from "../analysis-text";
-import { AREA_TEXT, placeWords } from "./flow-text";
+import { AREA_TEXT, areaMeaning, placeWords } from "./flow-text";
 import { NoteBody, StepIcon, MessageCard } from "./FlowParts";
 import { colorOf } from "./flow-look";
 import { EndButtons } from "./EndButtons";
@@ -25,7 +25,7 @@ export function FlowStory({ state, page }: { state: FlowState; page: string }) {
       >
         <p className="df-story-where">
           {place.area ? AREA_TEXT[place.area].name : "On the way"}
-          <span>{place.area ? AREA_TEXT[place.area].meaning : ""}</span>
+          <span>{place.area ? areaMeaning(place.area, state.way?.flow) : ""}</span>
         </p>
         <button
           className="df-story-step"

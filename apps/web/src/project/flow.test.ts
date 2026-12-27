@@ -1,8 +1,25 @@
 import { describe, expect, it, vi } from "vitest";
 import { flowAddress, flowSearch, tabOf } from "./address";
 import { PROBLEMS, endingsOf, pagesOf, siteOf, usualEnding } from "./flow-choices";
-import { DETAILED, SIMPLE, columnsFor, edgesOf, layoutOf } from "./flow-layout";
-import { messageAt, noteAt, placeWords, readingTime, screenText, textsOf } from "./flow-text";
+import {
+  DETAILED,
+  SIMPLE,
+  columnsFor,
+  crossings,
+  edgesOf,
+  layoutOf,
+  noteSpace,
+  placeSteps,
+} from "./flow-layout";
+import {
+  areaMeaning,
+  messageAt,
+  noteAt,
+  placeWords,
+  readingTime,
+  screenText,
+  textsOf,
+} from "./flow-text";
 import type { FlowDetail, FlowEnding } from "./flows";
 import { type Journey, type View, type Way, journeyOf, lastShared, sameStop } from "./journey";
 import { sampleSource } from "./sample";
@@ -254,6 +271,69 @@ describe("the picture", () => {
       );
       expect(taken).toHaveLength(journey.visits.length - 1 - lost);
     }
+  });
+
+  it("keeps every note in the area of its step, and clear of the lines", () => {
+    for (const { journey } of all) {
+      const metrics = journey.view === "simple" ? SIMPLE : DETAILED;
+      const layout = layoutOf(journey, metrics);
+      const edges = edgesOf(journey, layout);
+      for (const { place: key } of journey.visits) {
+        const place = journey.places.get(key);
+        const cell = layout.cells.get(key);
+        if (!place || !cell) throw new Error("no place");
+        const { from, to } = noteSpace(layout, edges, place);
+        const area = layout.areas.find((one) => one.key === (place.area ?? "browser"));
+        if (!area) throw new Error("no area");
+        expect(from).toBeGreaterThan(area.x);
+        expect(to).toBeLessThan(area.x + area.w);
+        expect(to - from).toBeGreaterThanOrEqual(150);
+        for (const x of crossings(edges, cell.row)) expect(x <= from || x >= to).toBe(true);
+      }
+    }
+  });
+
+  it("puts each step next to the one before it", () => {
+    for (const columns of [1, 2, 3, 4]) {
+      const lanes = [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 1, 0].map(Boolean);
+      const spots = placeSteps(lanes, columns);
+      expect(spots).toHaveLength(lanes.length);
+      spots.slice(1).forEach((spot, at) => {
+        const before = spots[at];
+        if (!before) return;
+        const down = spot.row - before.row;
+        expect([0, 1]).toContain(down);
+        // On the server: to the side or down, never both.
+        if (spot.column !== null && before.column !== null) {
+          expect(Math.abs(spot.column - before.column) + down).toBe(1);
+        }
+        // From the database back to the nearest place.
+        if (spot.column !== null && before.column === null) {
+          expect(spot).toEqual({ row: before.row + 1, column: columns - 1 });
+        }
+      });
+    }
+  });
+
+  it("says that it works, not OK, and that reading saves nothing", () => {
+    const way = wayOf(medislot, "f96f237e5f97c");
+    const okay = medislot.flows.find(({ targets: [target] }) =>
+      target?.endings.some(
+        ({ messages, outcome }) => outcome === "success" && messages[0] === "OK",
+      ),
+    );
+    if (!okay) throw new Error("no such request");
+    const reading = wayOf(medislot, okay.id);
+    const journey = journeyOf(reading, "simple");
+    expect(messageAt(reading, journey, journey.visits.length - 1)).toMatchObject({
+      text: "It works",
+      status: "200",
+    });
+    const [target] = okay.targets;
+    if (!target) throw new Error("no target");
+    expect(endingsOf(medislot.flows, target)[0]?.label).toBe("It works");
+    expect(areaMeaning("database", okay)).toBe("Where data is kept");
+    expect(areaMeaning("database", way.flow)).toBe("What gets saved");
   });
 
   it("names every step, and gives time to read", () => {

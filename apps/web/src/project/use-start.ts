@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { type Found, findActions } from "./flow-search";
-import { type Entry, type EntryGroup, regroup, startOf } from "./flow-start";
+import { type Entry, type EntryGroup, startOf } from "./flow-start";
 import { nameSites, sitesOf } from "./model";
 import type { ProjectData } from "./source";
 
@@ -65,9 +65,9 @@ export function useStart(
       [...new Set(keys)].flatMap((key) => known.get(key) ?? []);
     const found = pick(answer.keys);
     const here = found.filter((entry) => entry.site === site);
-    if (here.length > 0) return { groups: regroup(here), shown: "found" };
-    if (found.length > 0) return { groups: regroup(found), shown: "elsewhere" };
-    return { groups: regroup(pick(answer.closest).slice(0, 3)), shown: "closest" };
+    if (here.length > 0) return { groups: [{ name: "", entries: here }], shown: "found" };
+    if (found.length > 0) return { groups: [{ name: "", entries: found }], shown: "elsewhere" };
+    return { groups: [{ name: "", entries: pick(answer.closest).slice(0, 3) }], shown: "closest" };
   }, [about, all, answer, asked, site, start]);
 
   const entries = useMemo(() => groups.flatMap((group) => group.entries), [groups]);

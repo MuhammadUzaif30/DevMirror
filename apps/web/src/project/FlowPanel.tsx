@@ -206,9 +206,11 @@ function Failing({ state, step }: { state: FlowState; step: FlowStep }) {
                   >
                     <Icon className="size-3.5" name="crack" />
                     <span>
-                      {ending.status !== null && `${ending.status} `}
                       {displayText(
                         known.length === 1 && ending.messages.length === 0 ? "Let it fail" : label,
+                      )}
+                      {ending.status !== null && (
+                        <small className="df-status"> {ending.status}</small>
                       )}
                     </span>
                   </button>
