@@ -54,6 +54,13 @@ function written(part: string): string[] {
   return [text.slice(0, at) + rest, text.slice(0, at - 1) + rest];
 }
 
+/** `…-report` can be `sales-report`, but never `sales-list`. */
+function canBe(part: string, name: string): boolean {
+  const pieces = part.toLowerCase().split(GAP);
+  const [start = "", end = ""] = [pieces[0], pieces.at(-1)];
+  return name.startsWith(start) && name.endsWith(end) && name.length >= start.length + end.length;
+}
+
 /** Undefined: it can fit, depending on a value that is only known when the app runs. */
 function fits(route: string, path: string): boolean | undefined {
   const wanted = partsOf(route);
@@ -74,8 +81,8 @@ function fits(route: string, path: string): boolean | undefined {
       continue;
     }
     if (one.includes(GAP) || part.includes(GAP)) {
-      const [start = ""] = part.split(GAP);
-      if (!one.startsWith(start) && !one.includes(GAP)) return false;
+      if (!one.includes(GAP) && !written(one).some((name) => canBe(part, name))) return false;
+      if (!part.includes(GAP) && !canBe(one, part.toLowerCase())) return false;
       isSure = false;
     } else if (!written(one).includes(part.toLowerCase())) {
       return false;
@@ -92,9 +99,9 @@ const takes = (route: RouteFact, method: string) =>
   (method === "HEAD" && route.method === "GET");
 
 /**
- * The routes that can answer. More than one only if the code leaves it open.
- * `isSure`: the first one fits whatever the unknown values are. A single route
- * that only can fit is still only possible.
+ * The routes that can answer, in their order. More than one only if the code
+ * leaves it open. `isSure`: it is one route, and it fits whatever the unknown
+ * values are. A single route that only can fit is still only possible.
  */
 function answering(
   routes: readonly RouteFact[],
@@ -102,14 +109,17 @@ function answering(
   path: string,
 ): { possible: RouteFact[]; isSure: boolean } {
   const possible: RouteFact[] = [];
+  /** Servers that surely answer. Nothing says which of several is asked. */
+  const over = new Set<string>();
   for (const route of routes) {
-    if (route.purpose === "website" || !takes(route, method)) continue;
+    if (route.purpose === "website" || over.has(route.app) || !takes(route, method)) continue;
     const isFit = fits(route.path, path);
     if (isFit === false) continue;
-    if (possible.length < MAX_TARGETS) possible.push(route);
-    if (isFit) return { possible, isSure: possible.length === 1 };
+    possible.push(route);
+    // With a method that is not known, a route for GET does not keep the others from answering.
+    if (isFit && (method !== "ANY" || route.method === "ALL")) over.add(route.app);
   }
-  return { possible, isSure: false };
+  return { possible, isSure: possible.length === 1 && over.size === 1 };
 }
 
 export interface Knowledge {
@@ -155,7 +165,7 @@ export function targetsOf(
       : [];
     if (possible.length > 0) {
       // Another machine can have the same path: nothing says that it is this server.
-      const certain = isSure && longer.length === 0 && !isElsewhere;
+      const certain = isSure && !isElsewhere;
       for (const route of possible) add({ route, path, gap: null, certain });
       for (const route of longer) add({ route, path, gap: null, certain: false });
       continue;
@@ -185,9 +195,17 @@ export function targetsOf(
   const all = [...targets.values()];
   // One of the ways to write the address is unknown, another one says where it goes.
   const known = all.filter(({ gap }) => gap !== "path_unknown");
-  const kept = (known.length > 0 ? known : all).slice(0, MAX_TARGETS);
+  const found = known.length > 0 ? known : all;
   // One of several is never the answer.
-  return kept.length > 1 ? kept.map((target) => ({ ...target, certain: false })) : kept;
+  if (found.length > 1) for (const target of found) target.certain = false;
+  const [next] = found.slice(MAX_TARGETS - 1);
+  // The rest is not listed, but said to be there: those routes are not without a request.
+  return found.length > MAX_TARGETS && next
+    ? [
+        ...found.slice(0, MAX_TARGETS - 1),
+        { route: null, path: next.path, gap: "limit_reached", certain: false },
+      ]
+    : found;
 }
 
 function endsWith(route: string, path: string): boolean {
@@ -196,5 +214,5 @@ function endsWith(route: string, path: string): boolean {
   if (parts.length === 0 || wanted.length <= parts.length) return false;
   const end = wanted.slice(-parts.length);
   // At least one word has to be the same: `/answer/:id` does not end with "/answer".
-  return fits(end.join("/"), path) === true && parts.some((part) => end.includes(part));
+  return fits(end.join("/"), path) !== false && parts.some((part) => end.includes(part));
 }

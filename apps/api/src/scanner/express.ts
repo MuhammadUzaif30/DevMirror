@@ -19,7 +19,7 @@ import {
   makesClient,
   makesMiddleware,
 } from "./packages.js";
-import { isRoleField, isRoleName, textAllowed } from "./texts.js";
+import { isRoleField, isRoleName, roleOfFlag, textAllowed } from "./texts.js";
 import {
   type Control,
   type Fn,
@@ -1705,10 +1705,6 @@ function read(body: Val | null): Pick<EndingFact, "messages" | "more" | "fields"
   };
 }
 
-/** `user.isAdmin` names a role. `user.isActive` does not. */
-const ROLE_NAME =
-  /^is(?!Log|Auth|Valid|Active|Block|Bann|Verif|Email|Approv|Delet|Enabl|Disabl|Expir|Empty|Array|Match|Equal|Own|Same|Premium|Subscri|Password|Online|Allowed|Correct)([A-Z][a-zA-Z]{1,30})$/;
-
 /** Middleware that lets everybody through: `passport.initialize()` is one as well. */
 const isPreparing = ({ pkg, chain }: Lib): boolean =>
   isSetup(pkg) || (pkg === "passport" && /^(initialize|session)$/.test(chain[0] ?? ""));
@@ -1744,10 +1740,12 @@ function lockOf(
     const last = control.filter(({ caught }) => caught === null).at(0);
 
     if ((isAuth || status === 403) && last?.holds === (last?.isNot === true)) {
-      const named = [...(last?.names ?? [])].map((name) => ROLE_NAME.exec(name)?.[1]).find(Boolean);
-      const known = last?.cmp ?? named?.toLowerCase();
-      const isRole = named !== undefined || isRoleField(last?.cmpOf);
-      if (known !== undefined && isRoleName(known) && isRole) {
+      // A compared text is a role only if the field it is compared with holds one.
+      const known =
+        last?.cmp !== undefined && isRoleField(last.cmpOf)
+          ? last.cmp
+          : [...(last?.names ?? [])].map(roleOfFlag).find(Boolean);
+      if (known !== undefined && isRoleName(known)) {
         role ??= known;
         place ??= step.place;
       }

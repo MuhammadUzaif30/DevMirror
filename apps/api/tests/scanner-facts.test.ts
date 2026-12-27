@@ -64,7 +64,7 @@ app.listen(1);`,
   it.each<[string, Change]>([
     [
       "a message of 201 characters",
-      (f) => (route(f).endings[0]!.messages = ["No ".repeat(67) + "."]),
+      (f) => (route(f).endings[0]!.messages = ["No ".repeat(66) + "Not"]),
     ],
     ["a message with a line break", (f) => (route(f).endings[0]!.messages = ["a\nb"])],
     ["a message with hidden characters", (f) => (route(f).endings[0]!.messages = ["a\u202eb"])],

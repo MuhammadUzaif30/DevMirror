@@ -141,5 +141,9 @@ Later changes only add fields, codes or files. They are listed here.
 - 2026-12-27: a single target is `possible` if the address only _can_ lead there:
   `/${role}/login` with one route like it, or a request to a server with another
   name (`https://api.example.com/...`) that has the path of a route. It was `certain`
-  before. If the beginning of the address is unknown, all routes that end like it are
-  listed. The samples did not change.
+  before. The same is true if the method is not known, or if two servers have the
+  route. If the beginning of the address is unknown, the routes that end like it are
+  listed. More than eight are not: seven, and one target with the gap `limit_reached`.
+- 2026-12-27: the sentence of a `possible` target is "The server can receive it at …",
+  and start here counts only requests that are certain. In the MediSlot sample this
+  changes four sentences and two numbers.
