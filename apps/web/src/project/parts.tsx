@@ -2,18 +2,9 @@ import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { count, displayText } from "../analysis-text";
 import type { FileRole } from "./flows";
 import { Icon } from "./icons";
-import { type Item, LANDS, LAND_TEXT, focusOn } from "./model";
-import {
-  COLORS,
-  type Change,
-  type OwnColor,
-  itemColor,
-  itemWho,
-  personalOf,
-  tint,
-} from "./personal";
+import { LAND_TEXT } from "./model";
+import { COLORS, type OwnColor, itemWho, tint } from "./personal";
 import type { OverviewState } from "./use-overview";
-import { lockWords } from "./words";
 
 /** A button with a list under it. It closes with Escape and with a click next to it. */
 export function Popover({
@@ -155,122 +146,6 @@ export function Note({ value, onChange }: { value: string; onChange: (note: stri
   );
 }
 
-/** What is known about one shape, and what can be done with it. */
-export function ItemDetails({
-  state,
-  item,
-  showLinks,
-}: {
-  state: OverviewState;
-  item: Item;
-  /** On the map, the lines say it: then only a screen reader reads the names. */
-  showLinks: boolean;
-}) {
-  const { damage, edit, personal, visible } = state;
-  const who = itemWho(item);
-  const own = personalOf(personal, who);
-  const save = (what: Change) => edit(who, what);
-  const isBroken = damage?.key === item.key;
-  const near = [...focusOn(visible, item.key).items.keys()].flatMap((key) =>
-    key === item.key ? [] : (visible.items.get(key) ?? []),
-  );
-
-  return (
-    <div className="dp-details">
-      {item.sentence !== "" && <p>{displayText(item.sentence)}</p>}
-      {item.lock && (
-        <p className="flex gap-1.5">
-          {item.lock.login !== "not_required" && <Icon className="mt-0.5 size-3.5" name="lock" />}
-          <span>
-            {item.lock.role !== null && <>Only for {displayText(item.lock.role)}. </>}
-            {displayText(item.lock.sentence)}
-          </span>
-        </p>
-      )}
-      {item.addresses.length > 1 && (
-        <ul className="dp-addresses">
-          {item.addresses.map(({ path, lock }, i) => (
-            <li key={`${i} ${path}`}>
-              <code>{displayText(path)}</code>
-              {lockWords(lock) !== null && <span> {lockWords(lock)}</span>}
-            </li>
-          ))}
-        </ul>
-      )}
-      {item.path !== "" && (
-        <p className="dp-path">
-          {displayText(item.path)}
-          {item.place && `:${item.place.startLine}`}
-        </p>
-      )}
-      {item.looseEnds.map(({ id, sentence, reason }) => (
-        <p className="dp-loose" key={id}>
-          <strong>Possible loose end.</strong> {displayText(sentence)}{" "}
-          <span className="opacity-75">{displayText(reason)}</span>
-        </p>
-      ))}
-      <Note onChange={(note) => save({ note })} value={own?.note ?? ""} />
-
-      <div className={showLinks ? "" : "dp-spoken"}>
-        {near.length > 0 && (
-          <>
-            <p>Works together with:</p>
-            <ul className="dp-links">
-              {LANDS.map((land) => {
-                const names = near.filter((one) => one.land === land);
-                return (
-                  names.length > 0 && (
-                    <li key={land}>
-                      <span className="text-muted">{LAND_TEXT[land].name}: </span>
-                      {names.map(({ name }) => displayText(name)).join(", ")}
-                    </li>
-                  )
-                );
-              })}
-            </ul>
-          </>
-        )}
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          className="dp-break"
-          onClick={() => (isBroken ? state.heal() : void state.breakIt(item, null))}
-          type="button"
-        >
-          <Icon className="size-3.5" name="crack" />
-          {isBroken ? "Put it back" : "Break this"}
-        </button>
-        <button className="dp-small" onClick={() => save({ hidden: true })} type="button">
-          Hide
-        </button>
-        <Swatches
-          label={`Color of ${item.name}`}
-          onChoose={(color) => save({ color })}
-          value={itemColor(personal, item)}
-        />
-      </div>
-      {item.functions.size > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-muted">Break only</span>
-          {[...item.functions.keys()].map((name) => (
-            <button
-              aria-pressed={isBroken && damage.symbol === name}
-              className="dp-chip"
-              key={name}
-              onClick={() => void state.breakIt(item, name)}
-              type="button"
-            >
-              {displayText(name)}
-            </button>
-          ))}
-        </div>
-      )}
-      {state.breakFailed && <p role="alert">This could not be checked. Try again.</p>}
-    </div>
-  );
-}
-
 /** Files that are only counted on the map. */
 export function FileList({ files, empty }: { files: readonly FileRole[]; empty: string }) {
   return files.length === 0 ? (
@@ -289,10 +164,7 @@ export function FileList({ files, empty }: { files: readonly FileRole[]; empty: 
 
 /** Everything above the map, in one line. */
 export function Toolbar({ state }: { state: OverviewState }) {
-  const { data, map, visible, hiddenCount } = state;
-  const starts = data.startHere?.files ?? [];
-  const find = ({ path, role }: { path: string; role: string }) =>
-    [...visible.items.values()].find((item) => item.path === path && item.personal.role === role);
+  const { map, hiddenCount } = state;
   const missing = [...state.personal.values()].filter(
     ({ path, hidden }) =>
       hidden && path !== "" && !state.hiddenItems.some((one) => one.personal.path === path),
@@ -309,48 +181,20 @@ export function Toolbar({ state }: { state: OverviewState }) {
               onClick={() => state.chooseSite(id)}
               type="button"
             >
-              {displayText(name)}
+              {displayText(map.siteNames.get(id) ?? name)}
             </button>
           ))}
         </div>
       )}
-      {starts.length > 0 && (
-        <Popover className="dp-strong" label="Start here">
-          {(close) => (
-            <ol className="dp-files">
-              {starts.map(({ order, path, reason, role }) => {
-                const item = find({ path, role });
-                const text = (
-                  <>
-                    <span className="dp-path">
-                      {order}. {displayText(path)}
-                    </span>
-                    <span className="block text-muted">{displayText(reason)}</span>
-                  </>
-                );
-                return (
-                  <li key={path}>
-                    {item ? (
-                      <button
-                        className="dp-file"
-                        onClick={() => {
-                          close();
-                          state.select(item);
-                        }}
-                        type="button"
-                      >
-                        {text}
-                        <span className="text-ink underline underline-offset-3">Show it</span>
-                      </button>
-                    ) : (
-                      text
-                    )}
-                  </li>
-                );
-              })}
-            </ol>
-          )}
-        </Popover>
+      {state.tour.stops.length > 0 && (
+        <button
+          aria-pressed={state.stop !== undefined}
+          className="dp-button dp-strong"
+          onClick={() => (state.stop ? state.endTour() : state.goToStop(0))}
+          type="button"
+        >
+          Give me a tour
+        </button>
       )}
       <Popover label={<>Tests {map.tests.length}</>}>
         {() => <FileList empty="No tests were found." files={map.tests} />}
@@ -469,16 +313,20 @@ export function Messages({ state, hint }: { state: OverviewState; hint: string }
           <p className="text-[0.95rem] font-semibold text-[#ff7a82]">
             {displayText(damage.sentence)}.
           </p>
-          <p className="dp-basis">
-            {isDamaged && "No connection to the rest was found. "}
-            {damage.elsewhere.length > 0 &&
-              `Pages of ${damage.elsewhere.map(displayText).join(" and ")} could break, too. `}
-            {damage.files.length > 0 &&
-              `Not on this map: ${damage.files.map(({ path }) => displayText(path)).join(", ")}. `}
-            {hidden > 0 && `${count(hidden, "of them")} you have hidden. `}
-            {displayText(damage.basis)}
-          </p>
         </div>
+        <Popover label="How is this known?">
+          {() => (
+            <p className="dp-basis">
+              {isDamaged && "No connection to the other parts was found. "}
+              {damage.elsewhere.length > 0 &&
+                `Pages of the ${damage.elsewhere.map(displayText).join(" and the ")} could break, too. `}
+              {damage.files.length > 0 &&
+                `Not on this map: ${damage.files.map(({ path }) => displayText(path)).join(", ")}. `}
+              {hidden > 0 && `${count(hidden, "of them")} you have hidden. `}
+              {displayText(damage.basis)}
+            </p>
+          )}
+        </Popover>
         <button className="dp-button dp-strong" onClick={state.heal} type="button">
           Put it back
         </button>

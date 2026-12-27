@@ -15,32 +15,39 @@ import {
   type Box,
   type Frame,
   HEAD,
+  around,
+  boundsOf,
   clamp,
   homes,
-  inside,
   lineUp,
   makeRoom,
   spread,
-  widthsFor,
+  widthFor,
 } from "./layout";
+import { TourCard } from "./TourCard";
+import { Explanation, LandExplanation } from "./explanation";
 import { type Item, LANDS, LAND_TEXT, type LandKey, focusOn, focusOnLand } from "./model";
-import { ItemDetails, Messages, Note, Swatches } from "./parts";
+import { Messages } from "./parts";
 import { HEX, itemColor, itemWho, landColor, landWho, personalOf, tint } from "./personal";
 import { type DotInput, type LandInput, type Lit, Stage, WAVE_MS } from "./stage";
 import type { OverviewState } from "./use-overview";
 import { connected, lockWords } from "./words";
 
-/** More than these are shown when asked for. */
-const MAIN = 8;
+/** The height of a name in an open territory. More than fit are shown when asked for. */
+const ROW = 45;
+/** The height of a name in another one. */
+const LOW_ROW = 23;
 /** Named shapes in a territory that is not open. */
 const NEAR = 6;
 /** Below the names, for the shapes that have none. */
 const REST = 44;
 const PAD = 18;
-const DRAG_FROM = 4;
+const DRAG_FROM = 5;
+/** What the card of the tour covers. */
+const TOUR_CARD = 165;
 
 const HINT =
-  "A request runs from left to right: a page asks an address, a controller decides, a service does the work, a model is saved.";
+  "A request runs from left to right: a page calls a route, a controller decides, a service does the work, and a model keeps the data.";
 
 interface Pointed {
   land?: LandKey;
@@ -50,11 +57,11 @@ interface Pointed {
 }
 
 interface Drag {
-  kind: "land" | "dot" | "size";
+  kind: "land" | "dot" | "size" | "view";
   key: string;
   startX: number;
   startY: number;
-  /** From the pointer to the middle, or the size at the start. */
+  /** From the pointer to the middle, the size at the start, or where the pointer was last. */
   dx: number;
   dy: number;
   isMoving: boolean;
@@ -89,12 +96,12 @@ const radius = (item: Item) =>
   item.threads.size === 0 ? 5 : clamp(5.5 + Math.sqrt(item.threads.size) * 1.7, 6, 15);
 
 export function OverviewMap({ state }: { state: OverviewState }) {
-  const { visible, personal, open, selected, focus, damage } = state;
+  const { visible, personal, open, selected, focus, damage, stop } = state;
   const [stage] = useState(() => new Stage());
   const [size, setSize] = useState({ width: 1200, height: 620 });
   const [pointed, setPointed] = useState<Pointed>({});
   const [all, setAll] = useState<ReadonlySet<LandKey>>(new Set());
-  const [tools, setTools] = useState<LandKey | undefined>(undefined);
+  const [isLost, setIsLost] = useState(false);
   const [lastMoved, setLastMoved] = useState<LandKey | undefined>(undefined);
   const [isDragging, setIsDragging] = useState(false);
   const isStill = useMedia("(prefers-reduced-motion: reduce)");
@@ -111,16 +118,28 @@ export function OverviewMap({ state }: { state: OverviewState }) {
 
   /** What decides which shapes are named outside the open territory. */
   const near = useMemo<ReadonlyMap<string, number> | undefined>(
-    () => (damage ? new Map([[damage.key, 0], ...damage.items]) : focus?.items),
-    [damage, focus],
+    () => (damage ? new Map([[damage.key, 0], ...damage.items]) : (stop?.lit ?? focus)?.items),
+    [damage, focus, stop],
   );
 
   const tallest = frame.bottom - frame.top - HEAD;
   /** How tall a territory of the row may get, so that Shared has its place below. */
-  const above =
-    tallest - (state.hiddenLands.includes("shared") ? 0 : open === "shared" ? tallest * 0.5 : 118);
+  const above = tallest - (state.hiddenLands.includes("shared") ? 0 : 118);
   /** In a low window there is room for fewer names. */
   const named = clamp(Math.floor((above - 2 * PAD - REST - 28) / 26), 1, NEAR);
+
+  /** One is open: then it has the middle, and the others stand around it. */
+  const opened = useMemo(
+    () =>
+      open === undefined || state.hiddenLands.includes(open)
+        ? undefined
+        : around(
+            frame,
+            LANDS.filter((land) => !state.hiddenLands.includes(land)),
+            open,
+          ),
+    [frame, open, state.hiddenLands],
+  );
 
   /* ---------------------------------------------- What is in each territory */
 
@@ -139,75 +158,85 @@ export function OverviewMap({ state }: { state: OverviewState }) {
           isOpen && near && !isHome
             ? [...byDistance, ...items.filter(({ key }) => !near.has(key))]
             : items;
-        const main = order.filter(({ key }, i) => all.has(land) || i < MAIN || key === selected);
-        const rows = isOpen ? main : byDistance.slice(0, named);
+        const height = opened?.get(land)?.h ?? 0;
+        const fits = Math.max(4, Math.floor((height - 60) / ROW));
+        // A few more are no reason to hide them.
+        const isLong = isOpen && items.length > fits + 6;
+        const main = order.filter(
+          ({ key }, i) => !isLong || all.has(land) || i < fits || key === selected,
+        );
+        const room = opened ? Math.max(1, Math.floor((height - 12) / LOW_ROW)) : named;
+        // "and 2 more" needs a line, too.
+        // A file without a shape: the whole map, and names would only be in the way.
+        const isWhole = stop !== undefined && !stop.item;
+        const most = isWhole
+          ? 0
+          : opened && byDistance.length > room
+            ? Math.max(1, room - 1)
+            : room;
+        const rows = isOpen ? main : byDistance.slice(0, most);
         return {
           land,
           items,
           isOpen,
           rows,
           more: isOpen ? items.length - main.length : byDistance.length - rows.length,
+          isLong,
           rest: isOpen ? [] : items.filter((item) => !rows.includes(item)),
           isLit: items.length > 0 && (!near || damage !== undefined || lit.length > 0),
         };
       }),
-    [all, damage, named, near, open, selected, state.hiddenLands, visible],
+    [all, damage, named, near, open, opened, selected, state.hiddenLands, stop, visible],
   );
 
   /* ------------------------------------------------ Where each territory is */
 
-  const boxes = useMemo(() => {
-    const widths = widthsFor(frame, open);
+  /** Where they are when none is open: that is where the user put them. */
+  const places = useMemo(() => {
     const width = frame.right - frame.left;
+    const height = frame.bottom - frame.top;
     const sizes = new Map(
-      lands.map(({ land, items, isOpen, rows, rest }) => {
+      lands.map(({ land, items, rows, rest }) => {
         const own = personalOf(personal, landWho(land))?.size;
         const isShared = land === "shared";
-        const hasList = isOpen || rows.length > 0;
-        const content = heights.get(land) ?? rows.length * (isOpen ? 46 : 28) + 20;
-        const w = isOpen
-          ? isShared
-            ? clamp(width * 0.5, 380, 620)
-            : widths.open
-          : own
-            ? clamp((own.width / 1000) * width, 96, widths.open)
-            : isShared
-              ? clamp(width * 0.42, 340, 560)
-              : widths.closed;
+        const w = own
+          ? clamp((own.width / 1000) * width, 96, 460)
+          : isShared
+            ? clamp(width * 0.42, 340, 560)
+            : widthFor(frame);
         const plain = isShared
           ? 78
-          : clamp(150 + (items.length * 2100) / Math.max(120, w), 170, 340);
-        const least = own && !isOpen ? (own.height / 1000) * (frame.bottom - frame.top) : plain;
-        const h = hasList
-          ? Math.max(isOpen ? 90 : 0, content + 2 * PAD + (rest.length > 0 ? REST : 0))
-          : least;
-        const room = isShared ? (isOpen ? tallest * 0.5 : 104) : above;
-        return [land, { w, h: clamp(h, 60, room) }] as const;
+          : clamp(150 + (items.length * 2100) / Math.max(120, w), Math.max(170, w * 0.72), 340);
+        const content = heights.get(land) ?? rows.length * 28 + 20;
+        const h =
+          rows.length > 0 && !opened
+            ? content + 2 * PAD + (rest.length > 0 ? REST : 0)
+            : own
+              ? (own.height / 1000) * height
+              : plain;
+        return [land, { w, h: clamp(h, 60, isShared && !own ? 104 : above) }] as const;
       }),
     );
-    const placed = homes(frame, sizes, open === "shared");
+    const placed = homes(frame, sizes);
     for (const [land, box] of placed) {
       const at = personalOf(personal, landWho(land))?.position;
       if (!at) continue;
-      placed.set(
-        land,
-        inside(frame, {
-          ...box,
-          x: frame.left + (at.x / 1000) * width,
-          y: frame.top + (at.y / 1000) * (frame.bottom - frame.top),
-        }),
-      );
+      placed.set(land, {
+        ...box,
+        x: frame.left + (at.x / 1000) * width,
+        y: frame.top + (at.y / 1000) * height,
+      });
     }
-    const first = open ?? lastMoved;
-    return makeRoom(placed, new Set(first && placed.has(first) ? [first] : []), frame);
-  }, [above, frame, heights, lands, lastMoved, open, personal, tallest]);
+    return makeRoom(placed, lastMoved);
+  }, [above, frame, heights, lands, lastMoved, opened, personal]);
+  const boxes = opened ?? places;
 
   /* ------------------------------------------------------------ The drawing */
 
   useLayoutEffect(() => {
     const element = root.current;
     if (!element || !canvas.current) return;
-    stage.mount(canvas.current);
+    stage.mount(canvas.current, element, setIsLost);
     const fit = () => {
       const { clientWidth: width, clientHeight: height } = element;
       if (width === 0) return;
@@ -230,12 +259,14 @@ export function OverviewMap({ state }: { state: OverviewState }) {
     const places = new Map<string, { x: number; y: number; isGone: boolean }>();
     if (!body) return places;
     const own = body.getBoundingClientRect();
+    // The map may be seen from further away.
+    const scale = own.width / body.offsetWidth || 1;
     for (const mark of body.querySelectorAll<HTMLElement>("[data-dot]")) {
       const { left, top, width, height } = mark.getBoundingClientRect();
-      const y = top + height / 2 - own.top;
+      const y = (top + height / 2 - own.top) / scale;
       const limit = Number(body.dataset.height);
       places.set(mark.dataset.dot ?? "", {
-        x: left + width / 2 - own.left - own.width / 2,
+        x: (left + width / 2 - own.left - own.width / 2) / scale,
         y,
         isGone: y < 14 || y > limit - 14,
       });
@@ -252,26 +283,34 @@ export function OverviewMap({ state }: { state: OverviewState }) {
       const box = boxes.get(land);
       if (!box) continue;
       const hasList = rows.length > 0 || isOpen;
-      landInputs.push({ key: land, color: HEX[landColor(personal, land)], box, isList: hasList });
+      landInputs.push({
+        key: land,
+        color: HEX[landColor(personal, land)],
+        box,
+        isList: hasList,
+        isOpen,
+      });
       const rowPlaces = placesIn(land);
       const size = (item: Item) => {
         const own = personalOf(personal, itemWho(item))?.size;
         return own ? clamp(own.width / 20, 4, 22) : radius(item);
       };
-      const spots = hasList
-        ? lineUp(
-            rest.map(({ key }) => key),
-            box.w,
-          )
-        : spread(
-            rest.map((item) => ({
-              key: item.key,
-              r: size(item),
-              own: personalOf(personal, itemWho(item))?.position ?? null,
-            })),
-            box.w,
-            box.h,
-          );
+      const isSmall = opened !== undefined && !isOpen;
+      const spots =
+        hasList || isSmall
+          ? lineUp(
+              rest.map(({ key }) => key),
+              box.w,
+            )
+          : spread(
+              rest.map((item) => ({
+                key: item.key,
+                r: size(item),
+                own: personalOf(personal, itemWho(item))?.position ?? null,
+              })),
+              box.w,
+              box.h,
+            );
       for (const item of items) {
         const row = rowPlaces.get(item.key);
         const spot = spots.get(item.key);
@@ -287,18 +326,78 @@ export function OverviewMap({ state }: { state: OverviewState }) {
           dots.push({
             ...base,
             x: spot.x,
-            y: spot.y + (hasList ? (box.h - REST) / 2 - 6 : 0),
-            r: hasList ? 3.5 : size(item),
+            y: spot.y + (hasList && !isSmall ? (box.h - REST) / 2 - 6 : 0),
+            r: hasList ? 3.5 : isSmall ? 4 : size(item),
             isRow: false,
-            isGone: false,
+            // There, the names need all the room.
+            isGone: isSmall && hasList,
           });
         }
       }
     }
-    stage.update(frame, undefined, landInputs, dots, visible.links);
+    stage.update(landInputs, dots, visible.links);
   });
 
   const follow = (land: LandKey) => stage.scroll(placesIn(land));
+
+  /* ------------------------------------------------------------------ The view */
+
+  const fit = useCallback(() => {
+    const all = boundsOf(places.values());
+    if (all) stage.goTo(stage.viewOf(all, frame, 1));
+  }, [frame, places, stage]);
+
+  useLayoutEffect(() => {
+    if (opened) stage.show({ x: 0, y: 0, z: 1 }, true);
+    else if (stop) {
+      const land = stop.item?.land;
+      const own = land === undefined ? undefined : places.get(land);
+      const part = boundsOf(own ? [own] : places.values());
+      const into = { ...frame, top: frame.top + 14, bottom: frame.bottom - TOUR_CARD };
+      if (part) stage.show(stage.viewOf(part, into, own ? 1.45 : 1), false);
+    } else stage.giveBack();
+  }, [frame, opened, places, stage, stop]);
+
+  // After a reset, everything is at its place: also what is seen of it.
+  const { resets } = state;
+  const reset = useRef(resets);
+  useEffect(() => {
+    if (reset.current === resets) return;
+    reset.current = resets;
+    fit();
+  }, [fit, resets]);
+
+  // React would listen passively, and then the page zooms instead of the map.
+  useEffect(() => {
+    const element = root.current;
+    if (!element || opened) return;
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const { left, top } = element.getBoundingClientRect();
+      const unit = event.deltaMode === 1 ? 32 : 1;
+      if (event.shiftKey || (event.deltaX !== 0 && !event.ctrlKey)) {
+        const [dx, dy] = event.deltaX === 0 ? [event.deltaY, 0] : [event.deltaX, event.deltaY];
+        stage.pan(-dx * unit, -dy * unit);
+      } else {
+        const by = clamp(event.deltaY * unit, -240, 240) * (event.ctrlKey ? 0.01 : 0.0022);
+        stage.zoomAt(event.clientX - left, event.clientY - top, Math.exp(-by));
+      }
+    };
+    element.addEventListener("wheel", onWheel, { passive: false });
+    return () => element.removeEventListener("wheel", onWheel);
+  }, [opened, stage]);
+
+  const zoom = (factor: number) => stage.zoomAt(size.width / 2, size.height / 2, factor);
+
+  /** With the keyboard, one can get to a territory that is out of sight. */
+  const reveal = (land: LandKey) => {
+    const box = places.get(land);
+    if (!box || opened || stop) return;
+    const [from, to] = [stage.toMap(0, 0), stage.toMap(size.width, size.height)];
+    const isSeen = box.x > from.x && box.x < to.x && box.y > from.y && box.y < to.y;
+    const z = stage.zoom;
+    if (!isSeen) stage.goTo({ x: size.width / 2 - box.x * z, y: size.height / 2 - box.y * z, z });
+  };
 
   const lit = useMemo<Lit | undefined>(() => {
     if (damage) {
@@ -308,13 +407,14 @@ export function OverviewMap({ state }: { state: OverviewState }) {
         broken: damage.key,
       };
     }
-    if (isDragging && pointed.dot === undefined) return focus;
+    if (isDragging && pointed.dot === undefined) return stop?.lit ?? focus;
     if (pointed.dot !== undefined) return focusOn(visible, pointed.dot);
+    if (stop) return stop.lit;
     if (focus) return focus;
     return pointed.land && pointed.land !== open
       ? { ...focusOnLand(visible, pointed.land), strength: 0.4 }
       : undefined;
-  }, [damage, focus, isDragging, open, pointed, visible]);
+  }, [damage, focus, isDragging, open, pointed, stop, visible]);
 
   useLayoutEffect(() => stage.light(lit), [lit, stage]);
 
@@ -363,15 +463,34 @@ export function OverviewMap({ state }: { state: OverviewState }) {
       if (box) drag.current = { ...base, kind: "size", key: sized, dx: box.w, dy: box.h };
       return;
     }
-    if (target.closest("button:not([data-drag]), textarea, [data-row]")) return;
-    const { dot, land } = find(event);
+    if (target.closest("button:not([data-drag], [data-row]), textarea, .dp-open")) return;
+    const from = stage.toMap(x, y);
+    const near = target.closest<HTMLElement>("[data-near]")?.dataset.near as LandKey | undefined;
+    const { dot, land } = near ? { dot: undefined, land: near } : find(event);
+    // What is still on its way is caught. That is not a click.
+    if (stage.hold(land)) wasDragged.current = true;
     if (dot !== undefined) {
       const point = stage.pointOf(dot);
       if (point)
-        drag.current = { ...base, kind: "dot", key: dot, dx: point.x - x, dy: point.y - y };
-    } else if (land) {
-      const box = stage.boxOf(land);
-      if (box) drag.current = { ...base, kind: "land", key: land, dx: box.x - x, dy: box.y - y };
+        drag.current = {
+          ...base,
+          kind: "dot",
+          key: dot,
+          dx: point.x - from.x,
+          dy: point.y - from.y,
+        };
+    } else if (land && land !== open) {
+      const point = stage.placeOf(land);
+      if (point)
+        drag.current = {
+          ...base,
+          kind: "land",
+          key: land,
+          dx: point.x - from.x,
+          dy: point.y - from.y,
+        };
+    } else if (!land && !opened) {
+      drag.current = { ...base, kind: "view", key: "", dx: event.clientX, dy: event.clientY };
     }
   };
 
@@ -389,16 +508,29 @@ export function OverviewMap({ state }: { state: OverviewState }) {
       wasDragged.current = true;
       root.current?.setPointerCapture(event.pointerId);
       setIsDragging(true);
-      setPointed(own.kind === "dot" ? { dot: own.key } : { land: own.key as LandKey });
+      setPointed(
+        own.kind === "dot"
+          ? { dot: own.key }
+          : own.kind === "view"
+            ? {}
+            : { land: own.key as LandKey },
+      );
     }
-    const { x, y } = at(event);
-    if (own.kind === "dot") stage.dragDot(own.key, x + own.dx, y + own.dy);
+    const pointer = at(event);
+    const { x, y } = stage.toMap(pointer.x, pointer.y);
+    stage.follow(pointer.x, pointer.y);
+    const scale = stage.zoom;
+    if (own.kind === "view") {
+      stage.pan(event.clientX - own.dx, event.clientY - own.dy);
+      own.dx = event.clientX;
+      own.dy = event.clientY;
+    } else if (own.kind === "dot") stage.dragDot(own.key, x + own.dx, y + own.dy);
     else if (own.kind === "land") stage.dragLand(own.key as LandKey, x + own.dx, y + own.dy);
     else
       stage.dragSize(
         own.key as LandKey,
-        clamp(own.dx + 2 * mx, 96, 460),
-        clamp(own.dy + 2 * my, 70, 420),
+        clamp(own.dx + (2 * mx) / scale, 96, 460),
+        clamp(own.dy + (2 * my) / scale, 70, 420),
       );
   };
 
@@ -407,13 +539,18 @@ export function OverviewMap({ state }: { state: OverviewState }) {
     drag.current = undefined;
     if (!own?.isMoving) return;
     setIsDragging(false);
+    if (own.kind === "view") {
+      stage.throwView();
+      return;
+    }
     if (own.kind === "dot") {
       const item = visible.items.get(own.key);
       const share = stage.shareOf(own.key);
       if (item && share) state.edit(itemWho(item), { position: share });
-    } else {
-      const box = stage.boxOf(own.key as LandKey);
-      if (box) keepBox(own.key as LandKey, box, own.kind);
+    } else if (!opened) {
+      const land = own.key as LandKey;
+      const box = own.kind === "land" ? stage.throwLand(land) : stage.boxOf(land);
+      if (box) keepBox(land, box, own.kind);
     }
     stage.drop();
   };
@@ -435,29 +572,28 @@ export function OverviewMap({ state }: { state: OverviewState }) {
 
   const onClick = (event: PointerEvent) => {
     if (wasDragged.current) return;
-    if ((event.target as HTMLElement).closest("button, textarea, [data-list]")) return;
+    if ((event.target as HTMLElement).closest("button, textarea, .dp-open, .dp-view")) return;
     const { x, y } = at(event);
     const { dot, land } = stage.pick(x, y);
     const item = dot === undefined ? undefined : visible.items.get(dot);
     if (item) state.select(item);
     else if (land) {
       if (land !== open) state.toggle(land);
-    } else if (selected !== undefined) state.select(undefined);
-    else state.close();
+    } else state.close();
   };
 
   /** The same as dragging, for the keyboard. */
   const onHeadKey = (event: KeyboardEvent, land: LandKey) => {
-    const box = stage.boxOf(land);
-    if (!box) return;
+    const box = opened ? undefined : stage.boxOf(land);
     const move = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[
       event.key
     ];
     if (move && event.shiftKey) {
       event.preventDefault();
+      if (!box) return;
       const [dx = 0, dy = 0] = move;
-      keepBox(land, inside(frame, { ...box, x: box.x + dx * 30, y: box.y + dy * 30 }), "land");
-    } else if ((event.key === "+" || event.key === "-") && open !== land) {
+      keepBox(land, { ...box, x: box.x + dx * 30, y: box.y + dy * 30 }, "land");
+    } else if ((event.key === "+" || event.key === "-") && box) {
       event.preventDefault();
       const grow = event.key === "+" ? 1.12 : 1 / 1.12;
       keepBox(
@@ -509,7 +645,7 @@ export function OverviewMap({ state }: { state: OverviewState }) {
   return (
     <>
       <div
-        className={`dp-stage ${isDragging ? "is-dragging" : ""} ${pointed.dot !== undefined || pointed.land ? "is-over" : ""}`}
+        className={`dp-stage ${opened ? "has-open" : ""} ${stop ? "is-tour" : ""} ${isDragging ? "is-dragging" : ""} ${pointed.dot !== undefined || pointed.land ? "is-over" : ""}`}
         onClick={onClick as never}
         onPointerCancel={onPointerEnd}
         onPointerDown={onPointerDown}
@@ -519,17 +655,18 @@ export function OverviewMap({ state }: { state: OverviewState }) {
         ref={root}
       >
         <canvas aria-hidden="true" className="absolute inset-0 size-full" ref={canvas} />
-        {lands.map(({ land, items, isOpen, rows, more, isLit }) => {
+        {lands.map(({ land, items, isOpen, isLong, rows, more, isLit }) => {
           const box = boxes.get(land);
           if (!box) return null;
           const { name, meaning } = LAND_TEXT[land];
           const color = landColor(personal, land);
           const limit = visible.limits.get(land);
-          const note = personalOf(personal, landWho(land))?.note ?? "";
+          const chosen = isOpen && selected !== undefined ? visible.items.get(selected) : undefined;
+          const about = `dp-about-${land}`;
           return (
             <section
               aria-label={name}
-              className={`dp-land is-${land} ${isLit ? "" : "is-dim"}`}
+              className={`dp-land ${box.side ? "is-below" : ""} ${isOpen ? "is-open" : ""} ${isLit ? "" : "is-dim"}`}
               key={land}
               ref={(element) => {
                 stage.attach(land, element);
@@ -545,6 +682,7 @@ export function OverviewMap({ state }: { state: OverviewState }) {
                   data-drag=""
                   data-land={land}
                   onClick={() => !wasDragged.current && state.toggle(land)}
+                  onFocus={(event) => event.target.matches(":focus-visible") && reveal(land)}
                   onKeyDown={(event) => onHeadKey(event, land)}
                   type="button"
                 >
@@ -555,15 +693,6 @@ export function OverviewMap({ state }: { state: OverviewState }) {
                 </button>
                 {isOpen && (
                   <div className="dp-head-tools">
-                    <button
-                      aria-expanded={tools === land}
-                      aria-label={`Change how ${name} looks`}
-                      className="dp-round"
-                      onClick={() => setTools(tools === land ? undefined : land)}
-                      type="button"
-                    >
-                      <Icon name="tools" />
-                    </button>
                     <button
                       aria-label={`Close ${name}`}
                       className="dp-round"
@@ -576,60 +705,25 @@ export function OverviewMap({ state }: { state: OverviewState }) {
                 )}
               </div>
               <div className="dp-body" data-body={land} data-height={box.h}>
-                {(isOpen || rows.length > 0) && (
-                  <div
-                    className={isOpen ? "dp-list" : "dp-near"}
-                    data-list=""
-                    onScroll={() => follow(land)}
-                  >
-                    <div data-content={land} ref={measure}>
-                      {isOpen && tools === land && (
-                        <div className="dp-details dp-land-tools">
-                          <Swatches
-                            label={`Color of ${name}`}
-                            onChoose={(own) => state.edit(landWho(land), { color: own })}
-                            value={color}
-                          />
-                          <Note
-                            onChange={(text) => state.edit(landWho(land), { note: text })}
-                            value={note}
-                          />
-                          <button
-                            className="dp-small"
-                            onClick={() => {
-                              state.close();
-                              state.edit(landWho(land), { hidden: true });
-                            }}
-                            type="button"
-                          >
-                            Hide all of {name}
-                          </button>
-                          <p className="text-muted">
-                            Drag the name to move it. With the keyboard: Shift and the arrow keys
-                            move it, + and − change its size when it is closed.
-                          </p>
-                        </div>
-                      )}
-                      {isOpen && tools !== land && note !== "" && (
-                        <p className="dp-land-note">{displayText(note)}</p>
-                      )}
-                      {isOpen && items.length === 0 && (
+                {isOpen && (
+                  <div className="dp-open">
+                    <div className="dp-list" onScroll={() => follow(land)}>
+                      {items.length === 0 && (
                         <p className="p-3 text-center text-muted">Nothing was found here.</p>
                       )}
-                      <ul
-                        className={`${isOpen ? "dp-rows" : "dp-near-list"} ${land === "shared" ? "is-wide" : ""}`}
-                      >
+                      <ul className="dp-rows">
                         {rows.map((item) => {
-                          const isSelected = isOpen && item.key === selected;
-                          const words = lockWords(item.lock);
+                          const isSelected = item.key === selected;
                           const isOff = !damage && near !== undefined && !near.has(item.key);
+                          const words = lockWords(item.lock);
                           return (
                             <li key={item.key}>
                               <button
-                                aria-expanded={isOpen ? isSelected : undefined}
+                                aria-controls={isSelected ? about : undefined}
+                                aria-expanded={isSelected}
                                 className={`dp-row ${isSelected ? "is-selected" : ""} ${isOff ? "is-off" : ""} ${isHurt(item.key) ? "is-hurt" : ""}`}
                                 data-row={item.key}
-                                onClick={() => state.select(isSelected ? undefined : item)}
+                                onClick={() => state.select(item)}
                                 onFocus={() => setPointed({ dot: item.key, isRow: true })}
                                 style={wave(item.key)}
                                 type="button"
@@ -637,27 +731,20 @@ export function OverviewMap({ state }: { state: OverviewState }) {
                                 <span className="dp-dot" data-dot={item.key} />
                                 <span className="min-w-0 grow">
                                   <span className="dp-row-name">{displayText(item.name)}</span>
-                                  {isOpen && (
-                                    <span className="dp-row-detail">
-                                      {displayText(item.detail)}
-                                    </span>
-                                  )}
+                                  <span className="dp-row-detail">{displayText(item.detail)}</span>
                                 </span>
-                                {isOpen && words !== null && (
-                                  <span className="dp-lock">
+                                {words !== null && (
+                                  <span className="dp-lock" title={words}>
                                     <Icon className="size-3.5" name="lock" />
-                                    {displayText(words)}
+                                    <span className="sr-only">{displayText(words)}</span>
                                   </span>
                                 )}
                               </button>
-                              {isSelected && (
-                                <ItemDetails item={item} showLinks={false} state={state} />
-                              )}
                             </li>
                           );
                         })}
                       </ul>
-                      {isOpen && (more > 0 || (all.has(land) && items.length > MAIN)) && (
+                      {isLong && (
                         <button
                           className="dp-more"
                           onClick={() => {
@@ -667,28 +754,56 @@ export function OverviewMap({ state }: { state: OverviewState }) {
                           }}
                           type="button"
                         >
-                          {all.has(land) ? "Show the main ones" : `Show all ${items.length}`}
+                          {all.has(land) ? "Show fewer" : `Show all ${items.length}`}
                         </button>
                       )}
-                      {!isOpen && more > 0 && (
-                        <button
-                          className="dp-more"
-                          onClick={() => state.toggle(land)}
-                          type="button"
-                        >
-                          and {more} more
-                        </button>
-                      )}
-                      {isOpen && limit && (
+                      {limit && (
                         <p className="p-2 text-center text-muted">
                           Only {limit.shown.toLocaleString()} of {limit.total.toLocaleString()} were
                           read.
                         </p>
                       )}
                     </div>
+                    {chosen ? (
+                      <Explanation id={about} item={chosen} state={state} />
+                    ) : (
+                      <LandExplanation land={land} state={state} />
+                    )}
                   </div>
                 )}
-                {!isOpen && (
+                {!isOpen && rows.length > 0 && (
+                  <div className="dp-near" data-near={land}>
+                    <div data-content={land} ref={measure}>
+                      <ul className={box.side ? "is-wide" : ""}>
+                        {rows.map((item) => (
+                          <li key={item.key}>
+                            <button
+                              className={`dp-row ${isHurt(item.key) ? "is-hurt" : ""}`}
+                              data-row={item.key}
+                              onClick={() => !wasDragged.current && state.select(item)}
+                              onFocus={() => setPointed({ dot: item.key, isRow: true })}
+                              style={wave(item.key)}
+                              type="button"
+                            >
+                              <span className="dp-dot" data-dot={item.key} />
+                              <span className="dp-row-name">{displayText(item.name)}</span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                      {more > 0 && (
+                        <button
+                          className="dp-more"
+                          onClick={() => !wasDragged.current && state.toggle(land)}
+                          type="button"
+                        >
+                          and {more} more
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+                {!opened && (
                   <span
                     aria-hidden="true"
                     className={`dp-size ${pointed.land === land ? "is-shown" : ""}`}
@@ -722,8 +837,36 @@ export function OverviewMap({ state }: { state: OverviewState }) {
             </>
           )}
         </div>
+        {!opened && (
+          <div aria-label="View" className="dp-view" role="group">
+            <button
+              aria-label="Zoom out"
+              className="dp-round"
+              onClick={() => zoom(1 / 1.4)}
+              type="button"
+            >
+              <Icon name="minus" />
+            </button>
+            <button
+              aria-label="Zoom in"
+              className="dp-round"
+              onClick={() => zoom(1.4)}
+              type="button"
+            >
+              <Icon name="plus" />
+            </button>
+            <button
+              className={`dp-button ${isLost ? "dp-strong is-calling" : ""}`}
+              onClick={fit}
+              type="button"
+            >
+              {isLost ? "Bring the map back" : "Fit to screen"}
+            </button>
+          </div>
+        )}
       </div>
       <Messages hint={hint} state={state} />
+      {stop && <TourCard state={state} />}
     </>
   );
 }

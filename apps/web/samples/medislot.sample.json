@@ -6213,7 +6213,7 @@
                       "fileId": "c9e0ad21-e93b-47ab-8d3b-37672a2898a7",
                       "path": "frontend/src/pages/DoctorDetail.jsx",
                       "startLine": 155,
-                      "endLine": 155
+                      "endLine": 160
                     }
                   }
                 ],
@@ -8898,7 +8898,7 @@
               },
               "stepIds": ["t1.s3"],
               "screen": {
-                "sentence": "The user could see a message.",
+                "sentence": "The user could see a message. The user could see a message. The user could see a message.",
                 "effects": [
                   {
                     "kind": "message",
@@ -8911,6 +8911,32 @@
                       "path": "frontend/src/pages/Login.jsx",
                       "startLine": 74,
                       "endLine": 74
+                    }
+                  },
+                  {
+                    "kind": "message",
+                    "text": null,
+                    "fields": [],
+                    "certain": false,
+                    "sentence": "The user could see a message.",
+                    "place": {
+                      "fileId": "31734856-7cad-440e-8e71-61c6e9080a01",
+                      "path": "frontend/src/pages/Login.jsx",
+                      "startLine": 81,
+                      "endLine": 81
+                    }
+                  },
+                  {
+                    "kind": "message",
+                    "text": null,
+                    "fields": [],
+                    "certain": false,
+                    "sentence": "The user could see a message.",
+                    "place": {
+                      "fileId": "31734856-7cad-440e-8e71-61c6e9080a01",
+                      "path": "frontend/src/pages/Login.jsx",
+                      "startLine": 88,
+                      "endLine": 88
                     }
                   }
                 ],
@@ -9558,7 +9584,7 @@
               },
               "stepIds": ["t1.s2"],
               "screen": {
-                "sentence": "The user could see a message.",
+                "sentence": "The user could see a message. The user could see a message. The user could see a message. The user could see a message.",
                 "effects": [
                   {
                     "kind": "message",
@@ -9571,6 +9597,45 @@
                       "path": "frontend/src/pages/Register.jsx",
                       "startLine": 79,
                       "endLine": 79
+                    }
+                  },
+                  {
+                    "kind": "message",
+                    "text": null,
+                    "fields": [],
+                    "certain": false,
+                    "sentence": "The user could see a message.",
+                    "place": {
+                      "fileId": "9788163c-a877-4e32-8e5f-c9dee768e0a0",
+                      "path": "frontend/src/pages/Register.jsx",
+                      "startLine": 85,
+                      "endLine": 85
+                    }
+                  },
+                  {
+                    "kind": "message",
+                    "text": null,
+                    "fields": [],
+                    "certain": false,
+                    "sentence": "The user could see a message.",
+                    "place": {
+                      "fileId": "9788163c-a877-4e32-8e5f-c9dee768e0a0",
+                      "path": "frontend/src/pages/Register.jsx",
+                      "startLine": 94,
+                      "endLine": 94
+                    }
+                  },
+                  {
+                    "kind": "message",
+                    "text": null,
+                    "fields": [],
+                    "certain": false,
+                    "sentence": "The user could see a message.",
+                    "place": {
+                      "fileId": "9788163c-a877-4e32-8e5f-c9dee768e0a0",
+                      "path": "frontend/src/pages/Register.jsx",
+                      "startLine": 102,
+                      "endLine": 102
                     }
                   }
                 ],
@@ -12935,8 +13000,8 @@
               "sometimes": false,
               "fields": ["_id"],
               "ifItFails": {
-                "sentence": "If this goes wrong, the server could answer 404 “We couldn’t find that appointment.”, 403 “This appointment belongs to someone else.” or 409 “This appointment is …, so it can’t be paid.”, or in 2 more ways.",
-                "endingIds": ["t1.e7", "t1.e8", "t1.e9", "t1.e10", "t1.e18"],
+                "sentence": "If this goes wrong, the server could answer 404 “We couldn’t find that appointment.”, 403 “This appointment belongs to someone else.” or 409 “This appointment is …, so it can’t be paid.”, or in 3 more ways.",
+                "endingIds": ["t1.e7", "t1.e8", "t1.e9", "t1.e10", "t1.e13", "t1.e14", "t1.e18"],
                 "gap": null
               },
               "gap": null
@@ -13904,7 +13969,7 @@
                 "startLine": 27,
                 "endLine": 36
               },
-              "stepIds": ["t1.s8", "t1.s12"],
+              "stepIds": ["t1.s8", "t1.s9", "t1.s12"],
               "screen": {
                 "sentence": "The user sees “This appointment is already paid.” The page asks the server again for fresh data.",
                 "effects": [
@@ -13959,7 +14024,7 @@
                 "startLine": 27,
                 "endLine": 36
               },
-              "stepIds": ["t1.s8", "t1.s12"],
+              "stepIds": ["t1.s8", "t1.s9", "t1.s12"],
               "screen": {
                 "sentence": "The user sees “Your payment is still being processed. Check back in a little while.” The page asks the server again for fresh data.",
                 "effects": [
@@ -14869,19 +14934,19 @@
               },
               "stepIds": ["t1.s1"],
               "screen": {
-                "sentence": "The user sees “The request contains characters that aren’t allowed. If you were charged, the payment is safe with Stripe.”",
+                "sentence": "The user sees “The request contains characters that aren’t allowed. If you were charged, the payment is safe with Stripe.” or another message.",
                 "effects": [
                   {
                     "kind": "message",
                     "text": "The request contains characters that aren’t allowed. If you were charged, the payment is safe with Stripe.",
                     "fields": [],
-                    "certain": true,
-                    "sentence": "The user sees “The request contains characters that aren’t allowed. If you were charged, the payment is safe with Stripe.”",
+                    "certain": false,
+                    "sentence": "The user sees “The request contains characters that aren’t allowed. If you were charged, the payment is safe with Stripe.” or another message.",
                     "place": {
                       "fileId": "2cd5ce04-fe7c-4106-895f-c8eff89bc817",
                       "path": "frontend/src/components/appointments/PaymentNotice.jsx",
-                      "startLine": 91,
-                      "endLine": 91
+                      "startLine": 90,
+                      "endLine": 92
                     }
                   }
                 ],
@@ -14911,19 +14976,19 @@
               },
               "stepIds": ["t1.s2"],
               "screen": {
-                "sentence": "The user sees “Log in to continue. If you were charged, the payment is safe with Stripe.” The app can go to /login.",
+                "sentence": "The user sees “Log in to continue. If you were charged, the payment is safe with Stripe.” or another message. The app can go to /login.",
                 "effects": [
                   {
                     "kind": "message",
                     "text": "Log in to continue. If you were charged, the payment is safe with Stripe.",
                     "fields": [],
-                    "certain": true,
-                    "sentence": "The user sees “Log in to continue. If you were charged, the payment is safe with Stripe.”",
+                    "certain": false,
+                    "sentence": "The user sees “Log in to continue. If you were charged, the payment is safe with Stripe.” or another message.",
                     "place": {
                       "fileId": "2cd5ce04-fe7c-4106-895f-c8eff89bc817",
                       "path": "frontend/src/components/appointments/PaymentNotice.jsx",
-                      "startLine": 91,
-                      "endLine": 91
+                      "startLine": 90,
+                      "endLine": 92
                     }
                   },
                   {
@@ -14969,19 +15034,19 @@
               },
               "stepIds": ["t1.s4"],
               "screen": {
-                "sentence": "The user sees a message. The app can go to /login.",
+                "sentence": "The user could see a message. The app can go to /login.",
                 "effects": [
                   {
                     "kind": "message",
                     "text": null,
                     "fields": [],
-                    "certain": true,
-                    "sentence": "The user sees a message.",
+                    "certain": false,
+                    "sentence": "The user could see a message.",
                     "place": {
                       "fileId": "2cd5ce04-fe7c-4106-895f-c8eff89bc817",
                       "path": "frontend/src/components/appointments/PaymentNotice.jsx",
-                      "startLine": 91,
-                      "endLine": 91
+                      "startLine": 90,
+                      "endLine": 92
                     }
                   },
                   {
@@ -15024,19 +15089,19 @@
               },
               "stepIds": ["t1.s2", "t1.s4"],
               "screen": {
-                "sentence": "The user sees “Your account doesn’t have access to this. If you were charged, the payment is safe with Stripe.”",
+                "sentence": "The user sees “Your account doesn’t have access to this. If you were charged, the payment is safe with Stripe.” or another message.",
                 "effects": [
                   {
                     "kind": "message",
                     "text": "Your account doesn’t have access to this. If you were charged, the payment is safe with Stripe.",
                     "fields": [],
-                    "certain": true,
-                    "sentence": "The user sees “Your account doesn’t have access to this. If you were charged, the payment is safe with Stripe.”",
+                    "certain": false,
+                    "sentence": "The user sees “Your account doesn’t have access to this. If you were charged, the payment is safe with Stripe.” or another message.",
                     "place": {
                       "fileId": "2cd5ce04-fe7c-4106-895f-c8eff89bc817",
                       "path": "frontend/src/components/appointments/PaymentNotice.jsx",
-                      "startLine": 91,
-                      "endLine": 91
+                      "startLine": 90,
+                      "endLine": 92
                     }
                   }
                 ],
@@ -15066,19 +15131,19 @@
               },
               "stepIds": ["t1.s2", "t1.s5"],
               "screen": {
-                "sentence": "The user sees “This account no longer exists. If you were charged, the payment is safe with Stripe.” The app can go to /login.",
+                "sentence": "The user sees “This account no longer exists. If you were charged, the payment is safe with Stripe.” or another message. The app can go to /login.",
                 "effects": [
                   {
                     "kind": "message",
                     "text": "This account no longer exists. If you were charged, the payment is safe with Stripe.",
                     "fields": [],
-                    "certain": true,
-                    "sentence": "The user sees “This account no longer exists. If you were charged, the payment is safe with Stripe.”",
+                    "certain": false,
+                    "sentence": "The user sees “This account no longer exists. If you were charged, the payment is safe with Stripe.” or another message.",
                     "place": {
                       "fileId": "2cd5ce04-fe7c-4106-895f-c8eff89bc817",
                       "path": "frontend/src/components/appointments/PaymentNotice.jsx",
-                      "startLine": 91,
-                      "endLine": 91
+                      "startLine": 90,
+                      "endLine": 92
                     }
                   },
                   {
@@ -15121,19 +15186,19 @@
               },
               "stepIds": ["t1.s6"],
               "screen": {
-                "sentence": "The user sees a message.",
+                "sentence": "The user could see a message.",
                 "effects": [
                   {
                     "kind": "message",
                     "text": null,
                     "fields": [],
-                    "certain": true,
-                    "sentence": "The user sees a message.",
+                    "certain": false,
+                    "sentence": "The user could see a message.",
                     "place": {
                       "fileId": "2cd5ce04-fe7c-4106-895f-c8eff89bc817",
                       "path": "frontend/src/components/appointments/PaymentNotice.jsx",
-                      "startLine": 91,
-                      "endLine": 91
+                      "startLine": 90,
+                      "endLine": 92
                     }
                   }
                 ],
@@ -15163,19 +15228,19 @@
               },
               "stepIds": ["t1.s9"],
               "screen": {
-                "sentence": "The user sees “Online payment isn’t set up yet. Your appointment is still booked. If you were charged, the payment is safe with Stripe.”",
+                "sentence": "The user sees “Online payment isn’t set up yet. Your appointment is still booked. If you were charged, the payment is safe with Stripe.” or another message.",
                 "effects": [
                   {
                     "kind": "message",
                     "text": "Online payment isn’t set up yet. Your appointment is still booked. If you were charged, the payment is safe with Stripe.",
                     "fields": [],
-                    "certain": true,
-                    "sentence": "The user sees “Online payment isn’t set up yet. Your appointment is still booked. If you were charged, the payment is safe with Stripe.”",
+                    "certain": false,
+                    "sentence": "The user sees “Online payment isn’t set up yet. Your appointment is still booked. If you were charged, the payment is safe with Stripe.” or another message.",
                     "place": {
                       "fileId": "2cd5ce04-fe7c-4106-895f-c8eff89bc817",
                       "path": "frontend/src/components/appointments/PaymentNotice.jsx",
-                      "startLine": 91,
-                      "endLine": 91
+                      "startLine": 90,
+                      "endLine": 92
                     }
                   }
                 ],
@@ -15205,19 +15270,19 @@
               },
               "stepIds": ["t1.s11"],
               "screen": {
-                "sentence": "The user sees “We couldn’t reach the payment service. Please try again in a minute. If you were charged, the payment is safe with Stripe.”",
+                "sentence": "The user sees “We couldn’t reach the payment service. Please try again in a minute. If you were charged, the payment is safe with Stripe.” or another message.",
                 "effects": [
                   {
                     "kind": "message",
                     "text": "We couldn’t reach the payment service. Please try again in a minute. If you were charged, the payment is safe with Stripe.",
                     "fields": [],
-                    "certain": true,
-                    "sentence": "The user sees “We couldn’t reach the payment service. Please try again in a minute. If you were charged, the payment is safe with Stripe.”",
+                    "certain": false,
+                    "sentence": "The user sees “We couldn’t reach the payment service. Please try again in a minute. If you were charged, the payment is safe with Stripe.” or another message.",
                     "place": {
                       "fileId": "2cd5ce04-fe7c-4106-895f-c8eff89bc817",
                       "path": "frontend/src/components/appointments/PaymentNotice.jsx",
-                      "startLine": 91,
-                      "endLine": 91
+                      "startLine": 90,
+                      "endLine": 92
                     }
                   }
                 ],
@@ -15247,19 +15312,19 @@
               },
               "stepIds": ["t1.s8", "t1.s11", "t1.s12"],
               "screen": {
-                "sentence": "The user sees “We couldn’t find that payment. If you were charged, the payment is safe with Stripe.”",
+                "sentence": "The user sees “We couldn’t find that payment. If you were charged, the payment is safe with Stripe.” or another message.",
                 "effects": [
                   {
                     "kind": "message",
                     "text": "We couldn’t find that payment. If you were charged, the payment is safe with Stripe.",
                     "fields": [],
-                    "certain": true,
-                    "sentence": "The user sees “We couldn’t find that payment. If you were charged, the payment is safe with Stripe.”",
+                    "certain": false,
+                    "sentence": "The user sees “We couldn’t find that payment. If you were charged, the payment is safe with Stripe.” or another message.",
                     "place": {
                       "fileId": "2cd5ce04-fe7c-4106-895f-c8eff89bc817",
                       "path": "frontend/src/components/appointments/PaymentNotice.jsx",
-                      "startLine": 91,
-                      "endLine": 91
+                      "startLine": 90,
+                      "endLine": 92
                     }
                   }
                 ],
@@ -15289,19 +15354,19 @@
               },
               "stepIds": ["t1.s8", "t1.s12"],
               "screen": {
-                "sentence": "The user sees “This payment belongs to someone else. If you were charged, the payment is safe with Stripe.”",
+                "sentence": "The user sees “This payment belongs to someone else. If you were charged, the payment is safe with Stripe.” or another message.",
                 "effects": [
                   {
                     "kind": "message",
                     "text": "This payment belongs to someone else. If you were charged, the payment is safe with Stripe.",
                     "fields": [],
-                    "certain": true,
-                    "sentence": "The user sees “This payment belongs to someone else. If you were charged, the payment is safe with Stripe.”",
+                    "certain": false,
+                    "sentence": "The user sees “This payment belongs to someone else. If you were charged, the payment is safe with Stripe.” or another message.",
                     "place": {
                       "fileId": "2cd5ce04-fe7c-4106-895f-c8eff89bc817",
                       "path": "frontend/src/components/appointments/PaymentNotice.jsx",
-                      "startLine": 91,
-                      "endLine": 91
+                      "startLine": 90,
+                      "endLine": 92
                     }
                   }
                 ],
@@ -15351,7 +15416,7 @@
                       "fileId": "2cd5ce04-fe7c-4106-895f-c8eff89bc817",
                       "path": "frontend/src/components/appointments/PaymentNotice.jsx",
                       "startLine": 63,
-                      "endLine": 63
+                      "endLine": 66
                     }
                   }
                 ],
@@ -15381,19 +15446,19 @@
               },
               "stepIds": ["t1.s5", "t1.s11", "t1.s12", "t1.s14", "t1.s15"],
               "screen": {
-                "sentence": "The user sees “Something went wrong on our side. Please try again. If you were charged, the payment is safe with Stripe.”",
+                "sentence": "The user sees “Something went wrong on our side. Please try again. If you were charged, the payment is safe with Stripe.” or another message.",
                 "effects": [
                   {
                     "kind": "message",
                     "text": "Something went wrong on our side. Please try again. If you were charged, the payment is safe with Stripe.",
                     "fields": [],
-                    "certain": true,
-                    "sentence": "The user sees “Something went wrong on our side. Please try again. If you were charged, the payment is safe with Stripe.”",
+                    "certain": false,
+                    "sentence": "The user sees “Something went wrong on our side. Please try again. If you were charged, the payment is safe with Stripe.” or another message.",
                     "place": {
                       "fileId": "2cd5ce04-fe7c-4106-895f-c8eff89bc817",
                       "path": "frontend/src/components/appointments/PaymentNotice.jsx",
-                      "startLine": 91,
-                      "endLine": 91
+                      "startLine": 90,
+                      "endLine": 92
                     }
                   }
                 ],
@@ -15413,19 +15478,19 @@
               "errorHandler": null,
               "stepIds": ["request"],
               "screen": {
-                "sentence": "The user sees “We couldn’t reach MediSlot. Check your connection and try again. If you were charged, the payment is safe with Stripe.”",
+                "sentence": "The user sees “We couldn’t reach MediSlot. Check your connection and try again. If you were charged, the payment is safe with Stripe.” or another message.",
                 "effects": [
                   {
                     "kind": "message",
                     "text": "We couldn’t reach MediSlot. Check your connection and try again. If you were charged, the payment is safe with Stripe.",
                     "fields": [],
-                    "certain": true,
-                    "sentence": "The user sees “We couldn’t reach MediSlot. Check your connection and try again. If you were charged, the payment is safe with Stripe.”",
+                    "certain": false,
+                    "sentence": "The user sees “We couldn’t reach MediSlot. Check your connection and try again. If you were charged, the payment is safe with Stripe.” or another message.",
                     "place": {
                       "fileId": "2cd5ce04-fe7c-4106-895f-c8eff89bc817",
                       "path": "frontend/src/components/appointments/PaymentNotice.jsx",
-                      "startLine": 91,
-                      "endLine": 91
+                      "startLine": 90,
+                      "endLine": 92
                     }
                   }
                 ],
@@ -16034,7 +16099,7 @@
               "kind": "database",
               "group": "database",
               "name": "User.save",
-              "sentence": "Saves a User in the database.",
+              "sentence": "Saves a User in the database, using address, dob and image.",
               "place": {
                 "fileId": "ef759dca-1e4a-4442-83ff-51e9e52db114",
                 "path": "backend/src/controllers/users.js",
@@ -16044,7 +16109,7 @@
               "calledAt": null,
               "depth": 1,
               "sometimes": false,
-              "fields": [],
+              "fields": ["address", "dob", "image"],
               "ifItFails": {
                 "sentence": "If this goes wrong, the server could answer 500 “Something went wrong on our side. Please try again.”",
                 "endingIds": ["t1.e13"],
@@ -16086,7 +16151,7 @@
                 "fileId": "fb630fa1-1ce3-426e-8fdc-9949c5b13812",
                 "path": "backend/src/services/images.js",
                 "startLine": 56,
-                "endLine": 58
+                "endLine": 56
               },
               "calledAt": null,
               "depth": 2,
@@ -16586,7 +16651,7 @@
               },
               "stepIds": ["t1.s10"],
               "screen": {
-                "sentence": "The user could see a message.",
+                "sentence": "The user could see a message. The user could see a message. The user could see a message. The user could see a message. The user could see a message. The user could see a message. The user could see a message. The user could see a message.",
                 "effects": [
                   {
                     "kind": "message",
@@ -16599,6 +16664,97 @@
                       "path": "frontend/src/components/profile/ProfileForm.jsx",
                       "startLine": 53,
                       "endLine": 53
+                    }
+                  },
+                  {
+                    "kind": "message",
+                    "text": null,
+                    "fields": [],
+                    "certain": false,
+                    "sentence": "The user could see a message.",
+                    "place": {
+                      "fileId": "d3f73739-529a-4430-803b-096a8c924020",
+                      "path": "frontend/src/components/profile/ProfileForm.jsx",
+                      "startLine": 56,
+                      "endLine": 56
+                    }
+                  },
+                  {
+                    "kind": "message",
+                    "text": null,
+                    "fields": [],
+                    "certain": false,
+                    "sentence": "The user could see a message.",
+                    "place": {
+                      "fileId": "d3f73739-529a-4430-803b-096a8c924020",
+                      "path": "frontend/src/components/profile/ProfileForm.jsx",
+                      "startLine": 67,
+                      "endLine": 67
+                    }
+                  },
+                  {
+                    "kind": "message",
+                    "text": null,
+                    "fields": [],
+                    "certain": false,
+                    "sentence": "The user could see a message.",
+                    "place": {
+                      "fileId": "d3f73739-529a-4430-803b-096a8c924020",
+                      "path": "frontend/src/components/profile/ProfileForm.jsx",
+                      "startLine": 86,
+                      "endLine": 86
+                    }
+                  },
+                  {
+                    "kind": "message",
+                    "text": null,
+                    "fields": [],
+                    "certain": false,
+                    "sentence": "The user could see a message.",
+                    "place": {
+                      "fileId": "d3f73739-529a-4430-803b-096a8c924020",
+                      "path": "frontend/src/components/profile/ProfileForm.jsx",
+                      "startLine": 93,
+                      "endLine": 93
+                    }
+                  },
+                  {
+                    "kind": "message",
+                    "text": null,
+                    "fields": [],
+                    "certain": false,
+                    "sentence": "The user could see a message.",
+                    "place": {
+                      "fileId": "d3f73739-529a-4430-803b-096a8c924020",
+                      "path": "frontend/src/components/profile/ProfileForm.jsx",
+                      "startLine": 110,
+                      "endLine": 110
+                    }
+                  },
+                  {
+                    "kind": "message",
+                    "text": null,
+                    "fields": [],
+                    "certain": false,
+                    "sentence": "The user could see a message.",
+                    "place": {
+                      "fileId": "d3f73739-529a-4430-803b-096a8c924020",
+                      "path": "frontend/src/components/profile/ProfileForm.jsx",
+                      "startLine": 119,
+                      "endLine": 119
+                    }
+                  },
+                  {
+                    "kind": "message",
+                    "text": null,
+                    "fields": [],
+                    "certain": false,
+                    "sentence": "The user could see a message.",
+                    "place": {
+                      "fileId": "d3f73739-529a-4430-803b-096a8c924020",
+                      "path": "frontend/src/components/profile/ProfileForm.jsx",
+                      "startLine": 127,
+                      "endLine": 127
                     }
                   }
                 ],
@@ -17204,7 +17360,7 @@
               },
               "stepIds": ["t1.s3"],
               "screen": {
-                "sentence": "The user could see a message.",
+                "sentence": "The user could see a message. The user could see a message. The user could see a message.",
                 "effects": [
                   {
                     "kind": "message",
@@ -17217,6 +17373,32 @@
                       "path": "admin/src/pages/Login.jsx",
                       "startLine": 125,
                       "endLine": 125
+                    }
+                  },
+                  {
+                    "kind": "message",
+                    "text": null,
+                    "fields": [],
+                    "certain": false,
+                    "sentence": "The user could see a message.",
+                    "place": {
+                      "fileId": "f2f4ccc7-e559-4333-893c-2a2013561ead",
+                      "path": "admin/src/pages/Login.jsx",
+                      "startLine": 132,
+                      "endLine": 132
+                    }
+                  },
+                  {
+                    "kind": "message",
+                    "text": null,
+                    "fields": [],
+                    "certain": false,
+                    "sentence": "The user could see a message.",
+                    "place": {
+                      "fileId": "f2f4ccc7-e559-4333-893c-2a2013561ead",
+                      "path": "admin/src/pages/Login.jsx",
+                      "startLine": 139,
+                      "endLine": 139
                     }
                   }
                 ],
@@ -17769,7 +17951,7 @@
               },
               "stepIds": ["t2.s3"],
               "screen": {
-                "sentence": "The user could see a message.",
+                "sentence": "The user could see a message. The user could see a message. The user could see a message.",
                 "effects": [
                   {
                     "kind": "message",
@@ -17782,6 +17964,32 @@
                       "path": "admin/src/pages/Login.jsx",
                       "startLine": 125,
                       "endLine": 125
+                    }
+                  },
+                  {
+                    "kind": "message",
+                    "text": null,
+                    "fields": [],
+                    "certain": false,
+                    "sentence": "The user could see a message.",
+                    "place": {
+                      "fileId": "f2f4ccc7-e559-4333-893c-2a2013561ead",
+                      "path": "admin/src/pages/Login.jsx",
+                      "startLine": 132,
+                      "endLine": 132
+                    }
+                  },
+                  {
+                    "kind": "message",
+                    "text": null,
+                    "fields": [],
+                    "certain": false,
+                    "sentence": "The user could see a message.",
+                    "place": {
+                      "fileId": "f2f4ccc7-e559-4333-893c-2a2013561ead",
+                      "path": "admin/src/pages/Login.jsx",
+                      "startLine": 139,
+                      "endLine": 139
                     }
                   }
                 ],
@@ -26294,6 +26502,40 @@
               "gap": null
             }
           ]
+        },
+        {
+          "id": "a2",
+          "pageId": "p0d37810613a2",
+          "sharedId": null,
+          "trigger": "click",
+          "sentence": "The Doctors page (/admin/doctors) starts this request when the user clicks.",
+          "place": {
+            "fileId": "3a1b3532-289e-4e66-84a4-b3c0c026c6ca",
+            "path": "admin/src/pages/Doctors.jsx",
+            "startLine": 144,
+            "endLine": 144
+          },
+          "steps": [
+            {
+              "id": "a2.s1",
+              "kind": "page",
+              "group": "page",
+              "name": "Doctors",
+              "sentence": "The Doctors page is open.",
+              "place": {
+                "fileId": "3a1b3532-289e-4e66-84a4-b3c0c026c6ca",
+                "path": "admin/src/pages/Doctors.jsx",
+                "startLine": 45,
+                "endLine": 153
+              },
+              "calledAt": null,
+              "depth": 0,
+              "sometimes": false,
+              "fields": [],
+              "ifItFails": null,
+              "gap": null
+            }
+          ]
         }
       ],
       "request": {
@@ -26551,7 +26793,7 @@
               "kind": "database",
               "group": "database",
               "name": "Doctor.save",
-              "sentence": "Saves a Doctor in the database.",
+              "sentence": "Saves a Doctor in the database, using available.",
               "place": {
                 "fileId": "a0c16403-adf5-4534-8fd3-8d57140ed519",
                 "path": "backend/src/controllers/admin.js",
@@ -26561,7 +26803,7 @@
               "calledAt": null,
               "depth": 1,
               "sometimes": false,
-              "fields": [],
+              "fields": ["available"],
               "ifItFails": {
                 "sentence": "If this goes wrong, the server could answer 500 “Something went wrong on our side. Please try again.”",
                 "endingIds": ["t1.e8"],
@@ -27013,10 +27255,10 @@
               "kind": "answer",
               "outcome": "success",
               "status": 200,
-              "messages": ["… is now available.", "… is now unavailable."],
+              "messages": ["… is now …."],
               "otherMessages": false,
               "fields": ["success", "message", "data.doctor"],
-              "sentence": "It worked: the server answers 200 “… is now available.” or “… is now unavailable.” It sends back data.doctor.",
+              "sentence": "It worked: the server answers 200 “… is now ….” It sends back data.doctor.",
               "place": {
                 "fileId": "a0c16403-adf5-4534-8fd3-8d57140ed519",
                 "path": "backend/src/controllers/admin.js",
@@ -27545,7 +27787,7 @@
               "kind": "database",
               "group": "database",
               "name": "Doctor.save",
-              "sentence": "Saves a Doctor in the database.",
+              "sentence": "Saves a Doctor in the database, using address.",
               "place": {
                 "fileId": "97f88e25-e0b7-423b-8c98-a227c2c42033",
                 "path": "backend/src/controllers/doctorPanel.js",
@@ -27555,7 +27797,7 @@
               "calledAt": null,
               "depth": 1,
               "sometimes": false,
-              "fields": [],
+              "fields": ["address"],
               "ifItFails": {
                 "sentence": "If this goes wrong, the server could answer 500 “Something went wrong on our side. Please try again.”",
                 "endingIds": ["t1.e8"],
@@ -28552,7 +28794,7 @@
               "kind": "database",
               "group": "database",
               "name": "Doctor.save",
-              "sentence": "Saves a Doctor in the database.",
+              "sentence": "Saves a Doctor in the database, using address.",
               "place": {
                 "fileId": "97f88e25-e0b7-423b-8c98-a227c2c42033",
                 "path": "backend/src/controllers/doctorPanel.js",
@@ -28562,7 +28804,7 @@
               "calledAt": null,
               "depth": 1,
               "sometimes": false,
-              "fields": [],
+              "fields": ["address"],
               "ifItFails": {
                 "sentence": "If this goes wrong, the server could answer 500 “Something went wrong on our side. Please try again.”",
                 "endingIds": ["t1.e8"],
@@ -28847,7 +29089,7 @@
               },
               "stepIds": ["t1.s6"],
               "screen": {
-                "sentence": "The user could see a message.",
+                "sentence": "The user could see a message. The user could see a message. The user could see a message. The user could see a message. The user could see a message.",
                 "effects": [
                   {
                     "kind": "message",
@@ -28860,6 +29102,58 @@
                       "path": "admin/src/pages/Profile.jsx",
                       "startLine": 112,
                       "endLine": 112
+                    }
+                  },
+                  {
+                    "kind": "message",
+                    "text": null,
+                    "fields": [],
+                    "certain": false,
+                    "sentence": "The user could see a message.",
+                    "place": {
+                      "fileId": "4749f288-82d6-4468-8840-e397c2aae819",
+                      "path": "admin/src/pages/Profile.jsx",
+                      "startLine": 120,
+                      "endLine": 120
+                    }
+                  },
+                  {
+                    "kind": "message",
+                    "text": null,
+                    "fields": [],
+                    "certain": false,
+                    "sentence": "The user could see a message.",
+                    "place": {
+                      "fileId": "4749f288-82d6-4468-8840-e397c2aae819",
+                      "path": "admin/src/pages/Profile.jsx",
+                      "startLine": 128,
+                      "endLine": 128
+                    }
+                  },
+                  {
+                    "kind": "message",
+                    "text": null,
+                    "fields": [],
+                    "certain": false,
+                    "sentence": "The user could see a message.",
+                    "place": {
+                      "fileId": "4749f288-82d6-4468-8840-e397c2aae819",
+                      "path": "admin/src/pages/Profile.jsx",
+                      "startLine": 135,
+                      "endLine": 135
+                    }
+                  },
+                  {
+                    "kind": "message",
+                    "text": null,
+                    "fields": [],
+                    "certain": false,
+                    "sentence": "The user could see a message.",
+                    "place": {
+                      "fileId": "4749f288-82d6-4468-8840-e397c2aae819",
+                      "path": "admin/src/pages/Profile.jsx",
+                      "startLine": 144,
+                      "endLine": 144
                     }
                   }
                 ],
@@ -29649,7 +29943,7 @@
                 "fileId": "fb630fa1-1ce3-426e-8fdc-9949c5b13812",
                 "path": "backend/src/services/images.js",
                 "startLine": 56,
-                "endLine": 58
+                "endLine": 56
               },
               "calledAt": null,
               "depth": 2,
@@ -30094,7 +30388,7 @@
               },
               "stepIds": ["t1.s9"],
               "screen": {
-                "sentence": "The user could see a message.",
+                "sentence": "The user could see a message. The user could see a message. The user could see a message. The user could see a message. The user could see a message. The user could see a message. The user could see a message. The user could see a message. The user could see a message. The user could see a message. The user could see a message. The user could see a message.",
                 "effects": [
                   {
                     "kind": "message",
@@ -30107,6 +30401,149 @@
                       "path": "admin/src/pages/AddDoctor.jsx",
                       "startLine": 78,
                       "endLine": 78
+                    }
+                  },
+                  {
+                    "kind": "message",
+                    "text": null,
+                    "fields": [],
+                    "certain": false,
+                    "sentence": "The user could see a message.",
+                    "place": {
+                      "fileId": "27851262-1907-48ca-81c8-4fbedc1b7193",
+                      "path": "admin/src/pages/AddDoctor.jsx",
+                      "startLine": 70,
+                      "endLine": 70
+                    }
+                  },
+                  {
+                    "kind": "message",
+                    "text": null,
+                    "fields": [],
+                    "certain": false,
+                    "sentence": "The user could see a message.",
+                    "place": {
+                      "fileId": "27851262-1907-48ca-81c8-4fbedc1b7193",
+                      "path": "admin/src/pages/AddDoctor.jsx",
+                      "startLine": 87,
+                      "endLine": 87
+                    }
+                  },
+                  {
+                    "kind": "message",
+                    "text": null,
+                    "fields": [],
+                    "certain": false,
+                    "sentence": "The user could see a message.",
+                    "place": {
+                      "fileId": "27851262-1907-48ca-81c8-4fbedc1b7193",
+                      "path": "admin/src/pages/AddDoctor.jsx",
+                      "startLine": 89,
+                      "endLine": 89
+                    }
+                  },
+                  {
+                    "kind": "message",
+                    "text": null,
+                    "fields": [],
+                    "certain": false,
+                    "sentence": "The user could see a message.",
+                    "place": {
+                      "fileId": "27851262-1907-48ca-81c8-4fbedc1b7193",
+                      "path": "admin/src/pages/AddDoctor.jsx",
+                      "startLine": 93,
+                      "endLine": 93
+                    }
+                  },
+                  {
+                    "kind": "message",
+                    "text": null,
+                    "fields": [],
+                    "certain": false,
+                    "sentence": "The user could see a message.",
+                    "place": {
+                      "fileId": "27851262-1907-48ca-81c8-4fbedc1b7193",
+                      "path": "admin/src/pages/AddDoctor.jsx",
+                      "startLine": 97,
+                      "endLine": 97
+                    }
+                  },
+                  {
+                    "kind": "message",
+                    "text": null,
+                    "fields": [],
+                    "certain": false,
+                    "sentence": "The user could see a message.",
+                    "place": {
+                      "fileId": "27851262-1907-48ca-81c8-4fbedc1b7193",
+                      "path": "admin/src/pages/AddDoctor.jsx",
+                      "startLine": 105,
+                      "endLine": 105
+                    }
+                  },
+                  {
+                    "kind": "message",
+                    "text": null,
+                    "fields": [],
+                    "certain": false,
+                    "sentence": "The user could see a message.",
+                    "place": {
+                      "fileId": "27851262-1907-48ca-81c8-4fbedc1b7193",
+                      "path": "admin/src/pages/AddDoctor.jsx",
+                      "startLine": 106,
+                      "endLine": 106
+                    }
+                  },
+                  {
+                    "kind": "message",
+                    "text": null,
+                    "fields": [],
+                    "certain": false,
+                    "sentence": "The user could see a message.",
+                    "place": {
+                      "fileId": "27851262-1907-48ca-81c8-4fbedc1b7193",
+                      "path": "admin/src/pages/AddDoctor.jsx",
+                      "startLine": 107,
+                      "endLine": 107
+                    }
+                  },
+                  {
+                    "kind": "message",
+                    "text": null,
+                    "fields": [],
+                    "certain": false,
+                    "sentence": "The user could see a message.",
+                    "place": {
+                      "fileId": "27851262-1907-48ca-81c8-4fbedc1b7193",
+                      "path": "admin/src/pages/AddDoctor.jsx",
+                      "startLine": 111,
+                      "endLine": 111
+                    }
+                  },
+                  {
+                    "kind": "message",
+                    "text": null,
+                    "fields": [],
+                    "certain": false,
+                    "sentence": "The user could see a message.",
+                    "place": {
+                      "fileId": "27851262-1907-48ca-81c8-4fbedc1b7193",
+                      "path": "admin/src/pages/AddDoctor.jsx",
+                      "startLine": 116,
+                      "endLine": 116
+                    }
+                  },
+                  {
+                    "kind": "message",
+                    "text": null,
+                    "fields": [],
+                    "certain": false,
+                    "sentence": "The user could see a message.",
+                    "place": {
+                      "fileId": "27851262-1907-48ca-81c8-4fbedc1b7193",
+                      "path": "admin/src/pages/AddDoctor.jsx",
+                      "startLine": 122,
+                      "endLine": 122
                     }
                   }
                 ],

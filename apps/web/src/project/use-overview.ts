@@ -14,6 +14,7 @@ import {
   undo,
 } from "./personal";
 import type { ProjectData, ProjectSource } from "./source";
+import { tourOf } from "./tour";
 
 type Who = ReturnType<typeof itemWho>;
 
@@ -45,6 +46,9 @@ export function useOverview(source: ProjectSource, data: ProjectData, saved: Per
   const [damage, setDamage] = useState<Damage | undefined>(undefined);
   const [breakFailed, setBreakFailed] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
+  const [tourAt, setTourAt] = useState<number | undefined>(undefined);
+  /** Counts how often the map was put back: then it is shown from the start, too. */
+  const [resets, setResets] = useState(0);
   const [isNew, setIsNew] = useState(() => !wasSeen(data.overview.analysisId));
   const asked = useRef(0);
   const kept = useRef(saved);
@@ -72,6 +76,9 @@ export function useOverview(source: ProjectSource, data: ProjectData, saved: Per
     return { visible: shown, hiddenLands: lands, hiddenItems: hidden };
   }, [map, personal]);
 
+  const tour = useMemo(() => tourOf(data, visible), [data, visible]);
+  const stop = tourAt === undefined ? undefined : tour.stops[tourAt];
+
   // Hidden, or of the other website: then nothing is selected.
   const current = visible.items.has(selected ?? "") ? selected : undefined;
   const focus = useMemo(
@@ -90,6 +97,7 @@ export function useOverview(source: ProjectSource, data: ProjectData, saved: Per
   }, [personal, source]);
 
   const select = useCallback((item: Item | undefined) => {
+    setTourAt(undefined);
     setSelected(item?.key);
     if (item) setOpen(item.land);
   }, []);
@@ -102,6 +110,7 @@ export function useOverview(source: ProjectSource, data: ProjectData, saved: Per
 
   const toggle = useCallback(
     (land: LandKey) => {
+      setTourAt(undefined);
       setOpen(open === land ? undefined : land);
       if (open === land && map.items.get(selected ?? "")?.land === land) setSelected(undefined);
     },
@@ -131,8 +140,19 @@ export function useOverview(source: ProjectSource, data: ProjectData, saved: Per
   const chooseSite = useCallback(
     (id: string) => {
       heal();
+      setTourAt(undefined);
       setSelected(undefined);
       setSite(id);
+    },
+    [heal],
+  );
+
+  const goToStop = useCallback(
+    (at: number) => {
+      heal();
+      setSelected(undefined);
+      setOpen(undefined);
+      setTourAt(at);
     },
     [heal],
   );
@@ -157,6 +177,10 @@ export function useOverview(source: ProjectSource, data: ProjectData, saved: Per
     hiddenLands,
     hiddenItems,
     hiddenCount: hiddenLands.length + hiddenItems.length,
+    tour,
+    tourAt,
+    stop,
+    resets,
     looseEndsAreNew: isNew && data.looseEnds.length > 0,
     canUndo: history.past.length > 0,
     canRedo: history.future.length > 0,
@@ -168,10 +192,15 @@ export function useOverview(source: ProjectSource, data: ProjectData, saved: Per
     heal,
     edit,
     chooseSite,
+    goToStop,
+    endTour: useCallback(() => setTourAt(undefined), []),
     seen,
     undo: useCallback(() => setHistory(undo), []),
     redo: useCallback(() => setHistory(redo), []),
-    reset: useCallback(() => setHistory((before) => record(before, new Map())), []),
+    reset: useCallback(() => {
+      setResets((before) => before + 1);
+      setHistory((before) => record(before, new Map()));
+    }, []),
   };
 }
 

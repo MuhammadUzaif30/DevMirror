@@ -1,4 +1,4 @@
-import { type Box, type Frame, clamp, inside, makeRoom } from "./layout";
+import { type Box, type Frame, clamp, makeRoom } from "./layout";
 import type { LandKey } from "./model";
 
 /**
@@ -12,6 +12,8 @@ export interface LandInput {
   box: Box;
   /** Text is inside: the outline is calmer, so that nothing sticks out. */
   isList: boolean;
+  /** The open one: straight sides, so that nothing in it is cut off. */
+  isOpen: boolean;
 }
 
 export interface DotInput {
@@ -58,9 +60,13 @@ interface Land extends LandInput {
   w: Spring;
   h: Spring;
   calm: Spring;
+  /** From an island to a sheet. */
+  flat: Spring;
   glow: Spring;
   hurt: Spring;
   isOut: boolean;
+  /** Thrown: it runs out softly instead of being pulled. */
+  isGliding: boolean;
   /** The outline: every corner hangs on a spring of its own. */
   corners: { x: number; y: number; vx: number; vy: number }[];
   noise: number[];
@@ -98,7 +104,34 @@ const ORANGE = "#ff9d3d";
 /** From one step of the wave to the next. */
 export const WAVE_MS = 420;
 
+/** How fast something thrown gets slower. */
+const GLIDE = 3.4;
+/** Slower than this, it was put down, not thrown. In pixels per second. */
+const THROWN = 140;
+const FASTEST = 4200;
+const NEAREST = 2.6;
+const FURTHEST = 0.25;
+/** Below it, the names in the territories are too small to read. */
+const FAR = 0.56;
+
+/** What part of the map is seen: where its origin is on the page, and how large it is. */
+export interface View {
+  x: number;
+  y: number;
+  z: number;
+}
+
 const spring = (at: number): Spring => ({ at, v: 0, to: at });
+
+/** Without being pulled: every moment a share of what is left. True while it moves. */
+function glide(one: Spring): boolean {
+  one.v = (one.to - one.at) * GLIDE;
+  one.at += one.v * STEP;
+  if (Math.abs(one.to - one.at) > 0.25) return true;
+  one.at = one.to;
+  one.v = 0;
+  return false;
+}
 
 /** True while it moves. */
 function pull(one: Spring, stiffness: number, damping: number, small = 0.05): boolean {
@@ -156,8 +189,37 @@ const reach = (w: number, h: number, angle: number, square = 3.4) =>
 
 const squareness = ({ key, calm }: Land) => (key === "shared" ? 6 : 3.4 + calm.at * 4.6);
 
+/** Where each corner is on a sheet: from -1 to 1 across it, and which way is out. */
+const SHEET = (() => {
+  const points: { x: number; y: number; angle: number }[] = [];
+  // From the middle of the right side, like the angles of an island.
+  const side = (n: number, x: number, y: number, dx: number, dy: number, angle: number) => {
+    for (let i = 0; i < n; i += 1) {
+      const part = (i + 0.5) / n - 0.5;
+      points.push({ x: x + dx * part, y: y + dy * part, angle });
+    }
+  };
+  const corner = (x: number, y: number, from: number) => {
+    for (let i = 0; i < 6; i += 1) points.push({ x, y, angle: from + (i / 5) * (Math.PI / 2) });
+  };
+  side(2, 1, 0.5, 0, 1, 0);
+  corner(1, 1, 0);
+  side(6, 0, 1, -1, 0, Math.PI / 2);
+  corner(-1, 1, Math.PI / 2);
+  side(4, -1, 0, 0, -1, Math.PI);
+  corner(-1, -1, Math.PI);
+  side(6, 0, -1, 1, 0, -Math.PI / 2);
+  corner(1, -1, -Math.PI / 2);
+  side(2, 1, -0.5, 0, 1, 0);
+  return points;
+})();
+const ROUND = 34;
+
 const isIn = (land: Land, x: number, y: number) => {
   const [dx, dy] = [x - land.x.at, y - land.y.at];
+  if (land.flat.at > 0.5) {
+    return Math.abs(dx) <= land.w.at / 2 && Math.abs(dy) <= land.h.at / 2;
+  }
   return Math.hypot(dx, dy) <= reach(land.w.at, land.h.at, Math.atan2(dy, dx), squareness(land));
 };
 
@@ -175,8 +237,17 @@ export class Stage {
   #context: CanvasRenderingContext2D | null = null;
   #label: HTMLElement | null = null;
   #labelKey: string | undefined;
-  #frame: Frame = { left: 0, top: 0, right: 1, bottom: 1 };
-  #obstacle: Box | undefined;
+  #root: HTMLElement | undefined;
+  readonly #view = { x: spring(0), y: spring(0), z: spring(1) };
+  #isCoasting = false;
+  /** Where the user was, while the page shows something itself. */
+  #kept: View | undefined;
+  /** A territory is open: the map stays as it is. */
+  #isFixed = false;
+  /** Where the pointer was in the last moments. */
+  #trail: { time: number; x: number; y: number }[] = [];
+  #isLost = false;
+  #onLost: ((isLost: boolean) => void) | undefined;
   #size = { width: 1, height: 1, ratio: 1 };
   #lit: Lit | undefined;
   #litAt = 0;
@@ -187,13 +258,16 @@ export class Stage {
   #heal = spring(0);
   #kicked = new Set<LandKey>();
   #held: { land?: LandKey; dot?: string } = {};
+  #pen = 1;
   #request = 0;
   #last = 0;
   #rest = 0;
   #isStill = false;
 
-  mount(canvas: HTMLCanvasElement): void {
+  mount(canvas: HTMLCanvasElement, root: HTMLElement, onLost: (isLost: boolean) => void): void {
     this.#canvas = canvas;
+    this.#root = root;
+    this.#onLost = onLost;
     this.#context = canvas.getContext("2d");
     this.wake();
   }
@@ -234,14 +308,10 @@ export class Stage {
   }
 
   update(
-    frame: Frame,
-    obstacle: Box | undefined,
     lands: readonly LandInput[],
     dots: readonly DotInput[],
     lines: readonly LineInput[],
   ): void {
-    this.#frame = frame;
-    this.#obstacle = obstacle;
     const isFirst = this.#lands.size === 0;
 
     for (const land of this.#lands.values()) land.isOut = true;
@@ -256,9 +326,11 @@ export class Stage {
           w: spring(isFirst ? box.w * 0.86 : 30),
           h: spring(isFirst ? box.h * 0.86 : 30),
           calm: spring(input.isList ? 1 : 0),
+          flat: spring(input.isOpen ? 1 : 0),
           glow: spring(0),
           hurt: spring(0),
           isOut: false,
+          isGliding: false,
           corners: [],
           noise: noiseFor(key),
         };
@@ -268,7 +340,10 @@ export class Stage {
       land.w.to = box.w;
       land.h.to = box.h;
       land.calm.to = input.isList ? 1 : 0;
+      land.flat.to = input.isOpen ? 1 : 0;
       if (this.#held.land !== key) {
+        // Undone, or opened, while it was still on its way.
+        if (Math.hypot(land.x.to - box.x, land.y.to - box.y) > 8) land.isGliding = false;
         land.x.to = box.x;
         land.y.to = box.y;
       }
@@ -404,12 +479,86 @@ export class Stage {
     }
   }
 
+  /* ------------------------------------------------------------------- View */
+
+  /** A point of the page, on the map. */
+  toMap(x: number, y: number): { x: number; y: number } {
+    const { x: ox, y: oy, z } = this.#view;
+    return { x: (x - ox.at) / z.at, y: (y - oy.at) / z.at };
+  }
+
+  get zoom(): number {
+    return this.#view.z.at;
+  }
+
+  #aimView({ x, y, z }: View): void {
+    this.#isCoasting = false;
+    this.#view.x.to = x;
+    this.#view.y.to = y;
+    this.#view.z.to = z;
+    this.wake();
+  }
+
+  /** What is under the pointer stays under it. */
+  zoomAt(x: number, y: number, factor: number): void {
+    if (this.#isFixed) return;
+    const point = this.toMap(x, y);
+    const z = clamp(this.#view.z.to * factor, Math.min(FURTHEST, this.#view.z.to), NEAREST);
+    this.#aimView({ x: x - point.x * z, y: y - point.y * z, z });
+  }
+
+  pan(dx: number, dy: number): void {
+    if (this.#isFixed) return;
+    this.#isCoasting = false;
+    for (const [one, by] of [
+      [this.#view.x, dx],
+      [this.#view.y, dy],
+    ] as const) {
+      one.at += by;
+      one.to = one.at;
+      one.v = 0;
+    }
+    this.#view.z.to = this.#view.z.at;
+    this.wake();
+  }
+
+  /** Brings a part of the map into a part of the window. */
+  viewOf(part: Frame, into: Frame, most: number): View {
+    const [w, h] = [part.right - part.left, part.bottom - part.top];
+    const z = Math.min(most, (into.right - into.left) / w, (into.bottom - into.top) / h);
+    return {
+      x: (into.left + into.right) / 2 - ((part.left + part.right) / 2) * z,
+      y: (into.top + into.bottom) / 2 - ((part.top + part.bottom) / 2) * z,
+      z,
+    };
+  }
+
+  /** The user goes there. */
+  goTo(view: View): void {
+    this.#kept = undefined;
+    this.#aimView(view);
+  }
+
+  /** The page shows something. Afterwards, `giveBack` goes to where the user was. */
+  show(view: View, isFixed: boolean): void {
+    const { x, y, z } = this.#view;
+    this.#kept ??= { x: x.to, y: y.to, z: z.to };
+    this.#isFixed = isFixed;
+    this.#aimView(view);
+  }
+
+  giveBack(): void {
+    this.#isFixed = false;
+    if (this.#kept) this.goTo(this.#kept);
+  }
+
   /* ------------------------------------------------------------------ Touch */
 
   /** The shape or territory at a point of the page. */
-  pick(x: number, y: number): { land?: LandKey; dot?: string } {
+  pick(pageX: number, pageY: number): { land?: LandKey; dot?: string } {
+    const { x, y } = this.toMap(pageX, pageY);
     let best: DotState | undefined;
-    let least = 9;
+    let least = 9 / Math.min(1, this.zoom);
     for (const dot of this.#dots.values()) {
       if (dot.isOut || dot.isGone || dot.isRow || dot.r.to < 3) continue;
       const away = Math.hypot(dot.x.at - x, dot.y.at - y) - dot.r.at;
@@ -421,9 +570,7 @@ export class Stage {
     if (best) return { dot: best.key, land: best.land };
     for (const land of this.#lands.values()) {
       if (land.isOut) continue;
-      const [dx, dy] = [x - land.x.at, y - land.y.at];
-      if (Math.hypot(dx, dy) < reach(land.w.at, land.h.at, Math.atan2(dy, dx)))
-        return { land: land.key };
+      if (isIn(land, x, y)) return { land: land.key };
     }
     return {};
   }
@@ -433,9 +580,86 @@ export class Stage {
     return land && { x: land.x.to, y: land.y.to, w: land.w.to, h: land.h.to };
   }
 
+  /** Where it is at this moment, also on its way. */
+  placeOf(key: LandKey): { x: number; y: number } | undefined {
+    const land = this.#lands.get(key);
+    return land && { x: land.x.at, y: land.y.at };
+  }
+
   pointOf(key: string): { x: number; y: number } | undefined {
     const dot = this.#dots.get(key);
     return dot && { x: dot.x.at, y: dot.y.at };
+  }
+
+  /** For the speed at the end. */
+  follow(x: number, y: number): void {
+    const time = performance.now();
+    this.#trail = [...this.#trail.filter((one) => time - one.time < 90), { time, x, y }];
+  }
+
+  /** How fast the pointer was when it let go, in pixels per second. */
+  #speed(): { x: number; y: number } {
+    const [first, last] = [this.#trail[0], this.#trail.at(-1)];
+    this.#trail = [];
+    const none = { x: 0, y: 0 };
+    if (!first || !last || this.#isStill) return none;
+    // It was held still before.
+    if (performance.now() - last.time > 60) return none;
+    const passed = Math.max(0.016, (last.time - first.time) / 1000);
+    const [x, y] = [(last.x - first.x) / passed, (last.y - first.y) / passed];
+    const speed = Math.hypot(x, y);
+    if (speed < THROWN) return none;
+    const part = Math.min(1, FASTEST / speed);
+    return { x: x * part, y: y * part };
+  }
+
+  /** Something that is still on its way can be caught. True if it was. */
+  hold(key: LandKey | undefined): boolean {
+    this.#trail = [];
+    const wasCoasting = this.#isCoasting;
+    if (wasCoasting) this.pan(0, 0);
+    const land = key && this.#lands.get(key);
+    if (!land || !land.isGliding) return wasCoasting;
+    land.isGliding = false;
+    land.x.to = land.x.at;
+    land.y.to = land.y.at;
+    return true;
+  }
+
+  /** Let go: it glides on. Returns where the territory comes to rest. */
+  throwLand(key: LandKey): Box | undefined {
+    const land = this.#lands.get(key);
+    if (!land) return undefined;
+    const { x, y } = this.#speed();
+    const far = GLIDE * this.zoom;
+    land.x.to = land.x.at + x / far;
+    land.y.to = land.y.at + y / far;
+    land.isGliding = x !== 0 || y !== 0;
+    land.box = { ...land.box, x: land.x.to, y: land.y.to };
+    return land.box;
+  }
+
+  throwView(): void {
+    const { x, y } = this.#speed();
+    this.#view.x.to = this.#view.x.at + x / GLIDE;
+    this.#view.y.to = this.#view.y.at + y / GLIDE;
+    this.#isCoasting = x !== 0 || y !== 0;
+    this.wake();
+  }
+
+  /** The others make room for the one that moves. */
+  #makeRoom(land: Land): void {
+    // Next to an open one, all have their place: it only stretches there.
+    if (this.#isFixed) return;
+    const boxes = new Map<LandKey, Box>();
+    for (const one of this.#lands.values()) if (!one.isOut) boxes.set(one.key, one.box);
+    boxes.set(land.key, { ...land.box, x: land.x.at, y: land.y.at });
+    for (const [key, { x, y }] of makeRoom(boxes, land.key)) {
+      const one = this.#lands.get(key);
+      if (!one || one === land) continue;
+      one.x.to = x;
+      one.y.to = y;
+    }
   }
 
   /** It is under the finger, and the others make room. */
@@ -443,29 +667,16 @@ export class Stage {
     const land = this.#lands.get(key);
     if (!land) return;
     this.#held = { land: key };
-    const box = inside(this.#frame, { ...land.box, x, y });
+    land.isGliding = false;
     for (const [axis, value] of [
-      [land.x, box.x],
-      [land.y, box.y],
+      [land.x, x],
+      [land.y, y],
     ] as const) {
       axis.to = value;
       axis.at = value;
       axis.v = 0;
     }
-    const boxes = new Map<LandKey | "obstacle", Box>();
-    for (const one of this.#lands.values()) if (!one.isOut) boxes.set(one.key, one.box);
-    boxes.set(key, box);
-    if (this.#obstacle) boxes.set("obstacle", this.#obstacle);
-    for (const [other, { x: ox, y: oy }] of makeRoom(
-      boxes,
-      new Set([key, "obstacle"] as const),
-      this.#frame,
-    )) {
-      const one = other === "obstacle" ? undefined : this.#lands.get(other);
-      if (!one || one === land) continue;
-      one.x.to = ox;
-      one.y.to = oy;
-    }
+    this.#makeRoom(land);
     this.#aim();
     this.wake();
   }
@@ -516,6 +727,11 @@ export class Stage {
 
   drop(): void {
     this.#held = {};
+    for (const land of this.#lands.values()) {
+      if (land.isOut) continue;
+      land.x.to = land.box.x;
+      land.y.to = land.box.y;
+    }
     this.#aim();
     this.wake();
   }
@@ -622,6 +838,7 @@ export class Stage {
       this.#jump();
     } else {
       this.#rest += passed;
+      for (const land of this.#lands.values()) if (land.isGliding) this.#makeRoom(land);
       this.#aim();
       while (this.#rest >= STEP) {
         this.#rest -= STEP;
@@ -639,8 +856,27 @@ export class Stage {
       if (land.isOut && land.w.at < 12) this.#lands.delete(key);
     this.#moveText();
     this.#draw(now);
+    this.#look();
     if (isMoving) this.#request = requestAnimationFrame(this.#tick);
   };
+
+  /** Nothing of the map is in the window: the way back should be easy to see. */
+  #look(): void {
+    const { width, height } = this.#size;
+    const [from, to] = [this.toMap(30, 30), this.toMap(width - 30, height - 30)];
+    const isLost =
+      this.#lands.size > 0 &&
+      [...this.#lands.values()].every(
+        ({ x, y, w, h }) =>
+          x.at + w.at / 2 < from.x ||
+          x.at - w.at / 2 > to.x ||
+          y.at + h.at / 2 < from.y ||
+          y.at - h.at / 2 > to.y,
+      );
+    if (isLost === this.#isLost) return;
+    this.#isLost = isLost;
+    this.#onLost?.(isLost);
+  }
 
   /** Without motion: everything is where it belongs at once. */
   #jump(): void {
@@ -650,8 +886,9 @@ export class Stage {
         one.v = 0;
       }
     };
+    all([this.#view.x, this.#view.y, this.#view.z]);
     for (const land of this.#lands.values()) {
-      all([land.x, land.y, land.w, land.h, land.calm]);
+      all([land.x, land.y, land.w, land.h, land.calm, land.flat]);
       land.corners = [];
     }
     this.#aim();
@@ -671,13 +908,29 @@ export class Stage {
   }
 
   #move(): boolean {
+    const { x, y, z } = this.#view;
     let isMoving = false;
+    // The same pull on all three: then the point under the pointer stays where it is.
+    if (this.#isCoasting) isMoving = [glide(x), glide(y)].includes(true);
+    else {
+      isMoving = pull(x, 200, 28) || isMoving;
+      isMoving = pull(y, 200, 28) || isMoving;
+      isMoving = pull(z, 200, 28, 0.0003) || isMoving;
+    }
+    this.#isCoasting &&= isMoving;
     for (const land of this.#lands.values()) {
-      isMoving = pull(land.x, 150, 19) || isMoving;
-      isMoving = pull(land.y, 150, 19) || isMoving;
+      if (land.isGliding) {
+        land.isGliding = [glide(land.x), glide(land.y)].includes(true);
+        if (!land.isGliding && this.#held.land === undefined) this.drop();
+        isMoving = true;
+      } else {
+        isMoving = pull(land.x, 150, 19) || isMoving;
+        isMoving = pull(land.y, 150, 19) || isMoving;
+      }
       isMoving = pull(land.w, 150, 18) || isMoving;
       isMoving = pull(land.h, 150, 18) || isMoving;
       isMoving = pull(land.calm, 120, 22, 0.005) || isMoving;
+      isMoving = pull(land.flat, 120, 22, 0.005) || isMoving;
       isMoving = pull(land.glow, 190, 26, 0.004) || isMoving;
       isMoving = pull(land.hurt, 120, 20, 0.004) || isMoving;
       isMoving = this.#shape(land) || isMoving;
@@ -750,7 +1003,19 @@ export class Stage {
         const near = Math.exp(-((Math.atan2(Math.sin(turn), Math.cos(turn)) / 0.42) ** 2));
         far += Math.max(0, Math.hypot(dx, dy) + own.r.at + 13 - far) * near;
       }
-      const [x, y] = [land.x.at + Math.cos(angle) * far, land.y.at + Math.sin(angle) * far];
+      let [x, y] = [land.x.at + Math.cos(angle) * far, land.y.at + Math.sin(angle) * far];
+      const flat = land.flat.at;
+      const on = flat > 0 ? SHEET[i] : undefined;
+      if (on) {
+        // Sides that are almost straight: it is still alive.
+        const round = Math.min(ROUND, land.w.at / 2, land.h.at / 2);
+        const [ux, uy] = [Math.cos(on.angle), Math.sin(on.angle)];
+        const wave = (noise[i] ?? 0) * 34;
+        const sx = land.x.at + on.x * (land.w.at / 2 - round) + ux * (round + wave);
+        const sy = land.y.at + on.y * (land.h.at / 2 - round) + uy * (round + wave);
+        x += (sx - x) * flat;
+        y += (sy - y) * flat;
+      }
       const corner = corners[i];
       if (isNew || !corner) {
         corners[i] = { x, y, vx: 0, vy: 0 };
@@ -771,20 +1036,36 @@ export class Stage {
   }
 
   #moveText(): void {
+    const view = this.#view;
+    const z = view.z.at;
+    const isViewResting = view.x.v === 0 && view.y.v === 0 && view.z.v === 0;
+    const scale = z === 1 ? "" : ` scale(${z.toFixed(4)})`;
+    // From far away, the names of the territories stay readable.
+    const names = clamp(0.8 / z, 1, 3.2).toFixed(3);
+    if (this.#root) {
+      if (this.#root.style.getPropertyValue("--names") !== names) {
+        this.#root.style.setProperty("--names", names);
+      }
+      this.#root.toggleAttribute("data-far", z < FAR);
+    }
     for (const [key, element] of this.#elements) {
       const land = this.#lands.get(key);
       if (!land) continue;
-      const isResting = land.x.v === 0 && land.y.v === 0;
-      const [x, y] = [land.x.at, land.y.at - land.h.at / 2];
-      element.style.transform = `translate3d(${isResting ? Math.round(x) : x.toFixed(2)}px, ${isResting ? Math.round(y) : y.toFixed(2)}px, 0)`;
+      const isResting = isViewResting && land.x.v === 0 && land.y.v === 0;
+      const [x, y] = [land.x.at * z + view.x.at, (land.y.at - land.h.at / 2) * z + view.y.at];
+      element.style.transform = `translate3d(${isResting ? Math.round(x) : x.toFixed(2)}px, ${isResting ? Math.round(y) : y.toFixed(2)}px, 0)${scale}`;
       element.style.setProperty("--h", `${land.h.at.toFixed(1)}px`);
       element.style.setProperty("--w", `${land.w.at.toFixed(1)}px`);
     }
     const dot = this.#labelKey === undefined ? undefined : this.#dots.get(this.#labelKey);
     if (this.#label && dot) {
       const half = this.#label.offsetWidth / 2;
-      const x = clamp(dot.x.at, half + 12, this.#size.width - half - 12);
-      this.#label.style.transform = `translate3d(${x.toFixed(1)}px, ${(dot.y.at - dot.r.at - 12).toFixed(1)}px, 0) translate(-50%, -100%)`;
+      const tall = this.#label.offsetHeight;
+      const x = clamp(dot.x.at * z + view.x.at, half + 12, this.#size.width - half - 12);
+      const over = (dot.y.at - dot.r.at) * z + view.y.at - 12;
+      // At the upper edge there is no room for it: then it is below.
+      const y = over - tall < 4 ? (dot.y.at + dot.r.at) * z + view.y.at + 12 + tall : over;
+      this.#label.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(-50%, -100%)`;
     }
   }
 
@@ -840,7 +1121,8 @@ export class Stage {
     const a = this.#dots.get(from);
     const b = this.#dots.get(to);
     if (!a || !b || a.r.at < 0.5 || b.r.at < 0.5) return undefined;
-    const home = a.isRow ? this.#lands.get(a.land) : undefined;
+    const start = this.#lands.get(a.land);
+    const home = a.isRow ? start : undefined;
     const goal = this.#lands.get(b.land);
     const isRight = b.x.at > a.x.at;
     // In a list, lines leave at the edge: the text stays free.
@@ -855,7 +1137,12 @@ export class Stage {
       const side = a.isRow ? -14 : bow;
       return [x1, y1, x1 + side + sx, y1 + sy, x2 + side + sx, y2 + sy, x2, y2];
     }
-    if (a.land === "shared" || b.land === "shared") {
+    if (this.#isFixed && start && goal && Math.abs(start.x.at - goal.x.at) < 40) {
+      // One above the other, next to an open one: around the outside of the names.
+      const side = Math.min(44, 20 + Math.abs(y2 - y1) * 0.12);
+      return [a.x.at, y1, a.x.at - side + sx, y1 + sy, b.x.at - side + sx, y2 + sy, b.x.at, y2];
+    }
+    if (!this.#isFixed && (a.land === "shared" || b.land === "shared")) {
       // Out of a list at its lower edge, not across the names.
       const under = (dot: DotState): [number, number] => {
         const land = this.#lands.get(dot.land);
@@ -888,7 +1175,7 @@ export class Stage {
     if (alpha > 0.01) {
       // Pulled long, a line gets thin.
       const far = Math.hypot(x2 - x1, y2 - y1);
-      context.lineWidth = clamp(1.25 - far / 2400, 0.7, 1.2);
+      context.lineWidth = clamp(1.25 - far / 2400, 0.7, 1.2) * this.#pen;
       context.strokeStyle = paint(color, alpha);
       follow(context, slice(curve, start, end));
       context.stroke();
@@ -901,10 +1188,10 @@ export class Stage {
       : [start, Math.min(end, part)];
     if (first >= last) return;
     follow(context, slice(curve, first, last));
-    context.lineWidth = 7;
+    context.lineWidth = 7 * this.#pen;
     context.strokeStyle = paint(color, 0.13 * light, line.hurt.at);
     context.stroke();
-    context.lineWidth = 1.8;
+    context.lineWidth = 1.8 * this.#pen;
     context.strokeStyle = paint(color, 0.95 * light, line.hurt.at);
     context.stroke();
   }
@@ -913,8 +1200,12 @@ export class Stage {
     const context = this.#context;
     if (!context) return;
     const { width, height, ratio } = this.#size;
+    const { x, y, z } = this.#view;
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
     context.clearRect(0, 0, width, height);
+    context.setTransform(ratio * z.at, 0, 0, ratio * z.at, ratio * x.at, ratio * y.at);
+    // From far away, lines do not get too thin to see.
+    this.#pen = Math.max(1, 0.8 / z.at);
     context.lineCap = "round";
     context.lineJoin = "round";
     const lines = [...this.#lines.values()];
@@ -982,7 +1273,7 @@ export class Stage {
     context.lineWidth = 9;
     context.strokeStyle = paint(color, 0.03 + glow * 0.075, red);
     context.stroke();
-    context.lineWidth = 1.5;
+    context.lineWidth = 1.5 * this.#pen;
     context.strokeStyle = paint(color, 0.3 + glow * 0.6, red);
     context.stroke();
   }

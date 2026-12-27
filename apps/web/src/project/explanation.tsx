@@ -1,0 +1,277 @@
+import { useId, useMemo, useState } from "react";
+import { displayText } from "../analysis-text";
+import { type Fact, type FactGroup, explain } from "./explain";
+import { Icon } from "./icons";
+import { type Item, LANDS, LAND_TEXT, type LandKey, focusOn } from "./model";
+import { Note, Swatches } from "./parts";
+import { type Change, itemColor, itemWho, landColor, landWho, personalOf, tint } from "./personal";
+import type { OverviewState } from "./use-overview";
+import { lockWords } from "./words";
+
+/** Who says so. Without it, a guess would look like a fact. */
+export function ByAi() {
+  return <span className="dp-ai">Written by AI</span>;
+}
+
+/** What each kind of part is, for somebody who has never built a website. */
+const ABOUT: Record<LandKey, string> = {
+  pages:
+    "A page is one screen of the website, such as a login or a profile. People read, click and type here. When a page needs data, it asks the server.",
+  api: "A route is a URL on the server that waits for requests, such as POST /api/login. A page calls a route when it needs something. The route passes the request on to a controller.",
+  controllers:
+    "A controller decides what happens with a request. It reads what was sent, has the work done, and sends the answer back to the page.",
+  services:
+    "A service does one kind of work, such as counting, paying or sending an email. Controllers call it, so that the same work is not written twice.",
+  models:
+    "A model describes one kind of data that the project keeps in its database: for example, what is saved about each user.",
+  shared:
+    "Parts that many others use. Some are on every page, such as the menu. Others check a request before it gets through, for example whether somebody is logged in.",
+};
+
+function FactLine({ fact, item, state }: { fact: Fact; item: Item; state: OverviewState }) {
+  const { damage, visible } = state;
+  const goal = fact.item === undefined ? undefined : visible.items.get(fact.item);
+  const isBroken = damage?.key === item.key && damage.symbol === fact.name;
+  const { isFunction, more, name, text } = fact;
+
+  return (
+    <li className="dp-fact">
+      {name !== undefined && (
+        <span className="dp-fact-head">
+          {goal && !isFunction ? (
+            <button className="dp-link" onClick={() => state.select(goal)} type="button">
+              {displayText(name)}
+            </button>
+          ) : (
+            <strong className={isFunction ? "font-mono text-[0.95em]" : ""}>
+              {displayText(name)}
+            </strong>
+          )}
+          {isFunction && (
+            <button
+              aria-label={isBroken ? `Put ${name} back` : `Break only ${name}`}
+              aria-pressed={isBroken}
+              className="dp-crack"
+              onClick={() => (isBroken ? state.heal() : void state.breakIt(item, name))}
+              title={isBroken ? "Put it back" : "Break only this"}
+              type="button"
+            >
+              <Icon className="size-3.5" name="crack" />
+            </button>
+          )}
+        </span>
+      )}
+      <span>{displayText(text)}</span>
+      {more !== undefined && (
+        <span className="dp-fact-more">
+          {goal && isFunction ? (
+            <button className="dp-link" onClick={() => state.select(goal)} type="button">
+              {displayText(more)}
+            </button>
+          ) : (
+            displayText(more)
+          )}
+        </span>
+      )}
+    </li>
+  );
+}
+
+function Group({ group, item, state }: { group: FactGroup; item: Item; state: OverviewState }) {
+  const { facts, kind, others = [], title } = group;
+  const [isLong, setIsLong] = useState(false);
+  const id = useId();
+
+  return (
+    <section aria-labelledby={id} className={`dp-group ${kind ? `is-${kind}` : ""}`}>
+      <h4 id={id}>{title}</h4>
+      {kind === "words" ? (
+        <ul className="dp-words">
+          {facts.flatMap(({ text }) =>
+            text.split("\n").map((one, i) => <li key={`${i} ${one}`}>{displayText(one)}</li>),
+          )}
+        </ul>
+      ) : (
+        <ul>
+          {[...facts, ...(isLong ? others : [])].map((fact, i) => (
+            <FactLine fact={fact} item={item} key={i} state={state} />
+          ))}
+        </ul>
+      )}
+      {others.length > 0 && (
+        <button
+          aria-expanded={isLong}
+          className="dp-link dp-group-more"
+          onClick={() => setIsLong(!isLong)}
+          type="button"
+        >
+          {isLong ? "Less" : "More"}
+        </button>
+      )}
+    </section>
+  );
+}
+
+/** What one shape is for, what it does, and what can be done with it. */
+export function Explanation({
+  state,
+  item,
+  id,
+}: {
+  state: OverviewState;
+  item: Item;
+  id?: string;
+}) {
+  const { damage, data, edit, map, personal, visible } = state;
+  const groups = useMemo(() => explain(data, map, item), [data, map, item]);
+  const who = itemWho(item);
+  const own = personalOf(personal, who);
+  const save = (what: Change) => edit(who, what);
+  const isBroken = damage?.key === item.key && damage.symbol === null;
+  const lock = lockWords(item.lock);
+  const near = useMemo(
+    () =>
+      [...focusOn(visible, item.key).items.keys()].flatMap((key) =>
+        key === item.key ? [] : (visible.items.get(key) ?? []),
+      ),
+    [item, visible],
+  );
+
+  return (
+    <section
+      aria-label={`About ${item.name}`}
+      className="dp-explain"
+      id={id}
+      style={tint(itemColor(personal, item))}
+    >
+      <header className="dp-explain-head">
+        <div className="dp-explain-name">
+          <h3>{displayText(item.name)}</h3>
+          <p className="dp-explain-detail">
+            <span>{displayText(item.detail)}</span>
+            {lock !== null && (
+              <span className="dp-lock">
+                <Icon className="size-3.5" name="lock" />
+                {displayText(lock)}
+              </span>
+            )}
+          </p>
+        </div>
+        {item.purpose && (
+          <div aria-live="polite" className="dp-purpose">
+            <p>{displayText(item.purpose.text)}</p>
+            {item.purpose.writtenBy === "ai" && <ByAi />}
+          </div>
+        )}
+      </header>
+
+      <div className="dp-facts" key={item.key} tabIndex={0}>
+        {item.looseEnds.map(({ id: loose, sentence, reason }) => (
+          <p className="dp-loose" key={loose}>
+            <strong>Possible loose end.</strong> {displayText(sentence)}{" "}
+            <span className="opacity-75">{displayText(reason)}</span>
+          </p>
+        ))}
+        <div className="dp-groups">
+          {groups.map((group) => (
+            <Group group={group} item={item} key={group.title} state={state} />
+          ))}
+        </div>
+        {near.length > 0 && (
+          <div className="dp-near-names">
+            <p>Works together with:</p>
+            <ul>
+              {LANDS.map((land) => {
+                const names = near.filter((one) => one.land === land);
+                return (
+                  names.length > 0 && (
+                    <li key={land}>
+                      <span className="text-muted">{LAND_TEXT[land].name}: </span>
+                      {names.map(({ name }) => displayText(name)).join(", ")}
+                    </li>
+                  )
+                );
+              })}
+            </ul>
+          </div>
+        )}
+        {item.path !== "" && (
+          <p className="dp-path">
+            {displayText(item.path)}
+            {item.place && `:${item.place.startLine}`}
+          </p>
+        )}
+      </div>
+
+      <footer className="dp-actions">
+        <button
+          className="dp-break"
+          onClick={() => (isBroken ? state.heal() : void state.breakIt(item, null))}
+          type="button"
+        >
+          <Icon className="size-3.5" name="crack" />
+          {isBroken ? "Put it back" : "Break this"}
+        </button>
+        <Note key={item.key} onChange={(note) => save({ note })} value={own?.note ?? ""} />
+        <button className="dp-small" onClick={() => save({ hidden: true })} type="button">
+          Hide
+        </button>
+        <span className="grow" />
+        <Swatches
+          label={`Color of ${item.name}`}
+          onChoose={(color) => save({ color })}
+          value={itemColor(personal, item)}
+        />
+        {state.breakFailed && (
+          <p className="basis-full" role="alert">
+            This could not be checked. Try again.
+          </p>
+        )}
+      </footer>
+    </section>
+  );
+}
+
+/** Nothing is chosen yet: what this kind of part is at all. */
+export function LandExplanation({ state, land }: { state: OverviewState; land: LandKey }) {
+  const { edit, personal, visible } = state;
+  const { name } = LAND_TEXT[land];
+  const isEmpty = (visible.byLand.get(land) ?? []).length === 0;
+  return (
+    <section aria-label={`About ${name}`} className="dp-explain">
+      <header className="dp-explain-head">
+        <h3>What this is</h3>
+        <p className="dp-purpose">{ABOUT[land]}</p>
+      </header>
+      <div className="dp-facts">
+        <p className="text-[0.95rem]">
+          {isEmpty
+            ? "Nothing was found here in this project."
+            : "Choose one from the list. Then you see here what it is for."}
+        </p>
+      </div>
+      <footer className="dp-actions">
+        <Note
+          onChange={(note) => edit(landWho(land), { note })}
+          value={personalOf(personal, landWho(land))?.note ?? ""}
+        />
+        <button
+          className="dp-small"
+          onClick={() => {
+            state.close();
+            edit(landWho(land), { hidden: true });
+          }}
+          type="button"
+        >
+          Hide all of {name}
+        </button>
+        <span className="grow" />
+        <Swatches
+          label={`Color of ${name}`}
+          onChoose={(color) => edit(landWho(land), { color })}
+          value={landColor(personal, land)}
+        />
+      </footer>
+    </section>
+  );
+}
