@@ -89,7 +89,7 @@ export function thumbify(): FlowFacts {
       technologies: ["React"],
       supported: true,
       entry: spot("client/src/main.tsx:5-11"),
-      list: spot("client/src/App.tsx:37-52"),
+      list: spot("client/src/App.tsx:37-51"),
     },
     {
       key: api,
@@ -185,12 +185,21 @@ export function thumbify(): FlowFacts {
         sometimes: true,
         fields: ["stripeCustomerId"],
       }),
-      database("User.save", `${BILLING}:171`, { sometimes: true, as: "save 1" }),
+      database("User.save", `${BILLING}:171`, {
+        fields: ["stripeSubscriptionId"],
+        sometimes: true,
+        as: "save 1",
+      }),
       service("applySubscription", `${BILLING}:129-146`, `${BILLING}:173`, {
         sometimes: true,
         fields: ["subscription"],
       }),
-      database("User.save", `${BILLING}:144`, { depth: 2, sometimes: true, as: "save 2" }),
+      database("User.save", `${BILLING}:144`, {
+        fields: ["plan", "stripeSubscriptionId", "subscriptionStatus"],
+        depth: 2,
+        sometimes: true,
+        as: "save 2",
+      }),
     ],
     [
       answer(503, "Payments are not configured on this server.", `${BILLING}:150`, [
@@ -340,7 +349,7 @@ export function thumbify(): FlowFacts {
         sometimes: true,
         fields: ["email"],
       }),
-      database("User.save", `${AUTH}:128`, { sometimes: true }),
+      database("User.save", `${AUTH}:128`, { sometimes: true, fields: ["googleId"] }),
       database("User.create", `${AUTH}:131`, {
         sometimes: true,
         fields: ["name", "email", "googleId"],
@@ -455,7 +464,9 @@ export function thumbify(): FlowFacts {
       outside("fetch", `${THUMBS}:92-102`),
       library("fs.mkdirSync", `${THUMBS}:114`),
       library("fs.writeFileSync", `${THUMBS}:115`),
-      database("Thumbnail.save", `${THUMBS}:121`),
+      database("Thumbnail.save", `${THUMBS}:121`, {
+        fields: ["prompt_used", "image_url", "isGenerating"],
+      }),
       database("Thumbnail.findByIdAndDelete", `${THUMBS}:131`, {
         sometimes: true,
         fields: ["_id"],
@@ -652,7 +663,7 @@ export function thumbify(): FlowFacts {
       }),
       database("User.findById", `${BILLING}:49`, { fields: ["_id"] }),
       outside("stripe.customers.create", `${BILLING}:60-64`, { sometimes: true }),
-      database("User.save", `${BILLING}:66`, { sometimes: true }),
+      database("User.save", `${BILLING}:66`, { sometimes: true, fields: ["stripeCustomerId"] }),
       outside("stripe.checkout.sessions.create", `${BILLING}:71-90`),
     ],
     [
@@ -794,10 +805,9 @@ export function thumbify(): FlowFacts {
       {
         page: "/login",
         trigger: "other",
-        place: `${google}:84-86`,
+        place: `${login}:219`,
         steps: [
-          component("GoogleSignInButton", `${google}:57-116`, `${login}:219`),
-          browser("handleGoogle", `${login}:112-120`, `${google}:85`),
+          browser("handleGoogle", `${login}:112-120`, `${login}:219`),
           browser("loginWithGoogle", `${CONTEXT}:66-75`, `${login}:115`),
         ],
       },
@@ -830,6 +840,15 @@ export function thumbify(): FlowFacts {
         place: `${NAVBAR}:75`,
         steps: [
           browser("handleLogout", `${NAVBAR}:18-20`, `${NAVBAR}:75`),
+          browser("logout", `${CONTEXT}:77-89`, `${NAVBAR}:19`),
+        ],
+      },
+      {
+        shared: "Navbar",
+        trigger: "click",
+        place: `${NAVBAR}:117-120`,
+        steps: [
+          browser("handleLogout", `${NAVBAR}:18-20`, `${NAVBAR}:119`),
           browser("logout", `${CONTEXT}:77-89`, `${NAVBAR}:19`),
         ],
       },
@@ -912,6 +931,16 @@ export function thumbify(): FlowFacts {
           browser("refresh", `${useUsage}:17-29`, `${generate}:81`),
         ],
       },
+      {
+        page: "/generate",
+        trigger: "other",
+        place: `${generate}:156`,
+        steps: [
+          browser("handleKeyDown", `${generate}:86-91`, `${generate}:156`),
+          browser("handleGenerate", `${generate}:56-83`, `${generate}:89`),
+          browser("refresh", `${useUsage}:17-29`, `${generate}:81`),
+        ],
+      },
       { ...onLoad, page: "/generate/:id", steps: usageOnLoad(`${generate}:39`) },
       { ...onLoad, page: "/my-generation", steps: usageOnLoad(`${mine}:30`) },
       { ...onLoad, page: "/billing", steps: usageOnLoad(`${billing}:36`) },
@@ -923,7 +952,7 @@ export function thumbify(): FlowFacts {
       },
     ],
     ["/api/user/usage"],
-    () => screen(changes(`${useUsage}:24`, "usage")),
+    (ending) => screen(changes(`${useUsage}:${ending.ok ? 24 : 27}`, "usage")),
     screen(changes(`${useUsage}:27`, "usage")),
   );
 
@@ -1197,7 +1226,7 @@ export function thumbify(): FlowFacts {
   trace.role("controller", "answers_route", "POST /api/billing/webhook", BILLING);
   trace.role("controller", "answers_route", "POST /api/thumbnail/generate", THUMBS);
   trace.role("controller", "answers_route", "GET /api/user/thumbnails", USERS);
-  trace.role("service", "called_by_controller", "getUsage", USAGE);
+  trace.role("service", "called_by_controller", "generateThumbnail", USAGE);
   trace.role("service", "called_by_controller", "registerUser", SESSION);
   trace.role("model", "defines_model", "User", "server/models/User.ts");
   trace.role("model", "defines_model", "Thumbnail", "server/models/Thumbnail.ts");
@@ -1248,7 +1277,6 @@ export function thumbify(): FlowFacts {
     "client/src/data/footer.ts",
     "client/src/data/ideas.ts",
     "client/src/data/infoPages.ts",
-    "client/src/data/navlinks.ts",
     "client/src/data/pricing.ts",
     "client/src/types.ts",
     "server/configs/db.ts",
@@ -1257,6 +1285,9 @@ export function thumbify(): FlowFacts {
     "server/configs/plans.ts",
     "server/configs/stripe.ts",
   );
+
+  // Nothing imports it: the links are written again in Navbar.tsx.
+  trace.role("other", "not_reached", "", "client/src/data/navlinks.ts");
 
   /* Everything that leads to getDailyUsage, for the example of a change check. */
   trace.use(`${USERS}#getUsage`, `${USAGE}#getDailyUsage`);

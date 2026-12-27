@@ -1,0 +1,56 @@
+import { HOLE } from "./values.js";
+
+/**
+ * The only texts of the source that may leave the scanner (ADR 0008): messages
+ * of traced answers and errors. The worker checks every one of them again.
+ */
+
+export const MAX_MESSAGE = 200;
+
+/** Printable characters only: no line breaks, control or direction characters, no gaps in Unicode. */
+const UNPRINTABLE = /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}]/u;
+
+const SECRETS: readonly RegExp[] = [
+  // Well-known shapes: keys of GitHub, Stripe, AWS, Google, Slack, OpenAI and others.
+  /\b(gh[pousr]_|github_pat_|sk_|pk_|rk_|whsec_|sk-|xox[abeoprs]-|AKIA|ASIA|AIza|ya29\.|glpat-|npm_|SG\.)[\w.-]{8,}/,
+  /-----BEGIN/,
+  /\beyJ[\w-]{8,}\.[\w-]{4,}/,
+  // An address with a password in it, or any address of a database.
+  /\b[a-z][a-z\d+.-]*:\/\/[^\s/@]*:[^\s/@]*@/i,
+  /\b(mongodb(\+srv)?|postgres(ql)?|mysql|redis|amqp)s?:\/\//i,
+  // password=…, "token: …" with something that is not a word after it.
+  /\b(pass(word|wd|phrase)?|secret|token|api[_-]?key|auth|credential)s?\s*[=:]\s*["']?(?=\S*\d)\S{6,}/i,
+];
+
+/** Long runs of letters and digits without a blank are keys, not words. */
+function looksRandom(text: string): boolean {
+  return (text.match(/[A-Za-z\d+/_=-]{20,}/g) ?? []).some((run) => {
+    const kinds = [/[a-z]/, /[A-Z]/, /\d/].filter((kind) => kind.test(run)).length;
+    return run.length >= 32 ? kinds >= 2 || /^[\da-f]+$/i.test(run) : kinds === 3;
+  });
+}
+
+export const looksSecret = (text: string): boolean =>
+  SECRETS.some((pattern) => pattern.test(text)) || looksRandom(text);
+
+/** True for a text that may be stored and shown. */
+export const isMessage = (text: unknown): text is string =>
+  typeof text === "string" &&
+  text !== "" &&
+  text.trim() === text &&
+  // By characters, not by halves of them.
+  [...text].length <= MAX_MESSAGE &&
+  !UNPRINTABLE.test(text) &&
+  !looksSecret(text);
+
+/** The text with "…" for what is only known at runtime, or null if it must not leave. */
+export function textAllowed(raw: string): string | null {
+  const text = raw
+    .replaceAll("…", "...")
+    .replace(/[\s]+/g, " ")
+    .replaceAll(HOLE, "…")
+    .replace(/…(\s*…)+/g, "…")
+    .trim();
+  // Only a gap says nothing.
+  return /[\p{L}\p{N}]/u.test(text) && isMessage(text) ? text : null;
+}

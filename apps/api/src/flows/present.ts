@@ -607,7 +607,7 @@ export function presentFlow(identity: Identity, parts: FlowParts, fileId: FileId
       target,
       index,
       target.route === null ? undefined : routes.get(target.route),
-      flow.targets.length === 1,
+      flow.targets.length === 1 && (target.certain || target.route === null),
       first?.steps.map(({ id }) => id) ?? [],
       first?.sentence ?? words.gapSentence("start_unknown"),
       request,

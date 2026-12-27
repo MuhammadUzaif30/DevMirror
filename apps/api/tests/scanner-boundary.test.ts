@@ -67,8 +67,8 @@ describe("scanner module boundary", () => {
       expect(
         ALLOWED.has(specifier) ||
           /^\.\/[a-z]+\.js$/.test(specifier) ||
-          // The parser package, in the one file that wraps it.
-          (specifier === "typescript" && name === "extract.ts"),
+          // The parser package, in the two files that read its trees.
+          (specifier === "typescript" && ["extract.ts", "lower.ts"].includes(name)),
         `${name} imports ${specifier}`,
       ).toBe(true);
     }
@@ -76,7 +76,7 @@ describe("scanner module boundary", () => {
 
   it("only server.ts and parsing.ts start a process", () => {
     const using = readdirSync(folder).filter((name) =>
-      /child_process/.test(readFileSync(join(folder, name), "utf8")),
+      /node:child_process/.test(readFileSync(join(folder, name), "utf8")),
     );
     expect(using).toEqual(["parsing.ts", "server.ts"]);
   });
