@@ -53,7 +53,7 @@ export interface Lit {
   named?: string;
 }
 
-interface Spring {
+export interface Spring {
   at: number;
   v: number;
   to: number;
@@ -128,7 +128,7 @@ export interface View {
   z: number;
 }
 
-const spring = (at: number): Spring => ({ at, v: 0, to: at });
+export const spring = (at: number): Spring => ({ at, v: 0, to: at });
 
 /** Without being pulled: every moment a share of what is left. True while it moves. */
 function glide(one: Spring): boolean {
@@ -141,7 +141,7 @@ function glide(one: Spring): boolean {
 }
 
 /** True while it moves. */
-function pull(one: Spring, stiffness: number, damping: number, small = 0.05): boolean {
+export function pull(one: Spring, stiffness: number, damping: number, small = 0.05): boolean {
   one.v += ((one.to - one.at) * stiffness - one.v * damping) * STEP;
   one.at += one.v * STEP;
   if (Math.abs(one.to - one.at) < small && Math.abs(one.v) < small * 12) {
@@ -162,7 +162,7 @@ const rgb = (hex: string) => {
 };
 const [RED_R, RED_G, RED_B] = channels(RED);
 
-function paint(hex: string, alpha: number, red = 0): string {
+export function paint(hex: string, alpha: number, red = 0): string {
   const [r, g, b] = rgb(hex);
   const mix = (from: number, to: number) => Math.round(from + (to - from) * red);
   return `rgb(${mix(r, RED_R)} ${mix(g, RED_G)} ${mix(b, RED_B)} / ${alpha.toFixed(3)})`;
@@ -177,16 +177,19 @@ function randomFrom(text: string) {
   };
 }
 
-function noiseFor(key: string): number[] {
+/** A soft unevenness around an outline of so many corners. */
+export function noiseAround(key: string, corners: number): number[] {
   const random = randomFrom(key);
   const waves = [2, 3, 5].map((n) => ({ n, shift: random() * 7, size: 0.05 / Math.sqrt(n) }));
-  return Array.from({ length: CORNERS }, (_, i) =>
+  return Array.from({ length: corners }, (_, i) =>
     waves.reduce(
-      (sum, { n, shift, size }) => sum + Math.sin((i / CORNERS) * 2 * Math.PI * n + shift) * size,
+      (sum, { n, shift, size }) => sum + Math.sin((i / corners) * 2 * Math.PI * n + shift) * size,
       0,
     ),
   );
 }
+
+const noiseFor = (key: string) => noiseAround(key, CORNERS);
 
 /** How far a rounded rectangle reaches in a direction. */
 const reach = (w: number, h: number, angle: number, square = 3.4) =>
