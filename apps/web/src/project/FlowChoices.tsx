@@ -7,7 +7,7 @@ import {
   type PageChoice,
   actionsOf,
 } from "./flow-choices";
-import type { FlowDetail } from "./flows";
+import type { FlowDetail } from "@devmirror/shared";
 import { Icon } from "./icons";
 import { Popover } from "./parts";
 import type { ProjectData } from "./source";

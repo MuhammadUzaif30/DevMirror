@@ -1,4 +1,4 @@
-import type { FlowDetail, FlowStart } from "./flows";
+import type { FlowDetail, FlowStart } from "@devmirror/shared";
 
 /**
  * What a user does on purpose comes before what a page does by itself. Within these: what the

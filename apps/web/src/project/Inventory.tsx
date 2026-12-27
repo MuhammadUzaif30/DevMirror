@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { count, displayText } from "../analysis-text";
 import { CodeView } from "./CodeView";
-import type { FileRole } from "./flows";
+import type { FileRole } from "@devmirror/shared";
 import { Icon } from "./icons";
 import { groupFiles, isDocument } from "./inventory";
 import { fileName } from "./model";

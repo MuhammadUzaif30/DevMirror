@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import type { CodeRole, PersonalColor, PersonalItem } from "./flows";
+import type { CodeRole, PersonalColor, PersonalItem } from "@devmirror/shared";
 import { LAND_TEXT, type Item, type LandKey } from "./model";
 
 /** What a user changed, by role and path: the API finds it the same way. */

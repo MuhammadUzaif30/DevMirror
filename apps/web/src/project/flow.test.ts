@@ -20,7 +20,7 @@ import {
   screenText,
   textsOf,
 } from "./flow-text";
-import type { FlowDetail, FlowEnding } from "./flows";
+import type { FlowDetail, FlowEnding } from "@devmirror/shared";
 import { type Journey, type View, type Way, journeyOf, lastShared, sameStop } from "./journey";
 import { sampleSource } from "./sample";
 import type { ProjectData, ProjectSource } from "./source";

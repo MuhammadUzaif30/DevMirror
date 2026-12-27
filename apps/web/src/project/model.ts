@@ -11,7 +11,7 @@ import type {
   ProjectApp,
   ProjectOverview,
   RouteSummary,
-} from "./flows";
+} from "@devmirror/shared";
 import { namesOf, readable } from "./naming";
 import type { ProjectData, Purpose } from "./source";
 

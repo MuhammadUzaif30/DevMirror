@@ -6,7 +6,7 @@ import type {
   PersonalItem,
   ProjectOverview,
   StartHereResponse,
-} from "./flows";
+} from "@devmirror/shared";
 import type {
   ActionText,
   PageName,

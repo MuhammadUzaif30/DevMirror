@@ -6,7 +6,7 @@ import type {
   FlowStep,
   FlowStepKind,
   ScreenEffect,
-} from "./flows";
+} from "@devmirror/shared";
 import { messageOf, othersOf } from "./flow-choices";
 import { type AreaKey, type Journey, type Place, type View, type Visit, type Way } from "./journey";
 import type { ProjectData, StepText } from "./source";
