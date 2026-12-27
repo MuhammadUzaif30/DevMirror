@@ -41,6 +41,87 @@
   letter-spacing: -0.01em;
 }
 
+.dp-header {
+  justify-content: space-between;
+}
+
+.dp-who {
+  display: flex;
+  align-items: baseline;
+  gap: 0.9rem;
+  min-width: 0;
+}
+
+.dp-who h1 {
+  flex: none;
+}
+
+/* The tabs, and the tools of the Overview next to them. */
+.dp-bar {
+  position: relative;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+  padding: 0.1rem 1.5rem 0;
+}
+
+.dp-tabs {
+  display: flex;
+  flex: none;
+  gap: 1.4rem;
+}
+
+.dp-tabs button {
+  position: relative;
+  min-height: 2.25rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.dp-tabs button:hover {
+  color: var(--ink);
+}
+
+.dp-tabs button[aria-selected="true"] {
+  color: var(--ink);
+}
+
+.dp-tabs button[aria-selected="true"]::after {
+  position: absolute;
+  right: 0;
+  bottom: 0.1rem;
+  left: 0;
+  height: 2px;
+  background: var(--ink);
+  border-radius: 2px;
+  content: "";
+}
+
+.dp-panels {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.dp-panel {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* It keeps its size and what is open in it, but nobody can reach it. */
+.dp-panel[data-behind] {
+  visibility: hidden;
+}
+
+.dp-panel[data-behind] * {
+  visibility: hidden !important;
+}
+
 .dp-toolbar {
   position: relative;
   z-index: 5;
@@ -887,7 +968,7 @@
 
 .dp-news {
   position: absolute;
-  top: 4.2rem;
+  top: 0.2rem;
   right: 1.5rem;
   z-index: 4;
   display: flex;
@@ -953,6 +1034,20 @@
 
   .dp-news {
     position: static;
+  }
+
+  .dp-who {
+    flex-wrap: wrap;
+  }
+
+  .dp-who p {
+    white-space: normal;
+  }
+
+  .dp-bar {
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    padding-inline: 1rem;
   }
 
   .dp-toolbar {

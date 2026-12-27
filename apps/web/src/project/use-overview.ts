@@ -37,9 +37,22 @@ function keepSeen(id: string): void {
   }
 }
 
+/** Where the Overview leads to, if there are other tabs. */
+export interface Links {
+  /** The website at the start. */
+  site?: string | undefined;
+  onFlows?: (item: Item) => void;
+  onList?: (item: Item, symbol: string | null) => void;
+}
+
 /** What is open, selected, broken and changed: the same for the map and for the list. */
-export function useOverview(source: ProjectSource, data: ProjectData, saved: Personal) {
-  const [site, setSite] = useState<string | undefined>(undefined);
+export function useOverview(
+  source: ProjectSource,
+  data: ProjectData,
+  saved: Personal,
+  links: Links = {},
+) {
+  const [site, setSite] = useState(links.site);
   const [history, setHistory] = useState(() => startHistory(saved));
   const [open, setOpen] = useState<LandKey | undefined>(undefined);
   const [selected, setSelected] = useState<string | undefined>(undefined);
@@ -165,6 +178,8 @@ export function useOverview(source: ProjectSource, data: ProjectData, saved: Per
   return {
     source,
     data,
+    onFlows: links.onFlows,
+    onList: links.onList,
     map,
     visible,
     personal,

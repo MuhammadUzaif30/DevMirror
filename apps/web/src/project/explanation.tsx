@@ -2,7 +2,7 @@ import { useId, useMemo, useState } from "react";
 import { displayText } from "../analysis-text";
 import { type Fact, type FactGroup, explain } from "./explain";
 import { Icon } from "./icons";
-import { type Item, LANDS, LAND_TEXT, type LandKey, focusOn } from "./model";
+import { type Item, LANDS, LAND_TEXT, type LandKey, focusOn, flowsOf } from "./model";
 import { Note, Swatches } from "./parts";
 import { type Change, itemColor, itemWho, landColor, landWho, personalOf, tint } from "./personal";
 import type { OverviewState } from "./use-overview";
@@ -212,6 +212,11 @@ export function Explanation({
           <Icon className="size-3.5" name="crack" />
           {isBroken ? "Put it back" : "Break this"}
         </button>
+        {state.onFlows && flowsOf(item).size > 0 && (
+          <button className="dp-small" onClick={() => state.onFlows?.(item)} type="button">
+            See what happens
+          </button>
+        )}
         <Note key={item.key} onChange={(note) => save({ note })} value={own?.note ?? ""} />
         <button className="dp-small" onClick={() => save({ hidden: true })} type="button">
           Hide

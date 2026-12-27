@@ -1,9 +1,15 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { displayText } from "../analysis-text";
 import { useMedia } from "../map/media";
+import { navigate, useSearch } from "../navigation";
 import { OverviewList } from "./OverviewList";
 import { OverviewMap } from "./OverviewMap";
-import { LooseEnds, Toolbar } from "./parts";
+import { TABS, type Tab, changeSearch, flowAddress, flowSearch, tabOf } from "./address";
+import { ChangeTab } from "./ChangeTab";
+import { siteOf } from "./flow-choices";
+import { FlowTab } from "./FlowTab";
+import { type Item, flowsOf, itemFor } from "./model";
+import { LooseEnds, SiteSwitch, Toolbar } from "./parts";
 import { type Personal, toPersonal } from "./personal";
 import type { ProjectData, ProjectSource } from "./source";
 import { useOverview } from "./use-overview";
@@ -78,7 +84,7 @@ export default function ProjectPage({
         (loaded.data.overview.state === "unsupported" || loaded.data.overview.state === "empty" ? (
           <NotTraced data={loaded.data} folderMap={folderMap} name={source.name} />
         ) : (
-          <Overview data={loaded.data} saved={loaded.saved} source={source} />
+          <Project data={loaded.data} saved={loaded.saved} source={source} />
         ))}
     </div>
   );
@@ -113,7 +119,56 @@ function NotTraced({
   );
 }
 
-function Overview({
+const TAB_NAMES: Record<Tab, string> = {
+  overview: "Overview",
+  flow: "Request flow",
+  change: "Change check",
+};
+
+const goTo = (search: string) => navigate(window.location.pathname + search);
+
+/** Real tabs: arrows go from one to the next. */
+function Tabs({ tab, onChoose }: { tab: Tab; onChoose: (tab: Tab) => void }) {
+  return (
+    <div
+      aria-label="Views of the project"
+      className="dp-tabs"
+      onKeyDown={(event) => {
+        const by = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+        const next =
+          event.key === "Home"
+            ? TABS[0]
+            : event.key === "End"
+              ? TABS.at(-1)
+              : by === 0
+                ? undefined
+                : TABS[(TABS.indexOf(tab) + by + TABS.length) % TABS.length];
+        if (!next) return;
+        event.preventDefault();
+        onChoose(next);
+        event.currentTarget.querySelector<HTMLElement>(`#tab-${next}`)?.focus();
+      }}
+      role="tablist"
+    >
+      {TABS.map((one) => (
+        <button
+          aria-controls={`panel-${one}`}
+          aria-selected={one === tab}
+          id={`tab-${one}`}
+          key={one}
+          onClick={() => onChoose(one)}
+          role="tab"
+          tabIndex={one === tab ? 0 : -1}
+          type="button"
+        >
+          {TAB_NAMES[one]}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Project({
   source,
   data,
   saved,
@@ -122,12 +177,54 @@ function Overview({
   data: ProjectData;
   saved: Personal;
 }) {
-  const state = useOverview(source, data, saved);
+  const search = useSearch();
+  const tab = tabOf(search);
+  // Every tab stays as it was left: the address of each is kept.
+  const [kept, setKept] = useState<Record<Tab, string>>(() => ({
+    overview: "?tab=overview",
+    flow: "?tab=flow",
+    change: "?tab=change",
+    [tab]: search,
+  }));
+  if (kept[tab] !== search) setKept({ ...kept, [tab]: search });
+  const [visited, setVisited] = useState<ReadonlySet<Tab>>(new Set([tab]));
+  if (!visited.has(tab)) setVisited(new Set([...visited, tab]));
+  /** "See what happens" of something that takes part in several requests. */
+  const [about, setAbout] = useState<{ name: string; flows: ReadonlySet<string> } | null>(null);
+
+  const siteOfFlow = (id: string | undefined) =>
+    siteOf(data, data.flows.find((flow) => flow.id === id)?.starts[0]);
+  const flowSite = siteOfFlow(flowAddress(kept.flow).flow);
+
+  const openFlow = (id: string) => {
+    setAbout(null);
+    // Its own page, if the request also starts on the website that is shown.
+    const flow = data.flows.find((one) => one.id === id);
+    const start =
+      flow?.starts.find((one) => siteOf(data, one) === state.map.site) ?? flow?.starts[0];
+    const site = siteOf(data, start);
+    if (site !== undefined && site !== state.map.site) state.chooseSite(site);
+    goTo(flowSearch({ ...flowAddress(""), flow: id, start: start?.id }));
+  };
+
+  const state = useOverview(source, data, saved, {
+    site: flowSite,
+    onFlows: (item) => {
+      const flows = flowsOf(item);
+      const [only, ...others] = flows;
+      if (only !== undefined && others.length === 0) return openFlow(only);
+      setAbout({ name: item.name, flows });
+      goTo("?tab=flow");
+    },
+    onList: ({ path }, symbol) => goTo(changeSearch({ path, symbol: symbol ?? undefined })),
+  });
   const isWide = useMedia(ROOMY);
   const { overview } = data;
   const { undo, redo } = state;
+  const isOverview = tab === "overview";
 
   useEffect(() => {
+    if (!isOverview) return;
     const onKey = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
       if ((event.target as HTMLElement | null)?.closest?.("textarea, input")) return;
@@ -139,25 +236,92 @@ function Overview({
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [undo, redo]);
+  }, [undo, redo, isOverview]);
+
+  const showItem = (item: Item) => {
+    state.heal();
+    state.select(item);
+    goTo(kept.overview);
+  };
+  const panel = (one: Tab) => ({
+    "aria-labelledby": `tab-${one}`,
+    className: "dp-panel",
+    id: `panel-${one}`,
+    role: "tabpanel",
+    ...(one === tab ? {} : { "data-behind": "" }),
+  });
 
   return (
     <>
       <header className="dp-header">
-        <div className="min-w-0">
+        <div className="dp-who">
           <h1>{displayText(source.name)}</h1>
           <p className="truncate text-muted">{displayText(overview.sentence)}</p>
         </div>
-        <Toolbar state={state} />
+        <SiteSwitch
+          map={state.map}
+          onChoose={(site) => {
+            if (site === state.map.site) return;
+            state.chooseSite(site);
+            setAbout(null);
+            // A request of the other website is not here.
+            if (flowSite !== undefined && flowSite !== site) {
+              if (tab === "flow") goTo("?tab=flow");
+              else setKept({ ...kept, flow: "?tab=flow" });
+            }
+          }}
+          site={state.map.site}
+        />
       </header>
-      <LooseEnds state={state} />
+      <div className="dp-bar">
+        <Tabs onChoose={(one) => goTo(kept[one])} tab={tab} />
+        {isOverview && <Toolbar state={state} />}
+      </div>
       {overview.reasons.length > 0 && (
         <p className="dp-reasons">
           {overview.reasons.map(({ sentence }) => displayText(sentence)).join(" ")}
         </p>
       )}
-      <main aria-label="Overview" className="dp-main">
-        {isWide ? <OverviewMap state={state} /> : <OverviewList state={state} />}
+      <main className="dp-panels">
+        {visited.has("overview") && (
+          <div {...panel("overview")}>
+            <LooseEnds state={state} />
+            <div aria-label="Overview" className="dp-main" role="group">
+              {isWide ? <OverviewMap state={state} /> : <OverviewList state={state} />}
+            </div>
+          </div>
+        )}
+        {visited.has("flow") && (
+          <div {...panel("flow")}>
+            <FlowTab
+              about={about}
+              data={data}
+              isShown={tab === "flow"}
+              isWide={isWide}
+              onForget={() => setAbout(null)}
+              onOverview={(wanted) => {
+                const item = itemFor(state.map, wanted);
+                if (item) showItem(item);
+              }}
+              search={kept.flow}
+              site={state.map.site}
+              source={source}
+            />
+          </div>
+        )}
+        {visited.has("change") && (
+          <div {...panel("change")}>
+            <ChangeTab
+              data={data}
+              isWide={isWide}
+              map={state.map}
+              onFlow={openFlow}
+              onOverview={showItem}
+              search={kept.change}
+              source={source}
+            />
+          </div>
+        )}
       </main>
     </>
   );
