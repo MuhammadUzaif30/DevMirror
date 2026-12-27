@@ -1,4 +1,5 @@
 import { createContext, useContext, useSyncExternalStore } from "react";
+import type { Side } from "./arrange";
 import type { MapNode } from "./model";
 
 /**
@@ -21,10 +22,21 @@ export interface Look {
   active: boolean;
   /** The names there is room for. */
   named: ReadonlySet<string>;
+  /** Those of them that only have room at another side of their box. */
+  moved: ReadonlyMap<string, Side>;
+  /** By area: how far its name moves on the screen, so that the edge does not cut it. */
+  nudged: ReadonlyMap<string, number>;
 }
 
 export function createLook() {
-  let look: Look = { hovered: undefined, near: undefined, active: false, named: new Set() };
+  let look: Look = {
+    hovered: undefined,
+    near: undefined,
+    active: false,
+    named: new Set(),
+    moved: new Map(),
+    nudged: new Map(),
+  };
   const listeners = new Set<() => void>();
 
   return {

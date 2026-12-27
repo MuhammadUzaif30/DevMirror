@@ -110,6 +110,30 @@ export interface Outline {
   reach: number[];
 }
 
+/** How much of a bay is filled: all of it would make a stiff shape of every folder. */
+const FILLED = 0.82;
+
+/** A shape with deep bays looks torn. They are filled, up to near a line across them. */
+function withoutBays(reach: readonly number[]): number[] {
+  const middle = { x: 0, y: 0 };
+  const points = reach.map((r, i) => polar(middle, i * TURN, r));
+  return reach.map((own, i) => {
+    let across = own;
+    // Every line between a corner before and one after it, less than half a turn apart.
+    for (let before = 1; before < CORNERS / 2; before += 1) {
+      const a = points[(i + CORNERS - before) % CORNERS] as Point;
+      for (let after = 1; before + after < CORNERS / 2; after += 1) {
+        const b = points[(i + after) % CORNERS] as Point;
+        const [ux, uy] = [Math.cos(i * TURN), Math.sin(i * TURN)];
+        const under = ux * (b.y - a.y) - uy * (b.x - a.x);
+        if (Math.abs(under) < 1e-9) continue;
+        across = Math.max(across, (a.x * (b.y - a.y) - a.y * (b.x - a.x)) / under);
+      }
+    }
+    return own + (across - own) * FILLED;
+  });
+}
+
 /** The outline around `rounds`, smooth, and at least `pad` away from each. */
 export function outlineOf(
   rounds: readonly Round[],
@@ -140,6 +164,8 @@ export function outlineOf(
 
     return far;
   });
+
+  if (smooth > 0) reach = withoutBays(reach);
 
   for (let k = 0; k < smooth; k += 1) {
     reach = reach.map(

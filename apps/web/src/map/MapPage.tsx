@@ -5,7 +5,12 @@ import { Link } from "../Link";
 import { HOME_PATH, type NavigateOptions, navigate, useSearch } from "../navigation";
 import { type MapAddress, formatAddress, parseAddress } from "./address";
 import { Find } from "./Find";
-import { Icon } from "./icons";
+import { MapGuide } from "./MapGuide";
+import { type Account, AccountLinks } from "../project/AccountLinks";
+import { Icon } from "../project/icons";
+import { Menu } from "../project/Menu";
+import "../project/project.css";
+import "./map.css";
 import { createLoader, useLoaded } from "./loader";
 import { Failure, Loading, Message } from "./messages";
 import { MAP_MIN_WIDTH, TREE_MIN_WIDTH, useMedia } from "./media";
@@ -36,37 +41,24 @@ function Breadcrumb({
   ];
 
   return (
-    <nav aria-label="Folder" className="min-w-0">
-      <ol className="flex flex-wrap items-center gap-x-1 text-sm">
+    <nav aria-label="Folder" className="dm-crumbs">
+      <ol>
         {crumbs.map(({ path, name }, index) => (
-          <li className="flex min-w-0 items-center gap-1" key={path}>
-            {index > 0 && (
-              <span aria-hidden="true" className="text-muted">
-                /
-              </span>
-            )}
+          <li key={path}>
             {index === crumbs.length - 1 ? (
-              <span aria-current="page" className="font-semibold break-all">
+              <span aria-current="page" title={displayText(name)}>
                 <bdi>{displayText(name)}</bdi>
               </span>
             ) : (
-              <Link
-                className="rounded break-all text-accent underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent"
-                to={hrefOf(path)}
-              >
+              <Link title={displayText(name)} to={hrefOf(path)}>
                 <bdi>{displayText(name)}</bdi>
               </Link>
             )}
           </li>
         ))}
         {file !== undefined && (
-          <li className="flex min-w-0 items-center gap-1">
-            <span aria-hidden="true" className="text-muted">
-              /
-            </span>
-            <bdi className="break-all">
-              {displayText(isWithin(file, within) ? file.slice(within.length + 1) : file)}
-            </bdi>
+          <li className="is-file">
+            <bdi>{displayText(isWithin(file, within) ? file.slice(within.length + 1) : file)}</bdi>
           </li>
         )}
       </ol>
@@ -74,8 +66,18 @@ function Breadcrumb({
   );
 }
 
+/** The help comes by itself once. The browser may refuse to keep that: then it comes again. */
+const GUIDE = "devmirror-map-guide";
+const wasGuided = () => {
+  try {
+    return localStorage.getItem(GUIDE) !== null;
+  } catch {
+    return false;
+  }
+};
+
 /** The architecture of one finished analysis (/map/<analysis ID>). */
-export default function MapPage({ runId, account }: { runId: string; account: ReactNode }) {
+export default function MapPage({ runId, account }: { runId: string; account: Account }) {
   const [loader] = useState(createLoader);
   const address = parseAddress(useSearch());
   const wide = useMedia(MAP_MIN_WIDTH);
@@ -108,6 +110,15 @@ export default function MapPage({ runId, account }: { runId: string; account: Re
   const [hasTree, setHasTree] = useState(false);
   const [hasPanel, setHasPanel] = useState(false);
   const [isFinding, setIsFinding] = useState(false);
+  const [hasGuide, setHasGuide] = useState(() => !wasGuided());
+  const showGuide = (isShown: boolean) => {
+    setHasGuide(isShown);
+    try {
+      localStorage.setItem(GUIDE, "1");
+    } catch {
+      // See above.
+    }
+  };
 
   useEffect(() => {
     if (!readable) return;
@@ -220,7 +231,9 @@ export default function MapPage({ runId, account }: { runId: string; account: Re
       <Workspace
         address={address}
         go={go}
+        hasGuide={hasGuide}
         hasPanel={hasPanel}
+        onClosePanel={() => setHasPanel(false)}
         hasTree={hasTree}
         loader={loader}
         onShown={setAnnouncement}
@@ -230,91 +243,52 @@ export default function MapPage({ runId, account }: { runId: string; account: Re
     );
   }
 
+  const isOnMap = isMap && address.within !== undefined;
+
   return (
-    <main className="relative flex min-h-dvh flex-col overflow-x-clip bg-canvas text-ink min-[900px]:h-dvh">
-      <header
-        className={
-          isMap
-            ? "pointer-events-none absolute inset-x-0 top-0 z-30 flex items-start justify-between gap-x-6 px-8 pt-5"
-            : "flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b border-line px-4 py-3"
-        }
-        inert={covered}
-      >
-        <div className="pointer-events-auto min-w-0">
-          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-            <Link
-              className="flex items-center gap-1 rounded text-sm text-muted outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
-              to={HOME_PATH}
-            >
-              <Icon name="back" />
-              Analyses
-            </Link>
-            <h1 className="sr-only">Map of {name ?? "a repository"}</h1>
-            {run && (
-              <Breadcrumb
-                hrefOf={(within) =>
-                  formatAddress(runId, {
-                    within,
-                    view: address.view,
-                    file: undefined,
-                    reach: false,
-                    around: undefined,
-                    source: undefined,
-                  })
-                }
-                file={selected?.kind === "ok" ? selected.value.files[0]?.path : undefined}
-                repository={run.name}
-                within={address.within ?? ""}
-              />
-            )}
-          </div>
-          {run?.commitSha && (
-            <p className="mt-1 text-xs text-muted">
-              {run.summary &&
-                `${count(run.summary.files, "file")}, ${count(run.summary.directories, "folder")}, `}
-              <a
-                className="rounded underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent"
-                href={`https://github.com/${run.name}/tree/${run.commitSha}`}
-                rel="noreferrer"
-                target="_blank"
-              >
-                commit <code>{run.commitSha.slice(0, 12)}</code>
-                <span className="sr-only"> on GitHub, opens in a new tab</span>
-              </a>
-            </p>
-          )}
-        </div>
-        <div className="pointer-events-auto flex flex-wrap items-center justify-end gap-2">
+    <main className="dm-project dm-page">
+      <header className="dp-header" inert={covered}>
+        <h1 className="sr-only">Map of {name ?? "a repository"}</h1>
+        {run && (
+          <Breadcrumb
+            file={selected?.kind === "ok" ? selected.value.files[0]?.path : undefined}
+            hrefOf={(within) =>
+              formatAddress(runId, {
+                within,
+                view: address.view,
+                file: undefined,
+                reach: false,
+                around: undefined,
+                source: undefined,
+              })
+            }
+            repository={run.name}
+            within={address.within ?? ""}
+          />
+        )}
+        <div className="dp-end">
           {readable && address.within !== undefined && (
             <>
               <button
-                className="flex h-9 items-center gap-6 rounded-full border border-line-strong/60 bg-surface pr-3 pl-4 text-[13px] text-muted outline-none hover:border-line-strong hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
+                className="dp-button dm-find"
                 onClick={() => setIsFinding(true)}
                 type="button"
               >
                 Find a file
-                <kbd className="font-mono text-xs max-[899px]:hidden">Ctrl K</kbd>
+                <span className="dp-keys max-[899px]:hidden">
+                  <kbd>Ctrl</kbd> <kbd>K</kbd>
+                </span>
               </button>
-              {isMap && canHaveTree && (
-                <button
-                  aria-pressed={hasTree}
-                  className={toolClass}
-                  onClick={() => setHasTree(!hasTree)}
-                  type="button"
-                >
-                  <Icon name="tree" />
-                  Tree
-                </button>
-              )}
               {isMap && (
                 <button
-                  aria-pressed={hasPanel}
-                  className={toolClass}
-                  onClick={() => setHasPanel(!hasPanel)}
+                  aria-label="Help"
+                  aria-pressed={hasGuide}
+                  className="dp-help"
+                  onClick={() => showGuide(!hasGuide)}
+                  title="How to read this map"
                   type="button"
                 >
-                  <Icon name="info" />
-                  About this folder
+                  <Icon name="help" />
                 </button>
               )}
               {wide && (
@@ -322,10 +296,61 @@ export default function MapPage({ runId, account }: { runId: string; account: Re
               )}
             </>
           )}
-          {account}
+          <Menu>
+            {(close) => (
+              <div aria-label="Tools" className="dp-toolbar" role="group">
+                {isOnMap && canHaveTree && (
+                  <button
+                    aria-pressed={hasTree}
+                    className="dp-button"
+                    onClick={() => {
+                      close();
+                      setHasTree(!hasTree);
+                    }}
+                    type="button"
+                  >
+                    Tree
+                  </button>
+                )}
+                {isOnMap && (
+                  <button
+                    aria-pressed={hasPanel}
+                    className="dp-button"
+                    onClick={() => {
+                      close();
+                      setHasPanel(!hasPanel);
+                    }}
+                    type="button"
+                  >
+                    About this folder
+                  </button>
+                )}
+                {run?.commitSha && (
+                  <a
+                    className="dp-button"
+                    href={`https://github.com/${run.name}/tree/${run.commitSha}`}
+                    rel="noreferrer"
+                    target="_blank"
+                    title={
+                      run.summary
+                        ? `${count(run.summary.files, "file")}, ${count(run.summary.directories, "folder")}`
+                        : undefined
+                    }
+                  >
+                    Commit <code>{run.commitSha.slice(0, 7)}</code>
+                    <span className="sr-only"> on GitHub, opens in a new tab</span>
+                  </a>
+                )}
+                <AccountLinks {...account} />
+              </div>
+            )}
+          </Menu>
         </div>
       </header>
       <div className="flex min-h-0 flex-1 flex-col">{content()}</div>
+      {isOnMap && hasGuide && address.source === undefined && (
+        <MapGuide onClose={() => showGuide(false)} />
+      )}
       {isFinding && run && (
         <Find
           loader={loader}
@@ -349,6 +374,3 @@ export default function MapPage({ runId, account }: { runId: string; account: Re
     </main>
   );
 }
-
-const toolClass =
-  "flex h-9 items-center gap-2 rounded-full border border-line-strong/60 bg-surface px-3.5 text-[13px] text-muted outline-none hover:border-line-strong hover:text-ink focus-visible:ring-2 focus-visible:ring-accent aria-pressed:border-accent aria-pressed:text-ink";

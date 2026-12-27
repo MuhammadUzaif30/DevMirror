@@ -114,7 +114,7 @@ export function App() {
         <Home header={<AppHeader {...account} />} />
       ) : (
         <Suspense fallback={<LoadingPage text="Loading the map..." />}>
-          <MapPage account={<AppHeader {...account} compact />} key={runId} runId={runId} />
+          <MapPage account={account} key={runId} runId={runId} />
         </Suspense>
       );
     }

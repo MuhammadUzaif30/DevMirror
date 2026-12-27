@@ -1,7 +1,6 @@
 import type { AnalysisRelation, AnalysisSymbol } from "@devmirror/shared";
 import {
   ConnectionMode,
-  Controls,
   type Node,
   Position,
   ReactFlow,
@@ -21,11 +20,12 @@ import {
 } from "react";
 import { count, displayText } from "../analysis-text";
 import { type Placed, arrange, curvesOf, makeRoom, pushed, type Side, sideOf } from "./arrange";
+import { Icon } from "../project/icons";
+import type { Round } from "./flight";
 import { HoverCard } from "./HoverCard";
 import type { Hue } from "./hues";
 import { Actions, LookContext, type Look, createLook, useLook } from "./look";
 import { MAX_DRAWN_ARROWS } from "./layout";
-import "./map.css";
 import {
   type BoxNode,
   BoxMark,
@@ -103,6 +103,14 @@ const FADE_MS = 120;
 
 const prefersLessMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+/** What moves a whole map needs to know about it. */
+export interface MapHandle {
+  /** Everything that is drawn, without the buttons over it. */
+  stage: HTMLElement;
+  /** Where the folder of a path is on the screen, or the one that it is in. */
+  ringOf: (path: string) => Round | undefined;
+}
+
 /** The part of the window that nothing lies over. */
 export interface Inset {
   top: number;
@@ -136,11 +144,15 @@ function namedAt(
   placed: Placed,
   zoom: number,
   first: ReadonlySet<string>,
-): Set<string> {
+  selected: string | undefined,
+): Pick<Look, "named" | "moved"> {
   const named = new Set<string>();
+  const moved = new Map<string, Side>();
+  /** What is too small to be in the way, unless there is a choice. */
+  const small: Rect[] = [];
   const taken: Rect[] = [];
   const opened = new Set([...scene.boxes.values()].map(({ home }) => home));
-  const wide = (text: string, size: number) => Math.min(displayText(text).length, 40) * size * 0.56;
+  const wide = (text: string, size: number) => Math.min(displayText(text).length, 40) * size * 0.58;
   const under = ({ x, y }: Point, r: number, width: number, height: number): Rect => ({
     left: x * zoom - width / 2 - 5,
     right: x * zoom + width / 2 + 5,
@@ -158,16 +170,17 @@ function namedAt(
   for (const land of scene.lands) {
     const at = placed.names.get(land.key);
     if (!at) continue;
-    const width = Math.max(wide(land.name, land.outside ? 18 : 26), wide(areaText(land), 12.5));
+    const width = Math.max(wide(land.name, land.outside ? 16 : 22), wide(areaText(land), 12.5));
     const left = at.x * zoom - (at.align === "end" ? width : at.align === "middle" ? width / 2 : 0);
     taken.push({ left, right: left + width, top: at.y * zoom - 26, bottom: at.y * zoom + 20 });
   }
   // A name must not lie on what can be hit.
   for (const [key, { x, y, r }] of placed.boxes) {
     // The circle of an open folder is around names.
-    if (r * zoom < 9 || opened.has(key)) continue;
-    const size = r * 0.8;
-    taken.push({
+    if (opened.has(key)) continue;
+    const isTiny = r * zoom < 9;
+    const size = isTiny ? r : r * 0.8;
+    (isTiny ? small : taken).push({
       left: (x - size) * zoom,
       right: (x + size) * zoom,
       top: (y - size) * zoom,
@@ -175,7 +188,7 @@ function namedAt(
     });
   }
 
-  const wanted: { id: string; rect: Rect; order: number }[] = [];
+  const wanted: { id: string; rect: Rect; others?: [Side, Rect][]; order: number }[] = [];
   const crowded = new Set(placed.groups.map(({ home }) => home));
 
   placed.groups.forEach(({ text, x, y }, index) =>
@@ -202,30 +215,73 @@ function namedAt(
     const width = wide(box.node.name, 12.5);
     const below = under(at, at.r, width, isTwoLines ? 30 : 16);
     const up = 2 * at.r * zoom + (below.bottom - below.top) + 4;
+    const above = { ...below, top: below.top - up, bottom: below.bottom - up };
     wanted.push({
       id: box.key,
+      // A folder must have a name, if there is any room for it; and so must what is looked at.
+      ...(side === "under" &&
+        (box.shape === "circle" || isFirst) && {
+          others: [
+            ["above", above],
+            ["left", beside("left", at, at.r, width)],
+            ["right", beside("right", at, at.r, width)],
+          ],
+        }),
       rect:
         side === "under"
           ? below
           : side === "above"
-            ? { ...below, top: below.top - up, bottom: below.bottom - up }
+            ? above
             : beside(side, at, at.r, width + wide(folderOf(box.node.path), 12) + 6),
       order:
-        (isFirst ? 2e9 : 0) +
+        (box.key === selected ? 4e9 : isFirst ? 2e9 : 0) +
         (box.shape === "circle" ? box.node.files * 40 : 0) +
         box.weight +
         at.r * 10,
     });
   }
 
-  for (const { id, rect } of wanted.sort((a, b) => b.order - a.order)) {
+  for (const { id, rect, others = [] } of wanted.sort((a, b) => b.order - a.order)) {
     // Its own disc touches its name; only what lies under the middle is in the way.
-    if (taken.some((one) => overlap(one, rect))) continue;
+    const isFree = (one: Rect) => !taken.some((other) => overlap(other, one));
+    const other = isFree(rect)
+      ? undefined
+      : others.find(([, one]) => isFree(one) && !small.some((dot) => overlap(dot, one)));
+    if (!other && !isFree(rect)) continue;
     named.add(id);
-    taken.push(rect);
+    if (other) moved.set(id, other[0]);
+    taken.push(other?.[1] ?? rect);
   }
 
-  return named;
+  return { named, moved };
+}
+
+/** Names of areas that the edge of the window would cut move in, as far as they have to. */
+function nudgesAt(
+  scene: Scene,
+  placed: Placed,
+  { x, zoom }: Viewport,
+  width: number,
+  free: number,
+): Map<string, number> {
+  const nudged = new Map<string, number>();
+  for (const land of scene.lands) {
+    const at = placed.names.get(land.key);
+    if (!at) continue;
+    const long =
+      12 +
+      Math.max(
+        displayText(land.name).length * (land.outside ? 16 : 22) * 0.6,
+        areaText(land).length * 12.5 * 0.54,
+      );
+    const start =
+      at.x * zoom + x - (at.align === "end" ? long : at.align === "middle" ? long / 2 : 6);
+    const end = start + long;
+    if (start < width && end > width - 12) nudged.set(land.key, width - 12 - end);
+    // Under a panel, it would only be a rest of a name that looks out of it.
+    if (start < 12 && end > 0) nudged.set(land.key, free > 100 ? -end - 20 : 12 - start);
+  }
+  return nudged;
 }
 
 /**
@@ -300,18 +356,39 @@ const Tints = () => (
     <defs>
       {HUES.map((hue) => (
         <radialGradient className={`hue-${hue}`} id={`dm-tint-${hue}`} key={hue}>
-          <stop className="dm-tint" offset="0" style={{ stopOpacity: "calc(var(--tint) * .4)" }} />
-          <stop className="dm-tint" offset=".6" style={{ stopOpacity: "calc(var(--tint) * .7)" }} />
-          <stop
-            className="dm-tint"
-            offset="1"
-            style={{ stopOpacity: "calc(var(--tint) * 1.25)" }}
-          />
+          <stop className="dm-tint" offset="0" stopOpacity=".15" />
+          <stop className="dm-tint" offset="1" stopOpacity=".055" />
         </radialGradient>
       ))}
     </defs>
   </svg>
 );
+
+export interface GraphViewProps {
+  scene: Scene;
+  lines: Lines;
+  filter: Filter;
+  /** Key of the selected box. */
+  selected: string | undefined;
+  /** The ID of the file in the address, also while its box is not there yet. */
+  file: string | undefined;
+  /** What the selected file defines; undefined while it is not known. */
+  inside: Inside | undefined;
+  ticks: ReadonlyMap<string, Ticks>;
+  /** By path: how many steps away a change to the selected file gets there. */
+  reach: ReadonlyMap<string, number> | undefined;
+  inset: Inset;
+  label: string;
+  /** Of the folder that is shown, or of the file in the middle. */
+  path: string;
+  /** Nothing was there before: it appears. Otherwise it comes out of the map before it. */
+  isFirst: boolean;
+  /** Told once: it is drawn, and at its place. */
+  onReady: (handle: MapHandle) => void;
+  onOpen: (node: MapNode) => void;
+  onSource: (node: MapNode) => void;
+  onLines: (lines: SourceLines) => void;
+}
 
 /**
  * Draws a scene: areas, discs and lines. It leaves nothing out that `lines` has. The
@@ -329,28 +406,13 @@ export function GraphView({
   reach,
   inset,
   label,
+  path,
+  isFirst,
+  onReady,
   onOpen,
   onSource,
   onLines,
-}: {
-  scene: Scene;
-  lines: Lines;
-  filter: Filter;
-  /** Key of the selected box. */
-  selected: string | undefined;
-  /** The ID of the file in the address, also while its box is not there yet. */
-  file: string | undefined;
-  /** What the selected file defines; undefined while it is not known. */
-  inside: Inside | undefined;
-  ticks: ReadonlyMap<string, Ticks>;
-  /** By path: how many steps away a change to the selected file gets there. */
-  reach: ReadonlyMap<string, number> | undefined;
-  inset: Inset;
-  label: string;
-  onOpen: (node: MapNode) => void;
-  onSource: (node: MapNode) => void;
-  onLines: (lines: SourceLines) => void;
-}) {
+}: GraphViewProps) {
   const frame = useRef<HTMLDivElement>(null);
   const flow = useRef<ReactFlowInstance<Node, LineEdge>>(undefined);
   const [look] = useState(createLook);
@@ -577,7 +639,7 @@ export function GraphView({
       ...(look.get().hovered === undefined ? [] : [look.get().hovered as string]),
       ...(near.size <= 16 ? near : []),
     ]);
-    look.set({ named: namedAt(scene, placed, 2 ** (zoomStep.current / 4), first) });
+    look.set(namedAt(scene, placed, 2 ** (zoomStep.current / 4), first, selected));
   }, [look, scene, placed, selected]);
 
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -624,7 +686,7 @@ export function GraphView({
 
   // First the folders, then what connects them: two layers, whatever is on them.
   useEffect(() => {
-    if (!isReady) return;
+    if (!isReady || !isFirst) return;
     const isCalm = prefersLessMotion();
     const appear = (name: string, duration: number, delay: number) =>
       // Not in every environment; without it, everything is there at once.
@@ -639,7 +701,7 @@ export function GraphView({
       appear(".react-flow__edges", 400, 350),
     ];
     return () => running.forEach((one) => one?.cancel());
-  }, [isReady, scene]);
+  }, [isReady, isFirst, scene]);
 
   // The first time that things step back, the graphics card gets ready for it, and the
   // page stands still for more than half a second. That may as well be while nothing
@@ -657,33 +719,58 @@ export function GraphView({
     };
   }, [isReady, look]);
 
+  /** Where the camera is put at once: the map has not been drawn there yet. */
+  const aim = useRef<Viewport>(undefined);
   /** The camera, moved by the page and not by the reader. */
-  const move = useCallback((to: Viewport, duration: number) => {
-    void flow.current?.setViewport(to, { duration: prefersLessMotion() ? 0 : duration });
-  }, []);
+  const move = useCallback(
+    (to: Viewport, duration: number) => {
+      aim.current = duration === 0 ? to : undefined;
+      const wide = frame.current?.getBoundingClientRect().width ?? 0;
+      look.set({ nudged: nudgesAt(scene, placed, to, wide, inset.left) });
+      void flow.current?.setViewport(to, { duration: prefersLessMotion() ? 0 : duration });
+    },
+    [look, scene, placed, inset],
+  );
+  /** Where the camera sees all of the map, or as much of it as it can. */
+  const wholeView = useCallback((): Viewport | undefined => {
+    const view = frame.current?.getBoundingClientRect();
+    if (!view || view.width === 0) return undefined;
+    const { x, y, width, height } = resting.bounds;
+    const free = {
+      width: view.width - inset.left - inset.right,
+      height: view.height - inset.top - inset.bottom,
+    };
+    const zoom = Math.min(
+      1.5,
+      Math.max(MIN_ZOOM, Math.min(free.width / width, free.height / height)),
+    );
+    return {
+      zoom,
+      x: inset.left + free.width / 2 - (x + width / 2) * zoom,
+      y: inset.top + free.height / 2 - (y + height / 2) * zoom,
+    };
+  }, [resting, inset]);
   const fit = useCallback(
     (duration: number) => {
+      const to = wholeView();
+      if (to) move(to, duration);
+    },
+    [move, wholeView],
+  );
+  /** Whether a point of the map is in the free part of the window. */
+  const isSeen = useCallback(
+    (at: Point, { x, y, zoom }: Viewport) => {
       const view = frame.current?.getBoundingClientRect();
-      if (!view || view.width === 0) return;
-      const { x, y, width, height } = resting.bounds;
-      const free = {
-        width: view.width - inset.left - inset.right,
-        height: view.height - inset.top - inset.bottom,
-      };
-      const zoom = Math.min(
-        1.5,
-        Math.max(MIN_ZOOM, Math.min(free.width / width, free.height / height)),
-      );
-      move(
-        {
-          zoom,
-          x: inset.left + free.width / 2 - (x + width / 2) * zoom,
-          y: inset.top + free.height / 2 - (y + height / 2) * zoom,
-        },
-        duration,
+      if (!view) return true;
+      const [left, top] = [at.x * zoom + x, at.y * zoom + y];
+      return (
+        left >= inset.left &&
+        top >= inset.top &&
+        left <= view.width - inset.right &&
+        top <= view.height - inset.bottom
       );
     },
-    [move, resting, inset],
+    [inset],
   );
   const center = useCallback(
     (at: Point, zoom: number, duration: number) => {
@@ -724,6 +811,12 @@ export function GraphView({
     mode: "",
     isOurs: true,
   });
+  /** The reader moves the map: every name is at its place again. */
+  const letGo = useCallback(() => {
+    shown.current.isOurs = false;
+    aim.current = undefined;
+    if (look.get().nudged.size > 0) look.set({ nudged: new Map() });
+  }, [look]);
   const mode = reach
     ? "reach"
     : ringZoom !== undefined
@@ -737,7 +830,7 @@ export function GraphView({
     const last = shown.current;
     const isNew = last.scene !== scene;
     // A panel that opens takes room: what the page has placed moves over.
-    const isShifted = last.inset !== inset && last.isOurs && mode !== `file ${selected}`;
+    const isShifted = last.inset !== inset && last.isOurs;
     if (!isNew && last.mode === mode && !isShifted) return;
     // What was on its way has come, and nothing was asked for since the reader moved the
     // map: then it stays where it is.
@@ -754,23 +847,65 @@ export function GraphView({
       center(at, ringZoom, isNew && last.scene === undefined ? 0 : 520);
     } else if (isNew) {
       fit(0);
-    } else if (mode === "reach" || (mode === "rest" && last.isOurs)) {
+    } else if (mode === "reach" || (last.isOurs && !at)) {
       fit(420);
-    } else if (at && flow.current) {
-      const view = frame.current?.getBoundingClientRect();
-      const { x, y, zoom } = flow.current.getViewport();
-      const [left, top] = [at.x * zoom + x, at.y * zoom + y];
-      if (
-        view &&
-        (left < inset.left ||
-          top < inset.top ||
-          left > view.width - inset.right ||
-          top > view.height - inset.bottom)
-      ) {
-        center(at, Math.max(zoom, 0.9), 420);
-      }
+    } else if (at) {
+      // All of it, next to the card, unless the map is so large that the file is not on it then.
+      const to = last.isOurs ? wholeView() : flow.current?.getViewport();
+      if (!to) return;
+      if (!isSeen(at, to)) center(at, Math.max(to.zoom, 0.9), 420);
+      else if (last.isOurs) move(to, 420);
     }
-  }, [isReady, scene, mode, selected, placed, ringZoom, center, fit, inset, file]);
+  }, [
+    isReady,
+    scene,
+    mode,
+    selected,
+    placed,
+    ringZoom,
+    center,
+    fit,
+    move,
+    wholeView,
+    isSeen,
+    inset,
+    file,
+  ]);
+
+  const ringOf = useCallback(
+    (wanted: string): Round | undefined => {
+      const box =
+        wanted === path && scene.kind === "folder" ? undefined : boxOf(scene.boxes, wanted);
+      const key = wanted === path && scene.kind === "folder" ? HERE : box?.key;
+      const outline = key === undefined ? undefined : placed.outlines.get(key);
+      const disc = key === undefined ? undefined : placed.boxes.get(key);
+      const { x, y, zoom } = aim.current ?? flow.current?.getViewport() ?? { x: 0, y: 0, zoom: 1 };
+      const on = (at: Point, r: number) => ({
+        x: at.x * zoom + x,
+        y: at.y * zoom + y,
+        r: r * zoom,
+      });
+      if (outline) {
+        const { center: middle, reach: far } = outline;
+        return on(middle, far.reduce((sum, r) => sum + r, 0) / far.length);
+      }
+      return disc && on(disc, disc.r);
+    },
+    [scene, placed, path],
+  );
+  const known = useRef(ringOf);
+  useEffect(() => {
+    known.current = ringOf;
+  }, [ringOf]);
+
+  // After the camera has its place, see above.
+  const isTold = useRef(false);
+  useEffect(() => {
+    const stage = frame.current?.querySelector<HTMLElement>(".react-flow__renderer");
+    if (!isReady || !stage || isTold.current) return;
+    isTold.current = true;
+    onReady({ stage, ringOf: (wanted) => known.current(wanted) });
+  }, [isReady, onReady]);
 
   const onLook = useCallback(
     (key: string | undefined) => {
@@ -898,7 +1033,7 @@ export function GraphView({
           onMove={(_, { zoom }) => showZoom(zoom, true)}
           onMoveEnd={(_, { zoom }) => showZoom(zoom, false)}
           onMoveStart={(event) => {
-            if (event) shown.current.isOurs = false;
+            if (event) letGo();
           }}
           onNodeClick={(_, node) => {
             // The area itself opens like its name.
@@ -915,14 +1050,33 @@ export function GraphView({
           zoomActivationKeyCode={null}
           zoomOnDoubleClick={false}
         >
-          <Controls
-            fitViewOptions={{ padding: 0.1 }}
-            onFitView={() => fit(200)}
-            onZoomIn={() => (shown.current.isOurs = false)}
-            onZoomOut={() => (shown.current.isOurs = false)}
-            position="bottom-right"
-            showInteractive={false}
-          />
+          <div aria-label="View" className="dp-view" role="group">
+            {(["out", "in"] as const).map((way) => (
+              <button
+                aria-label={`Zoom ${way}`}
+                className="dp-round"
+                key={way}
+                onClick={() => {
+                  letGo();
+                  const by = { duration: prefersLessMotion() ? 0 : 220 };
+                  void (way === "in" ? flow.current?.zoomIn(by) : flow.current?.zoomOut(by));
+                }}
+                type="button"
+              >
+                <Icon name={way === "in" ? "plus" : "minus"} />
+              </button>
+            ))}
+            <button
+              className="dp-button"
+              onClick={() => {
+                shown.current.isOurs = true;
+                fit(420);
+              }}
+              type="button"
+            >
+              Fit to screen
+            </button>
+          </div>
           {/* What stands over the map stays readable, whatever is under it. */}
           <div aria-hidden="true" className="dm-edges" />
           {!steps && (

@@ -16,7 +16,17 @@ import { displayText } from "../analysis-text";
 import { Link } from "../Link";
 import MapPage from "./MapPage";
 import { MAX_DRAWN_NODES } from "./layout";
-import { RUN, completedRun, edge, file, fileId, folder, graph, outsideLink } from "./test-data";
+import {
+  ACCOUNT,
+  RUN,
+  completedRun,
+  edge,
+  file,
+  fileId,
+  folder,
+  graph,
+  outsideLink,
+} from "./test-data";
 
 // Whole pages with hundreds of boxes: on a busy machine they need longer than the
 // usual second to appear.
@@ -72,7 +82,7 @@ afterEach(() => {
 
 const open = (search = "") => {
   window.history.replaceState(null, "", `/map/${RUN}${search}`);
-  return render(<MapPage account={<span>account</span>} runId={RUN} />);
+  return render(<MapPage account={ACCOUNT} runId={RUN} />);
 };
 const address = () => new URLSearchParams(window.location.search);
 const box = (name: RegExp) => screen.findByRole("button", { name });
@@ -164,6 +174,8 @@ describe("the way to the first map", () => {
     );
 
     const requests = calls.length;
+    // The map that was left is not kept: only then does its folder say that Back has worked.
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^Folder api/ })).toBeNull());
     act(() => window.history.back());
     // Not "web": next to the contents of api, the map shows that folder as well.
     expect(await box(/^Folder api/)).toBeTruthy();
@@ -446,6 +458,8 @@ describe("when there is no map", () => {
     fireEvent.click(await box(/^Folder api/));
     // The tree has the same problem, and a button of its own.
     const map = within(document.querySelector<HTMLElement>("[data-board]")!);
+    // Until then, the map before it is still there.
+    await map.findByText("The map could not be loaded");
     const retry = await map.findByRole("button", { name: "Try again" });
     serve(completedRun(), top, api);
     fireEvent.click(retry);

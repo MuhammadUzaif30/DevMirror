@@ -30,28 +30,23 @@ function LineSample({ confidence }: { confidence: Confidence }) {
   );
 }
 
-const entry =
-  "inline-flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-muted hover:text-ink not-has-checked:line-through not-has-checked:opacity-75 has-focus-visible:ring-2 has-focus-visible:ring-accent";
+const entry = "dm-choice";
 
 /** Whether an entry of the key is on: small, and still a real checkbox. */
-const box =
-  "size-3 shrink-0 appearance-none rounded-[3px] border border-line-strong outline-none checked:border-accent checked:bg-accent";
+const box = "dm-choice-box";
 
 /** The key of the map, in which each sort of line can be turned off. */
 export function Filters({
   filter,
-  hasMarks,
   onFilter,
   onReset,
 }: {
   filter: Filter;
-  /** The key of the files as well. */
-  hasMarks: boolean;
   onFilter: (filter: Filter) => void;
   onReset: () => void;
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
       <fieldset className="flex flex-wrap items-center">
         <legend className="sr-only">How sure a relationship is</legend>
         {CONFIDENCE_ORDER.map((confidence) => (
@@ -69,7 +64,7 @@ export function Filters({
           </label>
         ))}
       </fieldset>
-      <fieldset className="flex flex-wrap items-center border-line sm:border-l sm:pl-2">
+      <fieldset className="flex flex-wrap items-center border-line sm:border-l sm:pl-3">
         <legend className="sr-only">Kinds of relationships</legend>
         {KINDS.map(({ kind, label }) => (
           <label className={entry} key={kind}>
@@ -83,32 +78,8 @@ export function Filters({
           </label>
         ))}
       </fieldset>
-      {hasMarks && (
-        <p className="hidden items-center gap-4 border-l border-line pl-4 text-muted min-[1320px]:flex">
-          <span className="flex items-center gap-1.5">
-            <span aria-hidden="true" className="size-2 rounded-full bg-muted" />
-            Code
-          </span>
-          <span className="flex items-center gap-1.5">
-            <span aria-hidden="true" className="size-2 rounded-full border border-muted" />
-            Other file
-          </span>
-          <span className="flex items-center gap-1.5">
-            <span aria-hidden="true" className="flex items-center gap-0.5">
-              <span className="size-1 rounded-full bg-muted" />
-              <span className="size-2 rounded-full bg-muted" />
-              <span className="size-3 rounded-full bg-muted" />
-            </span>
-            Bigger means more connected
-          </span>
-        </p>
-      )}
       {!isEverything(filter) && (
-        <button
-          className="rounded-md px-2 py-1 font-medium text-accent underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-accent"
-          onClick={onReset}
-          type="button"
-        >
+        <button className="dp-button" onClick={onReset} type="button">
           Show all
         </button>
       )}
