@@ -16,6 +16,8 @@ type Matrix = Record<string, Record<"devmirror_api" | "devmirror_worker", string
  */
 export const EXPECTED_PRIVILEGES: Matrix = {
   access_allowlist: { devmirror_api: ["SELECT"], devmirror_worker: [] },
+  // The worker adds a request and what became of it, but cannot take one back (below).
+  ai_requests: { devmirror_api: [], devmirror_worker: ["SELECT"] },
   analysis_files: {
     devmirror_api: ["SELECT"],
     devmirror_worker: ["DELETE", "INSERT", "SELECT"],
@@ -53,6 +55,10 @@ export const EXPECTED_PRIVILEGES: Matrix = {
 
 /** Rights on single columns, as "table.column role privilege"; nothing else may exist. */
 export const EXPECTED_COLUMN_PRIVILEGES = [
+  "ai_requests.input_tokens devmirror_worker UPDATE",
+  "ai_requests.model devmirror_worker INSERT",
+  "ai_requests.outcome devmirror_worker UPDATE",
+  "ai_requests.output_tokens devmirror_worker UPDATE",
   "analysis_runs.cancel_requested_at devmirror_api UPDATE",
   "analysis_runs.replaces_run_id devmirror_api INSERT",
   "analysis_runs.requested_name devmirror_api INSERT",

@@ -97,6 +97,9 @@ describe.skipIf(!shouldRun)("PostgreSQL least-privilege roles", { timeout: 30_00
       "REVOKE SELECT ON relations FROM devmirror_api",
       "GRANT SELECT ON personalizations TO devmirror_worker",
       "GRANT DELETE ON personalizations TO devmirror_api",
+      "GRANT SELECT ON ai_requests TO devmirror_api",
+      "GRANT DELETE ON ai_requests TO devmirror_worker",
+      "GRANT UPDATE (created_at) ON ai_requests TO devmirror_worker",
       "GRANT UPDATE (user_id) ON personalizations TO devmirror_api",
       "GRANT UPDATE ON insight_items TO devmirror_worker",
       "GRANT INSERT ON insights TO devmirror_api",
@@ -235,7 +238,7 @@ describe.skipIf(!shouldRun)("PostgreSQL least-privilege roles", { timeout: 30_00
     }
 
     expect(used.sort()).toEqual(
-      [...granted("devmirror_api"), ...EXPECTED_COLUMN_PRIVILEGES].sort(),
+      [...granted("devmirror_api"), ...columnsOf("devmirror_api")].sort(),
     );
   });
 
@@ -263,7 +266,7 @@ describe.skipIf(!shouldRun)("PostgreSQL least-privilege roles", { timeout: 30_00
     }
 
     expect(columns.rows.length).toBeGreaterThan(30);
-    expect(allowed.sort()).toEqual(EXPECTED_COLUMN_PRIVILEGES);
+    expect(allowed.sort()).toEqual(columnsOf("devmirror_api"));
   });
 
   // The worker's rights on the analysis tables are used on real rows by
@@ -299,6 +302,7 @@ describe.skipIf(!shouldRun)("PostgreSQL least-privilege roles", { timeout: 30_00
     }
 
     expect(granted("devmirror_worker")).toEqual([
+      "ai_requests SELECT",
       "analysis_files DELETE",
       "analysis_files INSERT",
       "analysis_files SELECT",
@@ -335,6 +339,10 @@ describe.skipIf(!shouldRun)("PostgreSQL least-privilege roles", { timeout: 30_00
     return Object.entries(EXPECTED_PRIVILEGES)
       .flatMap(([table, roles]) => roles[role].map((privilege) => `${table} ${privilege}`))
       .sort();
+  }
+
+  function columnsOf(role: "devmirror_api" | "devmirror_worker"): string[] {
+    return EXPECTED_COLUMN_PRIVILEGES.filter((line) => line.includes(` ${role} `));
   }
 
   describe.each(["api", "worker"] as const)("%s is refused", (key) => {
