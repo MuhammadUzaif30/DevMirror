@@ -27,6 +27,7 @@ const STATEMENTS: Record<string, (table: string, column: string) => string> = {
   TRUNCATE: (table) => `TRUNCATE ${table}`,
 };
 const FIRST_COLUMN: Record<string, string> = {
+  explanation_groups: "position",
   insight_items: "position",
   insights: "analysis_id",
   oauth_transactions: "id_hash",
@@ -98,6 +99,9 @@ describe.skipIf(!shouldRun)("PostgreSQL least-privilege roles", { timeout: 30_00
       "GRANT SELECT ON personalizations TO devmirror_worker",
       "GRANT DELETE ON personalizations TO devmirror_api",
       "GRANT SELECT ON ai_requests TO devmirror_api",
+      "GRANT INSERT ON explanations TO devmirror_api",
+      "GRANT UPDATE ON explanation_groups TO devmirror_worker",
+      "GRANT SELECT (units_consumed) ON usage_records TO devmirror_worker",
       "GRANT DELETE ON ai_requests TO devmirror_worker",
       "GRANT UPDATE (created_at) ON ai_requests TO devmirror_worker",
       "GRANT UPDATE (user_id) ON personalizations TO devmirror_api",
@@ -212,6 +216,8 @@ describe.skipIf(!shouldRun)("PostgreSQL least-privilege roles", { timeout: 30_00
       await run("external_packages SELECT", "SELECT * FROM external_packages WHERE name = '-'", 0);
       await run("insights SELECT", `SELECT * FROM insights WHERE analysis_id = ${id}`, 0);
       await run("insight_items SELECT", `SELECT * FROM insight_items WHERE key = '-'`, 0);
+      await run("explanations SELECT", `SELECT * FROM explanations WHERE id = ${id}`, 0);
+      await run("explanation_groups SELECT", "SELECT * FROM explanation_groups LIMIT 0", 0);
       await run("symbol_uses SELECT", `SELECT * FROM symbol_uses WHERE analysis_id = ${id}`, 0);
       await run("personalizations SELECT", "SELECT * FROM personalizations WHERE version = 0", 0);
       // Real rows, with their repository, are written in analysis-flows.integration.test.ts.
@@ -309,6 +315,10 @@ describe.skipIf(!shouldRun)("PostgreSQL least-privilege roles", { timeout: 30_00
       "analysis_runs DELETE",
       "analysis_runs SELECT",
       "analysis_runs UPDATE",
+      "explanation_groups INSERT",
+      "explanation_groups SELECT",
+      "explanations SELECT",
+      "explanations UPDATE",
       "external_packages DELETE",
       "external_packages INSERT",
       "external_packages SELECT",
@@ -357,15 +367,17 @@ describe.skipIf(!shouldRun)("PostgreSQL least-privilege roles", { timeout: 30_00
           if (EXPECTED_PRIVILEGES[table]?.[role].includes(privilege)) {
             continue;
           }
-          // With a right on some columns, "DEFAULT VALUES" needs no other
-          // one: name a column that was not given.
+          // With a right on some columns, "DEFAULT VALUES" and a SELECT without
+          // columns need no other one: name a column that was not given.
           const partial = EXPECTED_COLUMN_PRIVILEGES.some(
             (line) => line.startsWith(`${table}.`) && line.endsWith(` ${role} ${privilege}`),
           );
           const sql =
             partial && privilege === "INSERT"
               ? `INSERT INTO ${table} (id) VALUES (DEFAULT)`
-              : statement(table, FIRST_COLUMN[table] ?? "id");
+              : partial && privilege === "SELECT"
+                ? `SELECT * FROM ${table} LIMIT 0`
+                : statement(table, FIRST_COLUMN[table] ?? "id");
           const result = await outcome(clients[key], sql);
           refused += 1;
           if (result !== DENIED) {
