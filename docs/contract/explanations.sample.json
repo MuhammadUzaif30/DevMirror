@@ -1,0 +1,533 @@
+{
+  "explanations": {
+    "analysisId": "4a50ce27-9b26-44e3-8684-f17fbd1bf2dd",
+    "commitSha": "94d06f2a6f0f3296911f146e2b3f1f00555a257a",
+    "state": "partial",
+    "sentence": "Some texts could not be written. There you see only what the program traced.",
+    "continuesAt": null,
+    "purposes": [
+      {
+        "role": "api_route",
+        "path": "GET /health",
+        "name": null,
+        "text": "Reports whether the app and its database are connected and running, so hosting tools know if the server is healthy.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "api_route",
+        "path": "GET /",
+        "name": null,
+        "text": "Replies with a short message saying the server is live.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "api_route",
+        "path": "POST /api/thumbnail/generate",
+        "name": null,
+        "text": "Checks the person's daily quota, creates a thumbnail image using an AI service, saves it to disk and adds it to their gallery.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "api_route",
+        "path": "GET /api/user/usage",
+        "name": null,
+        "text": "Reports how many thumbnails the person has generated today, their plan's daily limit, how many remain and when the count resets.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "api_route",
+        "path": "GET /api/billing",
+        "name": null,
+        "text": "Shows the person's current plan, daily thumbnail limit, subscription status, available paid plans and whether payments are turned on.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "api_route",
+        "path": "POST /api/billing/checkout",
+        "name": null,
+        "text": "Creates a Stripe payment page for a chosen monthly plan and sends back its address so the person can go pay there.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "api_route",
+        "path": "POST /api/billing/portal",
+        "name": null,
+        "text": "Opens Stripe's self-service billing page so a paying subscriber can view, change or cancel their subscription.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "controller",
+        "path": "server/controllers/BillingController.ts",
+        "name": null,
+        "text": "Shows a person's plan and limits, sends them to Stripe to pay or manage a subscription, and updates plans when Stripe reports changes.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "controller",
+        "path": "server/controllers/ThumbnailController.ts",
+        "name": null,
+        "text": "Builds prompts and saves AI-generated thumbnail images to disk, and hides deleted thumbnails while removing their image files.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "check",
+        "path": "server/middlewares/validate.ts",
+        "name": null,
+        "text": "Checks incoming request details against expected rules, drops extra unknown fields, trims text, and rejects bad requests with a short reason.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "model",
+        "path": "server/models/Thumbnail.ts",
+        "name": "Thumbnail",
+        "text": "One generated thumbnail: its owner, title, style, shape, colors, prompt, image address and whether it was deleted. Used for galleries and daily limits.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "service",
+        "path": "server/services/usage.ts",
+        "name": null,
+        "text": "Calculates how many thumbnails a person has created since midnight UTC, their plan's daily limit, how many remain and when the counter resets.",
+        "writtenBy": "ai"
+      },
+      {
+        "role": "page",
+        "path": "client/src/pages/Contact.tsx",
+        "name": "Contact",
+        "text": "A form to write to the team with a name, email, topic, and message. It waits briefly and says thank you, but the message is not sent or saved anywhere yet.",
+        "writtenBy": "ai"
+      }
+    ],
+    "pages": [
+      {
+        "pageId": "p710544677501",
+        "name": "Generate",
+        "writtenBy": "ai"
+      },
+      {
+        "pageId": "pd3ab6b5f6dad",
+        "name": "Generate",
+        "writtenBy": "ai"
+      },
+      {
+        "pageId": "p66eb2f0ed032",
+        "name": "Log in",
+        "writtenBy": "ai"
+      },
+      {
+        "pageId": "pf14d96816d4f",
+        "name": "Billing",
+        "writtenBy": "ai"
+      }
+    ],
+    "routes": [
+      {
+        "path": "POST /api/billing/webhook",
+        "name": "Receive Stripe updates",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "GET /health",
+        "name": "Check server health",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "GET /",
+        "name": "Check server home",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "POST /api/auth/register",
+        "name": "Register a new account",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "POST /api/auth/login",
+        "name": "Log in with password",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "GET /api/auth/google/config",
+        "name": "Get Google button setup",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "POST /api/auth/google",
+        "name": "Sign in with Google",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "GET /api/auth/verify",
+        "name": "Check current login",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "POST /api/auth/logout",
+        "name": "Log out of account",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "POST /api/thumbnail/generate",
+        "name": "Generate a thumbnail",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "DELETE /api/thumbnail/delete/:id",
+        "name": "Delete a thumbnail",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "GET /api/user/thumbnails",
+        "name": "List own thumbnails",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "GET /api/user/usage",
+        "name": "Check daily usage",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "GET /api/user/thumbnail/:id",
+        "name": "Open one thumbnail",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "GET /api/billing",
+        "name": "View billing details",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "POST /api/billing/checkout",
+        "name": "Start a plan checkout",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "POST /api/billing/portal",
+        "name": "Manage a subscription",
+        "writtenBy": "ai"
+      }
+    ],
+    "actions": [
+      {
+        "flowId": "fcf7bd10ed496",
+        "startId": "a2",
+        "text": "opens the generate page to check today's usage",
+        "label": "Check daily limit",
+        "about": "Shows the usage meter and disables the generate button if today's limit is reached. If it fails, the page still works without the meter.",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "fcf7bd10ed496",
+        "startId": "a3",
+        "text": "clicks Generate, and the daily count updates",
+        "label": "Update usage meter",
+        "about": "Refreshes how many thumbnails the member has left after trying to generate one. That way the meter stays up to date right away.",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "fcf7bd10ed496",
+        "startId": "a4",
+        "text": "presses Ctrl+Enter, and the daily count updates",
+        "label": "Update usage count",
+        "about": "Refreshes the remaining daily thumbnails after generating with the keyboard shortcut. It keeps the meter accurate without reloading the page.",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "fcf7bd10ed496",
+        "startId": "a5",
+        "text": "opens a saved thumbnail and checks today's usage",
+        "label": "Load saved usage",
+        "about": "Checks the member's daily thumbnail count when opening a saved thumbnail page, though the meter is hidden while viewing a saved one.",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "fcf7bd10ed496",
+        "startId": "a7",
+        "text": "opens the billing page to check today's usage",
+        "label": "Check daily limit",
+        "about": "Shows how many thumbnails the member can still make today and when the count resets. If it fails, the page still works without the meter.",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "fcf7bd10ed496",
+        "startId": "a8",
+        "text": "waits after paying while the usage count refreshes",
+        "label": "Refresh daily limit",
+        "about": "Runs automatically once a new paid plan shows up after checkout. It updates the meter so the member sees their higher daily limit right away.",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "f155a189afab3",
+        "startId": "a1",
+        "text": "clicks Generate Thumbnail after filling the form",
+        "label": "Generate thumbnail",
+        "about": null,
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "f155a189afab3",
+        "startId": "a2",
+        "text": "presses Ctrl+Enter inside the thumbnail form",
+        "label": "Generate by shortcut",
+        "about": "Starts creating a new thumbnail without clicking the button. It works the same way as clicking Generate when creating a fresh thumbnail.",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "f08e0692d8e3e",
+        "startId": "a1",
+        "text": "opens a saved thumbnail page to see the image",
+        "label": "Open saved thumbnail",
+        "about": "Shows the saved thumbnail image along with the locked title, prompt, shape, style, and colors used to make it. Failed ones send the person back to create a new one.",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "f08e0692d8e3e",
+        "startId": "a2",
+        "text": "waits while a thumbnail is still being created",
+        "label": "Wait for thumbnail",
+        "about": "Checks every five seconds to see if the image is ready yet. Once it finishes, the preview appears and checking stops.",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "f59fe77160392",
+        "startId": "a1",
+        "text": "opens the billing page to see plan details",
+        "label": "Load billing details",
+        "about": null,
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "f59fe77160392",
+        "startId": "a2",
+        "text": "waits after checkout while the app checks the plan",
+        "label": "Check plan upgrade",
+        "about": "Checks every two seconds after checkout to see if the new paid plan is active yet. It stops once the plan updates or after ten tries.",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "fb5ca1d442ebb",
+        "startId": "a1",
+        "text": "clicks Manage subscription on the billing page",
+        "label": "Manage subscription",
+        "about": null,
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "ff2e55aa25e15",
+        "startId": "a1",
+        "text": "clicks Download Thumbnail on the preview panel",
+        "label": "Download thumbnail",
+        "about": "Saves the generated thumbnail image to the person's device as a PNG file. If direct download is blocked, the image opens in a new tab.",
+        "writtenBy": "ai"
+      },
+      {
+        "flowId": "ff2e55aa25e15",
+        "startId": "a2",
+        "text": "clicks Download Thumbnail on a saved thumbnail",
+        "label": "Download saved image",
+        "about": "Saves the saved thumbnail image to the person's device as a PNG file. If direct download is blocked, the image opens in a new tab.",
+        "writtenBy": "ai"
+      }
+    ],
+    "steps": [
+      {
+        "path": "client/src/pages/Generate.tsx",
+        "line": 21,
+        "name": "Generate",
+        "label": "Open creator page",
+        "text": "The person is on the thumbnail creator page where they choose the title, style, shape, and colors.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "client/src/pages/Generate.tsx",
+        "line": 70,
+        "name": "POST /api/thumbnail/generate",
+        "label": "Ask for thumbnail",
+        "text": "Sends the title, prompt, shape, style, and colors so the app can create and save a new thumbnail.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "server/middlewares/validate.ts",
+        "line": 12,
+        "name": "validate",
+        "label": "Input valid?",
+        "text": "Checks the sent fields or link details against the expected shape. Replaces the body with the cleaned version so later steps get clean input.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "server/controllers/ThumbnailController.ts",
+        "line": 33,
+        "name": "generateThumbnail",
+        "label": "Make thumbnail",
+        "text": "Checks the daily quota, builds an image prompt from the chosen style and options, gets an AI image, saves it to disk and updates the app.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "server/services/usage.ts",
+        "line": 16,
+        "name": "getDailyUsage",
+        "label": "Check daily quota",
+        "text": "Counts thumbnails created since midnight UTC, including deleted ones, and compares that total with the limit for the person's plan.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "server/controllers/ThumbnailController.ts",
+        "line": 66,
+        "name": "Thumbnail.create",
+        "label": "Save placeholder",
+        "text": "Creates a thumbnail entry marked as still generating before calling the image service, so it can be updated once the picture arrives.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "server/controllers/ThumbnailController.ts",
+        "line": 92,
+        "name": "fetch",
+        "label": "Ask AI for image",
+        "text": "Sends the finished prompt to Cloudflare's image service and waits for the generated picture to come back.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "server/controllers/ThumbnailController.ts",
+        "line": 114,
+        "name": "fs.mkdirSync",
+        "label": "Prepare folder",
+        "text": "Creates the images folder on the server disk if it is not there yet, so the new picture has a place to be saved.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "server/controllers/ThumbnailController.ts",
+        "line": 115,
+        "name": "fs.writeFileSync",
+        "label": "Save image file",
+        "text": "Writes the picture received from the AI service onto the server disk as a PNG file named with the current time.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "server/controllers/ThumbnailController.ts",
+        "line": 121,
+        "name": "Thumbnail.save",
+        "label": "Finish thumbnail",
+        "text": "Saves the full prompt and image web address on the thumbnail and marks it finished, so the person can view and download it.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "server/controllers/ThumbnailController.ts",
+        "line": 131,
+        "name": "Thumbnail.findByIdAndDelete",
+        "label": "Clean up failure",
+        "text": "Removes the unfinished placeholder if image generation fails, so the person does not see an empty broken thumbnail in their list.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "client/src/context/AuthContext.tsx",
+        "line": 66,
+        "name": "loginWithGoogle",
+        "label": "Save Google login",
+        "text": "Sends the Google proof, updates the active account in the app, or shows an error message.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "server/controllers/AuthControllers.ts",
+        "line": 119,
+        "name": "User.findOne",
+        "label": "Find Google match",
+        "text": "Looks for an account already linked to that Google profile, so returning Google visitors go straight into their existing account.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "server/controllers/BillingController.ts",
+        "line": 43,
+        "name": "createCheckoutSession",
+        "label": "Start checkout",
+        "text": "Starts a monthly subscription checkout on Stripe for a chosen paid plan. Stops if payments are turned off or if the person already pays.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "server/controllers/BillingController.ts",
+        "line": 60,
+        "name": "stripe.customers.create",
+        "label": "Add Stripe buyer",
+        "text": "Creates a customer profile on Stripe on the person's first checkout so future payments and the billing portal link to one buyer.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "server/controllers/BillingController.ts",
+        "line": 66,
+        "name": "User.save",
+        "label": "Save buyer link",
+        "text": "Saves the new Stripe customer number on the account, so later checkouts and billing updates find the right person.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "server/controllers/BillingController.ts",
+        "line": 71,
+        "name": "stripe.checkout.sessions.create",
+        "label": "Open Stripe pay",
+        "text": "Creates a Stripe payment page for the monthly plan and gives back its web address so the browser can send the person there to pay.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "client/src/context/AuthContext.tsx",
+        "line": 43,
+        "name": "signUp",
+        "label": "Save new account",
+        "text": "Creates the account, remembers the new member in the app, or shows an error message.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "server/configs/rateLimits.ts",
+        "line": 50,
+        "name": "registerLimiter",
+        "label": "Too many signups?",
+        "text": "Limits each IP address to 10 sign-up attempts every 15 minutes, whether each attempt succeeds or fails, to slow down mass account creation.",
+        "writtenBy": "ai"
+      },
+      {
+        "path": "server/controllers/AuthControllers.ts",
+        "line": 13,
+        "name": "User.findOne",
+        "label": "Email taken?",
+        "text": "Looks for an existing account with the same email. Stops sign-up if one already exists, since every account needs a unique email.",
+        "writtenBy": "ai"
+      }
+    ]
+  },
+  "states": {
+    "off": {
+      "analysisId": "4a50ce27-9b26-44e3-8684-f17fbd1bf2dd",
+      "commitSha": "94d06f2a6f0f3296911f146e2b3f1f00555a257a",
+      "state": "off",
+      "sentence": "Texts by AI are turned off. Everything here was traced from the code.",
+      "continuesAt": null,
+      "purposes": [],
+      "pages": [],
+      "routes": [],
+      "actions": [],
+      "steps": []
+    },
+    "waiting": {
+      "analysisId": "4a50ce27-9b26-44e3-8684-f17fbd1bf2dd",
+      "commitSha": "94d06f2a6f0f3296911f146e2b3f1f00555a257a",
+      "state": "waiting",
+      "sentence": "The texts for this project are written soon.",
+      "continuesAt": null,
+      "purposes": [],
+      "pages": [],
+      "routes": [],
+      "actions": [],
+      "steps": []
+    },
+    "waiting_until_tomorrow": {
+      "analysisId": "4a50ce27-9b26-44e3-8684-f17fbd1bf2dd",
+      "commitSha": "94d06f2a6f0f3296911f146e2b3f1f00555a257a",
+      "state": "waiting_until_tomorrow",
+      "sentence": "The AI has done its work for today. The texts for this project follow tomorrow.",
+      "continuesAt": "2026-12-30T08:00:00.000Z",
+      "purposes": [],
+      "pages": [],
+      "routes": [],
+      "actions": [],
+      "steps": []
+    }
+  }
+}

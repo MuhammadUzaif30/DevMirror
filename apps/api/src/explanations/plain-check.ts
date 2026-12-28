@@ -1,0 +1,183 @@
+/**
+ * What an AI may not say about a project, checked by plain code. A text that
+ * fails is dropped, and the page shows only the traced facts.
+ *
+ * 1. Topics where a small mistake does harm: login, permissions and roles,
+ *    whether a payment succeeded, and security. The facts say these better.
+ * 2. Things that the traced facts contradict: a number that is nowhere, an
+ *    email that nothing sends, a deletion that does not happen, a page that
+ *    sends nothing, a role that the route does not ask for.
+ *
+ * It cannot see if a text is right. It has no imports, so that the model test
+ * outside of this repository can use exactly this file.
+ */
+
+export type TextProblem =
+  | "login"
+  | "permission"
+  | "payment"
+  | "security"
+  | "unknown_number"
+  | "no_email_sent"
+  | "nothing_deleted"
+  | "nothing_sent"
+  | "other_role";
+
+/** What is known about the thing that a text describes. Null: not known, so not checked. */
+export interface TextFacts {
+  /** The facts and the code that the AI was given: every number has to be in there. */
+  given: string;
+  /** Names of everything the server does for it, if it was traced without a gap. */
+  serverSteps: readonly string[] | null;
+  /** How many requests a page can start, if no request of the project is without a start. */
+  requests: number | null;
+  /** The role that its lock asks for, or "" if it asks for none. */
+  role: string | null;
+  /** Every role that a lock of the project asks for. */
+  projectRoles: readonly string[];
+}
+
+const LOGIN =
+  /\b(?:(?:log|sign)(?:s|ed|ged|ing|ging)?[ -](?:(?:the |an? )?\w+ )?(?:back )?(?:in|out)|log(?:s|ged|ging)? on|log(?:ins?|outs?|ons?)|(?<!(?:checkout|billing|payment|portal|stripe) )sessions?|passwords?|credentials?|authenticat\w*|tokens?)\b/i;
+
+const PERMISSION =
+  /\b(?:permissions?|permitted|privileges?|(?:un)?authori[sz]\w*|unauthori[sz]ed|(?:gain|get|has|have|give|grant|block|restrict|limit|control)\w* access|access to|(?:not )?allowed to|restrict\w*|roles?|admin\w*|only (?:the |an? |for )?(?:\w+ )?(?:people|persons?|members?|visitors?|owners?|staff|creators?|accounts?)|(?:lets|allows|letting|allowing|open to|available to|for) (?:anyone|anybody|everyone|everybody)|(?:shared with|visible to|shown to|hidden from)|(?:anyone|anybody|everyone|everybody) (?:can|may))\b/i;
+
+const PAYMENT =
+  /\b(?:(?:un)?paid(?! (?:plans?|tiers?|subscriptions?))|refund\w*|money|charg(?:e|es|ed|ing)|free of charge|(?:payment|checkout|purchase)s? (?:\w+ ){0,2}(?:succe\w*|complet\w*|confirm\w*|arriv\w*|receiv\w*|finish\w*|went through|goes through|fail\w*|is safe)|(?:successful|confirm|verif|finish|complet|receiv|record|process)\w* (?:\w+ ){0,3}(?:payment|purchase|checkout)s?)\b/i;
+
+const SECURITY =
+  /\b(?:safe(?:ly|ty|r)?|(?:in)?secur\w*|protect\w*|scrambl\w*|hash\w*|encrypt\w*|attack\w*|hack\w*|abus\w*|inject\w*|steal\w*|stolen|hijack\w*|fraud\w*|malicious|genuine|guess\w*|(?:nobody|no one|cannot|can't) (?:can |be )?read)\b/i;
+
+const NUMBERS: Record<string, string> = {
+  four: "4",
+  five: "5",
+  six: "6",
+  seven: "7",
+  eight: "8",
+  nine: "9",
+  ten: "10",
+  eleven: "11",
+  twelve: "12",
+};
+
+const NEGATED = /\b(?:not|no|never|nothing|without|nobody|cannot|doesn't|isn't)\b/i;
+const SENDS_MAIL =
+  /\b(?:(?:sends?|sent|gets?|receives?|tells?|informs?|notif\w+)\b[^.]{0,40}\be-?mails?\b(?!,| (?:and|or|address))|e-?mails (?:the|a|an|all|every)|by e-?mail)/i;
+const DELETES = /(?<!-)\b(?:delet(?:es?|ing)|(?:is|are|gets?) deleted|eras(?:es?|ing))\b/i;
+const FOR_GOOD = /\b(?:permanent\w*|for good|forever)\b/i;
+const SENDS =
+  /\b(?:(?:sends?|submits?|orders?|books?|buys?) (?:(?:an?|the|their) )?(?:\w+ )?(?:messages?|feedback|forms?|requests?|questions?|reviews?|comments?|orders?|appointments?|tickets?)|saves?|stores?|uploads?|contacts?)\b/i;
+
+/** "administrator" and "admin" are one role; "teachers" and "teacher" as well. */
+const sameRole = (a: string, b: string) => {
+  const short = (role: string) => role.toLowerCase().replace(/s$/, "");
+  return short(a) === short(b);
+};
+
+const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+function hasUnknownNumber(text: string, given: string): boolean {
+  const known = new Set(given.match(/\d+/g));
+  const words = given.toLowerCase();
+  const digits = (text.replace(/(\d),(?=\d{3}\b)/g, "$1").match(/\d+/g) ?? []).some(
+    (number) => !known.has(number),
+  );
+  return (
+    digits ||
+    Object.entries(NUMBERS).some(
+      ([word, number]) =>
+        new RegExp(`\\b${word}\\b`, "i").test(text) &&
+        !known.has(number) &&
+        !new RegExp(`\\b${word}\\b`).test(words),
+    )
+  );
+}
+
+function namesOtherRole(text: string, { role, projectRoles }: TextFacts): boolean {
+  if (role === null) {
+    return false;
+  }
+
+  return projectRoles.some(
+    (other) =>
+      !role.split(/\W+/).some((mine) => mine !== "" && sameRole(mine, other)) &&
+      new RegExp(
+        `\\b(?:(?:lets|allows|only|requires) (?:the |an? )?${escaped(other)}s?|for (?:the )?${escaped(other)}s?\\b(?= (?:only|to))|${escaped(other)}s? (?:can|may) )\\b`,
+        "i",
+      ).test(text),
+  );
+}
+
+/** Every reason not to show this text. Empty: nothing speaks against it. */
+export function problemsOf(text: string, facts: TextFacts): TextProblem[] {
+  const { given, serverSteps, requests } = facts;
+  const steps = serverSteps?.join(" ") ?? "";
+  const negated = NEGATED.test(text);
+  const found: [TextProblem, boolean][] = [
+    ["login", LOGIN.test(text)],
+    ["permission", PERMISSION.test(text)],
+    ["payment", PAYMENT.test(text)],
+    ["security", SECURITY.test(text)],
+    ["unknown_number", hasUnknownNumber(text, given)],
+    [
+      "no_email_sent",
+      serverSteps !== null && !negated && SENDS_MAIL.test(text) && !/mail/i.test(steps),
+    ],
+    [
+      "nothing_deleted",
+      serverSteps !== null &&
+        !negated &&
+        DELETES.test(text) &&
+        !(
+          FOR_GOOD.test(text)
+            ? /delete|remove|unlink|destroy|\brm/i
+            : /delete|remove|unlink|destroy|\brm|save|update|pull/i
+        ).test(steps),
+    ],
+    ["nothing_sent", requests === 0 && !negated && SENDS.test(text)],
+    ["other_role", namesOtherRole(text, facts)],
+  ];
+  return found.flatMap(([problem, isTrue]) => (isTrue ? [problem] : []));
+}
+
+/**
+ * A name of two or three words ("Log in") only says what a thing is called. So
+ * the login may be named, but nothing may be claimed.
+ */
+export const problemsOfName = (name: string, facts: TextFacts): TextProblem[] =>
+  problemsOf(name, facts).filter((problem) => problem !== "login");
+
+/** One text of the AI. `about` is only for actions; pages, routes, actions and steps have a name. */
+export interface WrittenText {
+  /** `thing`: a page, a route or a file. Its name and its text can stand alone. */
+  kind: "thing" | "action" | "step";
+  name: string | null;
+  /** "" if the AI had nothing to say that it is allowed to say. */
+  text: string;
+  about: string | null;
+}
+
+export interface ShownText {
+  name: string | null;
+  text: string | null;
+  about: string | null;
+  problems: TextProblem[];
+}
+
+/** What stays of a text after the check. All null: only the facts are shown. */
+export function shownPartsOf(written: WrittenText, facts: TextFacts): ShownText {
+  const inName = written.name === null ? [] : problemsOfName(written.name, facts);
+  const inText = problemsOf(written.text, facts);
+  const inAbout = written.about === null ? [] : problemsOf(written.about, facts);
+  const problems = [...new Set([...inName, ...inText, ...inAbout])];
+  const name = inName.length === 0 ? written.name : null;
+  const text = inText.length === 0 && written.text !== "" ? written.text : null;
+
+  // The page shows the name and the text of an action or a step together or not at all.
+  if (written.kind !== "thing" && (text === null || name === null)) {
+    return { name: null, text: null, about: null, problems };
+  }
+
+  return { name, text, about: inAbout.length === 0 ? written.about : null, problems };
+}
