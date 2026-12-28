@@ -3,6 +3,8 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     include: ["apps/**/*.{test,spec}.{ts,tsx}"],
+    // Before every test file: a test can never ask the real AI.
+    setupFiles: ["./apps/api/tests/no-real-ai.ts"],
     fileParallelism: false,
     maxWorkers: 1,
     restoreMocks: true,
