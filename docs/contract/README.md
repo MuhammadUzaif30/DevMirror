@@ -14,6 +14,8 @@ The samples were traced by hand from the real code, at the commit in their
 `commitSha`. They are the expected answers for the analysis. Ids of files and
 analyses are made up; paths and lines are real. `states.sample.json` shows only
 excerpts, and its large project is Thumbify with lists cut short on purpose.
+[`explanations.sample.json`](./explanations.sample.json) belongs to the Thumbify sample
+and holds texts that an AI wrote in a test; see [Explanations](#explanations).
 
 ## Endpoints
 
@@ -120,6 +122,36 @@ All texts from the repository are plain text. Never put them into the page as HT
   the changed code directly. For a flow, 0 means that the changed code is a part of
   it. `untraced` always comes with a sentence; show it below the lists.
 
+## Explanations
+
+Plain words about what things are for. The types are in
+`packages/shared/src/explanations.d.ts`, an example is in
+[`explanations.sample.json`](./explanations.sample.json).
+
+These texts are extra. They never change a traced fact, and any of them can be
+missing: then show the facts alone, as before. `writtenBy: "ai"` must always be
+visible next to the text.
+
+| List       | Belongs to                           | Found by                                             |
+| ---------- | ------------------------------------ | ---------------------------------------------------- |
+| `purposes` | a page, a route, a file with a role  | `role` and `path`, and `name` if it is set           |
+| `pages`    | the name of a page                   | `pageId`                                             |
+| `routes`   | the name of a route                  | `path`: "METHOD /path"                               |
+| `actions`  | one way to start a request           | `flowId` and `startId` (null: every way to start it) |
+| `steps`    | a step, in every flow that passes it | `path`, `line` and `name`                            |
+
+- The AI never writes about login, permissions, roles, whether a payment succeeded,
+  or security. Show these from the facts (`lock`, `checks`, `endings`). A text that
+  mentions them anyway is dropped by plain code before it is saved, and so is one
+  that a fact contradicts. The names of pages and routes may say "Log in".
+- `state` says how far it is. Show `sentence` for all of them, because new states can
+  be added. `waiting_until_tomorrow` has `continuesAt`; the requests to the AI are
+  limited per day for the whole app.
+- All texts are plain text. Never put them into the page as HTML.
+
+The address `GET /api/v1/analysis/:id/explanations` answers `ExplanationsResponse`.
+**It does not exist yet.**
+
 ## Changes to the format
 
 Later changes only add fields, codes or files. They are listed here.
@@ -147,3 +179,5 @@ Later changes only add fields, codes or files. They are listed here.
 - 2026-12-27: the sentence of a `possible` target is "The server can receive it at …",
   and start here counts only requests that are certain. In the MediSlot sample this
   changes four sentences and two numbers.
+- 2026-12-29: new are the types and a sample of the explanations. Nothing else changed,
+  and there is no address for them yet.
