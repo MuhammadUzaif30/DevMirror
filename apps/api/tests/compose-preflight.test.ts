@@ -22,6 +22,7 @@ import {
   assertSecretPatternsIgnored,
   buildComposeFileArguments,
   describeMissingSecretVariable,
+  resolveAiKeyFile,
   resolveSignInSecretFile,
   validatePostgresApiPasswordFile,
   validatePostgresMigratorPasswordFile,
@@ -513,7 +514,7 @@ describe("assertSecretPatternsIgnored", () => {
   it("rejects a workspace without a .dockerignore", () => {
     writeFileSync(
       join(workspacePath, ".gitignore"),
-      ".env\npostgres_password\npostgres_migrator_password\npostgres_api_password\npostgres_worker_password\nredis_password\nredis_api_password\nredis_ops_password\nredis_worker_password\ngoogle_oauth_client_secret\ngithub_app_client_secret\n*.pem\n",
+      ".env\npostgres_password\npostgres_migrator_password\npostgres_api_password\npostgres_worker_password\nredis_password\nredis_api_password\nredis_ops_password\nredis_worker_password\ngoogle_oauth_client_secret\ngithub_app_client_secret\nai_provider_key\n*.pem\n",
     );
 
     expect(() => assertSecretPatternsIgnored(workspacePath)).toThrow(".dockerignore must exist");
@@ -541,6 +542,8 @@ describe("assertSecretPatternsIgnored", () => {
     "**/google_oauth_client_secret",
     "github_app_client_secret",
     "**/github_app_client_secret",
+    "ai_provider_key",
+    "**/ai_provider_key",
     "*.pem",
     "**/*.pem",
   ])(
@@ -570,6 +573,8 @@ describe("assertSecretPatternsIgnored", () => {
         "**/google_oauth_client_secret",
         "github_app_client_secret",
         "**/github_app_client_secret",
+        "ai_provider_key",
+        "**/ai_provider_key",
         "*.pem",
         "**/*.pem",
       ]
@@ -577,7 +582,7 @@ describe("assertSecretPatternsIgnored", () => {
         .join("\n");
       writeFileSync(
         join(workspacePath, ".gitignore"),
-        ".env\npostgres_password\npostgres_migrator_password\npostgres_api_password\npostgres_worker_password\nredis_password\nredis_api_password\nredis_ops_password\nredis_worker_password\ngoogle_oauth_client_secret\ngithub_app_client_secret\n*.pem\n",
+        ".env\npostgres_password\npostgres_migrator_password\npostgres_api_password\npostgres_worker_password\nredis_password\nredis_api_password\nredis_ops_password\nredis_worker_password\ngoogle_oauth_client_secret\ngithub_app_client_secret\nai_provider_key\n*.pem\n",
       );
       writeFileSync(join(workspacePath, ".dockerignore"), dockerIgnore + "\n");
 
@@ -597,6 +602,7 @@ describe("assertSecretPatternsIgnored", () => {
     "redis_worker_password",
     "google_oauth_client_secret",
     "github_app_client_secret",
+    "ai_provider_key",
     "*.pem",
   ])("rejects a .gitignore that does not ignore %s", (missingPattern) => {
     const gitIgnore = [
@@ -611,6 +617,7 @@ describe("assertSecretPatternsIgnored", () => {
       "redis_worker_password",
       "google_oauth_client_secret",
       "github_app_client_secret",
+      "ai_provider_key",
       "*.pem",
     ]
       .filter((pattern) => pattern !== missingPattern)
@@ -626,7 +633,7 @@ describe("assertSecretPatternsIgnored", () => {
   it("requires the nested forms even when the root-only patterns are present", () => {
     writeFileSync(
       join(workspacePath, ".gitignore"),
-      ".env\npostgres_password\npostgres_migrator_password\npostgres_api_password\npostgres_worker_password\nredis_password\nredis_api_password\nredis_ops_password\nredis_worker_password\ngoogle_oauth_client_secret\ngithub_app_client_secret\n*.pem\n",
+      ".env\npostgres_password\npostgres_migrator_password\npostgres_api_password\npostgres_worker_password\nredis_password\nredis_api_password\nredis_ops_password\nredis_worker_password\ngoogle_oauth_client_secret\ngithub_app_client_secret\nai_provider_key\n*.pem\n",
     );
     writeFileSync(join(workspacePath, ".dockerignore"), ".env\n.env.*\npostgres_password\n");
 
@@ -1011,5 +1018,84 @@ describe("resolveSignInSecretFile (Phase 1c PR2)", () => {
       expect(services).toContain(`      - ${secretName}`);
       expect(text).toContain(`  ${secretName}:\n    file: "\${${variable}:?`);
     }
+  });
+});
+
+describe("resolveAiKeyFile", () => {
+  let workspacePath: string;
+  let externalDirectory: string;
+
+  beforeEach(() => {
+    workspacePath = mkdtempSync(join(tmpdir(), "devmirror-project-"));
+    externalDirectory = mkdtempSync(join(tmpdir(), "devmirror-external-ai-"));
+  });
+
+  afterEach(() => {
+    rmSync(workspacePath, { recursive: true, force: true });
+    rmSync(externalDirectory, { recursive: true, force: true });
+  });
+
+  const variable = "DEVMIRROR_AI_PROVIDER_KEY_FILE";
+
+  function keyFile(folder = externalDirectory, mode = 0o600, contents = "fake-key-for-the-tests") {
+    const path = join(folder, "ai_provider_key");
+    writeFileSync(path, contents);
+    chmodSync(path, mode);
+    return path;
+  }
+
+  it("is off without a key (the stack is unchanged)", () => {
+    expect(resolveAiKeyFile({}, workspacePath)).toBeUndefined();
+    expect(resolveAiKeyFile({ [variable]: " " }, workspacePath)).toBeUndefined();
+  });
+
+  it("keeps an exported key out of the containers when AI is turned off", () => {
+    const environment = { [variable]: keyFile(), DEVMIRROR_AI: "off" };
+    expect(resolveAiKeyFile(environment, workspacePath)).toBeUndefined();
+  });
+
+  it("returns the real path of a good key file", () => {
+    const path = keyFile();
+    expect(resolveAiKeyFile({ [variable]: path }, workspacePath)).toBe(realpathSync(path));
+    expect(resolveAiKeyFile({ [variable]: path, DEVMIRROR_AI: "on" }, workspacePath)).toBe(
+      realpathSync(path),
+    );
+  });
+
+  it("refuses AI without a key, and any other word for the switch", () => {
+    expect(() => resolveAiKeyFile({ DEVMIRROR_AI: "on" }, workspacePath)).toThrow(
+      "there is no key: export DEVMIRROR_AI_PROVIDER_KEY_FILE",
+    );
+    expect(() => resolveAiKeyFile({ DEVMIRROR_AI: "false" }, workspacePath)).toThrow(
+      'DEVMIRROR_AI must be "on" or "off".',
+    );
+  });
+
+  it("refuses a key in the workspace, also through a symlink, and one that others can read", () => {
+    const inside = keyFile(workspacePath);
+    const link = join(externalDirectory, "link");
+    symlinkSync(inside, link);
+
+    for (const path of [inside, link]) {
+      expect(() => resolveAiKeyFile({ [variable]: path }, workspacePath)).toThrow(
+        "must be outside the project workspace",
+      );
+    }
+
+    expect(() =>
+      resolveAiKeyFile({ [variable]: keyFile(externalDirectory, 0o644) }, workspacePath),
+    ).toThrow("must have mode 600");
+    expect(() =>
+      resolveAiKeyFile({ [variable]: keyFile(externalDirectory, 0o600, "") }, workspacePath),
+    ).toThrow("must be non-empty");
+  });
+
+  it("compose.ai.yaml mounts the key into the worker only", () => {
+    const text = readFileSync(join(repositoryRoot, "compose.ai.yaml"), "utf8");
+    const services = text.slice(text.indexOf("services:"), text.indexOf("\nsecrets:"));
+
+    expect(services.match(/^ {2}[a-z]+:$/gm)).toEqual(["  worker:"]);
+    expect(services).toContain("      - ai_provider_key");
+    expect(text).toContain(`  ai_provider_key:\n    file: "\${${variable}:?`);
   });
 });

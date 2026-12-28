@@ -14,6 +14,7 @@ import { createDeleter } from "./analysis/deleter.js";
 import { createDispatcher } from "./analysis/dispatcher.js";
 import { createAnalysisRunner } from "./analysis/run.js";
 import { createAnalysisStore } from "./analysis/store.js";
+import { describeAiConfig, loadAiConfig } from "./config/ai.js";
 import { describeGitHubAppConfig, loadGitHubAppConfig } from "./config/github.js";
 import { loadRedisConfig } from "./config/redis.js";
 import { WORKER_QUERY_LIMITS } from "./config/timeouts.js";
@@ -48,6 +49,7 @@ import { createSourceStore } from "./source/store.js";
 
 let redisConfig;
 let gitHubApp;
+let ai;
 let limits;
 
 try {
@@ -58,6 +60,8 @@ try {
   // fails with GITHUB_NOT_CONFIGURED. A partial or invalid configuration, or
   // a scan limit above its maximum, stops the start here.
   gitHubApp = loadGitHubAppConfig();
+  // AI is optional, too: without a key everything works, and there are no texts.
+  ai = loadAiConfig();
   limits = loadScanLimits();
 } catch (error) {
   console.error(
@@ -68,6 +72,7 @@ try {
 }
 
 console.info(describeGitHubAppConfig(gitHubApp));
+console.info(describeAiConfig(ai));
 
 // The probe's statements have no time limit: the shutdown checks hold one on a
 // lock on purpose. Every analysis statement is limited.
