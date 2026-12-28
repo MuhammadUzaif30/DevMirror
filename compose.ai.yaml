@@ -1,0 +1,21 @@
+# Optional AI texts for local development. Compose never loads this file by
+# itself: scripts/dev-compose.mjs adds it, after its preflight checks, only when
+# DEVMIRROR_AI_PROVIDER_KEY_FILE is exported and DEVMIRROR_AI is not "off".
+# Without it the stack starts unchanged and the worker logs that AI is off.
+#
+# The key is mounted into the worker service only: it alone calls the provider.
+# The API, the scanner and every other container never see it. The other
+# settings are not secrets.
+services:
+  worker:
+    environment:
+      AI_PROVIDER_KEY_FILE: /run/secrets/ai_provider_key
+      DEVMIRROR_AI_MODEL: "${DEVMIRROR_AI_MODEL:-}"
+      DEVMIRROR_AI_REQUESTS_PER_DAY: "${DEVMIRROR_AI_REQUESTS_PER_DAY:-}"
+      DEVMIRROR_AI_REQUESTS_PER_MINUTE: "${DEVMIRROR_AI_REQUESTS_PER_MINUTE:-}"
+    secrets:
+      - ai_provider_key
+
+secrets:
+  ai_provider_key:
+    file: "${DEVMIRROR_AI_PROVIDER_KEY_FILE:?Set DEVMIRROR_AI_PROVIDER_KEY_FILE to an absolute path outside the repository}"

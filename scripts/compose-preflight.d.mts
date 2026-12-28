@@ -98,6 +98,18 @@ export const SIGN_IN_PROVIDERS: Readonly<
   >
 >;
 
+export const AI_PROVIDER_KEY: Readonly<{
+  label: string;
+  variable: string;
+  fileName: string;
+  composeFile: string;
+}>;
+
+export function resolveAiKeyFile(
+  environment: Readonly<Record<string, string | undefined>>,
+  workspacePath: string,
+): string | undefined;
+
 export function resolveSignInSecretFile(
   environment: Readonly<Record<string, string | undefined>>,
   workspacePath: string,

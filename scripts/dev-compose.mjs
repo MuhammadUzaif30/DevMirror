@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  AI_PROVIDER_KEY,
   SECRET_FILE_VARIABLES,
   assertDistinctSecretFiles,
   assertNoComposeFileOverrides,
@@ -11,6 +12,7 @@ import {
   buildComposeFileArguments,
   describeMissingSecretVariable,
   SIGN_IN_PROVIDERS,
+  resolveAiKeyFile,
   resolveGitHubAppKeyFile,
   resolveSignInSecretFile,
   validatePostgresApiPasswordFile,
@@ -96,11 +98,17 @@ if (args.length === 0) {
       }
     }
 
-    const composeFiles = buildComposeFileArguments(
-      projectRoot,
-      gitHubAppKeyFile !== undefined,
-      signInComposeFiles,
-    );
+    // Optional: the key of the AI provider, for the worker only.
+    const aiKeyFile = resolveAiKeyFile(process.env, projectRoot);
+
+    if (aiKeyFile !== undefined) {
+      secretFiles[AI_PROVIDER_KEY.variable] = aiKeyFile;
+    }
+
+    const composeFiles = buildComposeFileArguments(projectRoot, gitHubAppKeyFile !== undefined, [
+      ...signInComposeFiles,
+      ...(aiKeyFile === undefined ? [] : [AI_PROVIDER_KEY.composeFile]),
+    ]);
 
     if (gitHubAppKeyFile !== undefined) {
       secretFiles.DEVMIRROR_GITHUB_APP_PRIVATE_KEY_FILE = gitHubAppKeyFile;

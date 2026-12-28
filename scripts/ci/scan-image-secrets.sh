@@ -25,7 +25,7 @@
 #   (except .env.example), *.pem, *.key, *.p12, postgres_password,
 #   postgres_*_password (one per PostgreSQL role), redis_password, redis_*_password (one per Redis ACL user),
 #   google_oauth_client_secret, github_app_client_secret (the sign-in client
-#   secrets), and directories named secrets or .git.
+#   secrets), ai_provider_key, and directories named secrets or .git.
 # - password-file-contents: the contents of the files named by
 #   DEVMIRROR_POSTGRES_PASSWORD_FILE, DEVMIRROR_POSTGRES_MIGRATOR_PASSWORD_FILE,
 #   DEVMIRROR_POSTGRES_API_PASSWORD_FILE,
@@ -43,6 +43,8 @@
 #   "-" or "_" (Google OAuth client secrets).
 # - google-access-token: ya29. followed by at least 20 letters, digits, "-"
 #   or "_" (Google OAuth access tokens).
+# - google-api-key: AIza followed by 35 letters, digits, "-" or "_" (the key
+#   of the AI provider).
 # GitHub user tokens (ghu_) and refresh tokens (ghr_) are github-token.
 # Tokens count only when they stand alone (not inside a longer run of
 # letters, digits or base64 characters).
@@ -56,7 +58,7 @@
 # only after inspecting the file and confirming it holds no real secret.
 set -euo pipefail
 
-readonly CHECKS="file-name password-file-contents private-key-pem github-token github-pat aws-access-key-id google-client-secret google-access-token"
+readonly CHECKS="file-name password-file-contents private-key-pem github-token github-pat aws-access-key-id google-client-secret google-access-token google-api-key"
 
 # ---------------------------------------------------------------------------
 # Inside the scanner container.
@@ -105,6 +107,8 @@ content_matches() {
       sed 's/^/google-client-secret\t/'
     grep_paths "${grep_common[@]}" -E -e '(^|[^A-Za-z0-9_.-])ya29\.[A-Za-z0-9_-]{20,}' -- "$target" |
       sed 's/^/google-access-token\t/'
+    grep_paths "${grep_common[@]}" -E -e '(^|[^A-Za-z0-9_-])AIza[A-Za-z0-9_-]{35}([^A-Za-z0-9_-]|$)' -- "$target" |
+      sed 's/^/google-api-key\t/'
   } | while IFS=$'\t' read -r check path; do
     printf '%s\t%s\n' "$check" "${path#"$base"/}"
   done
@@ -116,7 +120,7 @@ file_name_matches() {
     -name '.env' -o \( -name '.env.*' ! -name '.env.example' \) \
     -o -name '*.pem' -o -name '*.key' -o -name '*.p12' \
     -o -name 'postgres_password' -o -name 'postgres_*_password' -o -name 'redis_password' -o -name 'redis_*_password' \
-    -o -name 'google_oauth_client_secret' -o -name 'github_app_client_secret' \
+    -o -name 'google_oauth_client_secret' -o -name 'github_app_client_secret' -o -name 'ai_provider_key' \
     -o \( -type d \( -name 'secrets' -o -name '.git' \) \) \
     \) -print | while IFS= read -r path; do
     printf 'file-name\t%s\n' "${path#"$root"/}"

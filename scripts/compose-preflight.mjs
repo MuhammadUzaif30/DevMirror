@@ -344,6 +344,61 @@ export function resolveSignInSecretFile(environment, workspacePath, providerName
   return canonical;
 }
 
+/** The key of the AI provider (optional, for the worker only). */
+export const AI_PROVIDER_KEY = {
+  label: "AI provider key",
+  variable: "DEVMIRROR_AI_PROVIDER_KEY_FILE",
+  fileName: "ai_provider_key",
+  composeFile: "compose.ai.yaml",
+};
+
+/**
+ * Returns the canonical path of the AI key, or undefined if AI is off: no key
+ * file exported, or DEVMIRROR_AI=off, which also keeps an exported key out of
+ * the containers. Checks metadata only; the key is never opened.
+ */
+export function resolveAiKeyFile(environment, workspacePath) {
+  const setting = (name) => (typeof environment[name] === "string" ? environment[name].trim() : "");
+  const wanted = setting("DEVMIRROR_AI");
+
+  if (!["", "on", "off"].includes(wanted)) {
+    throw new Error('DEVMIRROR_AI must be "on" or "off".');
+  }
+
+  const configuredPath = setting(AI_PROVIDER_KEY.variable);
+
+  if (wanted === "off") {
+    return undefined;
+  }
+
+  if (configuredPath === "") {
+    if (wanted === "on") {
+      throw new Error(
+        `DEVMIRROR_AI is on, but there is no key: export ${AI_PROVIDER_KEY.variable}, or unset DEVMIRROR_AI to run without AI.`,
+      );
+    }
+
+    return undefined;
+  }
+
+  const canonical = validateSecretFile(workspacePath, configuredPath, AI_PROVIDER_KEY);
+  const { mode, size } = statSync(canonical);
+
+  if ((mode & 0o777) !== 0o600) {
+    throw new Error(
+      `The ${AI_PROVIDER_KEY.label} file must have mode 600 (owner read and write only). Run chmod 600 on it.`,
+    );
+  }
+
+  if (size === 0 || size > CLIENT_SECRET_FILE_MAX_BYTES) {
+    throw new Error(
+      `The ${AI_PROVIDER_KEY.label} file must be non-empty and at most ${CLIENT_SECRET_FILE_MAX_BYTES} bytes.`,
+    );
+  }
+
+  return canonical;
+}
+
 /** The Compose files that Compose loads by itself when no --file is given. */
 export const COMPOSE_BASE_FILE = "compose.yaml";
 export const COMPOSE_OVERRIDE_FILE = "compose.override.yaml";
@@ -474,6 +529,7 @@ const REQUIRED_IGNORE_PATTERNS = {
     "redis_worker_password",
     "google_oauth_client_secret",
     "github_app_client_secret",
+    "ai_provider_key",
     "*.pem",
   ],
   ".dockerignore": [
@@ -500,6 +556,8 @@ const REQUIRED_IGNORE_PATTERNS = {
     "**/google_oauth_client_secret",
     "github_app_client_secret",
     "**/github_app_client_secret",
+    "ai_provider_key",
+    "**/ai_provider_key",
     "*.pem",
     "**/*.pem",
   ],

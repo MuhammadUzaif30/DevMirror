@@ -81,6 +81,21 @@ if ! grep -qF "DevMirror worker: GitHub App not configured; analyses will fail w
 fi
 echo "GitHub App: not configured; github_app_private_key absent from all six containers; the worker logged it at startup."
 
+# The AI key is optional as well and only ever mounted into the worker
+# (compose.ai.yaml, not loaded here). Without it the worker says that AI is off.
+for service in postgres redis api worker scanner frontend; do
+  ai_key_state="$("${compose[@]}" exec -T "$service" sh -c 'if test -e /run/secrets/ai_provider_key; then echo present; else echo absent; fi')"
+  if [ "$ai_key_state" != absent ]; then
+    echo "::error::ai_provider_key: expected absent in the ${service} container; got: ${ai_key_state:-no answer}." >&2
+    exit 1
+  fi
+done
+if ! grep -qF "DevMirror worker: AI is off (no key)." <<< "$worker_startup_log"; then
+  echo "::error::The worker did not log that AI is off (CI configures no key)." >&2
+  exit 1
+fi
+echo "AI: no key; ai_provider_key absent from all six containers; the worker logged that AI is off."
+
 # The api gets source files from the worker, which has the key, over a socket
 # that only these two share (PROJECT_CONTEXT.md, Section 6A). The api cannot write to its folder.
 for service_and_state in api:false worker:true scanner: frontend: postgres: redis:; do

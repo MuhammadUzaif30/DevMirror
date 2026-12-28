@@ -11,7 +11,8 @@ const REDACTED = "[REDACTED]";
 // access tokens ya29.) and, in token and error bodies, the value after any of
 // the keys code, access_token, refresh_token, id_token and client_secret, as
 // JSON ("key": "value") or form (key=value) text. GitHub user tokens (ghu_)
-// and refresh tokens (ghr_) are already covered by the gh*_ rule. Patterns
+// and refresh tokens (ghr_) are already covered by the gh*_ rule. API keys of
+// Google (AIza..., AQ....) are the ones of the AI provider. Patterns
 // are only ever added or broadened, never narrowed.
 const CREDENTIAL_PATTERNS = [
   /\bgh[a-z]_[A-Za-z0-9._-]+/g,
@@ -19,6 +20,8 @@ const CREDENTIAL_PATTERNS = [
   /\b(Bearer|token)\s+[^\s"',;]+/gi,
   /\bGOCSPX-[A-Za-z0-9._~+/=-]*/g,
   /\bya29\.[A-Za-z0-9._~+/=-]*/g,
+  /\bAIza[A-Za-z0-9_-]{8,}/g,
+  /\bAQ\.[A-Za-z0-9_-]{8,}/g,
 ];
 // The key keeps its name and separator; only the value is replaced.
 const SECRET_KEY_VALUE =

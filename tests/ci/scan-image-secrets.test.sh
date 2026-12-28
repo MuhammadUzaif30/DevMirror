@@ -31,7 +31,9 @@
 #      Google access token (ya29.), GitHub user and refresh tokens (ghu_,
 #      ghr_), and files named like the two client-secret files ->
 #      google-client-secret, google-access-token, github-token (both) and
-#      file-name; a too-short GOCSPX- value must not be flagged
+#      file-name; a too-short GOCSPX- value must not be flagged. The same for
+#      the key of the AI provider (AIza, a file named ai_provider_key) ->
+#      google-api-key and file-name
 # Every value is generated for this run (nothing secret-shaped is committed),
 # and none of them may appear in the scan output. The images, the build
 # context and the generated files are always removed.
@@ -107,12 +109,17 @@ google_token="ya29.$(random_chars 'A-Za-z0-9_-' 60)"
 user_token="ghu_$(random_chars 'A-Za-z0-9' 36)"
 refresh_token="ghr_$(random_chars 'A-Za-z0-9' 36)"
 short_google_secret="GOCSPX-$(random_chars 'A-Za-z0-9' 23)"
+ai_key="AIza$(random_chars 'A-Za-z0-9_-' 35)"
+short_ai_key="AIza$(random_chars 'A-Za-z0-9' 34)"
 mkdir "$context/signin"
 printf 'secret=%s\n' "$google_secret" > "$context/signin/google-secret.txt"
 printf '{"access_token":"%s"}\n' "$google_token" > "$context/signin/google-token.json"
 printf '{"access_token":"%s"}\n' "$user_token" > "$context/signin/user-token.json"
 printf '{"refresh_token":"%s"}\n' "$refresh_token" > "$context/signin/refresh-token.json"
 printf 'secret=%s\n' "$short_google_secret" > "$context/signin/short-secret.txt"
+printf 'key=%s\n' "$ai_key" > "$context/signin/ai-key.txt"
+printf 'key=%s\n' "$short_ai_key" > "$context/signin/short-ai-key.txt"
+printf 'x\n' > "$context/signin/ai_provider_key"
 printf 'x\n' > "$context/signin/google_oauth_client_secret"
 printf 'x\n' > "$context/signin/github_app_client_secret"
 # The build context must be readable by the Docker daemon's build.
@@ -206,7 +213,7 @@ expect_findings() {
   done
   # Matched content must never be printed.
   if grep -qF -e "$github_token" -e "$aws_key" -e "$key_body" -e "$short_body" -e "$ops_password" -e "$worker_password" \
-    -e "$google_secret" -e "$google_token" -e "$user_token" -e "$refresh_token" -e "$short_google_secret" -f "$password_file" <<< "$output" ||
+    -e "$google_secret" -e "$google_token" -e "$user_token" -e "$refresh_token" -e "$short_google_secret" -e "$ai_key" -e "$short_ai_key" -f "$password_file" <<< "$output" ||
     grep -q -- '-----BEGIN' <<< "$output"; then
     echo "::error::Scan control case ${case_number}: the output contains a planted value." >&2
     failures=$((failures + 1))
@@ -250,7 +257,10 @@ expect_findings 8 \
   "check=github-token path=workspace/signin/refresh-token.json" \
   "check=file-name path=workspace/signin/google_oauth_client_secret" \
   "check=file-name path=workspace/signin/github_app_client_secret" \
-  "!check=google-client-secret path=workspace/signin/short-secret.txt"
+  "check=google-api-key path=workspace/signin/ai-key.txt" \
+  "check=file-name path=workspace/signin/ai_provider_key" \
+  "!check=google-client-secret path=workspace/signin/short-secret.txt" \
+  "!check=google-api-key path=workspace/signin/short-ai-key.txt"
 
 if [ "$failures" != "0" ]; then
   echo "Image secret scan negative control: ${failures} check(s) failed." >&2

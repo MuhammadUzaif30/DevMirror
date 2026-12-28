@@ -1,0 +1,107 @@
+import { readExternalSecretFile, repositoryRoot } from "./secret-file.js";
+
+/**
+ * The AI that explains projects. It is optional, and only the worker has it:
+ * - AI_PROVIDER_KEY_FILE: an external secret file (in Compose,
+ *   /run/secrets/ai_provider_key, mounted into the worker service only by
+ *   compose.ai.yaml). Not set: AI is off, and everything else works as before;
+ * - DEVMIRROR_AI=off turns all AI off, whatever else is set;
+ * - DEVMIRROR_AI_MODEL, DEVMIRROR_AI_REQUESTS_PER_DAY and
+ *   DEVMIRROR_AI_REQUESTS_PER_MINUTE: plain settings with defaults. The limits
+ *   are for the whole app, and requests that were refused or failed count.
+ */
+export type AiConfig =
+  | { enabled: false; reason: "turned_off" | "no_key" }
+  | {
+      enabled: true;
+      key: string;
+      model: string;
+      requestsPerDay: number;
+      requestsPerMinute: number;
+    };
+
+export const DEFAULT_AI_MODEL = "gemini-helium";
+/** The free tier of Google allows 20 a day for this model; refused ones count there, too. */
+export const DEFAULT_AI_REQUESTS_PER_DAY = 18;
+export const DEFAULT_AI_REQUESTS_PER_MINUTE = 5;
+
+const KEY_FORM = /^[\x21-\x7e]{20,512}$/;
+const MODEL_FORM = /^[a-z0-9][a-z0-9.-]{1,79}$/;
+
+function limit(environment: NodeJS.ProcessEnv, name: string, normal: number, highest: number) {
+  const value = environment[name]?.trim() ?? "";
+
+  if (value === "") {
+    return normal;
+  }
+
+  if (!/^[1-9][0-9]{0,5}$/.test(value) || Number(value) > highest) {
+    throw new Error(`${name} must be a whole number from 1 to ${highest}.`);
+  }
+
+  return Number(value);
+}
+
+/**
+ * Reads the AI settings. Throws with messages that never contain the key or
+ * the path of its file.
+ */
+export function loadAiConfig(
+  environment: NodeJS.ProcessEnv = process.env,
+  workspaceRoot = repositoryRoot,
+): AiConfig {
+  const wanted = environment.DEVMIRROR_AI?.trim() ?? "";
+
+  if (!["", "on", "off"].includes(wanted)) {
+    throw new Error('DEVMIRROR_AI must be "on" or "off".');
+  }
+
+  if (wanted === "off") {
+    return { enabled: false, reason: "turned_off" };
+  }
+
+  if ((environment.AI_PROVIDER_KEY_FILE?.trim() ?? "") === "") {
+    return { enabled: false, reason: "no_key" };
+  }
+
+  const model = environment.DEVMIRROR_AI_MODEL?.trim() || DEFAULT_AI_MODEL;
+
+  if (!MODEL_FORM.test(model)) {
+    throw new Error("DEVMIRROR_AI_MODEL does not have the form of a model name.");
+  }
+
+  const requestsPerDay = limit(
+    environment,
+    "DEVMIRROR_AI_REQUESTS_PER_DAY",
+    DEFAULT_AI_REQUESTS_PER_DAY,
+    100_000,
+  );
+  const requestsPerMinute = limit(
+    environment,
+    "DEVMIRROR_AI_REQUESTS_PER_MINUTE",
+    DEFAULT_AI_REQUESTS_PER_MINUTE,
+    1_000,
+  );
+  const key = readExternalSecretFile(
+    "AI_PROVIDER_KEY_FILE",
+    environment.AI_PROVIDER_KEY_FILE,
+    workspaceRoot,
+  );
+
+  if (!KEY_FORM.test(key)) {
+    throw new Error("AI_PROVIDER_KEY_FILE must hold one key without spaces or line breaks.");
+  }
+
+  return { enabled: true, key, model, requestsPerDay, requestsPerMinute };
+}
+
+/** The worker's one startup line about AI; never contains the key. */
+export function describeAiConfig(config: AiConfig): string {
+  if (config.enabled) {
+    return `DevMirror worker: AI is on (model ${config.model}, at most ${config.requestsPerDay} requests per day and ${config.requestsPerMinute} per minute).`;
+  }
+
+  return config.reason === "turned_off"
+    ? "DevMirror worker: AI is off (DEVMIRROR_AI is off)."
+    : "DevMirror worker: AI is off (no key).";
+}

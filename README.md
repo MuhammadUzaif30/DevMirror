@@ -641,6 +641,27 @@ node scripts/dev-compose.mjs up --build --detach --wait
 
 When `DEVMIRROR_GITHUB_APP_PRIVATE_KEY_FILE` is exported, `scripts/dev-compose.mjs` checks it like the password files (absolute path, a regular file outside the repository, also through symlinks, no hard links, at most 16 KiB; the key itself is never opened) and then names the Compose files itself: `compose.yaml`, `compose.override.yaml` (only if you have one) and `compose.github.yaml`, in that order, so the stack is your usual stack plus the key (`compose.override.yml` is refused in this mode: rename it to `.yaml`). `compose.github.yaml` mounts the key into the **worker** service only, at `/run/secrets/github_app_private_key`. Exporting only some of the three settings, or a non-numeric ID, stops the wrapper with a message naming what is wrong; so does the worker, which also refuses a key that is not an unencrypted RSA private key of at least 2048 bits. Unset all three to run without GitHub again. Running the worker directly in WSL instead, export `GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID` and `GITHUB_APP_PRIVATE_KEY_FILE` (the key's absolute path).
 
+## AI texts (optional)
+
+DevMirror traces a project without any AI. Texts by an AI ("what is this for?") are extra, and they are still being built: this version has the key, the limits and the storage, but **nothing asks the AI yet**.
+
+AI is off unless you give the worker a key. To give it one, store the key of the Google AI project outside the repository (mode 600) and export its path in the Ubuntu (WSL) shell in which you use the Compose wrapper:
+
+```sh
+chmod 600 "$HOME/.config/devmirror/ai_provider_key"
+export DEVMIRROR_AI_PROVIDER_KEY_FILE="$HOME/.config/devmirror/ai_provider_key"
+node scripts/dev-compose.mjs up --build --detach --wait
+```
+
+The wrapper checks the file like the other secrets, never opens it, and adds `compose.ai.yaml`, which mounts it into the **worker** only (`/run/secrets/ai_provider_key`). The worker says at its start if AI is on or off, never the key.
+
+| Setting                            | Default         | Meaning                                                                       |
+| ---------------------------------- | --------------- | ----------------------------------------------------------------------------- |
+| `DEVMIRROR_AI`                     |                 | `off` turns all AI off; an exported key is then not even mounted              |
+| `DEVMIRROR_AI_MODEL`               | `gemini-helium` | The model                                                                     |
+| `DEVMIRROR_AI_REQUESTS_PER_DAY`    | 18              | For the whole app, from midnight in California. Refused and failed ones count |
+| `DEVMIRROR_AI_REQUESTS_PER_MINUTE` | 5               | For the whole app                                                             |
+
 ## Analyzing a public repository
 
 Sign in, type `owner/name` under **Your projects** and press **Analyze**. The page follows the analysis of the default branch's current commit and then shows a card for the project: its name, its owner, and how many pages and routes were found (or files, if there are none). **Open project** opens the project page. File contents are never stored.
