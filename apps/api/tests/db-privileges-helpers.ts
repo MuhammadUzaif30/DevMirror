@@ -28,6 +28,9 @@ export const EXPECTED_PRIVILEGES: Matrix = {
     devmirror_worker: ["DELETE", "SELECT", "UPDATE"],
   },
   auth_identities: { devmirror_api: ["INSERT", "SELECT", "UPDATE"], devmirror_worker: [] },
+  // The worker's INSERT names only what a request is made of (below).
+  explanation_groups: { devmirror_api: ["SELECT"], devmirror_worker: ["INSERT", "SELECT"] },
+  explanations: { devmirror_api: ["SELECT"], devmirror_worker: ["SELECT", "UPDATE"] },
   external_packages: {
     devmirror_api: ["SELECT"],
     devmirror_worker: ["DELETE", "INSERT", "SELECT"],
@@ -63,10 +66,19 @@ export const EXPECTED_COLUMN_PRIVILEGES = [
   "analysis_runs.replaces_run_id devmirror_api INSERT",
   "analysis_runs.requested_name devmirror_api INSERT",
   "analysis_runs.user_id devmirror_api INSERT",
+  "explanations.commit_sha devmirror_worker INSERT",
+  "explanations.engine_version devmirror_worker INSERT",
+  "explanations.instructions_version devmirror_worker INSERT",
+  "explanations.model devmirror_worker INSERT",
+  "explanations.repository_id devmirror_worker INSERT",
+  "explanations.user_id devmirror_worker INSERT",
   "personalizations.items devmirror_api UPDATE",
   "personalizations.updated_at devmirror_api UPDATE",
   "personalizations.version devmirror_api UPDATE",
   "repositories.delete_requested_at devmirror_api UPDATE",
+  "usage_records.created_at devmirror_worker SELECT",
+  "usage_records.operation_type devmirror_worker SELECT",
+  "usage_records.user_id devmirror_worker SELECT",
 ];
 /** The only sequence (pgmigrations.id); no runtime role may use it. */
 export const EXPECTED_SEQUENCES = ["pgmigrations_id_seq"];

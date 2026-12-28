@@ -792,7 +792,9 @@ Phase 3 created `symbols` and `analysis_files.parse_status` (migration
 `1798243200000_create_relations`; ADR 0006). They replace `graph_nodes`
 and `graph_edges`: files and symbols are the nodes. Phase 6B created
 `insights`, `insight_items`, `symbol_uses` and `personalizations`
-(migration `1798372800000_create_insights`; ADR 0008).
+(migration `1798372800000_create_insights`; ADR 0008). The groundwork for
+texts by an AI created `ai_requests`, `explanations` and
+`explanation_groups` (ADR 0009).
 
 Core tables and responsibilities:
 
@@ -845,6 +847,12 @@ Core tables and responsibilities:
     uses which. For the change check.
 -   `personalizations`: user_id, repository_id, version, items (positions,
     sizes, colors, hidden items and notes). The worker has no access.
+-   `ai_requests`: model, created_at, outcome, input_tokens,
+    output_tokens. Every request to the AI, counted before it is sent; no
+    user. The API has no access.
+-   `explanations`, `explanation_groups`: the texts of an AI about one
+    commit, unique for repository, commit, engine version, instructions
+    and model, with their place in the line. No source code.
 -   `architecture_components`: analysis_id, name, component_type,
     description, confidence, metadata.
 -   `analysis_jobs`: analysis_id, job_type, status, attempts, progress,
