@@ -111,6 +111,7 @@ refresh_token="ghr_$(random_chars 'A-Za-z0-9' 36)"
 short_google_secret="GOCSPX-$(random_chars 'A-Za-z0-9' 23)"
 ai_key="AIza$(random_chars 'A-Za-z0-9_-' 35)"
 short_ai_key="AIza$(random_chars 'A-Za-z0-9' 34)"
+new_ai_key="AQ.$(random_chars 'A-Za-z0-9_-' 48)"
 mkdir "$context/signin"
 printf 'secret=%s\n' "$google_secret" > "$context/signin/google-secret.txt"
 printf '{"access_token":"%s"}\n' "$google_token" > "$context/signin/google-token.json"
@@ -118,6 +119,7 @@ printf '{"access_token":"%s"}\n' "$user_token" > "$context/signin/user-token.jso
 printf '{"refresh_token":"%s"}\n' "$refresh_token" > "$context/signin/refresh-token.json"
 printf 'secret=%s\n' "$short_google_secret" > "$context/signin/short-secret.txt"
 printf 'key=%s\n' "$ai_key" > "$context/signin/ai-key.txt"
+printf 'key=%s\n' "$new_ai_key" > "$context/signin/new-ai-key.txt"
 printf 'key=%s\n' "$short_ai_key" > "$context/signin/short-ai-key.txt"
 printf 'x\n' > "$context/signin/ai_provider_key"
 printf 'x\n' > "$context/signin/google_oauth_client_secret"
@@ -213,7 +215,7 @@ expect_findings() {
   done
   # Matched content must never be printed.
   if grep -qF -e "$github_token" -e "$aws_key" -e "$key_body" -e "$short_body" -e "$ops_password" -e "$worker_password" \
-    -e "$google_secret" -e "$google_token" -e "$user_token" -e "$refresh_token" -e "$short_google_secret" -e "$ai_key" -e "$short_ai_key" -f "$password_file" <<< "$output" ||
+    -e "$google_secret" -e "$google_token" -e "$user_token" -e "$refresh_token" -e "$short_google_secret" -e "$ai_key" -e "$short_ai_key" -e "$new_ai_key" -f "$password_file" <<< "$output" ||
     grep -q -- '-----BEGIN' <<< "$output"; then
     echo "::error::Scan control case ${case_number}: the output contains a planted value." >&2
     failures=$((failures + 1))
@@ -258,6 +260,7 @@ expect_findings 8 \
   "check=file-name path=workspace/signin/google_oauth_client_secret" \
   "check=file-name path=workspace/signin/github_app_client_secret" \
   "check=google-api-key path=workspace/signin/ai-key.txt" \
+  "check=google-api-key path=workspace/signin/new-ai-key.txt" \
   "check=file-name path=workspace/signin/ai_provider_key" \
   "!check=google-client-secret path=workspace/signin/short-secret.txt" \
   "!check=google-api-key path=workspace/signin/short-ai-key.txt"

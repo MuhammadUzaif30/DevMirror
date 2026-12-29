@@ -92,6 +92,30 @@ describe.skipIf(!shouldRun)("the AI texts in the database", { timeout: 30_000 },
 
     return claimed;
   };
+  /** Claims the next one and saves its first texts. */
+  const started = async () => {
+    const claimed = await store.claimNext();
+
+    if (claimed) {
+      await store.setGroups(claimed, 2);
+      await store.saveGroup(claimed, 0, texts("Loan"));
+    }
+
+    return claimed;
+  };
+  const usageOf = async (userId: string) =>
+    (
+      await admin.query<{ units_consumed: number }>(
+        `SELECT units_consumed FROM usage_records
+         WHERE operation_type = 'explanation' AND user_id = $1`,
+        [userId],
+      )
+    ).rows.length;
+  /** The day ends: whoever waits for it can go on. */
+  const waitIsOver = () =>
+    admin.query(
+      "UPDATE explanations SET continues_at = now() - interval '1 second' WHERE waits_for IS NOT NULL",
+    );
   const read = ({ source, analysisId }: Awaited<ReturnType<typeof project>>) =>
     readExplanations(api, source.userId, analysisId);
   const tomorrow = () => new Date(Date.now() + 3_600_000);
@@ -114,7 +138,7 @@ describe.skipIf(!shouldRun)("the AI texts in the database", { timeout: 30_000 },
       expect(await store.request({ ...source, model: "fake-model-2" })).toBe(true);
     });
 
-    it("gives out the oldest first, each once, and counts it for its user", async () => {
+    it("gives out the oldest first, each once", async () => {
       const first = await project();
       const second = await project();
       await store.request(first.source);
@@ -123,11 +147,76 @@ describe.skipIf(!shouldRun)("the AI texts in the database", { timeout: 30_000 },
       expect(claims.map((one) => one?.repositoryId).sort()).toEqual(
         [first.source.repositoryId, second.source.repositoryId, undefined].sort(),
       );
-      const usage = await admin.query(
-        "SELECT units_consumed FROM usage_records WHERE operation_type = 'explanation' AND user_id = $1",
-        [first.source.userId],
-      );
-      expect(usage.rows).toEqual([{ units_consumed: 1 }]);
+    });
+
+    it("counts an explanation for its user when it gets its first texts, and only once", async () => {
+      const mine = await project();
+      await store.request(mine.source);
+      const claimed = await claim();
+      await store.setGroups(claimed, 2);
+      await store.release(claimed, { reason: "day_limit", until: tomorrow() });
+      expect(await usageOf(mine.source.userId)).toBe(0);
+      await waitIsOver();
+      const again = await claim();
+      await store.saveGroup(again, 0, texts("Loan"));
+      await store.saveGroup(again, 1, texts("Book"));
+      expect(await usageOf(mine.source.userId)).toBe(1);
+    });
+
+    it("does not start a sixth while five are being written", async () => {
+      const mine = await project();
+      await store.request(mine.source);
+
+      for (let count = 2; count <= 6; count += 1) {
+        await store.request((await project(mine.source.userId)).source);
+      }
+
+      const claims = await Promise.all(Array.from({ length: 6 }, () => store.claimNext()));
+      expect(claims.filter((one) => one !== undefined)).toHaveLength(5);
+    });
+
+    it("leaves out a commit whose analysis was replaced", async () => {
+      const old = await project();
+      const next = await project();
+      await store.request(old.source);
+      await store.request(next.source);
+      await admin.query("UPDATE analysis_runs SET commit_sha = $2 WHERE id = $1", [
+        old.analysisId,
+        "b".repeat(40),
+      ]);
+      expect((await claim()).repositoryId).toBe(next.source.repositoryId);
+      expect(await store.claimNext()).toBeUndefined();
+    });
+
+    it("gives a failed or partial one a new chance, but not on the same day", async () => {
+      for (const [saved, state] of [
+        [false, "failed"],
+        [true, "partial"],
+      ] as const) {
+        const mine = await project();
+        await store.request(mine.source);
+        const claimed = saved ? ((await started()) as ClaimedExplanation) : await claim();
+        await store.finish(claimed);
+        expect((await read(mine))?.state).toBe(state);
+        expect(await store.request(mine.source)).toBe(false);
+        await admin.query(
+          "UPDATE explanations SET completed_at = now() - interval '2 days' WHERE id = $1",
+          [claimed.id],
+        );
+        expect(await store.request(mine.source)).toBe(true);
+        expect((await read(mine))?.state).toBe("waiting");
+        const again = await claim();
+        expect(again).toMatchObject({ id: claimed.id, savedGroups: saved ? [0] : [] });
+        await store.setGroups(again, 1);
+        await store.saveGroup(again, 0, texts("Loan"));
+        await store.finish(again);
+        await admin.query(
+          "UPDATE explanations SET completed_at = now() - interval '2 days' WHERE id = $1",
+          [claimed.id],
+        );
+        // A complete one is never made again.
+        expect(await store.request(mine.source)).toBe(false);
+      }
     });
 
     it("lets a user explain five a day; the sixth waits, and others go on", async () => {
@@ -142,7 +231,7 @@ describe.skipIf(!shouldRun)("the AI texts in the database", { timeout: 30_000 },
       await store.request(other.source);
       const users: string[] = [];
 
-      for (let next = await store.claimNext(); next; next = await store.claimNext()) {
+      for (let next = await started(); next; next = await started()) {
         users.push(next.userId);
       }
 
@@ -154,17 +243,13 @@ describe.skipIf(!shouldRun)("the AI texts in the database", { timeout: 30_000 },
 
       // Deleting a repository gives nothing back, and neither does a wait that is over.
       await admin.query("DELETE FROM repositories WHERE id = $1", [mine.source.repositoryId]);
-      await admin.query(
-        "UPDATE explanations SET continues_at = now() - interval '1 minute' WHERE status = 'WAITING'",
-      );
+      await waitIsOver();
       expect(await store.claimNext()).toBeUndefined();
       await admin.query(
         "UPDATE usage_records SET created_at = created_at - interval '2 days' WHERE user_id = $1",
         [mine.source.userId],
       );
-      await admin.query(
-        "UPDATE explanations SET continues_at = now() - interval '1 minute' WHERE status = 'WAITING'",
-      );
+      await waitIsOver();
       expect((await store.claimNext())?.userId).toBe(mine.source.userId);
     });
 
@@ -191,18 +276,13 @@ describe.skipIf(!shouldRun)("the AI texts in the database", { timeout: 30_000 },
         continuesAt: until.toISOString(),
         pages: [],
       });
-      const counted = "SELECT count(*)::int AS n FROM usage_records WHERE user_id = $1";
-      expect((await admin.query(counted, [second.source.userId])).rows).toEqual([{ n: 0 }]);
 
-      await admin.query(
-        "UPDATE explanations SET continues_at = now() - interval '1 second' WHERE id = $1",
-        [claimed.id],
-      );
+      await waitIsOver();
       expect((await read(second))?.state).toBe("waiting");
       const again = await claim();
       expect(again).toMatchObject({ id: claimed.id, claim: 2, savedGroups: [0] });
       expect((await claim()).repositoryId).toBe(second.source.repositoryId);
-      expect((await admin.query(counted, [first.source.userId])).rows).toEqual([{ n: 1 }]);
+      expect(await usageOf(first.source.userId)).toBe(1);
     });
   });
 
@@ -334,6 +414,39 @@ describe.skipIf(!shouldRun)("the AI texts in the database", { timeout: 30_000 },
           [stranger.source.userId, mine.source.repositoryId, SHA],
         ),
       ).rejects.toMatchObject({ code: "23503" });
+    });
+
+    it("shows the finished ones until newer ones are finished", async () => {
+      const mine = await project();
+      await store.request(mine.source);
+      const old = await claim();
+      await store.setGroups(old, 1);
+      await store.saveGroup(old, 0, texts("Old"));
+      await store.finish(old);
+      await store.request({ ...mine.source, instructionsVersion: "v5" });
+      const shown = async () => {
+        const answer = await read(mine);
+        return [answer?.state, answer?.purposes[0]?.name];
+      };
+      expect(await shown()).toEqual(["ready", "Old"]);
+      const next = await claim();
+      await store.setGroups(next, 1);
+      await store.saveGroup(next, 0, texts("New"));
+      expect(await shown()).toEqual(["ready", "Old"]);
+      await store.finish(next);
+      expect(await shown()).toEqual(["ready", "New"]);
+    });
+
+    it("never moves them to somebody else", async () => {
+      const mine = await project();
+      const stranger = await project();
+      await store.request(mine.source);
+      await expect(
+        worker.query("UPDATE explanations SET user_id = $1, repository_id = $2", [
+          stranger.source.userId,
+          stranger.source.repositoryId,
+        ]),
+      ).rejects.toMatchObject({ code: "42501" });
     });
 
     it("gives them to a new analysis of the same commit, but not of another one", async () => {

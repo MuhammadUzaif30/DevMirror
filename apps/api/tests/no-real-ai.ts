@@ -24,7 +24,7 @@ function stop(): Error {
 }
 
 const realFetch = globalThis.fetch;
-globalThis.fetch = (input, init) => {
+globalThis.fetch = function guardedFetch(input, init) {
   const url = input instanceof Request ? input.url : String(input);
   return url.includes(HOST) ? Promise.reject(stop()) : realFetch(input, init);
 };

@@ -40,6 +40,12 @@ const MINE = `e.id = $1 AND e.claims = $2 AND e.status = 'RUNNING'
   AND EXISTS (SELECT 1 FROM repositories r
               WHERE r.id = e.repository_id AND r.delete_requested_at IS NULL)`;
 
+const HAS_TEXTS = "EXISTS (SELECT 1 FROM explanation_groups g WHERE g.explanation_id = e.id)";
+/** Explanations of the same user that got their first texts today. */
+const USED_TODAY = `(SELECT count(*) FROM usage_records u
+  WHERE u.user_id = e.user_id AND u.operation_type = 'explanation'
+    AND u.created_at >= ${DAY_START})`;
+
 /** The worker's side of explanations and their groups. */
 export function createExplanationStore(pool: Pool) {
   async function transaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
@@ -79,7 +85,8 @@ export function createExplanationStore(pool: Pool) {
   return {
     /**
      * Puts an explanation at the end of the line. False if there is one for the
-     * same source already, or no such repository of this user.
+     * same source already, or no such repository of this user. One that failed, or
+     * lacks some texts, gets a new chance the next day and keeps what it has.
      */
     request(source: ExplanationSource): Promise<boolean> {
       return changed(
@@ -87,7 +94,11 @@ export function createExplanationStore(pool: Pool) {
            (user_id, repository_id, commit_sha, engine_version, instructions_version, model)
          SELECT owner_user_id, id, $3, $4, $5, $6 FROM repositories
          WHERE id = $2 AND owner_user_id = $1 AND delete_requested_at IS NULL
-         ON CONFLICT DO NOTHING`,
+         ON CONFLICT (repository_id, commit_sha, engine_version, instructions_version, model)
+         DO UPDATE SET status = 'WAITING', error_code = NULL, completed_at = NULL, starts = 0,
+                       created_at = now(), updated_at = now()
+           WHERE explanations.status IN ('FAILED', 'PARTIAL')
+             AND explanations.completed_at < ${DAY_START}`,
         [
           source.userId,
           source.repositoryId,
@@ -101,8 +112,8 @@ export function createExplanationStore(pool: Pool) {
 
     /**
      * Takes the oldest explanation whose time has come, also one that a crashed
-     * worker left behind. The first start counts for the user. Whoever has no
-     * more today waits until tomorrow, and the next one in the line gets the turn.
+     * worker left behind. Whoever has had enough today waits until tomorrow, and the
+     * next one in the line gets the turn.
      */
     claimNext(): Promise<ClaimedExplanation | undefined> {
       return transaction(async (client) => {
@@ -125,11 +136,9 @@ export function createExplanationStore(pool: Pool) {
         await client.query(
           `UPDATE explanations e SET waits_for = 'user_limit', continues_at = ${NEXT_DAY},
                                      updated_at = now()
-           WHERE e.status = 'WAITING' AND e.claims = 0
+           WHERE e.status = 'WAITING' AND NOT ${HAS_TEXTS}
              AND (e.continues_at IS NULL OR e.continues_at <= now())
-             AND (SELECT count(*) FROM usage_records u
-                  WHERE u.user_id = e.user_id AND u.operation_type = 'explanation'
-                    AND u.created_at >= ${DAY_START}) >= $1`,
+             AND ${USED_TODAY} >= $1`,
           [EXPLANATIONS_PER_USER_AND_DAY],
         );
         const claimed = await client.query<{
@@ -149,6 +158,17 @@ export function createExplanationStore(pool: Pool) {
              SELECT e.id FROM explanations e
              JOIN repositories r ON r.id = e.repository_id AND r.delete_requested_at IS NULL
              WHERE e.starts < $1
+               -- An analysis that was replaced by a newer commit needs no texts.
+               AND EXISTS (SELECT 1 FROM analysis_runs run
+                           WHERE run.repository_id = e.repository_id AND run.status = 'COMPLETED'
+                             AND run.commit_sha = e.commit_sha
+                             AND run.engine_version = e.engine_version)
+               -- What others are writing for the same user may count in a moment.
+               AND (${HAS_TEXTS} OR $3 > ${USED_TODAY} +
+                    (SELECT count(*) FROM explanations o
+                     WHERE o.user_id = e.user_id AND o.id <> e.id AND o.status = 'RUNNING'
+                       AND NOT EXISTS (SELECT 1 FROM explanation_groups g
+                                       WHERE g.explanation_id = o.id)))
                -- The day of the whole app is used up: nobody gets a turn, and the order stays.
                AND NOT EXISTS (SELECT 1 FROM explanations d
                                WHERE d.status = 'WAITING' AND d.waits_for = 'day_limit'
@@ -160,20 +180,12 @@ export function createExplanationStore(pool: Pool) {
            )
            RETURNING id, claims, user_id, repository_id, commit_sha, engine_version,
                      instructions_version, model`,
-          [EXPLANATION_MAX_STARTS, EXPLANATION_STALE_MINUTES],
+          [EXPLANATION_MAX_STARTS, EXPLANATION_STALE_MINUTES, EXPLANATIONS_PER_USER_AND_DAY],
         );
         const row = claimed.rows[0];
 
         if (!row) {
           return undefined;
-        }
-
-        if (row.claims === 1) {
-          await client.query(
-            `INSERT INTO usage_records (user_id, operation_type, repository_id, units_consumed)
-             VALUES ($1, 'explanation', $2, 1)`,
-            [row.user_id, row.repository_id],
-          );
         }
 
         const saved = await client.query<{ position: number }>(
@@ -208,7 +220,10 @@ export function createExplanationStore(pool: Pool) {
       return changed(`UPDATE explanations e SET updated_at = now() WHERE ${MINE}`, [id, claim]);
     },
 
-    /** Saves a checked group. The first one stays if it is saved twice. */
+    /**
+     * Saves a checked group. The first one stays if it is saved twice. The first
+     * group of an explanation counts for the user: one that gets nothing is free.
+     */
     saveGroup(
       { id, claim }: ExplanationClaim,
       position: number,
@@ -225,6 +240,12 @@ export function createExplanationStore(pool: Pool) {
           return false;
         }
 
+        await client.query(
+          `INSERT INTO usage_records (user_id, operation_type, repository_id, units_consumed)
+           SELECT e.user_id, 'explanation', e.repository_id, 1 FROM explanations e
+           WHERE e.id = $1 AND NOT ${HAS_TEXTS}`,
+          [id],
+        );
         await client.query(
           `INSERT INTO explanation_groups (explanation_id, position, texts) VALUES ($1, $2, $3)
            ON CONFLICT DO NOTHING`,

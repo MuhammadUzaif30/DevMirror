@@ -42,6 +42,9 @@ function stateOf({ status, tomorrow }: Row): ExplanationState {
  * The API's side: the texts of one analysis of this user, or undefined if the
  * user has no such result. Any newer analysis of the same commit gets them, too.
  *
+ * A finished one is shown until a newer one, with other instructions or another
+ * model, is finished as well.
+ *
  * Nobody can go on while the limit of the whole app is used up. The worker
  * notes it on the one it was working on, so everybody in the line waits for it.
  */
@@ -64,7 +67,9 @@ export async function readExplanations(
        SELECT * FROM explanations e
        WHERE e.repository_id = run.repository_id AND e.user_id = run.user_id
          AND e.commit_sha = run.commit_sha AND e.engine_version = run.engine_version
-       ORDER BY e.created_at DESC, e.id LIMIT 1
+       ORDER BY e.status = 'COMPLETED' DESC,
+                EXISTS (SELECT 1 FROM explanation_groups g WHERE g.explanation_id = e.id) DESC,
+                e.created_at DESC, e.id LIMIT 1
      ) e ON true
      WHERE run.id = $2 AND run.user_id = $1 AND run.status = 'COMPLETED'`,
     [userId, analysisId],

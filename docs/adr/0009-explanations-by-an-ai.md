@@ -36,22 +36,27 @@ are always marked, and without it everything works as before.
    never asked for twice.
 6. **One line, oldest first.** When the day is used up, everybody waits until the next
    day, and the order stays. A user gets five explained analyses a day; the sixth waits,
-   and others go on. The API says "waiting until tomorrow" and when.
+   and others go on. One counts when its first texts are saved. The API says "waiting until tomorrow" and when.
 7. **A claim is a number**, as for analyses: a worker that lost its explanation, or whose
    repository is being deleted, can write nothing. After 15 minutes without a sign of
    life another worker goes on. Three bad starts end it; what is saved stays.
+   Asked for again on another day, it gets a new chance.
 
 ## Rights
 
 The API may only read `explanations` and `explanation_groups`, and does so with the
 user's ID. It cannot see `ai_requests`. The worker cannot delete any of them, and
-cannot change when a request was made. Rows go with their repository (foreign key on
+cannot change when a request was made, or whose texts they are. Rows go with their repository (foreign key on
 owner and repository together).
 
 ## Known limits
 
 - The plain check does not see whether a text is right. It was written with the mistakes
   of the first test in view, so only new texts show what it is worth.
+- The plain check knows English words. It drops texts in other alphabets, but not every
+  other way to say a forbidden thing.
+- Texts of a commit that was replaced by a newer analysis stay until the repository is
+  deleted. They are not written any more, and nobody can open them.
 - If the worker dies between the answer and saving it, that request is lost and the
   group is asked for again.
 - The limits hold for this app. Other programs with the same key use up the same day.

@@ -106,7 +106,7 @@ describe("the adapter for Gemini", () => {
     ["an answer that was cut off", { ...completed("{}"), status: "incomplete" }],
     ["a text that is no JSON", completed('{"items": [')],
     ["an answer without a text", { status: "completed", steps: "none" }],
-    ["too much", `"${"x".repeat(GEMINI_MAX_RESPONSE_BYTES)}"`],
+    ["too much", completed(JSON.stringify("x".repeat(GEMINI_MAX_RESPONSE_BYTES)))],
   ])("refuses %s", async (_name, body) => {
     await expect(provider(answering(body)).ask(request())).rejects.toMatchObject({
       code: "BAD_ANSWER",

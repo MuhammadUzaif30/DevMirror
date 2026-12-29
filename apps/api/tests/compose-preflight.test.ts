@@ -1096,6 +1096,8 @@ describe("resolveAiKeyFile", () => {
 
     expect(services.match(/^ {2}[a-z]+:$/gm)).toEqual(["  worker:"]);
     expect(services).toContain("      - ai_provider_key");
+    // The wrapper does not read .env, Compose does: "off" in there reaches the worker.
+    expect(services).toContain(`      DEVMIRROR_AI: "\${DEVMIRROR_AI:-}"`);
     expect(text).toContain(`  ai_provider_key:\n    file: "\${${variable}:?`);
   });
 });

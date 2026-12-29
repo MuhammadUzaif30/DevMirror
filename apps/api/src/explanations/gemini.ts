@@ -4,8 +4,11 @@ import { type AiAnswer, AiError, type AiProvider, type AiRequest } from "./provi
 export const GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/interactions";
 export const GEMINI_API_REVISION = "2026-05-20";
 
-/** Slow answers took up to three and a half minutes in the test. */
-export const GEMINI_TIMEOUT_MS = 420_000;
+/**
+ * Slow answers took up to three and a half minutes in the test. Node's fetch
+ * itself gives up after five minutes, so a longer limit would not work.
+ */
+export const GEMINI_TIMEOUT_MS = 290_000;
 /** Instructions, input and schema together. */
 export const GEMINI_MAX_REQUEST_BYTES = 400_000;
 export const GEMINI_MAX_RESPONSE_BYTES = 2_000_000;

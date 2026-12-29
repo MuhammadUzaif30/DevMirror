@@ -42,15 +42,17 @@ export const ANSWER_SCHEMA = {
           about: { type: "string" },
           sure: { type: "boolean" },
         },
-        required: ["id", "text", "sure"],
+        required: ["id", "name", "text", "sure"],
       },
     },
   },
   required: ["items"],
 } as const;
 
-// HTML, code, links and other markup: the texts are plain sentences.
-const MARKUP = /[<>`{}\\]|\*\*|__|\]\(|^\s*[#>|-]|\bwww\.|\b(?:https?|javascript|data|file):\S/i;
+// HTML, code and other markup: the texts are plain sentences.
+const MARKUP = /[<>`{}\\]|\*\*|__|\]\(|^\s*[#>|-]/;
+// Links of every kind, web addresses and email addresses.
+const LINK = /\bwww\.|\b[a-z][a-z0-9+.-]*:(?=[^\s:])|\S@\S|\b[a-z0-9-]+\.[a-z]{2,}\//i;
 // Also invisible ones, and those that turn the direction of a text around.
 const CONTROL = /[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Cs}]/u;
 // No word is that long. A key is.
@@ -67,6 +69,7 @@ function plainText(value: unknown, maxLength: number): string | undefined {
   const isUsable =
     text.length <= maxLength &&
     !MARKUP.test(text) &&
+    !LINK.test(text) &&
     !CONTROL.test(text) &&
     !LIKE_A_SECRET.test(text);
   return isUsable ? text : undefined;
@@ -105,6 +108,7 @@ export function checkAnswer(items: readonly AskedItem[], json: unknown): Checked
   const result: CheckedAnswer = { shown: new Map(), missing: [], problems: new Map() };
   const answers = isObject(json) && Array.isArray(json.items) ? (json.items as unknown[]) : [];
 
+  // An unsure answer says in its own words what stays unclear, so it is shown like the others.
   // Every item once: more than that is not worth looking at.
   for (const raw of answers.slice(0, 2 * items.length)) {
     const item = isObject(raw) && typeof raw.id === "string" ? open.get(raw.id) : undefined;

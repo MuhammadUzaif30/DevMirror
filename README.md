@@ -657,7 +657,7 @@ The wrapper checks the file like the other secrets, never opens it, and adds `co
 
 | Setting                            | Default         | Meaning                                                                       |
 | ---------------------------------- | --------------- | ----------------------------------------------------------------------------- |
-| `DEVMIRROR_AI`                     |                 | `off` turns all AI off; an exported key is then not even mounted              |
+| `DEVMIRROR_AI`                     |                 | `off` turns all AI off. Exported in the shell: the key is not even mounted    |
 | `DEVMIRROR_AI_MODEL`               | `gemini-helium` | The model                                                                     |
 | `DEVMIRROR_AI_REQUESTS_PER_DAY`    | 18              | For the whole app, from midnight in California. Refused and failed ones count |
 | `DEVMIRROR_AI_REQUESTS_PER_MINUTE` | 5               | For the whole app                                                             |

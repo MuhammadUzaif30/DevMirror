@@ -51,6 +51,33 @@ describe("topics that the AI must not write about", () => {
     ).toEqual([]);
   });
 
+  // Found by a reviewer: other letters, other signs and other words for the same.
+  it.each([
+    ["Onl\u0443 \u0430dmins see the l\u043eans.", "other_script"],
+    ["The p\u0430yment succeeded.", "other_script"],
+    ["\u00c1dmins see the loans.", "permission"],
+    ["Nobody else can\u2019t read it.", "security"],
+    ["Opens the sign\u2011in form.", "login"],
+    ["Checks the JWT.", "login"],
+    ["Checks the one-time code.", "login"],
+    ["Verifies the identity of the reader.", "login"],
+    ["Other people cannot see the notes.", "permission"],
+    ["Nobody else can open the loan.", "permission"],
+    ["The owner can change the loan.", "permission"],
+    ["Teachers have rights to edit.", "permission"],
+    ["Payment accepted.", "payment"],
+    ["The payment has been made.", "payment"],
+    ["The card is debited.", "payment"],
+    ["Gives at most twenty books.", "unknown_number"],
+  ])("finds %s (%s)", (text, problem) => {
+    expect(problemsOf(text, facts())).toContain(problem);
+  });
+
+  it("understands doesn\u2019t like doesn't", () => {
+    const steps = facts({ serverSteps: ["Loan.create"] });
+    expect(problemsOf("It doesn\u2019t send an email.", steps)).toEqual([]);
+  });
+
   it("lets a name say what a thing is called, but claim nothing", () => {
     expect(problemsOfName("Log in", facts())).toEqual([]);
     expect(problemsOfName("Secure login", facts())).toEqual(["security"]);

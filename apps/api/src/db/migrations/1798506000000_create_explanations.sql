@@ -40,6 +40,9 @@ CREATE TABLE explanations (
 CREATE INDEX explanations_open_idx ON explanations (created_at, id)
   WHERE status IN ('WAITING', 'RUNNING');
 
+-- For the delete of a repository.
+CREATE INDEX explanations_owner_idx ON explanations (user_id, repository_id);
+
 -- One answer of the AI after all checks: saved at once, so that nothing is asked twice.
 CREATE TABLE explanation_groups (
   explanation_id uuid NOT NULL REFERENCES explanations (id) ON DELETE CASCADE,
@@ -56,7 +59,10 @@ ALTER TABLE usage_records ADD CONSTRAINT usage_records_operation_type_check
   CHECK (operation_type IN ('analysis', 'github_request', 'explanation'));
 
 GRANT SELECT ON explanations, explanation_groups TO devmirror_api;
-GRANT SELECT, UPDATE,
+-- What an explanation was made from, and whose it is, never changes.
+GRANT SELECT,
+  UPDATE (status, waits_for, continues_at, claims, starts, groups, error_code, created_at,
+          updated_at, completed_at),
   INSERT (user_id, repository_id, commit_sha, engine_version, instructions_version, model)
   ON explanations TO devmirror_worker;
 GRANT SELECT, INSERT ON explanation_groups TO devmirror_worker;

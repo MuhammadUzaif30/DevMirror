@@ -4,7 +4,13 @@
 import type { Pool } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { WORKER_QUERY_LIMITS } from "../src/config/timeouts.js";
-import { AiLimitError, createAiLimits, withLimits } from "../src/explanations/limits.js";
+import {
+  AiLimitError,
+  createAiLimits,
+  dayStart,
+  nextDay,
+  withLimits,
+} from "../src/explanations/limits.js";
 import { createAdminPool, createRolePool } from "./db-privileges-helpers.js";
 import { createFakeAiProvider } from "./fake-ai-provider.js";
 
@@ -55,6 +61,26 @@ describe.skipIf(!shouldRun)("the count of the AI requests", { timeout: 30_000 },
     );
   });
 
+  it("waits for a worker that is just counting", async () => {
+    const other = await admin.connect();
+
+    try {
+      await other.query("BEGIN");
+      await other.query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('devmirror:ai-requests', 0))",
+      );
+      await other.query("INSERT INTO ai_requests (model) VALUES ('fake-model')");
+      const reserved = limits(1)
+        .reserve("fake-model")
+        .catch((error: unknown) => error);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      await other.query("COMMIT");
+      expect(await reserved).toMatchObject({ limit: "DAY" });
+    } finally {
+      other.release();
+    }
+  });
+
   it("counts refused, failed and unfinished requests, but not those of earlier days", async () => {
     await earlier(10, "2 days");
     const fake = createFakeAiProvider({ fails: "BUSY" }, { fails: "NO_ANSWER" }, { json: {} });
@@ -98,8 +124,50 @@ describe.skipIf(!shouldRun)("the count of the AI requests", { timeout: 30_000 },
     const counter = limits(100);
     await counter.finish(await counter.reserve("fake-model"), outcome);
     await expect(counter.reserve("fake-model")).rejects.toMatchObject({ limit: "DAY" });
-    // An answer that comes later changes nothing about it.
-    await admin.query("UPDATE ai_requests SET created_at = created_at - interval '2 days'");
-    await expect(counter.reserve("fake-model")).resolves.toBeTypeOf("string");
+    // Another worker knows it from the database, this one also if it was not written down.
+    await expect(limits(100).reserve("fake-model")).rejects.toMatchObject({ limit: "DAY" });
+    await admin.query("UPDATE ai_requests SET outcome = NULL");
+    await expect(counter.reserve("fake-model")).rejects.toMatchObject({ limit: "DAY" });
+    await admin.query(
+      "UPDATE ai_requests SET outcome = $1, created_at = created_at - interval '2 days'",
+      [outcome],
+    );
+    await expect(limits(100).reserve("fake-model")).resolves.toBeTypeOf("string");
+  });
+
+  // Fixed times, worked out by hand: California is 8 hours behind UTC, 7 in summer.
+  it.each([
+    ["2026-12-29T07:59:59Z", "2026-12-28T08:00:00Z", "2026-12-29T08:00:00Z"],
+    ["2026-12-29T08:00:00Z", "2026-12-29T08:00:00Z", "2026-12-30T08:00:00Z"],
+    ["2026-07-01T06:59:59Z", "2026-06-30T07:00:00Z", "2026-07-01T07:00:00Z"],
+    // The days on which the clocks change have 23 and 25 hours.
+    ["2026-03-08T20:00:00Z", "2026-03-08T08:00:00Z", "2026-03-09T07:00:00Z"],
+    ["2026-11-01T20:00:00Z", "2026-11-01T07:00:00Z", "2026-11-02T08:00:00Z"],
+  ])("knows the day of %s", async (time, start, end) => {
+    const { rows } = await worker.query(
+      `SELECT ${dayStart("$1::timestamptz")} AS start, ${nextDay("$1::timestamptz")} AS end`,
+      [time],
+    );
+    expect(rows).toEqual([{ start: new Date(start), end: new Date(end) }]);
+  });
+
+  it("counts from midnight in California, not one second earlier", async () => {
+    const midnight = new Date(Math.floor(Date.now() / 60_000) * 60_000);
+
+    while (
+      midnight.toLocaleTimeString("en-GB", { timeZone: "America/Los_Angeles" }) !== "00:00:00"
+    ) {
+      midnight.setTime(midnight.getTime() - 60_000);
+    }
+
+    const add = (seconds: number) =>
+      admin.query("INSERT INTO ai_requests (model, created_at) VALUES ('fake-model', $1)", [
+        new Date(midnight.getTime() + seconds * 1000),
+      ]);
+    await add(-1);
+    await expect(limits(1).reserve("fake-model")).resolves.toBeTypeOf("string");
+    await clean();
+    await add(0);
+    await expect(limits(1).reserve("fake-model")).rejects.toMatchObject({ limit: "DAY" });
   });
 });
