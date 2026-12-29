@@ -1,11 +1,12 @@
 import type { ReactNode } from "react";
 import { displayText } from "../analysis-text";
+import { projectName } from "../list/project-name";
 import type { SourceError } from "./source";
 
-/** Which project this is. */
+/** Which project this is, as a person would write it. Its address is one rest of the mouse away. */
 export const Name = ({ name }: { name: string }) => (
   <h1 className="dp-who" title={displayText(name)}>
-    {displayText(name)}
+    {displayText(projectName(name).title)}
   </h1>
 );
 
@@ -51,7 +52,7 @@ function wordsOf({ code, isOffline }: SourceError): { title: string; text: strin
   if (code === "NOT_FOUND") {
     return {
       title: "This project is not here",
-      text: "It was deleted, or it never existed. Your analyses show what there is.",
+      text: "It was deleted, or it never existed. The list of your projects shows what there is.",
     };
   }
   return {

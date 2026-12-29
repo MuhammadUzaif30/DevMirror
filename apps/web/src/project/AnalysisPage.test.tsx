@@ -108,11 +108,11 @@ describe("a finished analysis", () => {
   it("opens with its real address, and leads to the folder map and back to the list", async () => {
     open();
     await ready();
-    expect(screen.getByRole("heading", { name: "octo/hello" })).toBeTruthy();
-    expect(document.title).toBe("octo/hello · DevMirror");
+    expect(screen.getByRole("heading", { name: "Hello" })).toBeTruthy();
+    expect(document.title).toBe("Hello · DevMirror");
     const link = (name: string) => screen.getByRole("link", { name }).getAttribute("href");
     expect(link("Folder map")).toBe(`/map/${RUN}`);
-    expect(link("Your analyses")).toBe("/");
+    expect(link("Your projects")).toBe("/");
     expect(screen.getByRole("button", { name: "Sign out" })).toBeTruthy();
   });
 
@@ -134,7 +134,7 @@ describe("a finished analysis", () => {
     open();
     await ready();
     const heading = screen.getByRole("heading", { level: 1 });
-    expect(heading.textContent).toBe("octo/<img src=x onerror=alert(1)>\\u{202e}");
+    expect(heading.textContent).toBe("<img src=x onerror=alert(1)>\\u{202e}");
     expect(document.querySelector("img")).toBeNull();
   });
 
@@ -236,8 +236,8 @@ describe("no project to show", () => {
     open();
     expect(await heading("This project is not here")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
-    fireEvent.click(screen.getByRole("link", { name: "Your analyses" }));
-    expect(await screen.findByText("No analyses yet.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("link", { name: "Your projects" }));
+    expect(await screen.findByText(/^Enter the owner and the name/)).toBeTruthy();
   });
 
   it("because it was deleted while it was opened", async () => {
@@ -280,7 +280,7 @@ describe("no project to show", () => {
     api[`GET ${BASE}`] = run({ status: "RUNNING", stage: "SCANNING", summary: null });
     open();
     expect(await heading("This project is being analyzed")).toBeTruthy();
-    expect(screen.getByRole("status").textContent).toContain("Scanning files");
+    expect(screen.getByRole("status").textContent).toContain("Reading the files");
     api[`GET ${BASE}`] = run();
     expect(await ready()).toBeTruthy();
   });

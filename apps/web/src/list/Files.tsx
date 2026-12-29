@@ -3,70 +3,21 @@ import type {
   AnalysisFilesResponse,
   AnalysisRelationsResponse,
   AnalysisRun,
-  AnalysisRunsResponse,
   AnalysisSymbolsResponse,
 } from "@devmirror/shared";
-import { type FormEvent, Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import {
   BEFORE_RELATIONS,
   count,
   displayText,
-  failureMessage,
-  isActive,
   lineRange,
   mayHaveSymbols,
-  parseSummary,
   parseText,
   relationNote,
-  relationSummary,
-  requestErrorMessage,
-  statusText,
   unresolvedLines,
-  warnings,
-} from "./analysis-text";
-import { apiFetch } from "./api";
-import { mapPath } from "./map/address";
-import { Link } from "./Link";
-import { projectPath } from "./project/address";
-
-export const POLL_INTERVAL_MS = 2_000;
-export const REQUEST_TIMEOUT_MS = 15_000;
-
-const buttonClass =
-  "rounded-full border border-line-strong px-4 py-1.5 text-sm font-medium outline-none hover:border-accent focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50";
-
-/** Sends a state-changing request; returns a message if it failed. */
-async function send(method: "POST" | "DELETE", path: string, body = {}): Promise<string | null> {
-  try {
-    const response = await apiFetch(path, {
-      method,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
-
-    if (response.ok) {
-      return null;
-    }
-
-    const answer = (await response.json()) as { error?: { code?: unknown; retryAt?: unknown } };
-    return requestErrorMessage(answer.error?.code, answer.error?.retryAt);
-  } catch {
-    return requestErrorMessage(undefined);
-  }
-}
-
-/** Undefined if the list could not be loaded. */
-async function loadRuns(): Promise<AnalysisRun[] | undefined> {
-  try {
-    const response = await apiFetch("/api/v1/analysis", {
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
-    return response.ok ? ((await response.json()) as AnalysisRunsResponse).runs : undefined;
-  } catch {
-    return undefined;
-  }
-}
+} from "../analysis-text";
+import { apiFetch } from "../api";
+import { REQUEST_TIMEOUT_MS } from "./ask";
 
 /**
  * One page of a list. "failed" if it could not be loaded, undefined while it
@@ -118,7 +69,7 @@ function Pages({
       <div className="mt-3 flex items-center gap-3 text-sm">
         <button
           aria-label={`Previous page of ${of}`}
-          className={buttonClass}
+          className="dp-button"
           disabled={page <= 1}
           onClick={() => onPage(page - 1)}
           type="button"
@@ -130,7 +81,7 @@ function Pages({
         </span>
         <button
           aria-label={`Next page of ${of}`}
-          className={buttonClass}
+          className="dp-button"
           disabled={page >= pages}
           onClick={() => onPage(page + 1)}
           type="button"
@@ -299,7 +250,7 @@ function FileDetails({ run, file }: { run: AnalysisRun; file: AnalysisFile }) {
   );
 }
 
-function Files({ run }: { run: AnalysisRun }) {
+export function Files({ run }: { run: AnalysisRun }) {
   const [page, setPage] = useState(1);
   const [openId, setOpenId] = useState<string>();
   const pages = Math.max(1, Math.ceil((run.summary?.files ?? 0) / 100));
@@ -356,251 +307,5 @@ function Files({ run }: { run: AnalysisRun }) {
       )}
       <Pages of="files" onPage={setPage} page={page} pages={pages} />
     </div>
-  );
-}
-
-function Run({
-  run,
-  open,
-  busy,
-  onToggle,
-  onAction,
-}: {
-  run: AnalysisRun;
-  open: boolean;
-  /** Another request is on its way. */
-  busy: boolean;
-  onToggle: () => void;
-  onAction: (method: "POST" | "DELETE", path: string) => void;
-}) {
-  const { summary, repositoryId } = run;
-
-  return (
-    <li className="border-t border-line py-7">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <p className="text-xl font-semibold tracking-[-0.01em] break-all">{run.name}</p>
-          <p className="mt-1 text-sm text-muted">
-            {statusText(run)}
-            {run.commitSha !== null && (
-              <>
-                {" "}
-                at commit <code>{run.commitSha.slice(0, 12)}</code>
-              </>
-            )}
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {isActive(run) && (
-            <button
-              className={buttonClass}
-              disabled={busy || run.cancelRequested}
-              onClick={() => onAction("POST", `/api/v1/analysis/${run.id}/cancel`)}
-              type="button"
-            >
-              Cancel
-            </button>
-          )}
-          {run.status === "COMPLETED" && (
-            <Link
-              aria-label={`Open ${run.name}`}
-              className="rounded-full bg-accent px-4 py-1.5 text-sm font-medium text-on-accent outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
-              to={projectPath(run.id)}
-            >
-              Open project
-            </Link>
-          )}
-          {run.status === "COMPLETED" && (
-            <Link
-              aria-label={`Folder map of ${run.name}`}
-              className={buttonClass}
-              to={mapPath(run.id)}
-            >
-              Folder map
-            </Link>
-          )}
-          {run.status === "COMPLETED" && (
-            <button aria-expanded={open} className={buttonClass} onClick={onToggle} type="button">
-              {open ? "Hide files" : "Show files"}
-            </button>
-          )}
-          {run.retryable && (
-            <button
-              className={buttonClass}
-              disabled={busy}
-              onClick={() => onAction("POST", `/api/v1/analysis/${run.id}/again`)}
-              title="Analyzes the same commit again. This result stays until the new one is complete."
-              type="button"
-            >
-              Analyze again
-            </button>
-          )}
-          {!isActive(run) && repositoryId !== null && (
-            <button
-              className={buttonClass}
-              disabled={busy}
-              onClick={() => {
-                if (window.confirm(`Delete ${run.name} and all its analyses?`)) {
-                  onAction("DELETE", `/api/v1/repositories/${repositoryId}`);
-                }
-              }}
-              type="button"
-            >
-              Delete repository
-            </button>
-          )}
-        </div>
-      </div>
-      {run.status === "FAILED" && <p className="mt-3 text-sm text-danger">{failureMessage(run)}</p>}
-      {summary !== null && (
-        <>
-          <p className="mt-3 text-sm">
-            {summary.files.toLocaleString()} files, {summary.directories.toLocaleString()} folders
-          </p>
-          <ul className="mt-1 text-sm text-muted">
-            {warnings(summary).map((line) => (
-              <li key={line}>{line}</li>
-            ))}
-          </ul>
-          <ul className="mt-3 gap-x-10 text-sm leading-6 text-muted sm:columns-2">
-            {[...parseSummary(summary), ...relationSummary(summary)].map((line) => (
-              <li key={line}>{line}</li>
-            ))}
-          </ul>
-          {run.retryable && (
-            <p className="mt-2 text-sm text-muted">
-              A limit left something out. Analyzing the same commit again may find more, and counts
-              toward the 10 analyses in 24 hours. This result stays until the new one is complete.
-            </p>
-          )}
-        </>
-      )}
-      {open && <Files key={run.resultId} run={run} />}
-    </li>
-  );
-}
-
-/** Submit a public repository, follow its analysis and look at the result. */
-export function Analyses() {
-  const [runs, setRuns] = useState<AnalysisRun[]>();
-  const [listFailed, setListFailed] = useState(false);
-  const [name, setName] = useState("");
-  const [problem, setProblem] = useState<string | null>(null);
-  const [sending, setSending] = useState(false);
-  const [openId, setOpenId] = useState<string>();
-  // Answers can overtake each other: one older than what is shown is ignored.
-  const requests = useRef({ sent: 0, shown: 0, waiting: 0 });
-
-  const refresh = useCallback((): Promise<void> => {
-    const state = requests.current;
-    const request = (state.sent += 1);
-    state.waiting += 1;
-
-    return loadRuns().then((loaded) => {
-      state.waiting -= 1;
-
-      if (request > state.shown) {
-        state.shown = request;
-        setListFailed(loaded === undefined);
-
-        if (loaded) {
-          setRuns(loaded);
-        }
-      }
-    });
-  }, []);
-
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
-
-  // Polls only while something can still change.
-  const polling = listFailed || (runs ?? []).some(isActive);
-
-  useEffect(() => {
-    if (!polling) {
-      return;
-    }
-
-    const timer = setInterval(() => {
-      // A slow answer is waited for, not overtaken by more requests.
-      if (requests.current.waiting === 0) {
-        void refresh();
-      }
-    }, POLL_INTERVAL_MS);
-    return () => clearInterval(timer);
-  }, [polling, refresh]);
-
-  async function act(method: "POST" | "DELETE", path: string, body?: object): Promise<void> {
-    setSending(true);
-    const failure = await send(method, path, body);
-    setProblem(failure);
-
-    if (failure === null && body !== undefined) {
-      // Text typed while the request was under way is kept.
-      setName((current) => (current === name ? "" : current));
-    }
-
-    // Until the list is current, a second click could hit a deleted entry.
-    await refresh();
-    setSending(false);
-  }
-
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    void act("POST", "/api/v1/repositories", { name: name.trim() });
-  }
-
-  return (
-    <section aria-labelledby="analyses-title" className="mt-12">
-      <h2 className="text-lg font-semibold" id="analyses-title">
-        Analyze a public GitHub repository
-      </h2>
-      <form
-        className="mt-4 flex max-w-xl items-center gap-2 rounded-full border border-line-strong bg-surface p-1.5 shadow-float focus-within:border-accent"
-        onSubmit={submit}
-      >
-        <input
-          aria-label="Repository (owner/name)"
-          autoComplete="off"
-          className="min-w-0 flex-1 bg-transparent px-4 py-2 outline-none placeholder:text-muted"
-          maxLength={140}
-          onChange={(event) => setName(event.target.value)}
-          placeholder="owner/name"
-          spellCheck={false}
-          value={name}
-        />
-        <button
-          className="rounded-full bg-accent px-5 py-2 font-medium text-on-accent outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:opacity-50"
-          disabled={sending || name.trim() === ""}
-          type="submit"
-        >
-          Analyze
-        </button>
-      </form>
-      {problem !== null && (
-        <p className="mt-3 text-sm text-danger" role="alert">
-          {problem}
-        </p>
-      )}
-      {listFailed && (
-        <p className="mt-3 text-sm text-danger" role="alert">
-          Your analyses could not be loaded. Trying again...
-        </p>
-      )}
-      {runs?.length === 0 && <p className="mt-5 text-muted">No analyses yet.</p>}
-      <ul className="mt-12">
-        {runs?.map((run) => (
-          <Run
-            busy={sending}
-            key={run.id}
-            onAction={(method, path) => void act(method, path)}
-            onToggle={() => setOpenId(openId === run.id ? undefined : run.id)}
-            open={openId === run.id}
-            run={run}
-          />
-        ))}
-      </ul>
-    </section>
   );
 }

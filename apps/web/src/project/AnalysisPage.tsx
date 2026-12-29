@@ -8,6 +8,7 @@ import {
   statusText,
 } from "../analysis-text";
 import { Link } from "../Link";
+import { projectName } from "../list/project-name";
 import { mapPath } from "../map/address";
 import { navigate } from "../navigation";
 import { type Account, AccountLinks } from "./AccountLinks";
@@ -53,7 +54,7 @@ export default function AnalysisPage({ runId, account }: { runId: string; accoun
 
   const name = run?.name;
   useEffect(() => {
-    if (name !== undefined) document.title = `${displayText(name)} · DevMirror`;
+    if (name !== undefined) document.title = `${displayText(projectName(name).title)} · DevMirror`;
     return () => {
       document.title = "DevMirror";
     };
