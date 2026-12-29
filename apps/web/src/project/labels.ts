@@ -20,8 +20,14 @@ export function importantOf(
   for (const { from, to } of links) {
     for (const key of [from, to]) joined.set(key, (joined.get(key) ?? 0) + 1);
   }
+  // A server alone: nobody starts a request, and what most routes need is still important.
+  const isAlone = [...byLand.values()].every((items) =>
+    items.every((item) => flowsOf(item).size === 0),
+  );
   const ranks = new Map<string, number>();
   for (const [at, land] of LANDS.entries()) {
+    // Its territory has the same name already.
+    if (land === "server") continue;
     const items = byLand.get(land) ?? [];
     const best = items
       .map((item) => ({
@@ -31,7 +37,7 @@ export function importantOf(
         isEntry:
           item.addresses.some(({ path }) => path === "/") ||
           (land !== "api" && startHere.has(item.path)),
-        requests: flowsOf(item).size,
+        requests: isAlone ? item.threads.size : flowsOf(item).size,
         parts: joined.get(item.key) ?? 0,
       }))
       .filter(({ isEntry, requests }) => isEntry || requests > 0)

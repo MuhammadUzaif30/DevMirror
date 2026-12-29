@@ -115,6 +115,12 @@ export function useOverview(
     return { visible: shown, hiddenLands: lands, hiddenItems: hidden };
   }, [map, personal]);
 
+  /** Only what exists: a territory without anything in it would look like a mistake. */
+  const lands = useMemo(
+    () => LANDS.filter((land) => (visible.byLand.get(land)?.length ?? 0) > 0),
+    [visible],
+  );
+
   const tour = useMemo(() => tourOf(data, visible), [data, visible]);
   const stop = tourAt === undefined ? undefined : tour.stops[tourAt];
 
@@ -146,6 +152,8 @@ export function useOverview(
       setTourAt(undefined);
       setOpen(open === land ? undefined : land);
       if (open === land && map.items.get(selected ?? "")?.land === land) setSelected(undefined);
+      // There is only one thing to say about it.
+      if (open !== land && land === "server") setSelected(map.byLand.get(land)?.[0]?.key);
     },
     [map, open, selected],
   );
@@ -209,8 +217,9 @@ export function useOverview(
     requests: links.requests,
     map,
     visible,
+    lands,
     personal,
-    open,
+    open: open !== undefined && lands.includes(open) ? open : undefined,
     selected: current,
     focus,
     damage,

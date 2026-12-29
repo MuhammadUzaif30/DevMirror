@@ -2,8 +2,8 @@ import { type ReactNode, useEffect, useEffectEvent, useId, useRef, useState } fr
 import { flushSync } from "react-dom";
 import { count, displayText } from "../analysis-text";
 import { Glide } from "./Glide";
-import { LAND_TEXT, type ProjectMap } from "./model";
-import { COLORS, type LandColor, type OwnColor, itemWho, tint } from "./personal";
+import type { ProjectMap } from "./model";
+import { COLORS, type LandColor, type OwnColor, itemWho, landWho, tint } from "./personal";
 import type { SaveTrouble } from "./saving";
 import type { OverviewState } from "./use-overview";
 
@@ -281,7 +281,7 @@ export function Toolbar({
 
 /** What can be done with the whole map. */
 function MapTools({ state, close: closeMenu }: { state: OverviewState; close: () => void }) {
-  const { hiddenCount } = state;
+  const { hiddenCount, map } = state;
   const missing = [...state.personal.values()].filter(
     ({ path, hidden }) =>
       hidden && path !== "" && !state.hiddenItems.some((one) => one.personal.path === path),
@@ -309,12 +309,10 @@ function MapTools({ state, close: closeMenu }: { state: OverviewState; close: ()
             <ul className="dp-files">
               {state.hiddenLands.map((land) => (
                 <li className="flex items-center justify-between gap-3" key={land}>
-                  <span>All of {LAND_TEXT[land].name}</span>
+                  <span>All of {displayText(map.texts[land].name)}</span>
                   <button
                     className="dp-small"
-                    onClick={() =>
-                      state.edit({ path: "", role: LAND_TEXT[land].role }, { hidden: false })
-                    }
+                    onClick={() => state.edit(landWho(land), { hidden: false })}
                     type="button"
                   >
                     Show
@@ -325,7 +323,7 @@ function MapTools({ state, close: closeMenu }: { state: OverviewState; close: ()
                 <li className="flex items-center justify-between gap-3" key={item.key}>
                   <span className="min-w-0 truncate">
                     {displayText(item.name)}{" "}
-                    <span className="text-muted">{LAND_TEXT[item.land].name}</span>
+                    <span className="text-muted">{displayText(map.texts[item.land].name)}</span>
                   </span>
                   <button
                     aria-label={`Show ${item.name}`}

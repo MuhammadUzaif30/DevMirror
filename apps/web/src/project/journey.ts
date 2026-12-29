@@ -1,3 +1,4 @@
+import { type Closed, closedBy } from "./closed";
 import type {
   CodePlace,
   FlowDetail,
@@ -58,6 +59,8 @@ export interface Journey {
   others: number;
   /** The sentence of the gap at which the known part ends. */
   gap: string | null;
+  /** The server that the message goes to, if nobody can look into it. */
+  closed: Closed | null;
 }
 
 export interface Way {
@@ -165,6 +168,7 @@ export function detailed({ flow, start, target, ending, failing }: Way): Journey
     unsure: [],
     others: 0,
     gap: null,
+    closed: null,
     ...rest,
   });
   const goBack = () => {
@@ -175,6 +179,10 @@ export function detailed({ flow, start, target, ending, failing }: Way): Journey
   for (const step of [...start.steps, flow.request]) add(placeOf(step));
   for (const step of start.steps) visit(step.id);
 
+  const unknown = flow.request.gap ?? target.gap;
+  /** Of the server, only the name is known. */
+  const closed = unknown && closedBy(unknown);
+
   // It never gets there, so nothing behind the request is a part of this story.
   if (ending?.kind === "no_answer") {
     visit(flow.request.id);
@@ -183,15 +191,14 @@ export function detailed({ flow, start, target, ending, failing }: Way): Journey
     for (const step of target.steps) add(placeOf(step));
     add(special(SCREEN, "screen", "browser", "The screen"));
     visit(SCREEN, "back");
-    return journey();
+    return journey({ closed });
   }
 
   visit(flow.request.id);
-  const unknown = flow.request.gap ?? target.gap;
   if (unknown || target.steps.length === 0) {
-    add(special(GAP, "gap", null, "Not known"));
+    add(special(GAP, "gap", closed ? "server" : null, closed?.name ?? "Not known"));
     visit(GAP, "gap");
-    return journey({ gap: unknown?.sentence ?? target.sentence });
+    return journey({ closed, gap: unknown?.sentence ?? target.sentence });
   }
 
   const { steps } = target;
@@ -282,7 +289,7 @@ export function simple(way: Way): Journey {
   }
   for (const key of [LOST, GAP]) {
     const place = full.places.get(key);
-    if (place) places.set(key, { ...place, area: null });
+    if (place) places.set(key, full.closed ? place : { ...place, area: null });
   }
   for (const key of [ANSWER, SCREEN]) if (!full.places.has(key)) places.delete(key);
 

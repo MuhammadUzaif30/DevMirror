@@ -5,7 +5,9 @@ import { navigate, useSearch } from "../navigation";
 import { OverviewList } from "./OverviewList";
 import { OverviewMap } from "./OverviewMap";
 import { TABS, type Tab, flowAddress, flowSearch, tabOf } from "./address";
+import { isEnd } from "./closed";
 import { siteOf, siteOfRequest } from "./flow-choices";
+import { NoActions } from "./FlowStart";
 import { FlowTab } from "./FlowTab";
 import { Glide } from "./Glide";
 import { Icon } from "./icons";
@@ -248,7 +250,23 @@ function Project({
     goTo(kept[one]);
   };
   const isWide = useMedia(ROOMY);
-  const { overview } = data;
+  // The server that cannot be read stands on the map and at the end of every request.
+  // Pages that ask for nothing have no lines: that needs a word, too.
+  const { closed, isAsked } = state.map;
+  const hasFlows = data.overview.flows.length > 0;
+  const isSilent = isAsked && !hasFlows && data.overview.pages.length > 0;
+  const reasons = [
+    ...data.overview.reasons
+      .filter((reason) => !((closed || isSilent) && isEnd(reason)))
+      .map(({ sentence }) => sentence),
+    ...(isSilent
+      ? [
+          closed
+            ? `No request from these pages to the ${closed.name} was found.`
+            : "These pages send no request that was found, and this repository has no server.",
+        ]
+      : []),
+  ];
   const { undo, redo } = state;
   const isOverview = tab === "overview";
 
@@ -352,10 +370,8 @@ function Project({
           </Menu>
         </div>
       </header>
-      {overview.reasons.length > 0 && (
-        <p className="dp-reasons">
-          {overview.reasons.map(({ sentence }) => displayText(sentence)).join(" ")}
-        </p>
+      {reasons.length > 0 && (hasFlows || tab !== "flow") && (
+        <p className="dp-reasons">{reasons.map(displayText).join(" ")}</p>
       )}
       <main className="dp-panels" ref={row}>
         {visited.has("overview") && (
@@ -372,27 +388,38 @@ function Project({
         )}
         {visited.has("flow") && (
           <div {...panel("flow")}>
-            <FlowTab
-              about={about}
-              data={data}
-              isShown={tab === "flow"}
-              isWide={isWide}
-              onForget={() => setAbout(null)}
-              requests={requests}
-              onSite={state.chooseSite}
-              onOverview={(wanted) => {
-                const item = itemFor(state.map, wanted);
-                if (item) return showItem(item);
-                // It has no dot: then it is at least one of the other files.
-                if (state.map.others.some(({ path }) => path === wanted.path)) {
-                  goTo(kept.overview);
-                  setInventory({ path: wanted.path });
+            {hasFlows ? (
+              <FlowTab
+                about={about}
+                data={data}
+                isShown={tab === "flow"}
+                isWide={isWide}
+                onForget={() => setAbout(null)}
+                requests={requests}
+                onSite={state.chooseSite}
+                onOverview={(wanted) => {
+                  const item = itemFor(state.map, wanted);
+                  if (item) return showItem(item);
+                  // It has no dot: then it is at least one of the other files.
+                  if (state.map.others.some(({ path }) => path === wanted.path)) {
+                    goTo(kept.overview);
+                    setInventory({ path: wanted.path });
+                  }
+                }}
+                search={kept.flow}
+                site={state.map.site}
+                source={source}
+              />
+            ) : (
+              <NoActions
+                onOverview={() => goTo(kept.overview)}
+                why={
+                  data.overview.pages.length === 0
+                    ? "This project has no pages, and only a page starts a request here. The Overview shows how the server is built."
+                    : reasons.join(" ") || "These pages send no request that was found."
                 }
-              }}
-              search={kept.flow}
-              site={state.map.site}
-              source={source}
-            />
+              />
+            )}
           </div>
         )}
         {inventory && (

@@ -6,7 +6,6 @@ import { TourCard } from "./TourCard";
 import { shortOf } from "./explain";
 import { Explanation, LandExplanation } from "./explanation";
 import { Icon } from "./icons";
-import { LANDS, LAND_TEXT } from "./model";
 import { Messages } from "./parts";
 import { itemColor, landColor, tint } from "./personal";
 import type { OverviewState } from "./use-overview";
@@ -40,9 +39,9 @@ export function OverviewList({ state }: { state: OverviewState }) {
     <>
       <div className="dp-phone" ref={root}>
         <Guide isList state={state} />
-        {LANDS.filter((land) => !state.hiddenLands.includes(land)).map((land) => {
+        {state.lands.map((land) => {
           const items = visible.byLand.get(land) ?? [];
-          const { name, meaning } = LAND_TEXT[land];
+          const { name, meaning } = visible.texts[land];
           const isOpen = open === land;
           const hurt = items.filter(({ key }) => could(key) !== undefined).length;
           const limit = visible.limits.get(land);
@@ -62,9 +61,15 @@ export function OverviewList({ state }: { state: OverviewState }) {
                 >
                   <span className="grow text-left">
                     <span className="dp-name">
-                      {name} <span className="dp-count">{items.length}</span>
+                      {displayText(name)}
+                      {land !== "server" && (
+                        <>
+                          {" "}
+                          <span className="dp-count">{items.length}</span>
+                        </>
+                      )}
                     </span>
-                    <span className="dp-meaning">{meaning}</span>
+                    <span className="dp-meaning">{displayText(meaning)}</span>
                     {hurt > 0 && <span className="block text-[#ff7a82]">{hurt} could break</span>}
                   </span>
                   <Icon className={isOpen ? "rotate-180" : ""} name="down" />
@@ -72,7 +77,6 @@ export function OverviewList({ state }: { state: OverviewState }) {
               </h2>
               {isOpen && (
                 <>
-                  {items.length === 0 && <p className="p-3 text-muted">Nothing was found here.</p>}
                   <ul className="px-2 pb-2">
                     {items.map((item) => {
                       const isSelected = item.key === selected;

@@ -32,7 +32,7 @@ import { DamageCard } from "./DamageCard";
 import { shortOf } from "./explain";
 import { Explanation, LandExplanation } from "./explanation";
 import { EDGE, cardWidth, inside } from "./card-place";
-import { type Item, LANDS, LAND_TEXT, type LandKey, focusOn, focusOnLand } from "./model";
+import { type Item, type LandKey, focusOn, focusOnLand } from "./model";
 import { leave } from "./leave";
 import { Messages } from "./parts";
 import { HEX, itemColor, itemWho, landColor, landWho, personalOf, tint } from "./personal";
@@ -163,28 +163,21 @@ export function OverviewMap({
   const lookAt = state.pointed;
   const tallest = frame.bottom - frame.top - HEAD;
   /** How tall a territory of the row may get, so that Shared UI has its place below. */
-  const above = tallest - (state.hiddenLands.includes("shared") ? 0 : 118);
+  const above = tallest - (state.lands.includes("shared") ? 118 : 0);
   /** In a low window there is room for fewer names. */
   const named = clamp(Math.floor((above - 2 * PAD - REST - 28) / 26), 1, NEAR);
 
   /** One is open: then it has the middle, and the others stand around it. */
   const opened = useMemo(
-    () =>
-      open === undefined || state.hiddenLands.includes(open)
-        ? undefined
-        : around(
-            frame,
-            LANDS.filter((land) => !state.hiddenLands.includes(land)),
-            open,
-          ),
-    [frame, open, state.hiddenLands],
+    () => (open === undefined ? undefined : around(frame, state.lands, open)),
+    [frame, open, state.lands],
   );
 
   /* ---------------------------------------------- What is in each territory */
 
   const lands = useMemo(
     () =>
-      LANDS.filter((land) => !state.hiddenLands.includes(land)).map((land) => {
+      state.lands.map((land) => {
         const items = visible.byLand.get(land) ?? [];
         const isOpen = open === land;
         const lit = near ? items.filter(({ key }) => near.has(key)) : [];
@@ -213,7 +206,11 @@ export function OverviewMap({
         // "and 2 more" needs a line, too.
         // A file without a shape: the whole map, and names would only be in the way.
         // What breaks: every dot stays where it is and turns red. The card has the names.
-        const isWhole = (stop !== undefined && !stop.item) || (damage !== undefined && !opened);
+        const isWhole =
+          // It has the same name as the one thing in it.
+          (land === "server" && !isOpen) ||
+          (stop !== undefined && !stop.item) ||
+          (damage !== undefined && !opened);
         const most = isWhole
           ? 0
           : opened && byDistance.length > room
@@ -236,7 +233,7 @@ export function OverviewMap({
           isLit: items.length > 0 && (!near || damage !== undefined || lit.length > 0),
         };
       }),
-    [all, damage, lookAt, named, near, open, opened, selected, state.hiddenLands, stop, visible],
+    [all, damage, lookAt, named, near, open, opened, selected, state.lands, stop, visible],
   );
 
   /** What each one of the open territory is for. */
@@ -267,6 +264,7 @@ export function OverviewMap({
   const places = useMemo(() => {
     const width = frame.right - frame.left;
     const height = frame.bottom - frame.top;
+    const inRow = lands.filter(({ land }) => land !== "shared").length;
     const sizes = new Map(
       lands.map(({ land, items, rows, rest }) => {
         const own = personalOf(personal, landWho(land))?.size;
@@ -275,10 +273,12 @@ export function OverviewMap({
           ? clamp((own.width / 1000) * width, 96, 460)
           : isShared
             ? clamp(width * 0.42, 340, 560)
-            : widthFor(frame);
+            : widthFor(frame, inRow) * (land === "server" ? 0.8 : 1);
         const plain = isShared
           ? 78
-          : clamp(150 + (items.length * 2100) / Math.max(120, w), Math.max(170, w * 0.72), 420);
+          : land === "server"
+            ? w * 0.9
+            : clamp(150 + (items.length * 2100) / Math.max(120, w), Math.max(170, w * 0.72), 420);
         const content = heights.get(land) ?? rows.length * 28 + 20;
         const h =
           rows.length > 0 && !opened
@@ -362,11 +362,14 @@ export function OverviewMap({
         box,
         isList: hasList,
         isOpen,
+        isClosed: land === "server",
       });
       const rowPlaces = placesIn(land);
       const size = (item: Item) => {
         const own = personalOf(personal, itemWho(item))?.size;
-        return own ? clamp(own.width / 20, 4, 22) : radius(item);
+        if (own) return clamp(own.width / 20, 4, 22);
+        // Where many stand together, smaller ones leave room for some names.
+        return land === "server" ? 17 : radius(item) * (items.length > 30 ? 0.8 : 1);
       };
       const isSmall = opened !== undefined && !isOpen;
       const spots =
@@ -798,7 +801,7 @@ export function OverviewMap({
         {lands.map(({ land, items, isOpen, isLong, rows, more, isLit }) => {
           const box = boxes.get(land);
           if (!box) return null;
-          const { name, meaning } = LAND_TEXT[land];
+          const { name, meaning } = visible.texts[land];
           const color = landColor(personal, land);
           const limit = visible.limits.get(land);
           const chosen =
@@ -830,9 +833,15 @@ export function OverviewMap({
                   type="button"
                 >
                   <span className="dp-name">
-                    {name} <span className="dp-count">{items.length}</span>
+                    {displayText(name)}
+                    {land !== "server" && (
+                      <>
+                        {" "}
+                        <span className="dp-count">{items.length}</span>
+                      </>
+                    )}
                   </span>
-                  <span className="dp-meaning">{meaning}</span>
+                  <span className="dp-meaning">{displayText(meaning)}</span>
                 </button>
                 {isOpen && (
                   <div className="dp-head-tools">
@@ -851,9 +860,6 @@ export function OverviewMap({
                 {isOpen && (
                   <div className={`dp-open ${chosen ? "" : "is-list"}`}>
                     <div className="dp-list" onScroll={() => follow(land)}>
-                      {items.length === 0 && (
-                        <p className="p-3 text-center text-muted">Nothing was found here.</p>
-                      )}
                       <ul className="dp-rows">
                         {rows.map((item) => {
                           const isSelected = item.key === selected;

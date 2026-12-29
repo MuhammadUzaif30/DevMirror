@@ -1,4 +1,4 @@
-import { listed } from "./explain";
+import { endWords, listed } from "./explain";
 import type {
   FlowDetail,
   FlowEnding,
@@ -7,6 +7,7 @@ import type {
   FlowStepKind,
   ScreenEffect,
 } from "@devmirror/shared";
+import type { Closed } from "./closed";
 import { messageOf, othersOf } from "./flow-choices";
 import { type AreaKey, type Journey, type Place, type View, type Visit, type Way } from "./journey";
 import type { ProjectData, StepText } from "./source";
@@ -38,6 +39,16 @@ const KIND_WORDS: Record<FlowStepKind, string> = {
 /** What an area is there for. Who only reads saves nothing. */
 export const areaMeaning = (area: AreaKey, flow: Pick<FlowDetail, "method"> | undefined) =>
   area === "database" && flow?.method === "GET" ? "Where data is kept" : AREA_TEXT[area].meaning;
+
+/** The same for a server that nobody can look into: its name, and why. */
+export const areaWords = (
+  area: AreaKey,
+  flow: Pick<FlowDetail, "method"> | undefined,
+  closed: Closed | null | undefined,
+) =>
+  area === "server" && closed
+    ? { name: closed.name, meaning: closed.why }
+    : { name: AREA_TEXT[area].name, meaning: areaMeaning(area, flow) };
 
 /** The texts of a project, found by the place of a step. */
 export type Texts = ReadonlyMap<string, StepText>;
@@ -86,6 +97,10 @@ export function placeWords(
       return { name: "The screen", detail: "what the user sees now" };
     case "lost":
       return { name: "Lost", detail: "" };
+    case "gap":
+      return place.area === null
+        ? { name: place.name, detail: "" }
+        : { name: "What happens here", detail: "is not known" };
     default:
       return { name: "Not known", detail: "" };
   }
@@ -370,8 +385,12 @@ export function noteAt(way: Way, journey: Journey, at: number, texts: Texts): No
   }
   if (place.kind === "gap") {
     note.title = "The known part ends here";
-    note.alarm = [journey.gap ?? "What follows is not known."];
     note.tone = "gap";
+    if (journey.closed) {
+      note.lines = [endWords(journey.closed)];
+      return note;
+    }
+    note.alarm = [journey.gap ?? "What follows is not known."];
     return note;
   }
   if (place.kind === "lost") {

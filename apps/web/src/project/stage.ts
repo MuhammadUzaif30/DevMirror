@@ -27,6 +27,8 @@ export interface LandInput {
   isList: boolean;
   /** The open one: straight sides, so that nothing in it is cut off. */
   isOpen: boolean;
+  /** Nobody can look into it: it has a second skin. */
+  isClosed?: boolean;
 }
 
 export interface DotInput {
@@ -2224,6 +2226,18 @@ export class Stage {
       for (const line of own) this.#drawLine(context, line, isBright, land);
     }
     if (this.#crackLand === land.key && this.#heal.at > 0.01) this.#drawCracks(context, land);
+    // Closed, like the shell of a nut. An open one shows its text instead.
+    const shell = land.isClosed === true ? softness(land) : 0;
+    for (const [grow, alpha] of [
+      [-11, 0.34],
+      [-22, 0.17],
+    ] as const) {
+      if (shell < 0.02) break;
+      this.#trace(context, land, grow);
+      context.lineWidth = this.#pen;
+      context.strokeStyle = paint(color, alpha * (0.6 + glow) * seen * shell, red);
+      context.stroke();
+    }
 
     this.#trace(context, land);
     context.lineWidth = 9;

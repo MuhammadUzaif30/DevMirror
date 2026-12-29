@@ -813,8 +813,35 @@
   pointer-events: none;
 }
 
+/* Nothing in this project starts a request. */
+.df-none {
+  display: grid;
+  flex: 1;
+  place-content: center;
+  justify-items: center;
+  gap: 0.6rem;
+  padding: 2rem 1.25rem;
+  text-align: center;
+}
+
+.df-none h2 {
+  font-size: 1.35rem;
+  font-weight: 650;
+}
+
+.df-none p {
+  max-width: 34rem;
+  color: var(--muted);
+  text-wrap: balance;
+}
+
+.df-none .dp-button {
+  margin-top: 0.7rem;
+}
+
 /* Only the message is seen there. */
-:is([data-kind="lost"], [data-kind="gap"]) .df-push {
+.df-step[data-kind="lost"] .df-push,
+.df-step[data-kind="gap"].is-bare .df-push {
   visibility: hidden;
 }
 

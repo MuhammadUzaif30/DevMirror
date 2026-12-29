@@ -215,6 +215,19 @@ export function ActionList({
   );
 }
 
+/** Instead of the list, if nothing in the project starts a request. */
+export function NoActions({ why, onOverview }: { why: string; onOverview: () => void }) {
+  return (
+    <section aria-label="Request flow" className="df-none">
+      <h2>There is no request to watch</h2>
+      <p>{displayText(why)}</p>
+      <button className="dp-button" onClick={onOverview} type="button">
+        See the Overview
+      </button>
+    </section>
+  );
+}
+
 /** What somebody wants to know before watching it. */
 export function Preview({
   entry,

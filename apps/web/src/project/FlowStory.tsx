@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react";
 import { displayText } from "../analysis-text";
-import { AREA_TEXT, areaMeaning, placeWords } from "./flow-text";
+import { areaWords, placeWords } from "./flow-text";
 import { NoteBody, StepIcon, MessageCard } from "./FlowParts";
 import { colorOf } from "./flow-look";
 import { EndButtons } from "./EndButtons";
@@ -13,6 +13,7 @@ export function FlowStory({ state, page }: { state: FlowState; page: string }) {
   const place = journey?.places.get(visit?.place ?? "");
   if (!journey || !place || !visit || !note) return null;
   const words = placeWords(place, texts, journey.ending, page);
+  const area = place.area && areaWords(place.area, state.way?.flow, journey.closed);
   const look = visit.fate === "fail" ? "failed" : "now";
   return (
     <div className="df-story">
@@ -24,8 +25,8 @@ export function FlowStory({ state, page }: { state: FlowState; page: string }) {
         style={{ "--own": colorOf(place) } as CSSProperties}
       >
         <p className="df-story-where">
-          {place.area ? AREA_TEXT[place.area].name : "On the way"}
-          <span>{place.area ? areaMeaning(place.area, state.way?.flow) : ""}</span>
+          {area ? displayText(area.name) : "On the way"}
+          <span>{area ? displayText(area.meaning) : ""}</span>
         </p>
         <button
           className="df-story-step"

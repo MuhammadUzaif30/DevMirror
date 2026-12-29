@@ -7,8 +7,11 @@ import type {
   FlowTarget,
   RouteSummary,
 } from "@devmirror/shared";
-import { type Item, type ProjectMap, urlOf } from "./model";
-import { inside, namesOf, one, readable, several } from "./naming";
+import { count } from "../analysis-text";
+import type { Closed } from "./closed";
+import { isEnd } from "./closed";
+import { type Item, type ProjectMap, flowsOf, urlOf } from "./model";
+import { askedIn, inside, namesOf, one, readable, several } from "./naming";
 import type { ProjectData } from "./source";
 
 /** One plain sentence about something, only from what was found in the code. */
@@ -283,6 +286,12 @@ const routeKey = ({ method, path }: Pick<RouteSummary, "method" | "path">) =>
 const some = (title: string, facts: readonly Fact[], rest: Partial<FactGroup> = {}) =>
   facts.length > 0 ? [{ title, facts, ...rest }] : [];
 
+/** Where the knowledge ends, in the same words everywhere. */
+export const endWords = ({ isHere, name, why }: Closed) =>
+  isHere
+    ? `It goes to the ${name}. ${why}, so what happens there is not known.`
+    : "It goes to a server that is not in this repository, so what happens there is not known.";
+
 /** Of a page, or of a part that is on every page. */
 function ofScreen(data: Asked, map: ProjectMap, item: Item): FactGroup[] {
   const { overview, flows } = data;
@@ -294,6 +303,7 @@ function ofScreen(data: Asked, map: ProjectMap, item: Item): FactGroup[] {
   const opens: Fact[] = [];
   const does: Fact[] = [];
   const ends: { target: FlowTarget; name: string; isSeen: boolean }[] = [];
+  let isEnding = false;
 
   for (const flow of flows) {
     const starts = flow.starts.filter(own);
@@ -310,7 +320,13 @@ function ofScreen(data: Asked, map: ProjectMap, item: Item): FactGroup[] {
             ? names.route(route.id)
             : names.flow(flow.id);
       const success = target.endings.find(({ outcome }) => outcome === "success");
+      // The same sentence for each of them would hide what is different. It is said once, below.
+      const isClosed = map.closed !== null && isEnd(target.gap);
+      isEnding ||= isClosed;
+      const address = `${flow.method} ${target.path}`;
+      const asked = map.isAsked ? map.items.get(`api:${address}`) : undefined;
       const text =
+        (isClosed ? `Asks for ${address}${address.endsWith("…") ? "" : "."}` : "") ||
         doing(ofController(target), 2) ||
         givesBack(target.endings) ||
         target.gap?.sentence ||
@@ -329,6 +345,7 @@ function ofScreen(data: Asked, map: ProjectMap, item: Item): FactGroup[] {
         text,
         ...(more === "" ? {} : { more }),
         ...(route && map.items.has(routeKey(route)) ? { item: routeKey(route) } : {}),
+        ...(asked ? { item: asked.key } : {}),
       });
       ends.push({ target, name, isSeen });
     }
@@ -344,6 +361,17 @@ function ofScreen(data: Asked, map: ProjectMap, item: Item): FactGroup[] {
           : [{ text: "It shows up right away. It asks the server for nothing." }],
     },
     ...some("What people can do here", does),
+    ...(isEnding && map.closed
+      ? some("Where the knowledge ends", [
+          {
+            text:
+              opens.length + does.length === 1
+                ? endWords(map.closed)
+                : endWords(map.closed).replace(/^It goes/, "All of this goes"),
+            item: "server:",
+          },
+        ])
+      : []),
     ...(isPage && item.lock
       ? [
           {
@@ -370,17 +398,12 @@ function ofScreen(data: Asked, map: ProjectMap, item: Item): FactGroup[] {
   ];
 }
 
-function ofRoute(data: Asked, map: ProjectMap, item: Item): FactGroup[] {
-  const { overview, flows } = data;
-  const route = overview.routes.find(({ id }) => id === item.ids[0]);
-  if (!route) return [];
-  const own = flows.filter(({ id }) => route.flowIds.includes(id));
-  const targets = own.flatMap(({ targets: all }) =>
-    all.filter(({ routeId }) => routeId === route.id),
-  );
+/** The pages and the parts of pages that start one of these requests. */
+function callersOf(data: Asked, map: ProjectMap, ids: readonly string[]): Fact[] {
+  const { overview } = data;
   const callers = new Map<string, Fact>();
   for (const part of [...overview.pages, ...overview.shared]) {
-    if (!part.flowIds.some((id) => route.flowIds.includes(id))) continue;
+    if (!part.flowIds.some((id) => ids.includes(id))) continue;
     const found = [...map.items.values()].find(({ ids }) => ids.includes(part.id));
     const where = map.sites.length > 1 ? map.siteNames.get(part.appId) : undefined;
     callers.set(`${part.name} ${part.appId}`, {
@@ -390,6 +413,91 @@ function ofRoute(data: Asked, map: ProjectMap, item: Item): FactGroup[] {
       ...(found ? { item: found.key } : {}),
     });
   }
+  return [...callers.values()];
+}
+
+/** What a page asks for, where nothing is known about who answers. */
+function ofAsked(data: Asked, map: ProjectMap, item: Item): FactGroup[] {
+  const ids = [...flowsOf(item)];
+  const own = data.flows.filter(({ id }) => ids.includes(id));
+  const sent = unique(own.flatMap(({ fields }) => fields).map(words));
+  const others = own.some(({ otherFields }) => otherFields) ? " There can be more." : "";
+  const isClosed = data.overview.flows.some(({ id, gap }) => ids.includes(id) && isEnd(gap));
+  return [
+    ...some("Who asks for it", callersOf(data, map, ids)),
+    ...some(
+      "What is sent along",
+      sent.length > 0 ? [{ text: `${sentence(listed(sent))}.${others}` }] : [],
+    ),
+    ...some(
+      "Where the knowledge ends",
+      isClosed && map.closed
+        ? [{ text: endWords(map.closed), item: "server:" }]
+        : item.sentence === ""
+          ? []
+          : [{ text: item.sentence }],
+    ),
+  ];
+}
+
+/** The server that nobody could look into. */
+function ofServer(data: Asked, map: ProjectMap, item: Item): FactGroup[] {
+  const { closed } = map;
+  if (!closed) return [];
+  const { why, isHere, about } = closed;
+  const flows = data.overview.flows.filter(({ gap }) => isEnd(gap));
+  // As they are counted on the map: one page can have many addresses.
+  const pages = (map.byLand.get("pages") ?? []).filter(({ threads }) =>
+    [...threads].some((thread) => item.threads.has(thread)),
+  ).length;
+  const asked = new Set(flows.flatMap((flow) => askedIn(flow).map(({ address }) => address))).size;
+  return [
+    {
+      title: "What is known",
+      facts: [
+        {
+          text: isHere
+            ? about === ""
+              ? "It is in this repository."
+              : `It is ${about}.`
+            : "The pages send their requests to it. Its code is somewhere else.",
+        },
+        ...(flows.length > 0
+          ? [
+              {
+                text: `${count(flows.length, "request")} ${flows.length === 1 ? "ends" : "end"} here${pages > 0 ? `, from ${count(pages, "page")}` : ""}. Together ${pages === 1 ? "it asks" : "they ask"} for ${asked === 1 ? "1 address" : `${asked} addresses`}.`,
+              },
+            ]
+          : [{ text: "No request of a page was found that goes there." }]),
+      ],
+    },
+    {
+      title: "Where the knowledge ends",
+      facts: [
+        {
+          text: `${isHere ? `${why}.` : "This server is not in this repository."} So its checks, its controllers and what it saves are not shown here.`,
+        },
+      ],
+    },
+    ...(item.sentence === "" || flows.length === 0
+      ? []
+      : some("What can still be learned", [
+          {
+            text: "Which page asks for what, when it asks, and what it sends along.",
+          },
+        ])),
+  ];
+}
+
+function ofRoute(data: Asked, map: ProjectMap, item: Item): FactGroup[] {
+  const { overview, flows } = data;
+  const route = overview.routes.find(({ id }) => id === item.ids[0]);
+  if (!route) return ofAsked(data, map, item);
+  const own = flows.filter(({ id }) => route.flowIds.includes(id));
+  const targets = own.flatMap(({ targets: all }) =>
+    all.filter(({ routeId }) => routeId === route.id),
+  );
+  const callers = callersOf(data, map, route.flowIds);
   const inUrl = [...route.path.matchAll(/:(\w+)/g)].map(([, name]) => words(name ?? ""));
   const sent = unique(own.flatMap(({ fields }) => fields).map(words));
   const others = own.some(({ otherFields }) => otherFields) ? " There can be more." : "";
@@ -420,7 +528,7 @@ function ofRoute(data: Asked, map: ProjectMap, item: Item): FactGroup[] {
   return [
     {
       title: "Who calls it",
-      facts: callers.size > 0 ? [...callers.values()] : [{ text: OUTSIDE[route.purpose] }],
+      facts: callers.length > 0 ? callers : [{ text: OUTSIDE[route.purpose] }],
     },
     ...some(
       "What it receives",
@@ -643,7 +751,16 @@ export function shortOf(data: Asked, map: ProjectMap, item: Item): string {
       const opens = named(item.land === "pages" ? "When it opens" : "When a page opens");
       return opens.length > 0 ? `When it opens: ${inside(shortly(opens))}.` : item.sentence;
     }
+    case "server":
+      return `${map.closed?.why ?? ""}.`;
     case "api":
+      if (map.isAsked) {
+        const all = unique(named("Who asks for it"));
+        const rest = all.length - 3;
+        return all.length === 0
+          ? item.sentence || "Which page asks for it is not known."
+          : `Asked for by ${rest > 0 ? `${all.slice(0, 3).join(", ")} and ${rest} more` : listed(all)}.`;
+      }
       return item.sentence || (texts("What happens then")[0] ?? "");
     case "models":
       return item.detail === "" ? "" : `Keeps ${item.detail}.`;
@@ -675,6 +792,8 @@ export function explain(data: Asked, map: ProjectMap, item: Item): FactGroup[] {
       return ofRoute(data, map, item);
     case "models":
       return ofModel(data, map, item);
+    case "server":
+      return ofServer(data, map, item);
     case "shared":
       return item.ids.length > 0 ? ofScreen(data, map, item) : ofFile(data, map, item);
     default:

@@ -45,7 +45,7 @@ function most(items: readonly Item[], score: (item: Item) => number): Item | und
  */
 export function tourOf({ overview, startHere, purposes }: ProjectData, map: ProjectMap): Tour {
   const site = overview.apps.find(({ id }) => id === map.site);
-  const server = overview.apps.find(({ kind }) => kind === "backend");
+  const server = overview.apps.find(({ kind, supported }) => kind === "backend" && supported);
   const files = startHere?.files ?? [];
   const byApi = new Set(files.map(({ path }) => path));
   const land = (key: Parameters<typeof map.byLand.get>[0]) => map.byLand.get(key) ?? [];
@@ -121,6 +121,32 @@ export function tourOf({ overview, startHere, purposes }: ProjectData, map: Proj
         : "Every request arrives here first, and goes on to one of the routes that light up.",
       lit: focusOnLand(map, "api"),
     });
+  }
+
+  // Nobody could read the server: the tour goes as far as the request can be followed.
+  if (map.isAsked) {
+    const asked = most(land("api"), (item) =>
+      page ? shared(item, page) * 100 + item.threads.size : item.threads.size,
+    );
+    add(
+      asked,
+      "An address: this is what a page asks for",
+      asked ? `It is ${asked.detail}. A page sends its request there.` : "",
+      page && asked && shared(asked, page) > 0
+        ? `${page.name} asks for it. Each address stands for one thing that the server can do.`
+        : "No other address is asked for more often.",
+    );
+    const { closed } = map;
+    add(
+      land("server")[0],
+      "The server: here the known part ends",
+      closed?.isHere
+        ? "It answers the requests, checks who may do what, and keeps the data."
+        : "It answers the requests, but its code is not in this repository.",
+      closed?.isHere
+        ? `Every line arrives here. ${closed.why}, so the tour cannot go inside.`
+        : "Every line arrives here. What happens then is not known.",
+    );
   }
 
   const controller = most(land("controllers"), (item) =>

@@ -447,7 +447,7 @@ describe("a project that cannot be traced", () => {
 
   it("shows the reasons when only a part was traced", async () => {
     await open("java");
-    expect(screen.getByText(/Java backend, not supported yet/)).toBeTruthy();
+    expect(region("Java server").getByText("DevMirror can't read Java yet")).toBeTruthy();
   });
 
   it("can be loaded again after a failure", async () => {

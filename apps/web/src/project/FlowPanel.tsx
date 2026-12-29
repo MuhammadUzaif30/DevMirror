@@ -3,10 +3,11 @@ import { displayText } from "../analysis-text";
 import { CodeView } from "./CodeView";
 import { ByAi } from "./explanation";
 import { endingsOf } from "./flow-choices";
-import { AREA_TEXT, placeWords, shortName, textFor } from "./flow-text";
+import { areaWords, placeWords, shortName, textFor } from "./flow-text";
 import { colorOf } from "./flow-look";
 import { StepIcon } from "./FlowParts";
 import type { CodePlace, FlowStep } from "@devmirror/shared";
+import { endWords } from "./explain";
 import { Icon } from "./icons";
 import type { Place } from "./journey";
 import type { ProjectSource } from "./source";
@@ -260,7 +261,9 @@ function PlaceBody({
         : place.kind === "handler"
           ? "This one place catches every error on the server and turns it into an answer."
           : place.kind === "gap"
-            ? (state.journey?.gap ?? "")
+            ? state.journey?.closed
+              ? endWords(state.journey.closed)
+              : (state.journey?.gap ?? "")
             : place.kind === "lost"
               ? "The message never reaches the server."
               : place.box?.group.sentence;
@@ -268,7 +271,9 @@ function PlaceBody({
     <>
       <header>
         <h2 id={id}>{words.name}</h2>
-        {place.area && <code>{AREA_TEXT[place.area].name}</code>}
+        {place.area && (
+          <code>{displayText(areaWords(place.area, undefined, state.journey?.closed).name)}</code>
+        )}
         <p className="df-panel-text">{displayText(sentence ?? "")}</p>
       </header>
       {steps.length > 0 && (

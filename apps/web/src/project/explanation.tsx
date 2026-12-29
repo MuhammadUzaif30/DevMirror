@@ -2,7 +2,7 @@ import { useId, useMemo, useState } from "react";
 import { displayText } from "../analysis-text";
 import { type Fact, type FactGroup, explain } from "./explain";
 import { Icon } from "./icons";
-import { type Item, LANDS, LAND_TEXT, type LandKey, focusOn, flowsOf } from "./model";
+import { type Item, LANDS, type LandKey, focusOn, flowsOf } from "./model";
 import { Note, Swatches } from "./parts";
 import {
   type Change,
@@ -27,6 +27,8 @@ const ABOUT: Record<LandKey, string> = {
   pages:
     "A page is one screen of the website, such as a login or a profile. People read, click and type here. When a page needs data, it asks the server.",
   api: "A route is a URL on the server that waits for requests, such as POST /api/login. A page calls a route when it needs something. The route passes the request on to a controller.",
+  server:
+    "The server answers the requests of the pages. It decides who may do what, and it keeps the data.",
   controllers:
     "A controller decides what happens with a request. It reads what was sent, has the work done, and sends the answer back to the page.",
   services:
@@ -38,6 +40,10 @@ const ABOUT: Record<LandKey, string> = {
   shared:
     "Parts of the website that are on every page, such as the menu. They run in the browser, next to the page.",
 };
+
+/** Without a server that was read, nobody knows the routes. */
+const ABOUT_ASKED =
+  "An address is where a page sends a request, such as POST /api/login. These are read from the pages: what waits for them on the server could not be read.";
 
 function FactLine({ fact, item, state }: { fact: Fact; item: Item; state: OverviewState }) {
   const { damage, visible } = state;
@@ -193,11 +199,12 @@ export function Explanation({
             <p>Works together with:</p>
             <ul>
               {LANDS.map((land) => {
-                const names = near.filter((one) => one.land === land);
+                // It is one thing, and the text says already that the request goes there.
+                const names = land === "server" ? [] : near.filter((one) => one.land === land);
                 return (
                   names.length > 0 && (
                     <li key={land}>
-                      <span className="text-muted">{LAND_TEXT[land].name}: </span>
+                      <span className="text-muted">{displayText(visible.texts[land].name)}: </span>
                       {names.map(({ name }) => displayText(name)).join(", ")}
                     </li>
                   )
@@ -252,15 +259,15 @@ export function Explanation({
 /** Nothing is chosen yet: what this kind of part is at all. */
 export function LandExplanation({ state, land }: { state: OverviewState; land: LandKey }) {
   const { edit, personal, visible } = state;
-  const { name } = LAND_TEXT[land];
-  const isEmpty = (visible.byLand.get(land) ?? []).length === 0;
+  const { name } = visible.texts[land];
   return (
     <section aria-label={`About ${name}`} className="dp-explain">
       <header className="dp-explain-head">
         <h3>What this is</h3>
-        <p className="dp-purpose">{ABOUT[land]}</p>
+        <p className="dp-purpose">
+          {land === "api" && visible.isAsked ? ABOUT_ASKED : ABOUT[land]}
+        </p>
       </header>
-      {isEmpty && <p className="dp-facts">Nothing was found here in this project.</p>}
       <footer className="dp-actions">
         <Note
           onChange={(note) => edit(landWho(land), { note })}
@@ -274,7 +281,7 @@ export function LandExplanation({ state, land }: { state: OverviewState; land: L
           }}
           type="button"
         >
-          Hide all of {name}
+          Hide all of {displayText(name)}
         </button>
         <span className="grow" />
         <Swatches
