@@ -963,7 +963,8 @@ Controllers should be thin; business logic belongs in services.
 
 ## 10. Queue and worker design
 
-Start with two BullMQ queues: `analysis` (one job runs the pipeline
+Start with two BullMQ queues, and a third one, `ai`, that is only used if
+AI is on (ADR 0009, owner 2026-12-29): `analysis` (one job runs the pipeline
 stages in order and records progress per stage) and `cleanup`. Split
 into finer-grained queues only when measured need appears. Candidates:
 `repository-import`, `repository-scan`, `code-analysis`, `graph-build`,

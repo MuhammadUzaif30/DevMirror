@@ -1,8 +1,8 @@
-# ADR 0009: Explanations by an AI (groundwork)
+# ADR 0009: Explanations by an AI
 
-- Status: **Accepted** for the groundwork below (owner, 2026-12-29). The job that
-  explains an analysis, its address in the API and the instructions for the AI are
-  **not built**. They wait for the final test of the model and the owner's yes.
+- Status: **Accepted** (owner, 2026-12-29), with the job that writes the texts and its
+  address in the API. It is built and **stays turned off** until the final test of the
+  model is judged and the owner approves the texts.
 - Builds on ADR 0003 (database roles), ADR 0007 (map and source) and ADR 0008 (flows).
 
 ## What it is for
@@ -14,7 +14,8 @@ are always marked, and without it everything works as before.
 ## Decisions
 
 1. **Only the worker has the key**, as an optional secret file (`compose.ai.yaml`).
-   Without the file, or with `DEVMIRROR_AI=off`, nothing is sent anywhere.
+   Without the file, or without `DEVMIRROR_AI=on`, nothing is sent anywhere. The worker
+   writes into `ai_status` whether AI is on, because the API cannot know it.
 2. **One small interface** (`provider.ts`) with one adapter (`gemini.ts`): plain fetch,
    one constant address, no redirects, limits for time and size, no tools, and the
    provider is told to store nothing. The model is a setting. An error is a code, never
@@ -38,14 +39,40 @@ are always marked, and without it everything works as before.
    day, and the order stays. A user gets five explained analyses a day; the sixth waits,
    and others go on. One counts when its first texts are saved. The API says "waiting until tomorrow" and when.
 7. **A claim is a number**, as for analyses: a worker that lost its explanation, or whose
-   repository is being deleted, can write nothing. After 15 minutes without a sign of
-   life another worker goes on. Three bad starts end it; what is saved stays.
-   Asked for again on another day, it gets a new chance.
+   repository is being deleted, can write nothing. It gives a sign of life every five
+   seconds, also while it waits; after 5 minutes without one another worker goes on.
+   Three bad starts end it; what is saved stays. It gets a new chance when the user
+   analyzes the repository again, on another day.
+8. **It starts by itself, after the analysis and never in its way.** A round every five
+   seconds gives the latest finished analysis of every public repository its place in the
+   line (`dispatcher.ts`). The queue `ai` has its own BullMQ worker, and only exists if AI
+   is on. A job carries nothing: the database decides whose turn it is.
+9. **The plan is the same for the same facts** (`plan.ts`): the project in one or two
+   sentences, pages and actions, the parts of the server, then the steps of the five most
+   important requests (the longest ones, each to another route). A group has at most 60
+   items and about 95 kB of code, and a project at most 12 groups. A saved group is
+   recognized by a hash of what it was asked about, so a restart asks for nothing twice.
+10. **The code is read from GitHub at the analyzed commit**, file by file, with the App's
+    token, into memory only. Before every request to the AI, GitHub is asked whether the
+    repository is still the same and public. A file whose content is not the analyzed one,
+    and files that exist to hold secrets, are left out. Secrets and email addresses are
+    removed from code and facts (`code-text.ts`).
+11. **The instructions are files with a version** (`instructions/`), chosen by a setting.
+    Better instructions are new files. The old texts are shown until the new ones are
+    finished. `v4` is word for word what the final test uses; `v4.project.txt`, for the
+    sentence about the project, was **not** a part of that test.
+12. **What happens when it goes wrong:** the AI is busy: pauses of 1, 2, 4, 8 and then 15
+    minutes, until the day is used up. A bad or missing answer: three tries for a group and
+    six for a start, then again after six hours, three starts in all; so one project never
+    costs the others more than about one day. Two refused questions in a row: everybody
+    waits six hours, and the log says to check the key and the model.
+13. **The user can stop it** (`POST …/explanations/cancel`). What is written stays.
 
 ## Rights
 
-The API may only read `explanations` and `explanation_groups`, and does so with the
-user's ID. It cannot see `ai_requests`. The worker cannot delete any of them, and
+The API may read `explanations`, `explanation_groups` and `ai_status`, and set
+`explanations.cancel_requested_at`, always with the user's ID. The worker may read
+`insights` now, because it explains them. The API cannot see `ai_requests`. The worker cannot delete any of them, and
 cannot change when a request was made, or whose texts they are. Rows go with their repository (foreign key on
 owner and repository together).
 
@@ -59,4 +86,12 @@ owner and repository together).
   deleted. They are not written any more, and nobody can open them.
 - If the worker dies between the answer and saving it, that request is lost and the
   group is asked for again.
+- Shared parts, and files with the role `other`, get no text: the tested instructions do
+  not know them.
+- When AI is turned on, the latest analysis of every project that is already there gets its
+  turn as well, the oldest first.
+- One worker writes one project at a time. While the AI is busy for one, the others wait,
+  because it is busy for them, too.
+- The redaction finds secrets that look like secrets. Code of public repositories is
+  public already; this only keeps us from passing on what somebody published by mistake.
 - The limits hold for this app. Other programs with the same key use up the same day.

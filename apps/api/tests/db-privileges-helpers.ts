@@ -18,6 +18,7 @@ export const EXPECTED_PRIVILEGES: Matrix = {
   access_allowlist: { devmirror_api: ["SELECT"], devmirror_worker: [] },
   // The worker adds a request and what became of it, but cannot take one back (below).
   ai_requests: { devmirror_api: [], devmirror_worker: ["SELECT"] },
+  ai_status: { devmirror_api: ["SELECT"], devmirror_worker: ["SELECT"] },
   analysis_files: {
     devmirror_api: ["SELECT"],
     devmirror_worker: ["DELETE", "INSERT", "SELECT"],
@@ -36,7 +37,7 @@ export const EXPECTED_PRIVILEGES: Matrix = {
     devmirror_worker: ["DELETE", "INSERT", "SELECT"],
   },
   insight_items: { devmirror_api: ["SELECT"], devmirror_worker: ["DELETE", "INSERT", "SELECT"] },
-  insights: { devmirror_api: ["SELECT"], devmirror_worker: ["INSERT"] },
+  insights: { devmirror_api: ["SELECT"], devmirror_worker: ["INSERT", "SELECT"] },
   oauth_transactions: { devmirror_api: ["DELETE", "INSERT", "SELECT"], devmirror_worker: [] },
   // Notes of users: the worker cannot even read them. The API's UPDATE is limited (below).
   personalizations: { devmirror_api: ["INSERT", "SELECT"], devmirror_worker: [] },
@@ -62,10 +63,16 @@ export const EXPECTED_COLUMN_PRIVILEGES = [
   "ai_requests.model devmirror_worker INSERT",
   "ai_requests.outcome devmirror_worker UPDATE",
   "ai_requests.output_tokens devmirror_worker UPDATE",
+  "ai_status.is_on devmirror_worker INSERT",
+  "ai_status.is_on devmirror_worker UPDATE",
+  "ai_status.updated_at devmirror_worker UPDATE",
   "analysis_runs.cancel_requested_at devmirror_api UPDATE",
   "analysis_runs.replaces_run_id devmirror_api INSERT",
   "analysis_runs.requested_name devmirror_api INSERT",
   "analysis_runs.user_id devmirror_api INSERT",
+  "explanations.about devmirror_worker UPDATE",
+  "explanations.cancel_requested_at devmirror_api UPDATE",
+  "explanations.cancel_requested_at devmirror_worker UPDATE",
   "explanations.claims devmirror_worker UPDATE",
   "explanations.commit_sha devmirror_worker INSERT",
   "explanations.completed_at devmirror_worker UPDATE",

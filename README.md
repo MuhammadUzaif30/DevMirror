@@ -578,11 +578,12 @@ Only `.sql` files whose names start with a number are migrations; files starting
 
 ## Background worker
 
-The `worker` service runs `apps/api/src/worker.ts` from the same image as `api`, with a different command. It consumes the two BullMQ queues, `analysis` and `cleanup`, one job at a time each, with keys under `devmirror:bull:*`, logged in to Redis as the least-privilege `worker` user (see [Redis access-control users](#redis-access-control-users)). It connects to PostgreSQL as `devmirror_worker`, which may only select from and insert into `worker_probe_results` (see [PostgreSQL roles](#postgresql-roles)).
+The `worker` service runs `apps/api/src/worker.ts` from the same image as `api`, with a different command. It consumes the BullMQ queues `analysis` and `cleanup`, and `ai` if AI is on, one job at a time each, with keys under `devmirror:bull:*`, logged in to Redis as the least-privilege `worker` user (see [Redis access-control users](#redis-access-control-users)). It connects to PostgreSQL as `devmirror_worker`, which may only select from and insert into `worker_probe_results` (see [PostgreSQL roles](#postgresql-roles)).
 
 What it does today:
 
 - `analysis` queue: only the **temporary probe job** (scaffolding for Phase 1a, to be removed once real analysis tables exist). A probe records one row in `worker_probe_results` and can be told to fail its first one or two attempts to exercise retries. Any other analysis job fails at once without retries ("Analysis jobs are not implemented yet.").
+- `ai` queue: writes the texts of one analysis (`explain` jobs). The database decides whose turn it is; the job only says "go on". It pauses while the AI is busy, waits until the next day when the requests of today are used up, and goes on where it was after a restart (ADR 0009).
 - `cleanup` queue: a labelled stub; every job fails at once without retries ("Cleanup jobs are not implemented yet (stub).").
 - Jobs retry up to 3 attempts with exponential backoff (1 s, 2 s); the last 1000 completed and 5000 failed jobs are kept in Redis, older ones are removed.
 - It **never runs migrations** (a unit test checks that no worker code imports the migration runner) and never executes code from analyzed repositories.
@@ -643,24 +644,28 @@ When `DEVMIRROR_GITHUB_APP_PRIVATE_KEY_FILE` is exported, `scripts/dev-compose.m
 
 ## AI texts (optional)
 
-DevMirror traces a project without any AI. Texts by an AI ("what is this for?") are extra, and they are still being built: this version has the key, the limits and the storage, but **nothing asks the AI yet**.
+DevMirror traces a project without any AI. Texts by an AI ("what is this for?") are extra. They are written after an analysis, one project after the other, and the analysis never waits for them.
 
-AI is off unless you give the worker a key. To give it one, store the key of the Google AI project outside the repository (mode 600) and export its path in the Ubuntu (WSL) shell in which you use the Compose wrapper:
+**AI is off unless you turn it on.** That takes a key and `DEVMIRROR_AI=on`. The worker then sends facts and source code of the **public** repositories that were analyzed to Google, without what looks like a secret or an email address. The free tier of Google may use what it is sent to improve its products. When you turn it on, the latest analysis of every project that is already there gets its texts, too, the oldest first.
+
+To give the worker the key, store the key of the Google AI project outside the repository (mode 600) and export its path in the Ubuntu (WSL) shell in which you use the Compose wrapper:
 
 ```sh
 chmod 600 "$HOME/.config/devmirror/ai_provider_key"
 export DEVMIRROR_AI_PROVIDER_KEY_FILE="$HOME/.config/devmirror/ai_provider_key"
+export DEVMIRROR_AI=on
 node scripts/dev-compose.mjs up --build --detach --wait
 ```
 
 The wrapper checks the file like the other secrets, never opens it, and adds `compose.ai.yaml`, which mounts it into the **worker** only (`/run/secrets/ai_provider_key`). The worker says at its start if AI is on or off, never the key.
 
-| Setting                            | Default         | Meaning                                                                       |
-| ---------------------------------- | --------------- | ----------------------------------------------------------------------------- |
-| `DEVMIRROR_AI`                     |                 | `off` turns all AI off. Exported in the shell: the key is not even mounted    |
-| `DEVMIRROR_AI_MODEL`               | `gemini-helium` | The model                                                                     |
-| `DEVMIRROR_AI_REQUESTS_PER_DAY`    | 18              | For the whole app, from midnight in California. Refused and failed ones count |
-| `DEVMIRROR_AI_REQUESTS_PER_MINUTE` | 5               | For the whole app                                                             |
+| Setting                            | Default         | Meaning                                                                                                                                                                                                                                                                   |
+| ---------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DEVMIRROR_AI`                     |                 | Only `on` turns AI on. `off`, exported in the shell: the key is not even mounted                                                                                                                                                                                          |
+| `DEVMIRROR_AI_MODEL`               | `gemini-helium` | The model                                                                                                                                                                                                                                                                 |
+| `DEVMIRROR_AI_INSTRUCTIONS`        | `v4`            | Which instructions the AI gets: the files `<version>.txt` and `<version>.project.txt` in `apps/api/src/explanations/instructions`. Another version writes all texts again; the old ones are shown until the new ones are finished. Never change a file, add a new version |
+| `DEVMIRROR_AI_REQUESTS_PER_DAY`    | 18              | For the whole app, from midnight in California. Refused and failed ones count                                                                                                                                                                                             |
+| `DEVMIRROR_AI_REQUESTS_PER_MINUTE` | 5               | For the whole app                                                                                                                                                                                                                                                         |
 
 ## Analyzing a public repository
 

@@ -27,6 +27,7 @@ const STATEMENTS: Record<string, (table: string, column: string) => string> = {
   TRUNCATE: (table) => `TRUNCATE ${table}`,
 };
 const FIRST_COLUMN: Record<string, string> = {
+  ai_status: "only_one",
   explanation_groups: "position",
   insight_items: "position",
   insights: "analysis_id",
@@ -100,6 +101,8 @@ describe.skipIf(!shouldRun)("PostgreSQL least-privilege roles", { timeout: 30_00
       "GRANT DELETE ON personalizations TO devmirror_api",
       "GRANT SELECT ON ai_requests TO devmirror_api",
       "GRANT INSERT ON explanations TO devmirror_api",
+      "GRANT UPDATE (is_on) ON ai_status TO devmirror_api",
+      "GRANT UPDATE (about) ON explanations TO devmirror_api",
       "GRANT UPDATE (user_id) ON explanations TO devmirror_worker",
       "GRANT UPDATE ON explanation_groups TO devmirror_worker",
       "GRANT SELECT (units_consumed) ON usage_records TO devmirror_worker",
@@ -218,7 +221,13 @@ describe.skipIf(!shouldRun)("PostgreSQL least-privilege roles", { timeout: 30_00
       await run("insights SELECT", `SELECT * FROM insights WHERE analysis_id = ${id}`, 0);
       await run("insight_items SELECT", `SELECT * FROM insight_items WHERE key = '-'`, 0);
       await run("explanations SELECT", `SELECT * FROM explanations WHERE id = ${id}`, 0);
+      await run(
+        "explanations.cancel_requested_at devmirror_api UPDATE",
+        `UPDATE explanations SET cancel_requested_at = now() WHERE id = ${id}`,
+        0,
+      );
       await run("explanation_groups SELECT", "SELECT * FROM explanation_groups LIMIT 0", 0);
+      await run("ai_status SELECT", "SELECT * FROM ai_status LIMIT 0", 0);
       await run("symbol_uses SELECT", `SELECT * FROM symbol_uses WHERE analysis_id = ${id}`, 0);
       await run("personalizations SELECT", "SELECT * FROM personalizations WHERE version = 0", 0);
       // Real rows, with their repository, are written in analysis-flows.integration.test.ts.
@@ -253,7 +262,8 @@ describe.skipIf(!shouldRun)("PostgreSQL least-privilege roles", { timeout: 30_00
     const columns = await clients.admin.query<{ table: string; name: string }>(
       `SELECT attrelid::regclass::text AS table, attname::text AS name FROM pg_attribute
        WHERE attrelid IN ('analysis_runs'::regclass, 'repositories'::regclass,
-                          'personalizations'::regclass)
+                          'personalizations'::regclass, 'explanations'::regclass,
+                          'ai_status'::regclass)
          AND attnum > 0 AND NOT attisdropped`,
     );
     const allowed: string[] = [];
@@ -310,6 +320,7 @@ describe.skipIf(!shouldRun)("PostgreSQL least-privilege roles", { timeout: 30_00
 
     expect(granted("devmirror_worker")).toEqual([
       "ai_requests SELECT",
+      "ai_status SELECT",
       "analysis_files DELETE",
       "analysis_files INSERT",
       "analysis_files SELECT",
@@ -326,6 +337,7 @@ describe.skipIf(!shouldRun)("PostgreSQL least-privilege roles", { timeout: 30_00
       "insight_items INSERT",
       "insight_items SELECT",
       "insights INSERT",
+      "insights SELECT",
       "relations DELETE",
       "relations INSERT",
       "relations SELECT",
@@ -374,7 +386,7 @@ describe.skipIf(!shouldRun)("PostgreSQL least-privilege roles", { timeout: 30_00
           );
           const sql =
             partial && privilege === "INSERT"
-              ? `INSERT INTO ${table} (id) VALUES (DEFAULT)`
+              ? `INSERT INTO ${table} (${FIRST_COLUMN[table] ?? "id"}) VALUES (DEFAULT)`
               : partial && privilege === "SELECT"
                 ? `SELECT * FROM ${table} LIMIT 0`
                 : statement(table, FIRST_COLUMN[table] ?? "id");

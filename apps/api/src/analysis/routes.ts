@@ -7,10 +7,12 @@ import type {
   AnalysisRunsResponse,
   AnalysisSourceResponse,
   AnalysisSymbolsResponse,
+  ExplanationsResponse,
   RelationType,
 } from "@devmirror/shared";
 import type { Request, Response, Router } from "express";
 import { type GuardDependencies, activeSession, createGuardedRouter } from "../auth/guards.js";
+import type { ExplanationService } from "../explanations/read.js";
 import type { PersonalService } from "../flows/personal.js";
 import { addFlowRoutes, addPersonalRoutes, largeBodies } from "../flows/routes.js";
 import type { FlowService } from "../flows/service.js";
@@ -33,6 +35,7 @@ export interface AnalysisDependencies {
   graph: GraphService;
   flows: FlowService;
   personal: PersonalService;
+  explanations: ExplanationService;
   /** The readiness probe: without Redis no worker could pick the run up. */
   probeRedis: () => Promise<void>;
   /** Asks the worker, the only one that can read from GitHub, for a file. */
@@ -250,7 +253,7 @@ async function finishedRun(
 /** /api/v1/analysis */
 export function createAnalysisRouter(
   auth: GuardDependencies | undefined,
-  { service, graph, flows, probeRedis, source }: AnalysisDependencies,
+  { service, graph, flows, explanations, probeRedis, source }: AnalysisDependencies,
 ): Router {
   return createGuardedRouter(auth, "analysis", (router) => {
     router.get("/", async (_request, response) => {
@@ -496,6 +499,47 @@ export function createAnalysisRouter(
       }
 
       await startRun(response, probeRedis, () => service.again(activeSession(response).userId, id));
+    });
+
+    router.get("/:id/explanations", async (request, response) => {
+      const { userId } = activeSession(response);
+      const id = idOf(request);
+      // The browser sends back the ETag that it got (RFC 9110). A proxy may have made it weak.
+      const known = (request.headers["if-none-match"] ?? "")
+        .split(",")
+        .map((tag) => tag.trim().replace(/^W\//, ""));
+      const found =
+        id && (await explanations.read(userId, id, (version) => known.includes(`"${version}"`)));
+
+      if (!found) {
+        // Not finished, or not there at all.
+        if (await finishedRun(service, id, response)) {
+          notFound(response);
+        }
+
+        return;
+      }
+
+      response.setHeader("ETag", `"${found.version}"`);
+
+      if (found.answer) {
+        const payload: ExplanationsResponse = found.answer;
+        response.status(200).json(payload);
+      } else {
+        response.status(304).end();
+      }
+    });
+
+    router.post("/:id/explanations/cancel", async (request, response) => {
+      const { userId } = activeSession(response);
+      const id = idOf(request);
+
+      if (id && (await explanations.cancel(userId, id))) {
+        response.status(202).json({ id });
+      } else if (await finishedRun(service, id, response)) {
+        // Nothing is being written, or waits for it.
+        sendError(response, 409, "EXPLANATIONS_FINISHED");
+      }
     });
 
     router.post("/:id/cancel", async (request, response) => {

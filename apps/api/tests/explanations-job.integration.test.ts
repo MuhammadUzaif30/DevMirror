@@ -1,0 +1,449 @@
+// The job that writes the texts on the real, migrated database, with the real count of
+// the requests and the worker's rights. Only GitHub and the AI are fakes. Runs in the
+// db-roles container (CI smoke step 02), like analysis-store.integration.test.ts.
+import { createHash, randomInt, randomUUID } from "node:crypto";
+import type { Pool } from "pg";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { ENGINE_VERSION } from "../src/analysis/config.js";
+import { createAnalysisService } from "../src/analysis/service.js";
+import { type AnalysisStore, createAnalysisStore } from "../src/analysis/store.js";
+import { API_QUERY_LIMITS, WORKER_QUERY_LIMITS } from "../src/config/timeouts.js";
+import { createCodeReader } from "../src/explanations/code-reader.js";
+import { createExplanationDispatcher } from "../src/explanations/dispatcher.js";
+import { createFactReader } from "../src/explanations/facts.js";
+import { createAiLimits, withLimits } from "../src/explanations/limits.js";
+import { planOf } from "../src/explanations/plan.js";
+import type { AiProvider, AiRequest } from "../src/explanations/provider.js";
+import { cancelExplanations, readExplanations } from "../src/explanations/read.js";
+import { createExplainer, sleepFor } from "../src/explanations/run.js";
+import { createExplanationStore, type ExplanationStore } from "../src/explanations/store.js";
+import { createFlowService } from "../src/flows/service.js";
+import type { FlowFacts } from "../src/scanner/facts.js";
+import type { ScanSummary } from "../src/scanner/scan.js";
+import { emptyParseSummary } from "../src/scanner/symbols.js";
+import { createSourceCache } from "../src/source/cache.js";
+import { createAdminPool, createRolePool } from "./db-privileges-helpers.js";
+import { goodAnswer, idsOf } from "./explanation-samples.js";
+import { filesOf } from "./flow-files.js";
+import { medislot } from "./flow-samples/medislot.js";
+import { thumbify } from "./flow-samples/thumbify.js";
+
+const shouldRun = process.env.DEVMIRROR_RUN_DB_PRIVILEGES === "1";
+const SHA = "a".repeat(40);
+const instructions = { version: "v-test", forItems: "ITEMS", forProject: "PROJECT" };
+const writing = { instructionsVersion: instructions.version, model: "fake-model" };
+const codeOf = (path: string, lines: number) => `// ${path}\n${"let a = 1;\n".repeat(lines)}`;
+
+describe.skipIf(!shouldRun)("writing the texts", { timeout: 60_000 }, () => {
+  let admin: Pool;
+  let api: Pool;
+  let worker: Pool;
+  let analyses: AnalysisStore;
+  let store: ExplanationStore;
+  const users: string[] = [];
+
+  beforeAll(() => {
+    admin = createAdminPool();
+    api = createRolePool("api", API_QUERY_LIMITS);
+    worker = createRolePool("worker", WORKER_QUERY_LIMITS);
+    analyses = createAnalysisStore(worker);
+    store = createExplanationStore(worker);
+  });
+
+  const clean = async () => {
+    await admin.query("DELETE FROM users WHERE id = ANY($1::uuid[])", [users]);
+    await admin.query("DELETE FROM ai_requests WHERE model = 'fake-model'");
+  };
+  beforeEach(clean);
+
+  afterAll(async () => {
+    await clean();
+    await admin.query("DELETE FROM ai_status");
+    await Promise.allSettled([admin.end(), api.end(), worker.end()]);
+  }, 60_000);
+
+  /** A finished analysis, stored by the worker's own code. */
+  async function analyzed(facts: FlowFacts = medislot()) {
+    const userId = randomUUID();
+    users.push(userId);
+    await api.query("INSERT INTO users (id, display_name) VALUES ($1, 'Fake')", [userId]);
+    const created = await api.query<{ id: string }>(
+      `INSERT INTO analysis_runs (user_id, requested_name) VALUES ($1, 'fake/repository')
+       RETURNING id`,
+      [userId],
+    );
+    const run = (await analyses.claim(created.rows[0]!.id))!;
+    const gitHubId = randomInt(1, 2 ** 40);
+    const repositoryId = (await analyses.confirmRepository(
+      run,
+      { gitHubId, fullName: "Fake/Repository", defaultBranch: "main", commitSha: SHA },
+      ENGINE_VERSION,
+    ))!;
+    const files = filesOf(facts).map((file) => {
+      const text = codeOf(file.path, file.lines);
+      return {
+        ...file,
+        size: text.length,
+        sha256: createHash("sha256").update(text).digest("hex"),
+      };
+    });
+    const published = await analyses.publish(run, {
+      files,
+      summary: { files: files.length } as ScanSummary,
+      parse: emptyParseSummary(),
+      links: { packages: [], routes: [], relations: [], outcomes: files.map(() => null) },
+      facts,
+    });
+    expect(published).toBe(true);
+    return { userId, runId: run.runId, repositoryId, gitHubId, files };
+  }
+  type Analyzed = Awaited<ReturnType<typeof analyzed>>;
+
+  /** A whole worker for the texts: its own dispatcher, count and cache. */
+  function start(
+    projects: Analyzed[],
+    {
+      answer = goodAnswer,
+      perDay = 100,
+      beatMs = 20,
+    }: Partial<{
+      answer: (request: AiRequest) => unknown;
+      perDay: number;
+      beatMs: number;
+    }> = {},
+  ) {
+    const requests: AiRequest[] = [];
+    const provider: AiProvider = {
+      model: writing.model,
+      async ask(request) {
+        requests.push(request);
+        return { json: await answer(request), inputTokens: 1, outputTokens: 1 };
+      },
+    };
+    // Every project here has the same name, so GitHub's ID says which one it is.
+    let current: Analyzed | undefined;
+    const facts = createFactReader(worker);
+    const gitHub = {
+      getRepository: async () => ({
+        repository: {
+          id: current!.gitHubId,
+          fullName: "Fake/Repository",
+          private: false,
+          visibility: "public",
+          defaultBranch: "main",
+        },
+        rateLimit: {},
+      }),
+      getFile: async (_owner: string, _name: string, _sha: string, path: string) =>
+        Buffer.from(codeOf(path, current!.files.find((file) => file.path === path)!.lines)),
+    };
+    const log = { info: vi.fn(), error: vi.fn() };
+    const explainer = createExplainer({
+      store,
+      facts: async (source) => {
+        current = projects.find(({ repositoryId }) => repositoryId === source.repositoryId);
+        return facts(source);
+      },
+      code: createCodeReader({
+        gitHub: gitHub as never,
+        cache: createSourceCache(),
+        record: (project, count) => analyses.recordGitHubRequests(project, count),
+      }),
+      provider: withLimits(
+        provider,
+        createAiLimits(worker, { requestsPerDay: perDay, requestsPerMinute: 1_000 }),
+      ),
+      instructions,
+      beatMs,
+      sleep: (_ms, signal) => sleepFor(1, signal),
+      log,
+    });
+    const jobs: string[] = [];
+    const dispatcher = createExplanationDispatcher({
+      store,
+      on: {
+        queue: {
+          add: async (_name, _data, { jobId }) => {
+            jobs.push(jobId);
+          },
+        },
+        writing,
+      },
+      log,
+    });
+    /** Looks for work and does it, until there is none. */
+    const work = async () => {
+      for (;;) {
+        const before = jobs.length;
+        await dispatcher.runOnce();
+        expect(log.error).not.toHaveBeenCalled();
+        if (jobs.length === before) return;
+        await explainer.process();
+      }
+    };
+    return { requests, jobs, explainer, dispatcher, work };
+  }
+
+  const read = async ({ userId, runId }: Analyzed) =>
+    (await readExplanations(api, userId, runId))?.answer;
+  const groupsOf = async ({ userId, repositoryId }: Analyzed) => {
+    const project = await createFactReader(worker)({
+      userId,
+      repositoryId,
+      commitSha: SHA,
+      engineVersion: ENGINE_VERSION,
+    });
+    return planOf(project!).groups.length;
+  };
+  /** The provider's day ends. */
+  const nextDay = async () => {
+    await admin.query("UPDATE ai_requests SET created_at = created_at - interval '2 days'");
+    await admin.query(
+      `UPDATE explanations SET continues_at = now() - interval '1 second'
+       WHERE continues_at IS NOT NULL`,
+    );
+  };
+  const asked = (requests: AiRequest[]) => requests.map((request) => idsOf(request).join());
+
+  it("reads the same facts as the page, and only for their owner", async () => {
+    const mine = await analyzed();
+    const other = await analyzed(thumbify());
+    const facts = createFactReader(worker);
+    const source = {
+      userId: mine.userId,
+      repositoryId: mine.repositoryId,
+      commitSha: SHA,
+      engineVersion: ENGINE_VERSION,
+    };
+    const found = (await facts(source))!;
+    const flows = createFlowService(api);
+    expect(found.overview).toEqual(await flows.overview(mine.userId, mine.runId));
+    expect(found.flows.length).toBe(medislot().flows.length);
+    for (const flow of found.flows) {
+      expect(flow).toEqual(await flows.flow(mine.userId, mine.runId, flow.id));
+    }
+    expect(found.files.size).toBe(mine.files.length);
+    expect(await facts({ ...source, userId: other.userId })).toBeUndefined();
+    expect(await facts({ ...source, repositoryId: other.repositoryId })).toBeUndefined();
+    expect(await facts({ ...source, commitSha: "b".repeat(40) })).toBeUndefined();
+  });
+
+  it("starts by itself after an analysis, and the page and the list get the texts", async () => {
+    const mine = await analyzed();
+    const service = createAnalysisService(api);
+    const before = (await service.list(mine.userId))[0]!;
+    expect(before.project).toEqual({
+      about: null,
+      sentence: "A MERN project with React, Express and Mongoose: 2 websites and 1 server.",
+      pages: medislot().totals.pages,
+      routes: medislot().totals.routes,
+      models: medislot().totals.models,
+    });
+    const t = start([mine]);
+    await t.work();
+    const count = await groupsOf(mine);
+    expect(t.requests).toHaveLength(count);
+    const texts = await read(mine);
+    expect(texts).toMatchObject({ state: "ready", progress: { done: count, total: count } });
+    expect(texts!.pages.length).toBeGreaterThan(10);
+    const about = { text: "People find a doctor here and choose a time.", writtenBy: "ai" };
+    expect(texts!.about).toEqual(about);
+    expect((await service.list(mine.userId))[0]!.project).toEqual({ ...before.project, about });
+    expect((await service.get(mine.userId, mine.runId))!.project!.about).toEqual(about);
+
+    // The same commit again: nothing is asked.
+    await t.work();
+    expect(t.requests).toHaveLength(count);
+    const usage = await admin.query<{ type: string; count: number }>(
+      `SELECT operation_type AS type, count(*)::int FROM usage_records
+       WHERE user_id = $1 AND operation_type IN ('explanation', 'github_request')
+       GROUP BY 1 ORDER BY 1`,
+      [mine.userId],
+    );
+    expect(usage.rows).toEqual([
+      { type: "explanation", count: 1 },
+      { type: "github_request", count },
+    ]);
+  });
+
+  it("stops in the middle of a project at the limit of the day, and goes on in order", async () => {
+    const first = await analyzed();
+    const second = await analyzed(thumbify());
+    const [firstCount, secondCount] = [await groupsOf(first), await groupsOf(second)];
+    expect(firstCount).toBeGreaterThan(2);
+    const t = start([first, second], { perDay: 2 });
+    await t.work();
+    expect(t.requests).toHaveLength(2);
+    expect(await read(first)).toMatchObject({
+      state: "waiting_until_tomorrow",
+      progress: { done: 2, total: firstCount },
+    });
+    expect((await read(first))!.pages.length).toBeGreaterThan(0);
+    expect((await read(second))!.state).toBe("waiting_until_tomorrow");
+    // Nobody tries before the day is over, also after a restart.
+    const restarted = start([first, second], { perDay: 2 });
+    await restarted.work();
+    expect(restarted.jobs).toEqual([]);
+
+    let days = 1;
+
+    for (; (await read(second))!.state !== "ready"; days += 1) {
+      expect(days).toBeLessThan(10);
+      await nextDay();
+      await t.work();
+    }
+
+    expect(days).toBe(Math.ceil((firstCount + secondCount) / 2));
+    expect(await read(first)).toMatchObject({ state: "ready" });
+    // Every part once, the older project first.
+    expect(t.requests).toHaveLength(firstCount + secondCount);
+    const saved = await admin.query<{ repository_id: string }>(
+      `SELECT e.repository_id FROM explanation_groups g JOIN explanations e ON e.id = g.explanation_id
+       WHERE e.user_id = ANY ($1::uuid[]) ORDER BY g.created_at`,
+      [[first.userId, second.userId]],
+    );
+    expect(saved.rows.map((row) => row.repository_id)).toEqual([
+      ...Array<string>(firstCount).fill(first.repositoryId),
+      ...Array<string>(secondCount).fill(second.repositoryId),
+    ]);
+  });
+
+  it("two workers write two projects at the same time, each part once", async () => {
+    const both = [await analyzed(), await analyzed(thumbify())];
+    let waiting = 0;
+    let together = 0;
+    const answer = async (request: AiRequest) => {
+      waiting += 1;
+      together = Math.max(together, waiting);
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      waiting -= 1;
+      return goodAnswer(request);
+    };
+    const workers = [start(both, { answer }), start(both, { answer })];
+    await Promise.all(workers.map(({ work }) => work()));
+    expect(together).toBe(2);
+    const count = (await groupsOf(both[0]!)) + (await groupsOf(both[1]!));
+    const all = workers.flatMap(({ requests }) => asked(requests));
+    expect(all).toHaveLength(count);
+    expect((await read(both[0]!))!.state).toBe("ready");
+    expect((await read(both[1]!))!.state).toBe("ready");
+    // Texts of one project never end in the other one.
+    expect((await read(both[0]!))!.routes.map(({ path }) => path).sort()).toEqual(
+      medislot()
+        .routes.map(({ method, path }) => `${method} ${path}`)
+        .sort(),
+    );
+  });
+
+  it("another worker goes on after a crash, and a late answer changes nothing", async () => {
+    const mine = await analyzed();
+    const count = await groupsOf(mine);
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    // Gives no sign of life: as if its process hung.
+    const crashed = start([mine], {
+      beatMs: 3_600_000,
+      answer: async (request) => {
+        if (crashed.requests.length > 1) await held;
+        return goodAnswer(request);
+      },
+    });
+    await crashed.dispatcher.runOnce();
+    const late = crashed.explainer.process();
+    await vi.waitFor(() => expect(crashed.requests).toHaveLength(2));
+
+    const next = start([mine]);
+    await next.dispatcher.runOnce();
+    expect(next.jobs).toEqual([]);
+    await admin.query("UPDATE explanations SET updated_at = now() - interval '6 minutes'");
+    await next.work();
+    expect(next.requests).toHaveLength(count - 1);
+    expect((await read(mine))!.state).toBe("ready");
+    const before = await read(mine);
+    release();
+    await late;
+    expect(crashed.requests).toHaveLength(2);
+    expect(await read(mine)).toEqual(before);
+  });
+
+  it("a clean restart costs nothing but the request that was on its way", async () => {
+    const mine = await analyzed();
+    const count = await groupsOf(mine);
+    const first = start([mine], {
+      answer: (request) =>
+        first.requests.length === 1
+          ? goodAnswer(request)
+          : new Promise((_resolve, reject) => {
+              request.signal.addEventListener("abort", () =>
+                reject(request.signal.reason as Error),
+              );
+            }),
+    });
+    await first.dispatcher.runOnce();
+    const running = first.explainer.process();
+    await vi.waitFor(() => expect(first.requests).toHaveLength(2));
+    first.explainer.stop();
+    await running;
+    expect(await read(mine)).toMatchObject({ state: "waiting", progress: { done: 1 } });
+    const next = start([mine]);
+    await next.work();
+    expect(next.requests).toHaveLength(count - 1);
+    expect(new Set(asked([first.requests[0]!, ...next.requests])).size).toBe(count);
+    expect((await read(mine))!.state).toBe("ready");
+  });
+
+  it.each([
+    [
+      "cancelled",
+      ({ userId, runId }: Analyzed) => cancelExplanations(api, userId, runId),
+      "cancelled",
+    ],
+    [
+      "deleted",
+      ({ userId, repositoryId }: Analyzed) =>
+        createAnalysisService(api).deleteRepository(userId, repositoryId),
+      undefined,
+    ],
+  ])("stops within a moment when it is %s", async (_name, stop, state) => {
+    const mine = await analyzed();
+    const t = start([mine], {
+      answer: (request) =>
+        t.requests.length === 1
+          ? goodAnswer(request)
+          : new Promise((_resolve, reject) => {
+              request.signal.addEventListener("abort", () =>
+                reject(request.signal.reason as Error),
+              );
+            }),
+    });
+    await t.dispatcher.runOnce();
+    const running = t.explainer.process();
+    await vi.waitFor(() => expect(t.requests).toHaveLength(2));
+    await stop(mine);
+    const began = performance.now();
+    await running;
+    expect(performance.now() - began).toBeLessThan(2_000);
+    await t.work();
+    expect(t.requests).toHaveLength(2);
+    expect((await read(mine))?.state).toBe(state);
+
+    if (state === undefined) {
+      const left = (await analyses.nextDeletion())!;
+      while (await analyses.deleteStep(left)) {
+        // One step after the other, as the worker does it.
+      }
+      const rows = await admin.query("SELECT 1 FROM explanations WHERE user_id = $1", [
+        mine.userId,
+      ]);
+      expect(rows.rows).toEqual([]);
+    }
+  });
+
+  it("does nothing and says so when AI is off", async () => {
+    const mine = await analyzed();
+    await createExplanationDispatcher({ store, on: undefined }).runOnce();
+    expect((await read(mine))!.state).toBe("off");
+    const rows = await admin.query("SELECT 1 FROM explanations WHERE user_id = $1", [mine.userId]);
+    expect(rows.rows).toEqual([]);
+  });
+});

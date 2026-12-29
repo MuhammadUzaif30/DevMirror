@@ -7,6 +7,8 @@ import { ENGINE_VERSION } from "../src/analysis/config.js";
 import { createAnalysisService } from "../src/analysis/service.js";
 import { type AnalysisStore, type ClaimedRun, createAnalysisStore } from "../src/analysis/store.js";
 import { API_QUERY_LIMITS, WORKER_QUERY_LIMITS } from "../src/config/timeouts.js";
+import { createFactReader } from "../src/explanations/facts.js";
+import { MAX_GROUPS, planOf } from "../src/explanations/plan.js";
 import { codeOfFlow, presentChange } from "../src/flows/change.js";
 import {
   MAX_NOTE_LENGTH,
@@ -520,6 +522,18 @@ describe.skipIf(!shouldRun)("flows in the database", { timeout: 60_000 }, () => 
     await timed("overview", () => flows.overview(userId, runId));
     await timed("flow", () => flows.flow(userId, runId, facts.flows[7]!.key));
     await timed("loose ends", () => flows.looseEnds(userId, runId));
+    // What the texts by an AI are made from, with the rights and limits of the worker.
+    const project = await timed("everything", () =>
+      createFactReader(worker)({
+        userId,
+        repositoryId,
+        commitSha: SHA,
+        engineVersion: ENGINE_VERSION,
+      }),
+    );
+    expect(project?.flows).toHaveLength(FACT_LIMITS.flows);
+    const plan = await timed("plan", async () => planOf(project!));
+    expect([plan.groups.length, plan.isCut]).toEqual([MAX_GROUPS, true]);
     await timed("start here", () => flows.startHere(userId, runId));
     const change = await timed("change check", () =>
       flows.change(userId, runId, files.fileId("src/1.js")!, null),

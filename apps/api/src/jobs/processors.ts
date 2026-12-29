@@ -1,5 +1,6 @@
 import { UnrecoverableError } from "bullmq";
 import { ANALYSIS_JOB_NAME, type AnalysisJob } from "../analysis/run.js";
+import { EXPLAIN_JOB_NAME, type Explainer } from "../explanations/run.js";
 import { describeRedisError } from "../redis/client.js";
 import { PROBE_JOB_NAME, runProbeJob, type ProbeDatabase, type ProbeJob } from "./probe.js";
 
@@ -32,6 +33,17 @@ export function createAnalysisProcessor(
     }
 
     throw new UnrecoverableError("Unknown job on the analysis queue.");
+  };
+}
+
+/** Processor for the ai queue. What is in the job is not looked at: it only means "go on". */
+export function createAiProcessor(explainer: Pick<Explainer, "process">) {
+  return async (job: { name: string }): Promise<void> => {
+    if (job.name !== EXPLAIN_JOB_NAME) {
+      throw new UnrecoverableError("Unknown job on the ai queue.");
+    }
+
+    await explainer.process();
   };
 }
 

@@ -5,6 +5,14 @@
     "state": "partial",
     "sentence": "Some texts could not be written. There you see only what the program traced.",
     "continuesAt": null,
+    "progress": {
+      "done": 3,
+      "total": 4
+    },
+    "about": {
+      "text": "People make pictures for their videos here. They describe what they want, and an AI draws it.",
+      "writtenBy": "ai"
+    },
     "purposes": [
       {
         "role": "api_route",
@@ -499,6 +507,22 @@
       "state": "off",
       "sentence": "Texts by AI are turned off. Everything here was traced from the code.",
       "continuesAt": null,
+      "progress": null,
+      "about": null,
+      "purposes": [],
+      "pages": [],
+      "routes": [],
+      "actions": [],
+      "steps": []
+    },
+    "none": {
+      "analysisId": "4a50ce27-9b26-44e3-8684-f17fbd1bf2dd",
+      "commitSha": "94d06f2a6f0f3296911f146e2b3f1f00555a257a",
+      "state": "none",
+      "sentence": "There are no texts by AI for this project. Everything here was traced from the code.",
+      "continuesAt": null,
+      "progress": null,
+      "about": null,
       "purposes": [],
       "pages": [],
       "routes": [],
@@ -511,6 +535,8 @@
       "state": "waiting",
       "sentence": "The texts for this project are written soon.",
       "continuesAt": null,
+      "progress": null,
+      "about": null,
       "purposes": [],
       "pages": [],
       "routes": [],
@@ -523,10 +549,330 @@
       "state": "waiting_until_tomorrow",
       "sentence": "The AI has done its work for today. The texts for this project follow tomorrow.",
       "continuesAt": "2026-12-30T08:00:00.000Z",
+      "progress": {
+        "done": 1,
+        "total": 4
+      },
+      "about": {
+        "text": "People make pictures for their videos here. They describe what they want, and an AI draws it.",
+        "writtenBy": "ai"
+      },
+      "purposes": [
+        {
+          "role": "api_route",
+          "path": "GET /health",
+          "name": null,
+          "text": "Reports whether the app and its database are connected and running, so hosting tools know if the server is healthy.",
+          "writtenBy": "ai"
+        },
+        {
+          "role": "api_route",
+          "path": "GET /",
+          "name": null,
+          "text": "Replies with a short message saying the server is live.",
+          "writtenBy": "ai"
+        }
+      ],
+      "pages": [
+        {
+          "pageId": "p710544677501",
+          "name": "Generate",
+          "writtenBy": "ai"
+        },
+        {
+          "pageId": "pd3ab6b5f6dad",
+          "name": "Generate",
+          "writtenBy": "ai"
+        }
+      ],
+      "routes": [],
+      "actions": [
+        {
+          "flowId": "fcf7bd10ed496",
+          "startId": "a2",
+          "text": "opens the generate page to check today's usage",
+          "label": "Check daily limit",
+          "about": "Shows the usage meter and disables the generate button if today's limit is reached. If it fails, the page still works without the meter.",
+          "writtenBy": "ai"
+        },
+        {
+          "flowId": "fcf7bd10ed496",
+          "startId": "a3",
+          "text": "clicks Generate, and the daily count updates",
+          "label": "Update usage meter",
+          "about": "Refreshes how many thumbnails the member has left after trying to generate one. That way the meter stays up to date right away.",
+          "writtenBy": "ai"
+        }
+      ],
+      "steps": []
+    },
+    "running": {
+      "analysisId": "4a50ce27-9b26-44e3-8684-f17fbd1bf2dd",
+      "commitSha": "94d06f2a6f0f3296911f146e2b3f1f00555a257a",
+      "state": "running",
+      "sentence": "The texts for this project are being written: 1 of 4 parts are done.",
+      "continuesAt": null,
+      "progress": {
+        "done": 1,
+        "total": 4
+      },
+      "about": {
+        "text": "People make pictures for their videos here. They describe what they want, and an AI draws it.",
+        "writtenBy": "ai"
+      },
+      "purposes": [
+        {
+          "role": "api_route",
+          "path": "GET /health",
+          "name": null,
+          "text": "Reports whether the app and its database are connected and running, so hosting tools know if the server is healthy.",
+          "writtenBy": "ai"
+        },
+        {
+          "role": "api_route",
+          "path": "GET /",
+          "name": null,
+          "text": "Replies with a short message saying the server is live.",
+          "writtenBy": "ai"
+        }
+      ],
+      "pages": [
+        {
+          "pageId": "p710544677501",
+          "name": "Generate",
+          "writtenBy": "ai"
+        },
+        {
+          "pageId": "pd3ab6b5f6dad",
+          "name": "Generate",
+          "writtenBy": "ai"
+        }
+      ],
+      "routes": [],
+      "actions": [
+        {
+          "flowId": "fcf7bd10ed496",
+          "startId": "a2",
+          "text": "opens the generate page to check today's usage",
+          "label": "Check daily limit",
+          "about": "Shows the usage meter and disables the generate button if today's limit is reached. If it fails, the page still works without the meter.",
+          "writtenBy": "ai"
+        },
+        {
+          "flowId": "fcf7bd10ed496",
+          "startId": "a3",
+          "text": "clicks Generate, and the daily count updates",
+          "label": "Update usage meter",
+          "about": "Refreshes how many thumbnails the member has left after trying to generate one. That way the meter stays up to date right away.",
+          "writtenBy": "ai"
+        }
+      ],
+      "steps": []
+    },
+    "ready": {
+      "analysisId": "4a50ce27-9b26-44e3-8684-f17fbd1bf2dd",
+      "commitSha": "94d06f2a6f0f3296911f146e2b3f1f00555a257a",
+      "state": "ready",
+      "sentence": "An AI wrote these texts. Everything else was traced from the code.",
+      "continuesAt": null,
+      "progress": {
+        "done": 4,
+        "total": 4
+      },
+      "about": {
+        "text": "People make pictures for their videos here. They describe what they want, and an AI draws it.",
+        "writtenBy": "ai"
+      },
+      "purposes": [
+        {
+          "role": "api_route",
+          "path": "GET /health",
+          "name": null,
+          "text": "Reports whether the app and its database are connected and running, so hosting tools know if the server is healthy.",
+          "writtenBy": "ai"
+        },
+        {
+          "role": "api_route",
+          "path": "GET /",
+          "name": null,
+          "text": "Replies with a short message saying the server is live.",
+          "writtenBy": "ai"
+        }
+      ],
+      "pages": [
+        {
+          "pageId": "p710544677501",
+          "name": "Generate",
+          "writtenBy": "ai"
+        },
+        {
+          "pageId": "pd3ab6b5f6dad",
+          "name": "Generate",
+          "writtenBy": "ai"
+        }
+      ],
+      "routes": [],
+      "actions": [
+        {
+          "flowId": "fcf7bd10ed496",
+          "startId": "a2",
+          "text": "opens the generate page to check today's usage",
+          "label": "Check daily limit",
+          "about": "Shows the usage meter and disables the generate button if today's limit is reached. If it fails, the page still works without the meter.",
+          "writtenBy": "ai"
+        },
+        {
+          "flowId": "fcf7bd10ed496",
+          "startId": "a3",
+          "text": "clicks Generate, and the daily count updates",
+          "label": "Update usage meter",
+          "about": "Refreshes how many thumbnails the member has left after trying to generate one. That way the meter stays up to date right away.",
+          "writtenBy": "ai"
+        }
+      ],
+      "steps": []
+    },
+    "partial": {
+      "analysisId": "4a50ce27-9b26-44e3-8684-f17fbd1bf2dd",
+      "commitSha": "94d06f2a6f0f3296911f146e2b3f1f00555a257a",
+      "state": "partial",
+      "sentence": "Some texts could not be written. There you see only what the program traced.",
+      "continuesAt": null,
+      "progress": {
+        "done": 1,
+        "total": 4
+      },
+      "about": {
+        "text": "People make pictures for their videos here. They describe what they want, and an AI draws it.",
+        "writtenBy": "ai"
+      },
+      "purposes": [
+        {
+          "role": "api_route",
+          "path": "GET /health",
+          "name": null,
+          "text": "Reports whether the app and its database are connected and running, so hosting tools know if the server is healthy.",
+          "writtenBy": "ai"
+        },
+        {
+          "role": "api_route",
+          "path": "GET /",
+          "name": null,
+          "text": "Replies with a short message saying the server is live.",
+          "writtenBy": "ai"
+        }
+      ],
+      "pages": [
+        {
+          "pageId": "p710544677501",
+          "name": "Generate",
+          "writtenBy": "ai"
+        },
+        {
+          "pageId": "pd3ab6b5f6dad",
+          "name": "Generate",
+          "writtenBy": "ai"
+        }
+      ],
+      "routes": [],
+      "actions": [
+        {
+          "flowId": "fcf7bd10ed496",
+          "startId": "a2",
+          "text": "opens the generate page to check today's usage",
+          "label": "Check daily limit",
+          "about": "Shows the usage meter and disables the generate button if today's limit is reached. If it fails, the page still works without the meter.",
+          "writtenBy": "ai"
+        },
+        {
+          "flowId": "fcf7bd10ed496",
+          "startId": "a3",
+          "text": "clicks Generate, and the daily count updates",
+          "label": "Update usage meter",
+          "about": "Refreshes how many thumbnails the member has left after trying to generate one. That way the meter stays up to date right away.",
+          "writtenBy": "ai"
+        }
+      ],
+      "steps": []
+    },
+    "failed": {
+      "analysisId": "4a50ce27-9b26-44e3-8684-f17fbd1bf2dd",
+      "commitSha": "94d06f2a6f0f3296911f146e2b3f1f00555a257a",
+      "state": "failed",
+      "sentence": "The texts could not be written. Everything here was traced from the code.",
+      "continuesAt": null,
+      "progress": {
+        "done": 0,
+        "total": 4
+      },
+      "about": null,
       "purposes": [],
       "pages": [],
       "routes": [],
       "actions": [],
+      "steps": []
+    },
+    "cancelled": {
+      "analysisId": "4a50ce27-9b26-44e3-8684-f17fbd1bf2dd",
+      "commitSha": "94d06f2a6f0f3296911f146e2b3f1f00555a257a",
+      "state": "cancelled",
+      "sentence": "Writing the texts was stopped. Where one is missing, you see what the program traced.",
+      "continuesAt": null,
+      "progress": {
+        "done": 1,
+        "total": 4
+      },
+      "about": {
+        "text": "People make pictures for their videos here. They describe what they want, and an AI draws it.",
+        "writtenBy": "ai"
+      },
+      "purposes": [
+        {
+          "role": "api_route",
+          "path": "GET /health",
+          "name": null,
+          "text": "Reports whether the app and its database are connected and running, so hosting tools know if the server is healthy.",
+          "writtenBy": "ai"
+        },
+        {
+          "role": "api_route",
+          "path": "GET /",
+          "name": null,
+          "text": "Replies with a short message saying the server is live.",
+          "writtenBy": "ai"
+        }
+      ],
+      "pages": [
+        {
+          "pageId": "p710544677501",
+          "name": "Generate",
+          "writtenBy": "ai"
+        },
+        {
+          "pageId": "pd3ab6b5f6dad",
+          "name": "Generate",
+          "writtenBy": "ai"
+        }
+      ],
+      "routes": [],
+      "actions": [
+        {
+          "flowId": "fcf7bd10ed496",
+          "startId": "a2",
+          "text": "opens the generate page to check today's usage",
+          "label": "Check daily limit",
+          "about": "Shows the usage meter and disables the generate button if today's limit is reached. If it fails, the page still works without the meter.",
+          "writtenBy": "ai"
+        },
+        {
+          "flowId": "fcf7bd10ed496",
+          "startId": "a3",
+          "text": "clicks Generate, and the daily count updates",
+          "label": "Update usage meter",
+          "about": "Refreshes how many thumbnails the member has left after trying to generate one. That way the meter stays up to date right away.",
+          "writtenBy": "ai"
+        }
+      ],
       "steps": []
     }
   }

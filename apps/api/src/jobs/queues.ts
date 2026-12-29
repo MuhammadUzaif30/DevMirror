@@ -7,10 +7,14 @@ import type { DefaultJobOptions } from "bullmq";
  */
 export const BULLMQ_PREFIX = "devmirror:bull";
 
-/** The two queues of Phase 1 (PROJECT_CONTEXT.md): analysis and cleanup. */
+/**
+ * The queues (PROJECT_CONTEXT.md, Section 10). `ai` is only used if AI is on. It has a
+ * worker of its own, so that no analysis ever waits for a text.
+ */
 export const QUEUE_NAMES = {
   analysis: "analysis",
   cleanup: "cleanup",
+  ai: "ai",
 } as const;
 
 export type QueueName = (typeof QUEUE_NAMES)[keyof typeof QUEUE_NAMES];

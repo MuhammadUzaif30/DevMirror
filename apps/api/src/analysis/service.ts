@@ -1,5 +1,8 @@
 import type { AnalysisFile, AnalysisRun, AnalysisSymbol } from "@devmirror/shared";
 import type { Pool, PoolClient } from "pg";
+import { SHOWN_FIRST } from "../explanations/read.js";
+import { projectSentence } from "../flows/words.js";
+import type { FlowFacts, ProjectFact } from "../scanner/facts.js";
 import { ENGINE_VERSION } from "./config.js";
 import { lockUserAnalyses } from "./store.js";
 
@@ -35,11 +38,29 @@ export type AgainResult =
 const ACTIVE = "('PENDING', 'QUEUED', 'RUNNING')";
 
 const RUN_COLUMNS = `
-  run.id, run.repository_id, COALESCE(repository.full_name, run.requested_name) AS name,
+  run.id, run.repository_id, run.name,
   run.status, run.stage, run.commit_sha, run.branch_name, run.engine_version, run.starts,
   run.error_code, run.retry_at, run.summary, run.reused_run_id IS NOT NULL AS reused,
   COALESCE(run.reused_run_id, run.id) AS result_id,
-  run.cancel_requested_at IS NOT NULL AS cancel_requested, run.created_at, run.completed_at`;
+  run.cancel_requested_at IS NOT NULL AS cancel_requested, run.created_at, run.completed_at,
+  insight.project, insight.totals, explained.about`;
+
+/**
+ * The runs of VISIBLE_RUNS with what a list says about their projects: two small rows
+ * for each run, found by their keys, and none of the pages, routes, flows or texts.
+ */
+const withProjects = (runs: string) => `
+  SELECT ${RUN_COLUMNS}
+  FROM (SELECT run.*, COALESCE(repository.full_name, run.requested_name) AS name FROM ${runs}) AS run
+  LEFT JOIN insights AS insight
+    ON run.status = 'COMPLETED' AND insight.analysis_id = COALESCE(run.reused_run_id, run.id)
+  LEFT JOIN LATERAL (
+    SELECT e.about FROM explanations AS e
+    WHERE e.user_id = run.user_id AND e.repository_id = run.repository_id
+      AND e.commit_sha = run.commit_sha AND e.engine_version = run.engine_version
+    ORDER BY ${SHOWN_FIRST} LIMIT 1
+  ) AS explained ON run.status = 'COMPLETED'
+  ORDER BY run.created_at DESC, run.id`;
 
 /**
  * The runs a user may see, for $1 = the user. Every query starts from it: a run
@@ -86,6 +107,9 @@ interface RunRow {
   cancel_requested: boolean;
   created_at: Date;
   completed_at: Date | null;
+  project: ProjectFact | null;
+  totals: FlowFacts["totals"] | null;
+  about: string | null;
 }
 
 function toRun(row: RunRow): AnalysisRun {
@@ -102,6 +126,16 @@ function toRun(row: RunRow): AnalysisRun {
     errorCode: row.error_code,
     retryAt: row.retry_at?.toISOString() ?? null,
     summary: row.summary,
+    project:
+      row.project === null || row.totals === null
+        ? null
+        : {
+            about: row.about === null ? null : { text: row.about, writtenBy: "ai" },
+            sentence: projectSentence(row.project.state, row.project.apps, row.project.reasons),
+            pages: row.totals.pages,
+            routes: row.totals.routes,
+            models: row.totals.models,
+          },
     reused: row.reused,
     resultId: row.result_id,
     retryable: row.status === "COMPLETED" && isRetryable(row.engine_version, row.summary),
@@ -301,18 +335,19 @@ export function createAnalysisService(pool: Pool) {
 
     async list(userId: string): Promise<AnalysisRun[]> {
       const result = await pool.query<RunRow>(
-        `SELECT ${RUN_COLUMNS} FROM ${VISIBLE_RUNS}
-         ORDER BY run.created_at DESC, run.id LIMIT ${RUN_LIST_LIMIT}`,
+        withProjects(
+          `${VISIBLE_RUNS} ORDER BY run.created_at DESC, run.id LIMIT ${RUN_LIST_LIMIT}`,
+        ),
         [userId],
       );
       return result.rows.map(toRun);
     },
 
     async get(userId: string, runId: string): Promise<AnalysisRun | undefined> {
-      const result = await pool.query<RunRow>(
-        `SELECT ${RUN_COLUMNS} FROM ${VISIBLE_RUNS} AND run.id = $2`,
-        [userId, runId],
-      );
+      const result = await pool.query<RunRow>(withProjects(`${VISIBLE_RUNS} AND run.id = $2`), [
+        userId,
+        runId,
+      ]);
       return result.rows[0] && toRun(result.rows[0]);
     },
 

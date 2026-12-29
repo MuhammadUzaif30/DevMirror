@@ -1,3 +1,4 @@
+import { setImmediate } from "node:timers/promises";
 import type {
   ChangeCheckResponse,
   FlowDetail,
@@ -30,6 +31,8 @@ import {
   startHere,
 } from "./present.js";
 import type { FlowDetailFact, ItemKind, RouteDetail } from "./store.js";
+
+const FLOWS_AT_ONCE = 50;
 
 interface Outlines {
   page: PageFact;
@@ -116,6 +119,50 @@ export function createFlowService(pool: Pool) {
         };
         return presentOverview(identity, facts, await reader.fileIds(facts, items.role));
       });
+    },
+
+    /**
+     * The overview and every flow, for the worker that explains them. Large projects take
+     * seconds, so the sentences are made after the transaction, and between the flows the
+     * worker can do something else.
+     */
+    async everything(
+      userId: string,
+      runId: string,
+    ): Promise<{ overview: ProjectOverview; flows: FlowDetail[] } | undefined> {
+      const found = await reading(userId, runId, async (reader, { identity, project, totals }) => {
+        const items = await reader.items(["page", "shared", "route", "model", "flow", "role"]);
+        const { page: pages, shared, route, model: models, flow, role: roles } = items;
+        const facts = { project, totals, pages, shared, routes: route, models, flows: flow, roles };
+        const wholeFlows = await reader.whole<FlowOutline, FlowDetailFact>(
+          "flow",
+          flow.map(({ key }) => key),
+        );
+        const routes = await reader.whole<RouteOutline, RouteDetail>(
+          "route",
+          route.map(({ key }) => key),
+        );
+        const fileIds = await reader.fileIds([facts, wholeFlows, routes], roles);
+        return { identity, facts, wholeFlows, routes, fileIds };
+      });
+
+      if (!found) {
+        return undefined;
+      }
+
+      const { identity, facts, wholeFlows, routes, fileIds } = found;
+      const { project, pages, shared } = facts;
+      const flows: FlowDetail[] = [];
+
+      for (const [index, flow] of wholeFlows.entries()) {
+        if (index % FLOWS_AT_ONCE === 0) {
+          await setImmediate();
+        }
+
+        flows.push(presentFlow(identity, { project, flow, routes, pages, shared }, fileIds));
+      }
+
+      return { overview: presentOverview(identity, facts, fileIds), flows };
     },
 
     /** Undefined also if the result has no such flow. */
