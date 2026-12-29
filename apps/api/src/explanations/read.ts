@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import type { ExplanationState, ExplanationsResponse, ExplanationTexts } from "@devmirror/shared";
 import type { Pool } from "pg";
+import { ENGINE_VERSION } from "../analysis/config.js";
+import { WITH_TEXTS } from "./store.js";
 
 const TRACED = "Everything here was traced from the code.";
 const SENTENCES: Record<Exclude<ExplanationState, "running">, string> = {
@@ -30,6 +32,10 @@ interface Row {
   /** The AI could not answer some questions, or refuses all of them. Again in a few hours. */
   isPaused: boolean;
   isReplaced: boolean;
+  /** Its latest analysis, with something to explain: texts come if somebody wants them. */
+  canCome: boolean;
+  /** From a time before AI was turned on, and opened for the first time since then. */
+  isOpened: boolean;
   /** When it can go on tomorrow, if a limit of the day holds it back. */
   tomorrow: Date | null;
 }
@@ -40,21 +46,25 @@ function stateOf({
   isOn,
   isCancelled,
   isReplaced,
+  canCome,
   saved,
 }: Row): ExplanationState {
+  // Reading it was the wish (below), so the worker puts it into the line in a moment.
+  const none = isOn && canCome ? "waiting" : "none";
+
   switch (status) {
     case "COMPLETED":
       return "ready";
     case "PARTIAL":
       return isCancelled ? "cancelled" : "partial";
     case "FAILED":
-      if (isReplaced) return "none";
+      if (isReplaced) return isOn ? none : "off";
       return isCancelled ? "cancelled" : "failed";
     default:
       if (status !== null && isCancelled) return "cancelled";
       // Nobody goes on with it. What is there stays.
       if (!isOn) return saved > 0 ? "partial" : "off";
-      if (status === null) return "none";
+      if (status === null) return none;
       if (status === "RUNNING") return "running";
       return tomorrow === null ? "waiting" : "waiting_until_tomorrow";
   }
@@ -100,6 +110,9 @@ export interface ReadExplanations {
  * user has no such result. Any newer analysis of the same commit gets them, too.
  * One small statement is enough if the page `knows` the answer already.
  *
+ * Opening a project is the wish for its texts, also if it was analyzed long before AI was
+ * turned on: it is noted once, for the worker.
+ *
  * Nobody can go on while the limit of the whole app is used up. The worker
  * notes it on the one it was working on, so everybody in the line waits for it.
  */
@@ -108,12 +121,15 @@ export async function readExplanations(
   userId: string,
   analysisId: string,
   knows?: (version: string) => boolean,
+  engineVersion = ENGINE_VERSION,
 ): Promise<ReadExplanations | undefined> {
   const found = await pool.query<Row>(
     `SELECT run.id AS "analysisId", run.commit_sha AS "commitSha", e.id, e.status, e.about,
-            COALESCE((SELECT is_on FROM ai_status), false) AS "isOn",
+            COALESCE(s.is_on, false) AS "isOn",
             e.cancel_requested_at IS NOT NULL AS "isCancelled",
             e.replaced_at IS NOT NULL AS "isReplaced", e.groups,
+            wish."canCome", wish."canCome" AND s.is_on AND run.completed_at < s.on_since
+              AND (r.texts_wanted_at IS NULL OR r.texts_wanted_at < s.on_since) AS "isOpened",
             COALESCE(e.status = 'WAITING' AND
               ((e.waits_for = 'retry' AND e.continues_at > now())
                OR EXISTS (SELECT 1 FROM explanations other
@@ -128,6 +144,17 @@ export async function readExplanations(
      FROM analysis_runs run
      JOIN repositories r ON r.id = run.repository_id AND r.owner_user_id = run.user_id
        AND r.delete_requested_at IS NULL
+     LEFT JOIN ai_status s ON true
+     CROSS JOIN LATERAL (
+       SELECT run.engine_version = $3
+              AND COALESCE(run.summary -> 'flows' ->> 'state' IN ${WITH_TEXTS}, false)
+              AND NOT EXISTS (
+                SELECT 1 FROM analysis_runs newer
+                WHERE newer.repository_id = run.repository_id AND newer.user_id = run.user_id
+                  AND newer.status = 'COMPLETED' AND newer.superseded_at IS NULL
+                  AND newer.commit_sha <> run.commit_sha
+                  AND newer.completed_at > run.completed_at) AS "canCome"
+     ) wish
      LEFT JOIN LATERAL (
        SELECT * FROM explanations e
        WHERE e.repository_id = run.repository_id AND e.user_id = run.user_id
@@ -136,12 +163,23 @@ export async function readExplanations(
      ) e ON true
      WHERE run.id = $2 AND run.user_id = $1 AND run.status = 'COMPLETED'
        AND run.superseded_at IS NULL`,
-    [userId, analysisId],
+    [userId, analysisId, engineVersion],
   );
   const row = found.rows[0];
 
   if (!row) {
     return undefined;
+  }
+
+  if (row.isOpened) {
+    await pool.query(
+      `UPDATE repositories r SET texts_wanted_at = now()
+       FROM analysis_runs run
+       WHERE run.id = $2 AND run.user_id = $1
+         AND r.id = run.repository_id AND r.owner_user_id = run.user_id
+         AND r.delete_requested_at IS NULL`,
+      [userId, analysisId],
+    );
   }
 
   const state = stateOf(row);

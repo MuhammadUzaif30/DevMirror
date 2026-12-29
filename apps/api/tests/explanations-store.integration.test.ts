@@ -56,8 +56,15 @@ describe.skipIf(!shouldRun)("the AI texts in the database", { timeout: 30_000 },
 
   beforeEach(async () => {
     await clean();
-    await store.setStatus(true);
+    // AI has been on for a long time.
+    await store.setStatus(V4);
+    await admin.query("UPDATE ai_status SET on_since = now() - interval '30 days'");
   });
+  /** AI was turned on only now: everything that is there is from before. */
+  const turnedOnNow = async (writing = V4) => {
+    await store.setStatus(undefined);
+    await store.setStatus(writing);
+  };
 
   afterAll(async () => {
     await clean();
@@ -159,7 +166,7 @@ describe.skipIf(!shouldRun)("the AI texts in the database", { timeout: 30_000 },
       "UPDATE explanations SET continues_at = now() - interval '1 second' WHERE waits_for IS NOT NULL",
     );
   const readAs = async (userId: string, analysisId: string) =>
-    (await readExplanations(api, userId, analysisId))?.answer;
+    (await readExplanations(api, userId, analysisId, undefined, ENGINE))?.answer;
   const read = ({
     source,
     analysisId,
@@ -217,9 +224,9 @@ describe.skipIf(!shouldRun)("the AI texts in the database", { timeout: 30_000 },
       ).rejects.toMatchObject({ code: "23514" });
     });
 
-    it("gives out the oldest first, each once", async () => {
-      const first = await project();
+    it("gives out the newest analysis first, each once", async () => {
       const second = await project();
+      const first = await project();
       expect(await enqueue()).toBe(2);
       const peeked = await store.next(V4);
       expect(await store.next(V4)).toEqual(peeked);
@@ -229,6 +236,139 @@ describe.skipIf(!shouldRun)("the AI texts in the database", { timeout: 30_000 },
       expect(claims.map((one) => one?.repositoryId).sort()).toEqual(
         [second.source.repositoryId, undefined].sort(),
       );
+    });
+
+    it("finishes what is begun before a newer one", async () => {
+      const old = await project();
+      await enqueue();
+      const begun = await claim();
+      await store.countRequest(begun);
+      await store.release(begun);
+      await project();
+      await enqueue();
+      expect((await claim()).repositoryId).toBe(old.source.repositoryId);
+    });
+
+    it("gives others their turn after the requests of one day, also after restarts", async () => {
+      const small = createExplanationStore(worker, { requestsPerTurn: 3 });
+      const other = await project();
+      const greedy = await project();
+      await enqueue();
+      const next = async () => (await small.claimNext(V4)) as ClaimedExplanation;
+
+      for (const left of [3, 2, 1]) {
+        const claimed = await next();
+        expect(claimed).toMatchObject({
+          repositoryId: greedy.source.repositoryId,
+          requestsLeft: left,
+        });
+        await small.countRequest(claimed);
+        await small.release(claimed);
+      }
+
+      const second = await next();
+      expect(second.repositoryId).toBe(other.source.repositoryId);
+      // One that comes now, too.
+      await project();
+      await enqueue();
+      expect((await next()).repositoryId).not.toBe(greedy.source.repositoryId);
+      // Nobody else waits: it goes on with a new turn.
+      const again = await next();
+      expect(again).toMatchObject({ repositoryId: greedy.source.repositoryId, requestsLeft: 3 });
+    });
+
+    it("keeps how often a group failed, for the next worker", async () => {
+      await project();
+      await enqueue();
+      const first = await claim();
+      expect(first.failures).toEqual({});
+      expect(await store.countFailure(first, asked("Loan"))).toBe(1);
+      expect(await store.countFailure(first, asked("Loan"))).toBe(2);
+      expect(await store.countFailure(first, asked("Book"))).toBe(1);
+      expect(await store.countRequest(first)).toBe(true);
+      expect(await store.countRequest(first)).toBe(true);
+      expect(await store.countRequest(first, -1)).toBe(true);
+      await store.release(first);
+      const second = await claim();
+      expect(second).toMatchObject({
+        failures: { [asked("Loan")]: 2, [asked("Book")]: 1 },
+        requestsLeft: 17,
+      });
+      expect(await store.countFailure(first, asked("Loan"))).toBeUndefined();
+      expect(await store.countRequest(first)).toBe(false);
+    });
+
+    it("AI is turned on: old projects wait until somebody opens them", async () => {
+      const [old, opened, begun] = [await project(), await project(), await project()];
+      const stranger = await project();
+      await enqueue();
+      // One was being written when AI was turned off, the others only waited.
+      const writing = await claim();
+      const isBegun = (one: typeof old) => one.source.repositoryId === writing.repositoryId;
+      expect(isBegun(stranger)).toBe(true);
+      await store.countRequest(writing);
+      await store.release(writing);
+      await turnedOnNow();
+      await store.tidy(V4);
+      expect(await enqueue()).toBe(0);
+      const fresh = await project();
+      expect(await enqueue()).toBe(1);
+      const line = async () => {
+        const claims: string[] = [];
+        for (let next = await store.claimNext(V4); next; next = await store.claimNext(V4)) {
+          claims.push(next.repositoryId);
+        }
+        return claims;
+      };
+      expect(await line()).toEqual([stranger.source.repositoryId, fresh.source.repositoryId]);
+
+      // Nobody but its owner can open it.
+      expect(await readAs(stranger.source.userId, opened.analysisId)).toBeUndefined();
+      expect(await enqueue()).toBe(0);
+      expect((await read(opened))?.state).toBe("waiting");
+      expect(await enqueue()).toBe(1);
+      await store.tidy(V4);
+      expect(await line()).toEqual([opened.source.repositoryId]);
+      // A restart changes nothing: the wish stays, and so does what nobody opened.
+      const beforeRestart = await project();
+      await store.setStatus(V4);
+      expect(await enqueue()).toBe(1);
+      expect(await line()).toEqual([beforeRestart.source.repositoryId]);
+      expect((await read(opened))?.state).toBe("running");
+      const rows = await admin.query<{ id: string }>(
+        "SELECT id FROM repositories WHERE texts_wanted_at IS NOT NULL AND id = ANY ($1::uuid[])",
+        [[old, opened, begun, stranger, fresh].map(({ source }) => source.repositoryId)],
+      );
+      expect(rows.rows).toEqual([{ id: opened.source.repositoryId }]);
+    });
+
+    it("better instructions: old projects get new texts when they are opened again", async () => {
+      const mine = await project();
+      await enqueue();
+      const claimed = await claim();
+      await store.setGroups(claimed, 1);
+      await store.saveGroup(claimed, group("Loan"));
+      await store.finish(claimed);
+      await store.setStatus(V5);
+      expect(await enqueue(V5)).toBe(0);
+      // The old texts stay until the new ones are there.
+      expect(await read(mine)).toMatchObject({ state: "ready", purposes: [{ name: "Loan" }] });
+      expect(await enqueue(V5)).toBe(1);
+      expect((await claim(V5)).instructionsVersion).toBe("v5");
+    });
+
+    it("opening an old commit, or a project without anything to explain, wants nothing", async () => {
+      const mine = await project();
+      const newer = await analyzedAgain(mine, "b".repeat(40));
+      const empty = await project(undefined, { state: "unsupported" });
+      await turnedOnNow();
+      expect((await read(mine))?.state).toBe("none");
+      expect((await read(empty))?.state).toBe("none");
+      expect(await enqueue()).toBe(0);
+      expect((await readAs(mine.source.userId, newer))?.state).toBe("waiting");
+      expect(await enqueue()).toBe(1);
+      await store.setStatus(undefined);
+      expect((await read(empty))?.state).toBe("off");
     });
 
     it("counts an explanation for its user when it gets its first texts, and only once", async () => {
@@ -258,8 +398,8 @@ describe.skipIf(!shouldRun)("the AI texts in the database", { timeout: 30_000 },
     });
 
     it("leaves out a commit whose analysis was replaced", async () => {
-      const old = await project();
       const next = await project();
+      const old = await project();
       await enqueue();
       const newer = "b".repeat(40);
       await analyzedAgain(old, newer);
@@ -350,9 +490,11 @@ describe.skipIf(!shouldRun)("the AI texts in the database", { timeout: 30_000 },
     });
 
     it("lets a user explain five a day; the sixth waits, and others go on", async () => {
-      const mine = await project();
+      // The oldest one is the sixth in the line.
+      const sixth = await project();
+      const mine = await project(sixth.source.userId);
 
-      for (let count = 2; count <= 6; count += 1) {
+      for (let count = 3; count <= 6; count += 1) {
         await project(mine.source.userId);
       }
 
@@ -364,7 +506,7 @@ describe.skipIf(!shouldRun)("the AI texts in the database", { timeout: 30_000 },
         users.push(next.userId);
       }
 
-      expect(users).toEqual([...Array<string>(5).fill(mine.source.userId), other.source.userId]);
+      expect(users).toEqual([other.source.userId, ...Array<string>(5).fill(mine.source.userId)]);
       // The round before a job: without other work, too, the sixth hears "tomorrow".
       await store.tidy(V4);
       const waiting = await admin.query<{ waits_for: string; later: boolean }>(
@@ -384,9 +526,9 @@ describe.skipIf(!shouldRun)("the AI texts in the database", { timeout: 30_000 },
       expect((await store.claimNext(V4))?.userId).toBe(mine.source.userId);
     });
 
-    it("stops everybody when the day is used up, and goes on in the same order", async () => {
-      const first = await project();
+    it("stops everybody when the day is used up, and goes on with the one it had begun", async () => {
       const second = await project();
+      const first = await project();
       await enqueue();
       const claimed = await claim();
       await store.setGroups(claimed, 2);
@@ -422,7 +564,8 @@ describe.skipIf(!shouldRun)("the AI texts in the database", { timeout: 30_000 },
   describe("one explanation", () => {
     it("saves every group once and ends complete", async () => {
       const mine = await project();
-      expect(await read(mine)).toMatchObject({ state: "none", progress: null, about: null });
+      // The worker puts it into the line within seconds.
+      expect(await read(mine)).toMatchObject({ state: "waiting", progress: null, about: null });
       await enqueue();
       expect((await read(mine))?.state).toBe("waiting");
       const claimed = await claim();
@@ -602,9 +745,9 @@ describe.skipIf(!shouldRun)("the AI texts in the database", { timeout: 30_000 },
 
   describe("reading", () => {
     it("says that it is off, and keeps showing what is there", async () => {
-      const without = await project();
-      const finished = await project();
       const half = await project();
+      const finished = await project();
+      const without = await project();
       await enqueue();
       await store.finish((await claim()) as ClaimedExplanation);
       const whole = await claim();
@@ -619,7 +762,7 @@ describe.skipIf(!shouldRun)("the AI texts in the database", { timeout: 30_000 },
           [without, finished, half, waiting].map(async (one) => (await read(one))?.state),
         );
       expect(await states()).toEqual(["failed", "ready", "running", "waiting"]);
-      await store.setStatus(false);
+      await store.setStatus(undefined);
       expect(await states()).toEqual(["failed", "ready", "partial", "off"]);
       // A worker that never started has said nothing.
       await admin.query("DELETE FROM ai_status");
@@ -630,13 +773,17 @@ describe.skipIf(!shouldRun)("the AI texts in the database", { timeout: 30_000 },
       const mine = await project();
       const seen: string[] = [];
       const look = async () => {
-        const found = await readExplanations(api, mine.source.userId, mine.analysisId, (version) =>
-          seen.includes(version),
+        const found = await readExplanations(
+          api,
+          mine.source.userId,
+          mine.analysisId,
+          (version) => seen.includes(version),
+          ENGINE,
         );
         seen.push(found?.version ?? "?");
         return found?.answer?.state;
       };
-      expect(await look()).toBe("none");
+      expect(await look()).toBe("waiting");
       expect(await look()).toBeUndefined();
       await enqueue();
       expect(await look()).toBe("waiting");
@@ -664,7 +811,7 @@ describe.skipIf(!shouldRun)("the AI texts in the database", { timeout: 30_000 },
       await store.finish(claimed);
       const stranger = await project();
       expect(await readExplanations(api, stranger.source.userId, mine.analysisId)).toBeUndefined();
-      expect((await read(stranger))?.state).toBe("none");
+      expect(await read(stranger)).toMatchObject({ state: "waiting", purposes: [], about: null });
       // The database refuses a wrong owner, too.
       await expect(
         worker.query(
@@ -719,7 +866,7 @@ describe.skipIf(!shouldRun)("the AI texts in the database", { timeout: 30_000 },
       const again = async (commit: string) =>
         (await readAs(mine.source.userId, await analyzedAgain(mine, commit)))?.state;
       expect(await again(SHA)).toBe("ready");
-      expect(await again("b".repeat(40))).toBe("none");
+      expect(await again("b".repeat(40))).toBe("waiting");
     });
 
     it("stops at once when the repository is deleted, and goes with it", async () => {

@@ -15,7 +15,7 @@ import { createAiLimits, withLimits } from "../src/explanations/limits.js";
 import { planOf } from "../src/explanations/plan.js";
 import { AiError, type AiProvider, type AiRequest } from "../src/explanations/provider.js";
 import { cancelExplanations, readExplanations } from "../src/explanations/read.js";
-import { createExplainer, sleepFor } from "../src/explanations/run.js";
+import { createExplainer, GROUP_TRIES, sleepFor } from "../src/explanations/run.js";
 import { createExplanationStore, type ExplanationStore } from "../src/explanations/store.js";
 import { createFlowService } from "../src/flows/service.js";
 import type { FlowFacts } from "../src/scanner/facts.js";
@@ -23,7 +23,7 @@ import type { ScanSummary } from "../src/scanner/scan.js";
 import { emptyParseSummary } from "../src/scanner/symbols.js";
 import { createSourceCache } from "../src/source/cache.js";
 import { createAdminPool, createRolePool } from "./db-privileges-helpers.js";
-import { goodAnswer, idsOf } from "./explanation-samples.js";
+import { drawnPages, goodAnswer, idsOf } from "./explanation-samples.js";
 import { filesOf } from "./flow-files.js";
 import { medislot } from "./flow-samples/medislot.js";
 import { thumbify } from "./flow-samples/thumbify.js";
@@ -50,6 +50,11 @@ describe.skipIf(!shouldRun)("writing the texts", { timeout: 60_000 }, () => {
     worker = createRolePool("worker", WORKER_QUERY_LIMITS);
     analyses = createAnalysisStore(worker);
     store = createExplanationStore(worker);
+  });
+  beforeEach(async () => {
+    // AI has been on for a long time.
+    await store.setStatus(writing);
+    await admin.query("UPDATE ai_status SET on_since = now() - interval '30 days'");
   });
 
   const clean = async () => {
@@ -107,10 +112,12 @@ describe.skipIf(!shouldRun)("writing the texts", { timeout: 60_000 }, () => {
     {
       answer = goodAnswer,
       perDay = 100,
+      perTurn = perDay,
       beatMs = 20,
     }: Partial<{
       answer: (request: AiRequest, project: Analyzed) => unknown;
       perDay: number;
+      perTurn: number;
       beatMs: number;
     }> = {},
   ) {
@@ -140,6 +147,7 @@ describe.skipIf(!shouldRun)("writing the texts", { timeout: 60_000 }, () => {
         Buffer.from(codeOf(path, current!.files.find((file) => file.path === path)!.lines)),
     };
     const log = { info: vi.fn(), error: vi.fn() };
+    const store = createExplanationStore(worker, { requestsPerTurn: perTurn });
     const explainer = createExplainer({
       store,
       facts: async (source) => {
@@ -188,15 +196,14 @@ describe.skipIf(!shouldRun)("writing the texts", { timeout: 60_000 }, () => {
 
   const read = async ({ userId, runId }: Analyzed) =>
     (await readExplanations(api, userId, runId))?.answer;
-  const groupsOf = async ({ userId, repositoryId }: Analyzed) => {
-    const project = await createFactReader(worker)({
+  const factsOf = ({ userId, repositoryId }: Analyzed) =>
+    createFactReader(worker)({
       userId,
       repositoryId,
       commitSha: SHA,
       engineVersion: ENGINE_VERSION,
     });
-    return planOf(project!).groups.length;
-  };
+  const groupsOf = async (project: Analyzed) => planOf((await factsOf(project))!).groups.length;
   /** The provider's day ends. */
   const nextDay = async () => {
     await admin.query("UPDATE ai_requests SET created_at = created_at - interval '2 days'");
@@ -237,7 +244,7 @@ describe.skipIf(!shouldRun)("writing the texts", { timeout: 60_000 }, () => {
     expect(before.project).toEqual({
       about: null,
       sentence: "A MERN project with React, Express and Mongoose: 2 websites and 1 server.",
-      pages: medislot().totals.pages,
+      pages: drawnPages((await createFlowService(api).overview(mine.userId, mine.runId))!),
       routes: medislot().totals.routes,
       models: medislot().totals.models,
     });
@@ -269,11 +276,11 @@ describe.skipIf(!shouldRun)("writing the texts", { timeout: 60_000 }, () => {
   });
 
   it("stops in the middle of a project at the limit of the day, and goes on in order", async () => {
-    const first = await analyzed();
     const second = await analyzed(thumbify());
+    const first = await analyzed();
     const [firstCount, secondCount] = [await groupsOf(first), await groupsOf(second)];
     expect(firstCount).toBeGreaterThan(2);
-    const t = start([first, second], { perDay: 2 });
+    const t = start([first, second], { perDay: 2, perTurn: 100 });
     await t.work();
     expect(t.requests).toHaveLength(2);
     expect(await read(first)).toMatchObject({
@@ -297,7 +304,7 @@ describe.skipIf(!shouldRun)("writing the texts", { timeout: 60_000 }, () => {
 
     expect(days).toBe(Math.ceil((firstCount + secondCount) / 2));
     expect(await read(first)).toMatchObject({ state: "ready" });
-    // Every part once, the older project first.
+    // Every part once, the newer project first.
     expect(t.requests).toHaveLength(firstCount + secondCount);
     const saved = await admin.query<{ repository_id: string }>(
       `SELECT e.repository_id FROM explanation_groups g JOIN explanations e ON e.id = g.explanation_id
@@ -311,8 +318,8 @@ describe.skipIf(!shouldRun)("writing the texts", { timeout: 60_000 }, () => {
   });
 
   it("a project that the AI always refuses ends, and the one behind it gets its texts", async () => {
-    const refused = await analyzed();
     const good = await analyzed(thumbify());
+    const refused = await analyzed();
     const t = start([refused, good], {
       answer: (request, project) => {
         if (project.runId === refused.runId) throw new AiError("REFUSED", 400);
@@ -333,6 +340,114 @@ describe.skipIf(!shouldRun)("writing the texts", { timeout: 60_000 }, () => {
 
     expect((await read(refused))!.state).toBe("failed");
     expect(t.requests).toHaveLength(3 * 2 + (await groupsOf(good)));
+  });
+
+  it("a project that gets no answer blocks another one for one day at most", async () => {
+    const DAY = 5;
+    const good = await analyzed(thumbify());
+    const busy = await analyzed();
+    const asks: string[] = [];
+    // A new worker every day: nothing but the database knows what happened before.
+    const day = async (...others: Analyzed[]) => {
+      const t = start([busy, good, ...others], {
+        perDay: DAY,
+        answer: (request, project) => {
+          asks.push(project.runId);
+          expect(asks.length).toBeLessThan(200);
+          if (project.runId === busy.runId) throw new AiError("BUSY", 503);
+          return goodAnswer(request);
+        },
+      });
+      await t.work();
+      expect(t.requests.length).toBeLessThanOrEqual(DAY);
+      await nextDay();
+    };
+    await day();
+    expect(asks).toEqual(Array<string>(DAY).fill(busy.runId));
+    await day();
+    expect(asks[DAY]).toBe(good.runId);
+    expect((await read(good))!.state).toBe("ready");
+
+    // One that comes later does not wait for it either.
+    const later = await analyzed(thumbify());
+    const before = asks.length;
+    await day(later);
+    expect(asks[before]).toBe(later.runId);
+    expect((await read(later))!.state).toBe("ready");
+
+    for (let days = 0; (await read(busy))!.state !== "failed"; days += 1) {
+      expect(days).toBeLessThan(20);
+      await day();
+    }
+
+    const counted = await admin.query<{ requests: number }>(
+      "SELECT requests FROM explanations WHERE user_id = $1",
+      [busy.userId],
+    );
+    expect(counted.rows[0]!.requests).toBeLessThanOrEqual(
+      3 * GROUP_TRIES * planOf((await factsOf(busy))!).groups.length,
+    );
+  });
+
+  it("others get their turn on the same day, if there are requests left", async () => {
+    const good = await analyzed(thumbify());
+    const busy = await analyzed();
+    const asks: string[] = [];
+    const t = start([busy, good], {
+      perTurn: 5,
+      answer: (request, project) => {
+        asks.push(project.runId);
+        if (project.runId === busy.runId) throw new AiError("BUSY", 503);
+        return goodAnswer(request);
+      },
+    });
+    await t.work();
+    expect(asks.indexOf(good.runId)).toBe(5);
+    expect((await read(good))!.state).toBe("ready");
+    expect((await read(busy))!.state).toBe("failed");
+  });
+
+  it("a part that is always busy ends the project as partial, with all other texts", async () => {
+    const mine = await analyzed();
+    const [bad] = planOf((await factsOf(mine))!).groups;
+    const ids = new Set(bad!.items.map(({ id }) => id));
+    const t = start([mine], {
+      answer: (request) => {
+        if (idsOf(request).some((id) => ids.has(id))) throw new AiError("BUSY", 503);
+        return goodAnswer(request);
+      },
+    });
+    await t.work();
+    const count = await groupsOf(mine);
+    expect(await read(mine)).toMatchObject({
+      state: "partial",
+      progress: { done: count - 1, total: count + 1 },
+      about: null,
+    });
+    expect((await read(mine))!.routes).toHaveLength(medislot().routes.length);
+    expect(t.requests).toHaveLength(count - 1 + 3 * GROUP_TRIES);
+  });
+
+  it("lists as many pages as the Overview draws, not as many as there are addresses", async () => {
+    const facts = medislot();
+    const page = facts.pages[0]!;
+    // Two more addresses of one page, as in apex-gym, and one with the same name in another file.
+    facts.pages.push({ ...page, key: "again-1", path: "/again" });
+    facts.pages.push({ ...page, key: "again-2", path: "/once-more" });
+    facts.pages.push({ ...page, key: "other", place: [facts.pages[1]!.place![0], 1, 2] });
+    // The other website has the same component.
+    const other = facts.pages.find(({ app }) => app !== page.app)!.app;
+    facts.pages.push({ ...page, key: "other-site", app: other });
+    facts.totals.pages += 4;
+
+    for (const each of [facts, thumbify()]) {
+      const mine = await analyzed(each);
+      const overview = (await createFlowService(api).overview(mine.userId, mine.runId))!;
+      const [run] = await createAnalysisService(api).list(mine.userId);
+      expect(overview.shared.length).toBeGreaterThan(0);
+      expect(run!.project!.pages).toBe(drawnPages(overview));
+      expect(run!.project!.pages).toBeLessThanOrEqual(overview.pages.length);
+    }
   });
 
   it("two workers write two projects at the same time, each part once", async () => {

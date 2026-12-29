@@ -6,6 +6,7 @@ import type {
   FlowDetail,
   ProjectOverview,
 } from "@devmirror/shared";
+import { drawnPages } from "./explanation-samples.js";
 import { describe, expect, it } from "vitest";
 import { sentenceOf } from "../src/explanations/read.js";
 import { problemsOf, problemsOfName, type TextFacts } from "../src/explanations/plain-check.js";
@@ -132,7 +133,7 @@ describe("the sample of the explanations", async () => {
       project: {
         about: explanations.about,
         sentence: overview.sentence,
-        pages: overview.pages.length,
+        pages: drawnPages(overview),
         routes: overview.routes.length,
         models: overview.models.length,
       },

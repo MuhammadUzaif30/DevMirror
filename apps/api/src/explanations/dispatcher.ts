@@ -48,7 +48,7 @@ export function createExplanationDispatcher({
 
   async function tick(): Promise<void> {
     if (!isStatusKnown) {
-      await store.setStatus(on !== undefined);
+      await store.setStatus(on?.writing);
       isStatusKnown = true;
     }
 

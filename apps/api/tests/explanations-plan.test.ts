@@ -1,6 +1,6 @@
 // What the AI is asked about a project, in which order and in how many parts.
 import { describe, expect, it } from "vitest";
-import { importantFlows, MAX_GROUPS, planOf } from "../src/explanations/plan.js";
+import { importantFlows, MAX_GROUPS, halvesOf, planOf } from "../src/explanations/plan.js";
 import { questionOf } from "../src/explanations/question.js";
 import { sampleProject } from "./explanation-samples.js";
 
@@ -81,6 +81,28 @@ describe("the plan", () => {
         .map(({ place, name }) => `step ${place!.path}:${place!.startLine} ${name}`),
     );
     expect(new Set(steps.map(({ key }) => key))).toEqual(places);
+  });
+});
+
+describe("two halves", () => {
+  it("ask for the same things, each only with the code that it needs", () => {
+    for (const group of planOf(medislot).groups) {
+      const halves = halvesOf(group)!;
+      expect(halves.flatMap(({ items }) => items)).toEqual(group.items);
+      expect(new Set(halves.flatMap(({ files }) => files))).toEqual(new Set(group.files));
+      for (const { items, files } of halves) {
+        expect(new Set(files)).toEqual(new Set(items.flatMap(({ needs }) => needs)));
+      }
+      expect(new Set([group, ...halves].map(({ asked }) => asked)).size).toBe(3);
+      expect(halvesOf(group)).toEqual(halves);
+      expect(halves.map(({ asksForProject }) => asksForProject)).toEqual([
+        group.asksForProject,
+        false,
+      ]);
+    }
+
+    const [group] = planOf(medislot).groups;
+    expect(halvesOf({ ...group!, items: group!.items.slice(0, 1) })).toBeUndefined();
   });
 });
 

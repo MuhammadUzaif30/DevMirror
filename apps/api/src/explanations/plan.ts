@@ -46,7 +46,7 @@ export interface PlannedItem {
   key: string;
   facts: string;
   /** For the plain check; what the AI was given is added when it is known. */
-  known: Omit<TextFacts, "given">;
+  known: Omit<TextFacts, "given" | "code">;
   /** Files that the AI has to see for it. */
   needs: string[];
   /** Puts what may be shown into the place where the page finds it. */
@@ -418,6 +418,26 @@ export function importantFlows(flows: readonly FlowDetail[]): FlowDetail[] {
     .slice(0, FLOWS_WITH_STEPS);
 }
 
+const groupOf = (items: PlannedItem[], files: Iterable<string>): PlannedGroup => ({
+  items,
+  files: [...files],
+  asked: createHash("sha256")
+    .update(JSON.stringify(items.map(({ key }) => key)))
+    .digest("hex"),
+  asksForProject: items.some(({ key }) => key === "project"),
+});
+
+/** The same questions in two parts, each only with its own code. Undefined: there is one item. */
+export function halvesOf({ items }: PlannedGroup): [PlannedGroup, PlannedGroup] | undefined {
+  if (items.length < 2) {
+    return undefined;
+  }
+
+  const middle = Math.ceil(items.length / 2);
+  const half = (part: PlannedItem[]) => groupOf(part, unique(part.flatMap(({ needs }) => needs)));
+  return [half(items.slice(0, middle)), half(items.slice(middle))];
+}
+
 export function planOf(project: ExplainedProject): Plan {
   const { files } = project;
   const sizeOf = (path: string) => {
@@ -474,14 +494,7 @@ export function planOf(project: ExplainedProject): Plan {
   }
 
   return {
-    groups: groups.slice(0, MAX_GROUPS).map(({ items, files: needed }) => ({
-      items,
-      files: [...needed],
-      asked: createHash("sha256")
-        .update(JSON.stringify(items.map(({ key }) => key)))
-        .digest("hex"),
-      asksForProject: items.some(({ key }) => key === "project"),
-    })),
+    groups: groups.slice(0, MAX_GROUPS).map(({ items, files: needed }) => groupOf(items, needed)),
     isCut: groups.length > MAX_GROUPS,
   };
 }

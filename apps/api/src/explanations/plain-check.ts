@@ -26,8 +26,10 @@ export type TextProblem =
 
 /** What is known about the thing that a text describes. Null: not known, so not checked. */
 export interface TextFacts {
-  /** The facts and the code that the AI was given: every number has to be in there. */
+  /** What the AI was given about this thing: every number has to be in there or in `code`. */
   given: string;
+  /** What it was given about everything in the same question. Read once for all its texts. */
+  code?: string;
   /** Names of everything the server does for it, if it was traced without a gap. */
   serverSteps: readonly string[] | null;
   /** How many requests a page can start, if no request of the project is without a start. */
@@ -85,19 +87,45 @@ const sameRole = (a: string, b: string) => {
 
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-function hasUnknownNumber(text: string, given: string): boolean {
-  const known = new Set(given.match(/\d+/g));
-  const words = given.toLowerCase();
-  const digits = (text.replace(/(\d),(?=\d{3}\b)/g, "$1").match(/\d+/g) ?? []).some(
-    (number) => !known.has(number),
-  );
+interface KnownNumbers {
+  digits: ReadonlySet<string>;
+  words: ReadonlySet<string>;
+}
+
+function numbersOf(given: string): KnownNumbers {
+  const lower = given.toLowerCase();
+  return {
+    digits: new Set(given.match(/\d+/g)),
+    words: new Set(Object.keys(NUMBERS).filter((word) => new RegExp(`\\b${word}\\b`).test(lower))),
+  };
+}
+
+/** Of the last code: up to 180 texts of one answer are compared with the same one. */
+let last: { code: string; numbers: KnownNumbers } | undefined;
+
+function numbersOfCode(code: string): KnownNumbers {
+  if (last?.code !== code) {
+    last = { code, numbers: numbersOf(code) };
+  }
+
+  return last.numbers;
+}
+
+function hasUnknownNumber(text: string, { given, code = "" }: TextFacts): boolean {
+  const digits = text.replace(/(\d),(?=\d{3}\b)/g, "$1").match(/\d+/g) ?? [];
+  const words = Object.keys(NUMBERS).filter((word) => new RegExp(`\\b${word}\\b`, "i").test(text));
+
+  // Most texts have none, and what the AI was given can be long.
+  if (digits.length === 0 && words.length === 0) {
+    return false;
+  }
+
+  const known = [numbersOf(given), numbersOfCode(code)];
+  const isKnown = (number: string) => known.some((one) => one.digits.has(number));
   return (
-    digits ||
-    Object.entries(NUMBERS).some(
-      ([word, number]) =>
-        new RegExp(`\\b${word}\\b`, "i").test(text) &&
-        !known.has(number) &&
-        !new RegExp(`\\b${word}\\b`).test(words),
+    digits.some((number) => !isKnown(number)) ||
+    words.some(
+      (word) => !isKnown(NUMBERS[word] as string) && !known.some((one) => one.words.has(word)),
     )
   );
 }
@@ -133,7 +161,7 @@ const OTHER_SCRIPT = /(?!\p{Script=Latin})\p{L}/u;
 /** Every reason not to show this text. Empty: nothing speaks against it. */
 export function problemsOf(written: string, facts: TextFacts): TextProblem[] {
   const text = inPlainLetters(written);
-  const { given, serverSteps, requests } = facts;
+  const { serverSteps, requests } = facts;
   const steps = serverSteps?.join(" ") ?? "";
   const negated = NEGATED.test(text);
   const found: [TextProblem, boolean][] = [
@@ -142,7 +170,7 @@ export function problemsOf(written: string, facts: TextFacts): TextProblem[] {
     ["permission", PERMISSION.test(text)],
     ["payment", PAYMENT.test(text)],
     ["security", SECURITY.test(text)],
-    ["unknown_number", hasUnknownNumber(text, given)],
+    ["unknown_number", hasUnknownNumber(text, facts)],
     [
       "no_email_sent",
       serverSteps !== null && !negated && SENDS_MAIL.test(text) && !/mail/i.test(steps),

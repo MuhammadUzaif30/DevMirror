@@ -131,7 +131,10 @@ All texts from the repository are plain text. Never put them into the page as HT
 finished analysis: the numbers of pages, routes and models, the traced `sentence`, and
 `about`, one or two sentences by an AI. Show `about` with its mark if it is there, else
 `sentence`. `project` is null while an analysis is not finished, and for results from
-before Phase 6B. The numbers are the real ones, also if a limit left something out.
+before Phase 6B. `pages` is the number of pages that the Overview draws, for all websites
+together: a page with several addresses counts once, and shared parts are not pages.
+`summary.flows.pages` counts addresses, so do not use it for this. The numbers of routes
+and models are the real ones, also if a limit left something out.
 `summary` is shortened to null in the sample; it is as before.
 
 ## Explanations
@@ -166,14 +169,16 @@ visible next to the text.
 | `POST /api/v1/analysis/:id/explanations/cancel` | 202 `{ id }`, or `409 EXPLANATIONS_FINISHED`  |
 
 Nobody has to start it: the texts are written by themselves after an analysis, if AI is
-on. `state` says how far it is. Always show `sentence`, because new states can be added.
+on. A project that was analyzed before AI was turned on gets them after somebody opened it:
+this request, made when the page opens, is the wish for them, and the answer is `waiting`.
+So do not ask it for projects that nobody opened, for example from the list. `state` says how far it is. Always show `sentence`, because new states can be added.
 `states` in the sample has one answer for each:
 
 | `state`                  | Meaning                                                                                    | Ask again    |
 | ------------------------ | ------------------------------------------------------------------------------------------ | ------------ |
 | `off`                    | AI is turned off, and there are no texts                                                   | no           |
 | `none`                   | No texts for this analysis, for example because there is a newer one                       | every minute |
-| `waiting`                | In the line. Other projects come first                                                     | every minute |
+| `waiting`                | In the line, the newest analysis first                                                     | every minute |
 | `waiting_until_tomorrow` | The requests of today are used up, for everybody or for this user. `continuesAt` says when | every minute |
 | `running`                | Being written. `progress` says how many parts are done; null until they are counted        | every 10 s   |
 | `ready`                  | All texts are there                                                                        | no           |
@@ -223,3 +228,6 @@ Later changes only add fields, codes or files. They are listed here.
   `about`, `progress` and the state `cancelled`; samples of all nine states. New in the
   list of analyses: `project` (`projects.sample.json`). The empty `path` of a
   personalization is a whole territory.
+- 2026-12-29: `project.pages` is the number that the Overview draws (it counted addresses
+  before; the sample has the new numbers). Opening a project from before AI was turned on
+  is the wish for its texts. The format is the same.

@@ -853,6 +853,9 @@ Core tables and responsibilities:
 -   `explanations`, `explanation_groups`: the texts of an AI about one
     commit, unique for repository, commit, engine version, instructions
     and model, with their place in the line. No source code.
+-   `ai_status`: one row, whether AI is on and since when. The worker writes
+    it; `repositories.texts_wanted_at` says that somebody opened an older
+    project, so that it gets its texts, too.
 -   `architecture_components`: analysis_id, name, component_type,
     description, confidence, metadata.
 -   `analysis_jobs`: analysis_id, job_type, status, attempts, progress,

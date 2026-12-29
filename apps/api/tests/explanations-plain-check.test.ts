@@ -130,6 +130,34 @@ describe("texts that the facts contradict", () => {
   });
 });
 
+describe("the code of the whole question", () => {
+  it("counts for numbers like what is known about one thing", () => {
+    const code = "const limit = 7;\n// at most twelve";
+    expect(problemsOf("At most seven books.", facts({ code }))).toEqual([]);
+    expect(problemsOf("At most 12 books.", facts({ code }))).toEqual(["unknown_number"]);
+    expect(problemsOf("At most twelve books.", facts({ code }))).toEqual([]);
+    // Another question: nothing is left from the one before.
+    expect(problemsOf("At most seven books.", facts({ code: "limit = 8" }))).toEqual([
+      "unknown_number",
+    ]);
+    expect(problemsOf("At most seven books.", facts())).toEqual(["unknown_number"]);
+  });
+
+  it("needs no long time for a whole answer about code that was made to take long", () => {
+    const code = Array.from({ length: 40_000 }, (_, at) => 1_000 + at).join(" ");
+    const text = "99999 twenty ".repeat(20);
+    const start = performance.now();
+
+    for (let item = 0; item < 60; item += 1) {
+      const known = facts({ given: `item ${item}`, code });
+      shownPartsOf({ kind: "action", name: text.slice(0, 40), text, about: text }, known);
+    }
+
+    // It took 1,400 ms when the code was read for every text.
+    expect(performance.now() - start).toBeLessThan(400);
+  });
+});
+
 describe("what stays of a text", () => {
   const right = { name: "Borrow a book", text: "Reserves a book.", about: null };
 

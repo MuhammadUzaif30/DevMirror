@@ -1,5 +1,6 @@
 import type { ExplanationTexts } from "@devmirror/shared";
 import type { Pool, PoolClient } from "pg";
+import { DEFAULT_AI_REQUESTS_PER_DAY } from "../config/ai.js";
 import { DAY_START, NEXT_DAY } from "./limits.js";
 
 /** What texts are made from. The same source is never explained twice. */
@@ -23,6 +24,10 @@ export interface ClaimedExplanation extends ExplanationClaim, ExplanationSource 
   saved: string[];
   /** 1 to EXPLANATION_MAX_STARTS. Waits for a limit do not count. */
   starts: number;
+  /** How often a group (by its hash) got no usable answer. */
+  failures: Readonly<Record<string, number>>;
+  /** Requests to the AI until others get their turn. At least 1. */
+  requestsLeft: number;
 }
 
 /** Which texts are made at the moment. */
@@ -48,6 +53,8 @@ export const EXPLANATION_MAX_STARTS = 3;
  * that is gone. A worker gives one every few seconds, also while it waits.
  */
 export const EXPLANATION_STALE_MINUTES = 5;
+/** States of an analysis that found something to explain. */
+export const WITH_TEXTS = "('ready', 'partial')";
 /** Finished analyses that get their place in the line at once. */
 const ENQUEUE_AT_ONCE = 50;
 
@@ -75,9 +82,20 @@ const IS_REPLACED = `NOT EXISTS (
   WHERE latest.commit_sha = e.commit_sha AND latest.engine_version = e.engine_version)`;
 
 /**
- * The oldest explanation whose time has come, also one that a crashed worker left
- * behind. $1 = most starts, $2 = minutes without a sign of life, $3 = most of one
- * user and day, $4 = version of the instructions, $5 = model.
+ * Whether anybody waits for texts of repository `r`: its analysis was finished since AI is
+ * on (with these instructions and this model), or somebody opened it since then. All the
+ * others would use up the requests of many days for nobody.
+ */
+const isWanted = (analyzedAt: string) => `EXISTS (
+  SELECT 1 FROM ai_status s
+  WHERE s.is_on AND (${analyzedAt} >= s.on_since OR r.texts_wanted_at >= s.on_since))`;
+
+/**
+ * The explanation whose turn it is, also one that a crashed worker left behind. The one
+ * with the fewest whole turns first, so nobody waits longer than the requests of one day
+ * for a project that gets no answers. Then one that is begun, then the newest analysis.
+ * $1 = most starts, $2 = minutes without a sign of life, $3 = most of one user and day,
+ * $4 = version of the instructions, $5 = model, $6 = requests of one turn.
  */
 const NEXT = `
   SELECT e.id, e.claims FROM explanations e
@@ -100,17 +118,25 @@ const NEXT = `
                       AND d.continues_at > now())
     AND ((e.status = 'WAITING' AND (e.continues_at IS NULL OR e.continues_at <= now()))
       OR (e.status = 'RUNNING' AND e.updated_at < now() - make_interval(mins => $2)))
-  ORDER BY e.created_at, e.id LIMIT 1`;
-const nextValues = ({ instructionsVersion, model }: Writing) => [
+  ORDER BY e.requests / $6, (e.requests > 0 OR ${HAS_TEXTS}) DESC, e.analyzed_at DESC, e.id
+  LIMIT 1`;
+const nextValues = ({ instructionsVersion, model }: Writing, requestsPerTurn: number) => [
   EXPLANATION_MAX_STARTS,
   EXPLANATION_STALE_MINUTES,
   EXPLANATIONS_PER_USER_AND_DAY,
   instructionsVersion,
   model,
+  requestsPerTurn,
 ];
 
-/** The worker's side of explanations and their groups. */
-export function createExplanationStore(pool: Pool) {
+/**
+ * The worker's side of explanations and their groups. `requestsPerTurn`: so many requests
+ * may one project use before others get their turn; the app has as many in one day.
+ */
+export function createExplanationStore(
+  pool: Pool,
+  { requestsPerTurn = DEFAULT_AI_REQUESTS_PER_DAY }: { requestsPerTurn?: number } = {},
+) {
   async function transaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
     const client = await pool.connect();
     let broken: Error | undefined;
@@ -161,6 +187,15 @@ export function createExplanationStore(pool: Pool) {
       return;
     }
 
+    // From a time before AI was turned on, never begun, and nobody opened it.
+    await end(
+      "REPLACED",
+      `e.status = 'WAITING' AND e.requests = 0 AND NOT ${HAS_TEXTS}
+         AND NOT EXISTS (SELECT 1 FROM repositories r
+                         WHERE r.id = e.repository_id AND ${isWanted("e.analyzed_at")})`,
+      [],
+      ", replaced_at = now()",
+    );
     // Waits for a worker with instructions or a model that are not used any more.
     await end(
       "REPLACED",
@@ -204,71 +239,75 @@ export function createExplanationStore(pool: Pool) {
   return {
     /**
      * Gives the latest finished analysis of every public repository its place in the
-     * line, the one that finished first before the others. One that ended without all
-     * its texts only comes back after the user analyzed the repository again: on the
-     * next day, or at once if the user had stopped it.
+     * line, if somebody waits for it (isWanted). One that ended without all its texts only
+     * comes back after the user analyzed the repository again: on the next day, or at once
+     * if the user had stopped it.
      */
     async enqueueFinished(engineVersion: string, writing: Writing): Promise<number> {
-      let count = 0;
-
-      // One at a time: the time of each one is its place in the line.
-      while (
-        count < ENQUEUE_AT_ONCE &&
-        (await changed(
-          `INSERT INTO explanations
-             (user_id, repository_id, commit_sha, engine_version, instructions_version, model)
-           SELECT run.user_id, run.repository_id, run.commit_sha, run.engine_version, $2, $3
-           FROM repositories r
-           CROSS JOIN LATERAL (
-             SELECT * FROM analysis_runs latest
-             WHERE latest.repository_id = r.id AND latest.user_id = r.owner_user_id
-               AND latest.status = 'COMPLETED' AND latest.superseded_at IS NULL
-             ORDER BY latest.completed_at DESC, latest.id LIMIT 1
-           ) run
-           WHERE r.delete_requested_at IS NULL AND r.visibility = 'public'
-             AND run.engine_version = $1
-             -- Without pages and routes there is nothing to explain.
-             AND run.summary -> 'flows' ->> 'state' IN ('ready', 'partial')
-             AND NOT EXISTS (
-               SELECT 1 FROM explanations e
-               WHERE e.repository_id = r.id AND e.commit_sha = run.commit_sha
-                 AND e.engine_version = run.engine_version
-                 AND e.instructions_version = $2 AND e.model = $3
-                 -- One that was replaced goes on as soon as it is wanted again.
-                 AND e.replaced_at IS NULL
-                 AND (e.status NOT IN ('FAILED', 'PARTIAL')
-                      OR e.completed_at >= run.completed_at
-                      OR (e.cancel_requested_at IS NULL AND e.completed_at >= ${DAY_START})))
-           ORDER BY run.completed_at, run.id LIMIT 1
-           ON CONFLICT
-             (repository_id, commit_sha, engine_version, instructions_version, model)
-           -- It keeps what it has.
-           DO UPDATE SET status = 'WAITING', error_code = NULL, completed_at = NULL, starts = 0,
-                         cancel_requested_at = NULL, replaced_at = NULL, created_at = now(), updated_at = now()
-             WHERE explanations.status IN ('FAILED', 'PARTIAL')`,
-          [engineVersion, writing.instructionsVersion, writing.model],
-        ))
-      ) {
-        count += 1;
-      }
-
-      return count;
+      const added = await pool.query(
+        `INSERT INTO explanations
+           (user_id, repository_id, commit_sha, engine_version, instructions_version, model,
+            analyzed_at)
+         SELECT run.user_id, run.repository_id, run.commit_sha, run.engine_version, $2, $3,
+                run.completed_at
+         FROM repositories r
+         CROSS JOIN LATERAL (
+           SELECT * FROM analysis_runs latest
+           WHERE latest.repository_id = r.id AND latest.user_id = r.owner_user_id
+             AND latest.status = 'COMPLETED' AND latest.superseded_at IS NULL
+           ORDER BY latest.completed_at DESC, latest.id LIMIT 1
+         ) run
+         WHERE r.delete_requested_at IS NULL AND r.visibility = 'public'
+           AND run.engine_version = $1
+           -- Without pages and routes there is nothing to explain.
+           AND run.summary -> 'flows' ->> 'state' IN ${WITH_TEXTS}
+           AND ${isWanted("run.completed_at")}
+           AND NOT EXISTS (
+             SELECT 1 FROM explanations e
+             WHERE e.repository_id = r.id AND e.commit_sha = run.commit_sha
+               AND e.engine_version = run.engine_version
+               AND e.instructions_version = $2 AND e.model = $3
+               -- One that was replaced goes on as soon as it is wanted again.
+               AND e.replaced_at IS NULL
+               AND (e.status NOT IN ('FAILED', 'PARTIAL')
+                    OR e.completed_at >= run.completed_at
+                    OR (e.cancel_requested_at IS NULL AND e.completed_at >= ${DAY_START})))
+         ORDER BY run.completed_at DESC, run.id LIMIT ${ENQUEUE_AT_ONCE}
+         ON CONFLICT (repository_id, commit_sha, engine_version, instructions_version, model)
+         -- It keeps what it has.
+         DO UPDATE SET status = 'WAITING', error_code = NULL, completed_at = NULL, starts = 0,
+                       requests = 0, failures = '{}', cancel_requested_at = NULL,
+                       replaced_at = NULL, analyzed_at = EXCLUDED.analyzed_at,
+                       created_at = now(), updated_at = now()
+           WHERE explanations.status IN ('FAILED', 'PARTIAL')`,
+        [engineVersion, writing.instructionsVersion, writing.model],
+      );
+      return added.rowCount ?? 0;
     },
 
     tidy: (writing?: Writing) => tidy(pool, writing),
 
-    /** Tells the API whether texts are written at all. */
-    async setStatus(isOn: boolean): Promise<void> {
+    /**
+     * Tells the API whether texts are written at all (undefined: AI is off), and notes
+     * since when it is so: a restart changes nothing, other instructions do.
+     */
+    async setStatus(writing: Writing | undefined): Promise<void> {
       await pool.query(
-        `INSERT INTO ai_status (is_on) VALUES ($1)
-         ON CONFLICT (only_one) DO UPDATE SET is_on = $1, updated_at = now()`,
-        [isOn],
+        `INSERT INTO ai_status AS s (is_on, writing) VALUES ($1, $2)
+         ON CONFLICT (only_one) DO UPDATE
+         SET is_on = $1, writing = COALESCE($2, s.writing), updated_at = now(),
+             on_since = CASE WHEN $1 AND (NOT s.is_on OR s.writing IS DISTINCT FROM $2)
+                             THEN now() ELSE s.on_since END`,
+        [writing !== undefined, writing ? `${writing.instructionsVersion} ${writing.model}` : null],
       );
     },
 
     /** Whose turn it is, without taking it: only to know that there is work. */
     async next(writing: Writing): Promise<ExplanationClaim | undefined> {
-      const found = await pool.query<{ id: string; claims: number }>(NEXT, nextValues(writing));
+      const found = await pool.query<{ id: string; claims: number }>(
+        NEXT,
+        nextValues(writing, requestsPerTurn),
+      );
       const row = found.rows[0];
       return row && { id: row.id, claim: row.claims };
     },
@@ -293,14 +332,16 @@ export function createExplanationStore(pool: Pool) {
           instructions_version: string;
           model: string;
           starts: number;
+          requests: number;
+          failures: Record<string, number>;
         }>(
           `UPDATE explanations
            SET status = 'RUNNING', claims = claims + 1, starts = starts + 1, waits_for = NULL,
                continues_at = NULL, updated_at = now()
            WHERE id = (SELECT id FROM (${NEXT} FOR UPDATE OF e) AS turn)
            RETURNING id, claims, user_id, repository_id, commit_sha, engine_version,
-                     instructions_version, model, starts`,
-          nextValues(writing),
+                     instructions_version, model, starts, requests, failures`,
+          nextValues(writing, requestsPerTurn),
         );
         const row = claimed.rows[0];
 
@@ -322,6 +363,8 @@ export function createExplanationStore(pool: Pool) {
           instructionsVersion: row.instructions_version,
           model: row.model,
           starts: row.starts,
+          failures: row.failures,
+          requestsLeft: requestsPerTurn - (row.requests % requestsPerTurn),
           saved: saved.rows.map(({ asked }) => asked),
         };
       });
@@ -339,9 +382,36 @@ export function createExplanationStore(pool: Pool) {
       ]);
     },
 
-    /** Call it before every request to the AI. False: stop, nobody wants the answer. */
+    /** A sign of life. False: stop, it is no longer yours. */
     isMine({ id, claim }: ExplanationClaim): Promise<boolean> {
       return changed(`UPDATE explanations e SET updated_at = now() WHERE ${MINE}`, [id, claim]);
+    },
+
+    /**
+     * Call it before every request to the AI, so that it counts whatever happens to the
+     * worker. -1: it was not sent after all. False: stop, nobody wants the answer.
+     */
+    countRequest({ id, claim }: ExplanationClaim, count: 1 | -1 = 1): Promise<boolean> {
+      return changed(
+        `UPDATE explanations e SET requests = e.requests + $3, updated_at = now() WHERE ${MINE}`,
+        [id, claim, count],
+      );
+    },
+
+    /** A group got no usable answer. Returns how often by now, or undefined: stop. */
+    async countFailure(
+      { id, claim }: ExplanationClaim,
+      asked: string,
+    ): Promise<number | undefined> {
+      const counted = await pool.query<{ count: number }>(
+        `UPDATE explanations e
+         SET failures = e.failures ||
+               jsonb_build_object($3::text, COALESCE((e.failures ->> $3)::int, 0) + 1),
+             updated_at = now()
+         WHERE ${MINE} RETURNING (e.failures ->> $3)::int AS count`,
+        [id, claim, asked],
+      );
+      return counted.rows[0]?.count;
     },
 
     /**
@@ -400,8 +470,8 @@ export function createExplanationStore(pool: Pool) {
     },
 
     /**
-     * Gives it back, at its old place in the line. A wait for everybody or a clean
-     * shutdown (no reason) is not a failed start; "retry" is one, and after the
+     * Gives it back. A wait for everybody, a clean shutdown or the end of its turn (no
+     * reason) is not a failed start; "retry" is one, and after the
      * last one it ends with what is saved.
      */
     async release(

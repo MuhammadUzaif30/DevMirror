@@ -7,12 +7,12 @@ import { AiLimitError } from "../src/explanations/limits.js";
 import { planOf } from "../src/explanations/plan.js";
 import { AiError, type AiErrorCode, type AiRequest } from "../src/explanations/provider.js";
 import {
+  BUSY_IN_A_ROW,
   createExplainer,
   EXPLAIN_JOB_NAME,
   GROUP_TRIES,
   LEFT_OVER_WAIT_MS,
   REFUSED_WAIT_MS,
-  START_TRIES,
 } from "../src/explanations/run.js";
 import type { AnsweredGroup, ClaimedExplanation } from "../src/explanations/store.js";
 import { createAiProcessor } from "../src/jobs/processors.js";
@@ -22,6 +22,10 @@ const MINUTE = 60_000;
 const project = sampleProject();
 const plan = planOf(project);
 const COUNT = plan.groups.length;
+const idsIn = ({ items }: { items: readonly { id: string }[] }) => items.map(({ id }) => id).join();
+const FIRST = idsIn(plan.groups[0]!);
+/** Requests for one group that never gets an answer: as a whole, then each of its halves. */
+const MOST_TRIES = 3 * GROUP_TRIES;
 
 type Reply = (request: AiRequest) => unknown;
 const good: Reply = (request) => goodAnswer(request);
@@ -35,6 +39,8 @@ const fails =
 function setup(reply: (count: number) => Reply = () => good) {
   let time = 0;
   let mine = true;
+  // As the database keeps them: they are there again after a restart.
+  const failures: Record<string, number> = {};
   const claim = (
     saved: string[] = [],
     more: Partial<ClaimedExplanation> = {},
@@ -49,6 +55,8 @@ function setup(reply: (count: number) => Reply = () => good) {
     instructionsVersion: "v1",
     model: "fake-model",
     saved,
+    failures: { ...failures },
+    requestsLeft: 1_000,
     ...more,
   });
   const line: ClaimedExplanation[] = [claim()];
@@ -56,6 +64,10 @@ function setup(reply: (count: number) => Reply = () => good) {
   const store = {
     claimNext: vi.fn(async () => line.shift()),
     isMine: vi.fn(async () => mine),
+    countRequest: vi.fn<(claim: unknown, count?: 1 | -1) => Promise<boolean>>(async () => mine),
+    countFailure: vi.fn(async (_claim: unknown, asked: string) =>
+      mine ? (failures[asked] = (failures[asked] ?? 0) + 1) : undefined,
+    ),
     setGroups: vi.fn<(claim: unknown, groups: number) => Promise<boolean>>(async () => mine),
     saveGroup: vi.fn(async (_claim: unknown, group: AnsweredGroup) => {
       if (mine) saved.push(group);
@@ -70,6 +82,7 @@ function setup(reply: (count: number) => Reply = () => good) {
     model: "fake-model",
     ask: vi.fn(async (request: AiRequest) => {
       requests.push(request);
+      if (requests.length > 500) throw new Error("It asks without end.");
       sentAt.push(time);
       const json = await reply(requests.length)(request);
       return { json, inputTokens: 1, outputTokens: 1 };
@@ -111,6 +124,9 @@ function setup(reply: (count: number) => Reply = () => good) {
     log,
     lines,
     explainer,
+    failures,
+    /** What was asked, one line for each request. */
+    asked: () => requests.map((request) => idsOf(request).join()),
     lose: () => (mine = false),
   };
 }
@@ -193,8 +209,7 @@ describe("a project from beginning to end", () => {
 });
 
 describe("a provider that is busy", () => {
-  it("pauses longer every time, starts again with a short pause, and gives up nothing", async () => {
-    // Seven times busy, then an answer, then once more busy.
+  it("pauses longer every time, and starts again with a short pause after an answer", async () => {
     const t = setup((count) => (count <= 7 || count === 9 ? fails("BUSY") : good));
     await t.explainer.process();
     expect(t.pauses.map((ms) => ms / MINUTE)).toEqual([1, 2, 4, 8, 15, 15, 15, 1]);
@@ -203,6 +218,115 @@ describe("a provider that is busy", () => {
     expect(t.store.finish).toHaveBeenCalledWith(expect.anything(), { isCut: false });
     // Whether the code may still be sent is asked again before every request.
     expect(t.code).toHaveBeenCalledTimes(COUNT + 8);
+    expect(t.store.countRequest).toHaveBeenCalledTimes(COUNT + 8);
+  });
+
+  it("gives the next part its turn after two busy answers", async () => {
+    const t = setup((count) => (count <= BUSY_IN_A_ROW ? fails("BUSY") : good));
+    await t.explainer.process();
+    const others = plan.groups.slice(1).map(idsIn);
+    expect(t.asked()).toEqual([FIRST, FIRST, ...others, FIRST]);
+    expect(t.saved).toHaveLength(COUNT);
+  });
+
+  it("a part that is always busy is asked in halves, then left out, and the rest is there", async () => {
+    const ids = new Set(FIRST.split(","));
+    const t = setup(
+      () => (request) =>
+        idsOf(request).some((id) => ids.has(id)) ? fails("BUSY")(request) : good(request),
+    );
+    await t.explainer.process();
+    expect(t.saved.map(({ asked }) => asked)).toEqual(
+      plan.groups.slice(1).map(({ asked }) => asked),
+    );
+    expect(t.requests).toHaveLength(COUNT - 1 + MOST_TRIES);
+    // Every other part had its answer before the third try.
+    expect(t.asked().slice(0, COUNT + 1)).toEqual([
+      FIRST,
+      FIRST,
+      ...plan.groups.slice(1).map(idsIn),
+    ]);
+    const halves = [...new Set(t.asked().slice(COUNT + 2))];
+    expect(halves).toHaveLength(2);
+    expect(halves.join()).toBe(FIRST);
+    // It ends, with a part that is missing: the database makes "partial" of it.
+    expect(t.store.setGroups).toHaveBeenLastCalledWith(expect.anything(), COUNT + 1);
+    expect(t.store.finish).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
+      isCut: false,
+      errorCode: "NO_ANSWER",
+    });
+    expect(t.store.release).not.toHaveBeenCalled();
+  });
+
+  it("a part that only works in halves gets all its texts", async () => {
+    const t = setup(
+      () => (request) => (idsOf(request).join() === FIRST ? fails("BUSY") : good)(request),
+    );
+    await t.explainer.process();
+    expect(t.requests).toHaveLength(COUNT - 1 + GROUP_TRIES + 2);
+    expect(t.saved).toHaveLength(COUNT + 1);
+    const answered = t.asked().filter((ids) => ids !== FIRST);
+    expect(answered.join().split(",").sort()).toEqual(
+      plan.groups.flatMap(({ items }) => items.map(({ id }) => id)).sort(),
+    );
+    // Each half brings only its own code, and only one asks about the project.
+    const whole = t.requests[0]!.input.length;
+    expect(t.requests.slice(-2).every(({ input }) => input.length < whole)).toBe(true);
+    expect(t.saved.filter(({ about }) => about !== undefined)).toHaveLength(1);
+    expect(t.store.finish).toHaveBeenCalledWith(expect.anything(), { isCut: false });
+  });
+
+  it("everything busy: others get their turn after the requests of one day, and it ends", async () => {
+    const DAY = 18;
+    const t = setup(() => fails("BUSY"));
+    const most = COUNT * MOST_TRIES;
+    let turns = 0;
+
+    // Every turn is a new worker: only what the database keeps is known.
+    while (t.store.finish.mock.calls.length === 0) {
+      expect((turns += 1)).toBeLessThan(50);
+      t.line[0] = t.claim([], { requestsLeft: DAY });
+      const before = t.requests.length;
+      await t.explainer.process();
+      expect(t.requests.length - before).toBeLessThanOrEqual(DAY);
+      expect(t.store.release).toHaveBeenCalledTimes(
+        t.store.finish.mock.calls.length === 0 ? turns : turns - 1,
+      );
+    }
+
+    // Given back without a reason: that is no bad start, and holds nobody.
+    expect(new Set(t.store.release.mock.calls.map(({ length }) => length))).toEqual(new Set([1]));
+    expect(t.requests).toHaveLength(most);
+    expect(turns).toBe(Math.ceil(most / DAY));
+    expect(t.pauses.slice(0, 6).map((ms) => ms / MINUTE)).toEqual([1, 2, 4, 8, 15, 15]);
+    expect(t.saved).toEqual([]);
+  });
+
+  it("goes on after a restart where it was, and asks what failed last", async () => {
+    const [first, second] = plan.groups.map(({ asked }) => asked) as [string, string];
+    const t = setup();
+    t.failures[first] = 2;
+    t.failures[second] = GROUP_TRIES;
+    t.line[0] = t.claim();
+    await t.explainer.process();
+    const asked = t.asked();
+    expect(asked).toHaveLength(COUNT + 1);
+    expect(asked.slice(0, COUNT - 2)).toEqual(plan.groups.slice(2).map(idsIn));
+    expect(asked).not.toContain(idsIn(plan.groups[1]!));
+    expect(asked).toContain(FIRST);
+    expect(t.store.setGroups).toHaveBeenCalledWith(expect.anything(), COUNT + 1);
+  });
+
+  it("counts no request that a limit held back", async () => {
+    const t = setup((count) => () => {
+      if (count === 1) throw new AiLimitError("MINUTE", new Date(20_000));
+      return goodAnswer(t.requests.at(-1)!);
+    });
+    t.line[0] = t.claim([], { requestsLeft: COUNT });
+    await t.explainer.process();
+    const counts = t.store.countRequest.mock.calls.map(([, count = 1]) => count);
+    expect(counts.map(Number).reduce((sum, count) => sum + count, 0)).toBe(COUNT);
+    expect(t.saved).toHaveLength(COUNT);
   });
 
   it("goes on after the minute, and tomorrow after the day", async () => {
@@ -251,68 +375,35 @@ describe("a provider that is wrong", () => {
     ["nothing usable", nothing],
     ["something else", () => ({ hello: ["world"] })],
     ["null", () => null],
-  ])("%s: the other parts first, three tries, and later once more", async (_name, bad) => {
-    const first = plan.groups[0]!.items.map(({ id }) => id).join();
+  ])("%s: the other parts first, then in halves, and in the end without it", async (_name, bad) => {
+    const ids = new Set(FIRST.split(","));
     const t = setup(
-      () => (request) => (idsOf(request).join() === first ? bad(request) : good(request)),
+      () => (request) => (idsOf(request).some((id) => ids.has(id)) ? bad : good)(request),
     );
     await t.explainer.process();
-    expect(t.requests).toHaveLength(GROUP_TRIES + COUNT - 1);
+    expect(t.requests).toHaveLength(MOST_TRIES + COUNT - 1);
     // The bad one never stands in the way of the others.
-    expect(t.requests.slice(-2).every((request) => idsOf(request).join() === first)).toBe(true);
+    expect(t.asked().slice(1, COUNT)).toEqual(plan.groups.slice(1).map(idsIn));
     expect(t.saved).toHaveLength(COUNT - 1);
-    expect(t.store.finish).not.toHaveBeenCalled();
-    expect(t.store.release).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
-      reason: "retry",
-      until: new Date(2 * MINUTE + LEFT_OVER_WAIT_MS),
+    expect(t.store.release).not.toHaveBeenCalled();
+    expect(t.store.finish).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
+      isCut: false,
+      errorCode: "NO_ANSWER",
     });
   });
 
-  it("a project that spoils every answer does not take the day from the others", async () => {
-    const t = setup(() => nothing);
-    await t.explainer.process();
-    expect(t.requests).toHaveLength(START_TRIES);
-    expect(t.store.release).toHaveBeenCalledOnce();
-    // The next start begins with others.
-    const large = {
-      ...project,
-      files: new Map(
-        [...project.files].map(([path, file]) => [path, { ...file, sizeBytes: 8_000 }]),
-      ),
-    };
-    const { groups } = planOf(large);
-    expect(groups.length).toBeGreaterThan(START_TRIES);
-    const later = setup(() => nothing);
-    later.facts.mockResolvedValue(large);
-    later.line[0] = later.claim([], { starts: 2 });
-    await later.explainer.process();
-    expect(idsOf(later.requests[0]!)).toEqual(groups[START_TRIES]!.items.map(({ id }) => id));
-  });
-
-  it("two bad parts at the beginning do not keep the others from being asked", async () => {
-    const bad = plan.groups.slice(0, 2).map(({ items }) => items.map(({ id }) => id).join());
-    const t = setup(
-      () => (request) => (bad.includes(idsOf(request).join()) ? nothing : good)(request),
-    );
-    await t.explainer.process();
-    expect(t.saved.map(({ asked }) => asked)).toEqual(
-      plan.groups.slice(2).map(({ asked }) => asked),
-    );
-  });
-
   it("asks again if most of it is missing, and in the end takes what there is", async () => {
-    const first = plan.groups[0]!.items.map(({ id }) => id).join();
+    const ids = new Set(FIRST.split(","));
     const t = setup(() => (request) => ({
-      items:
-        idsOf(request).join() === first
-          ? goodAnswer(request).items.slice(0, 2)
-          : goodAnswer(request).items,
+      items: idsOf(request).some((id) => ids.has(id))
+        ? goodAnswer(request).items.slice(0, 2)
+        : goodAnswer(request).items,
     }));
     await t.explainer.process();
-    expect(t.requests).toHaveLength(GROUP_TRIES + COUNT - 1);
-    expect(t.saved).toHaveLength(COUNT);
-    expect(t.saved.at(-1)?.texts.purposes.length).toBeLessThan(3);
-    expect(t.store.finish).toHaveBeenCalledOnce();
+    expect(t.requests).toHaveLength(MOST_TRIES + COUNT - 1);
+    // The two halves, each with the little it got.
+    expect(t.saved).toHaveLength(COUNT + 1);
+    expect(t.store.finish).toHaveBeenCalledExactlyOnceWith(expect.anything(), { isCut: false });
   });
 
   it("goes on with another part when one is refused", async () => {
@@ -440,7 +531,10 @@ describe("the code", () => {
     await t.explainer.process();
     expect(t.requests).toHaveLength(COUNT - 1);
     expect(t.requests.flatMap(idsOf)).not.toContain("X1");
-    expect(t.store.release).toHaveBeenCalledOnce();
+    expect(t.store.finish).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
+      isCut: false,
+      errorCode: "NO_ANSWER",
+    });
   });
 });
 
