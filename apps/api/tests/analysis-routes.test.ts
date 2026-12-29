@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
 import type { GraphService } from "../src/analysis/graph.js";
 import type { AnalysisService } from "../src/analysis/service.js";
+import type { ExplanationService } from "../src/explanations/read.js";
 import type { FlowService } from "../src/flows/service.js";
 import {
   MAX_NOTE_LENGTH,
@@ -61,6 +62,8 @@ const ROUTES = [
   ["get", `/api/v1/analysis/${ID}/source?file=${FILE_ID}`, undefined],
   ["get", `/api/v1/analysis/${ID}/overview`, undefined],
   ["get", `/api/v1/analysis/${ID}/flows/${FLOW}`, undefined],
+  ["get", `/api/v1/analysis/${ID}/explanations`, undefined],
+  ["post", `/api/v1/analysis/${ID}/explanations/cancel`, {}],
   ["get", `/api/v1/analysis/${ID}/loose-ends`, undefined],
   ["get", `/api/v1/analysis/${ID}/start-here`, undefined],
   ["get", `/api/v1/analysis/${ID}/change-check?file=${FILE_ID}`, undefined],
@@ -110,7 +113,22 @@ async function setup({ probeRedis = async () => undefined, configured = true } =
     ),
     save: vi.fn(async () => 4 as number | undefined),
   };
-  const methods = { ...service, ...graph, ...flows, ...personal };
+  const explanations = {
+    read: vi.fn(
+      async (_user: string, _id: string, knows?: (version: string) => boolean) =>
+        (knows?.("v1") ? { version: "v1" } : { version: "v1", answer: { state: "ready" } }) as
+          { version: string; answer?: { state: string } } | undefined,
+    ),
+    cancel: vi.fn(async () => true),
+  };
+  const methods = {
+    ...service,
+    ...graph,
+    ...flows,
+    ...personal,
+    readTexts: explanations.read,
+    cancelTexts: explanations.cancel,
+  };
   const source = vi.fn<(request: SourceRequest, signal: AbortSignal) => Promise<SourceResult>>(
     async () => ({ kind: "ok", bytes: Buffer.from("ü <script>\n"), matches: true }),
   );
@@ -123,6 +141,7 @@ async function setup({ probeRedis = async () => undefined, configured = true } =
       graph: graph as unknown as GraphService,
       flows: flows as unknown as FlowService,
       personal: personal as unknown as PersonalService,
+      explanations: explanations as unknown as ExplanationService,
       source,
     },
   });
@@ -148,7 +167,7 @@ async function setup({ probeRedis = async () => undefined, configured = true } =
   const untouched = () =>
     [...Object.values(methods), source].every((method) => method.mock.calls.length === 0);
 
-  return { send, service, graph, flows, personal, source, methods, untouched };
+  return { send, service, graph, flows, personal, explanations, source, methods, untouched };
 }
 
 describe("every analysis route is behind the whole guard chain", () => {
@@ -270,6 +289,8 @@ describe("IDs, pages and conflicts", () => {
     t.service.cancel.mockResolvedValue("missing");
     t.service.deleteRepository.mockResolvedValue("missing");
     t.service.again.mockResolvedValue({ kind: "missing" } as never);
+    t.explanations.read.mockResolvedValue(undefined);
+    t.explanations.cancel.mockResolvedValue(false);
 
     for (const [method, path, body] of ROUTES.filter(([, path]) => path.includes(ID))) {
       for (const id of [ID, "x", ID.toUpperCase(), ID + "0", "%27--"]) {
@@ -619,6 +640,51 @@ describe("flows", () => {
   });
 });
 
+describe("the texts by an AI", () => {
+  const PATH = `/api/v1/analysis/${ID}/explanations`;
+
+  it("sends them once, and then only says that nothing changed", async () => {
+    const t = await setup();
+    const first = await t.send(["get", PATH, undefined]);
+    expect([first.status, first.body, first.headers.etag]).toEqual([
+      200,
+      { state: "ready" },
+      '"v1"',
+    ]);
+
+    for (const known of ['"v1"', 'W/"v1"', '"v0", "v1"']) {
+      const again = await t.send(["get", PATH, undefined], { "If-None-Match": known });
+      expect([again.status, again.text, again.headers.etag], known).toEqual([304, "", '"v1"']);
+      expect(again.headers["cache-control"]).toBe("no-store");
+    }
+
+    for (const other of ['"v0"', "v1", ""]) {
+      const again = await t.send(["get", PATH, undefined], { "If-None-Match": other });
+      expect([again.status, again.body], other).toEqual([200, { state: "ready" }]);
+    }
+  });
+
+  it("409 for an unfinished analysis, 404 for one without a result", async () => {
+    const t = await setup();
+    t.explanations.read.mockResolvedValue(undefined);
+    expect((await t.send(["get", PATH, undefined])).status).toBe(404);
+    t.service.get.mockResolvedValue({ ...run, status: "RUNNING" });
+    expect((await t.send(["get", PATH, undefined])).status).toBe(409);
+  });
+
+  it("stops them, and says when there is nothing to stop", async () => {
+    const t = await setup();
+    const stopped = await t.send(["post", `${PATH}/cancel`, {}]);
+    expect([stopped.status, stopped.body]).toEqual([202, { id: ID }]);
+    expect(t.explanations.cancel).toHaveBeenCalledWith(OWNER_USER_ID, ID);
+    t.explanations.cancel.mockResolvedValue(false);
+    const late = await t.send(["post", `${PATH}/cancel`, {}]);
+    expect([late.status, late.body]).toEqual([409, { error: { code: "EXPLANATIONS_FINISHED" } }]);
+    // The analysis itself is not touched.
+    expect(t.service.cancel).not.toHaveBeenCalled();
+  });
+});
+
 describe("personalization", () => {
   const path = `/api/v1/repositories/${ID}/personalization?analysis=${ID}`;
 
@@ -659,12 +725,17 @@ describe("personalization", () => {
 
   it("saves all of it, or says that somebody else did", async () => {
     const t = await setup();
-    const body = { version: 3, items: [item, { ...item, role: "service" }] };
+    // The empty path is all services together, whatever the analysis has.
+    const body = {
+      version: 3,
+      items: [item, { ...item, role: "service" }, { ...item, role: "service", path: "" }],
+    };
     const saved = await t.send(["put", path, body]);
     expect([saved.status, saved.body.version]).toEqual([200, 4]);
     expect(saved.body.items.map(({ missing }: { missing: boolean }) => missing)).toEqual([
       false,
       true,
+      false,
     ]);
     expect(t.personal.save).toHaveBeenCalledWith(OWNER_USER_ID, ID, body);
     t.personal.save.mockResolvedValue(undefined);
@@ -701,7 +772,7 @@ describe("personalization", () => {
     ...Object.entries({
       "an unknown field": { ...item, html: "<b>" },
       "a missing field": { ...item, note: undefined },
-      "no path": { ...item, path: "" },
+      "no path": { ...item, path: null },
       "a long path": { ...item, path: "a".repeat(1_025) },
       "a path with a line break": { ...item, path: "a\nb" },
       "half a character in the path": { ...item, path: "a\ud800" },

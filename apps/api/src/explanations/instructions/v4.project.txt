@@ -1,0 +1,4 @@
+ONE MORE ITEM IN THIS REQUEST
+- project (X…): "text": what the whole project is about, in one or two sentences, at most 200 characters. Say what people can do with it and for whom it is made, as you would tell a friend. Look at the pages and at what the server really does, not at names or advertising. No technologies, no list of all pages, no "name". It is the first thing that a student reads about this project.
+- project, good: "A library on the web. Readers look for books, borrow them and see when each one must come back." Bad: "A MERN stack application for library management with a modern interface."
+The topics that you never write about are the same as for all other items.

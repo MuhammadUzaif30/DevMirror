@@ -51,6 +51,8 @@ COPY --from=build --chown=node:node /workspace/apps/api/dist apps/api/dist
 # tsc does not copy .sql files. The migration runner resolves its directory
 # next to itself, so the SQL migrations must sit at dist/db/migrations.
 COPY --from=build --chown=node:node /workspace/apps/api/src/db/migrations apps/api/dist/db/migrations
+# The same for the instructions for the AI, which are text files.
+COPY --from=build --chown=node:node /workspace/apps/api/src/explanations/instructions apps/api/dist/explanations/instructions
 ENV NODE_ENV=production
 # The worker refuses to start without this (apps/api/src/config/msgpackr-guard.ts):
 # msgpackr, a BullMQ dependency, must never load its prebuilt native add-on,

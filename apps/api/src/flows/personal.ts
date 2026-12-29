@@ -89,7 +89,8 @@ function parseItem(value: unknown): PersonalItem | undefined {
   const size = pair(item.size, ["width", "height"], MIN_SIZE, MAX_SIZE);
 
   if (
-    !isPath(path) ||
+    // The empty path is everything with this role: the whole territory on the map.
+    !(path === "" || isPath(path)) ||
     !CODE_ROLES.includes(role as CodeRole) ||
     position === undefined ||
     size === undefined ||

@@ -453,6 +453,7 @@ export type PersonalColor =
 
 /** What a user changed about one item of the map. It is found by its path and role. */
 export interface PersonalItem {
+  /** Empty: everything with this role, as one territory. */
   path: string;
   role: CodeRole;
   position: { x: number; y: number } | null;

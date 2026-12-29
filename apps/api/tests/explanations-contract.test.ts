@@ -1,6 +1,13 @@
 import { readFile } from "node:fs/promises";
-import type { ExplanationsResponse, FlowDetail, ProjectOverview } from "@devmirror/shared";
+import type {
+  AnalysisRunsResponse,
+  ExplanationsResponse,
+  ExplanationState,
+  FlowDetail,
+  ProjectOverview,
+} from "@devmirror/shared";
 import { describe, expect, it } from "vitest";
+import { sentenceOf } from "../src/explanations/read.js";
 import { problemsOf, problemsOfName, type TextFacts } from "../src/explanations/plain-check.js";
 
 const read = async (name: string): Promise<unknown> =>
@@ -84,13 +91,52 @@ describe("the sample of the explanations", async () => {
     }
   });
 
-  it("shows the states without texts, and only tomorrow has a time", () => {
-    expect(Object.keys(states).sort()).toEqual(["off", "waiting", "waiting_until_tomorrow"]);
+  it("has an answer for every state, with the words of the API", () => {
+    // Fails to compile if a state is missing here.
+    const hasTexts: Record<ExplanationState, boolean> = {
+      off: false,
+      none: false,
+      waiting: false,
+      waiting_until_tomorrow: true,
+      running: true,
+      ready: true,
+      partial: true,
+      failed: false,
+      cancelled: true,
+    };
+    expect(Object.keys(states).sort()).toEqual(Object.keys(hasTexts).sort());
 
-    for (const [name, answer] of Object.entries(states)) {
-      expect(answer.state).toBe(name);
-      expect(answer.purposes).toEqual([]);
-      expect(answer.continuesAt === null).toBe(name !== "waiting_until_tomorrow");
+    for (const answer of [explanations, ...Object.values(states)]) {
+      const { state, progress } = answer;
+      expect(Object.keys(answer)).toEqual(Object.keys(explanations));
+      expect(answer.sentence).toBe(
+        sentenceOf(state, { saved: progress?.done ?? 0, groups: progress?.total ?? null }),
+      );
+      expect(answer.purposes.length > 0, state).toBe(hasTexts[state]);
+      expect(answer.about !== null, state).toBe(hasTexts[state]);
+      expect(answer.continuesAt === null).toBe(state !== "waiting_until_tomorrow");
     }
+
+    for (const [name, { state }] of Object.entries(states)) {
+      expect(state).toBe(name);
+    }
+
+    const { text } = explanations.about!;
+    expect(problemsOf(text, topics(text))).toEqual([]);
+  });
+
+  it("belongs to the sample of the list of projects", async () => {
+    const { runs } = (await read("projects.sample.json")) as AnalysisRunsResponse;
+    expect(runs[0]).toMatchObject({
+      resultId: explanations.analysisId,
+      project: {
+        about: explanations.about,
+        sentence: overview.sentence,
+        pages: overview.pages.length,
+        routes: overview.routes.length,
+        models: overview.models.length,
+      },
+    });
+    expect(runs.map(({ project }) => project?.about === undefined)).toEqual([false, false, true]);
   });
 });

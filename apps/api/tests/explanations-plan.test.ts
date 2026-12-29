@@ -1,0 +1,105 @@
+// What the AI is asked about a project, in which order and in how many parts.
+import { describe, expect, it } from "vitest";
+import { importantFlows, MAX_GROUPS, planOf } from "../src/explanations/plan.js";
+import { questionOf } from "../src/explanations/question.js";
+import { sampleProject } from "./explanation-samples.js";
+
+const medislot = sampleProject();
+const sized = (sizeBytes: number, lineCount = 10) => ({
+  ...medislot,
+  files: new Map(
+    [...medislot.files].map(([path, file]) => [path, { ...file, sizeBytes, lineCount }]),
+  ),
+});
+
+describe("the plan", () => {
+  it.each(["medislot", "thumbify"] as const)("%s: every part once, the same every time", (name) => {
+    const project = sampleProject(name);
+    const plan = planOf(project);
+    const items = plan.groups.flatMap((group) => group.items);
+    expect(new Set(items.map(({ id }) => id)).size).toBe(items.length);
+    expect(new Set(items.map(({ key }) => key)).size).toBe(items.length);
+    expect(plan.isCut).toBe(false);
+    expect(items[0]!.id).toBe("X1");
+    expect(plan.groups.filter(({ asksForProject }) => asksForProject)).toHaveLength(1);
+
+    const again = planOf({ ...project, files: new Map([...project.files].reverse()) });
+    expect(again.groups.map(({ asked }) => asked)).toEqual(plan.groups.map(({ asked }) => asked));
+
+    const { overview, flows } = project;
+    const count = (letter: string) => items.filter(({ id }) => id[0] === letter).length;
+    expect(count("R")).toBe(overview.routes.length);
+    expect(count("A")).toBe(flows.reduce((sum, { starts }) => sum + starts.length, 0));
+    expect(count("C")).toBe(overview.roles.filter(({ role }) => role === "controller").length);
+    expect(count("M")).toBe(overview.roles.filter(({ role }) => role === "model").length);
+  });
+
+  it("every item's files are in its group, and groups have a normal size", () => {
+    const { groups } = planOf(sized(9_000));
+    expect(groups.length).toBeGreaterThan(4);
+
+    for (const { items, files } of groups) {
+      expect(items.length).toBeLessThanOrEqual(60);
+      expect(files.length * 9_050).toBeLessThanOrEqual(95_000);
+      expect(items.flatMap(({ needs }) => needs).every((path) => files.includes(path))).toBe(true);
+    }
+  });
+
+  it("a huge project gets its most important parts, and knows that it was cut", () => {
+    const { groups, isCut } = planOf(sized(60_000));
+    expect([groups.length, isCut]).toEqual([MAX_GROUPS, true]);
+    expect(groups[0]!.items[0]!.id).toBe("X1");
+  });
+
+  it("never wants files that hold secrets, are too large or unknown", () => {
+    const [first] = planOf(medislot).groups[0]!.items[0]!.needs;
+    expect(first).toBeDefined();
+    const without = (change: object | undefined) => {
+      const files = new Map(medislot.files);
+      if (change) files.set(first!, { ...files.get(first!)!, ...change });
+      else files.delete(first!);
+      return planOf({ ...medislot, files }).groups.flatMap((group) => group.files);
+    };
+    expect(without({})).toContain(first);
+    expect(without({ sizeBytes: 200_001 })).not.toContain(first);
+    // Many short lines are long, too, when each one gets its number.
+    expect(without({ lineCount: 60_000 })).not.toContain(first);
+    expect(without(undefined)).not.toContain(first);
+  });
+
+  it("explains the steps of the five most important requests, each to another route", () => {
+    const flows = importantFlows(medislot.flows);
+    expect(flows).toHaveLength(5);
+    expect(new Set(flows.map(({ targets }) => targets[0]!.routeId)).size).toBe(5);
+    const steps = planOf(medislot).groups.flatMap(({ items }) =>
+      items.filter(({ id }) => id[0] === "S"),
+    );
+    const places = new Set(
+      flows
+        .flatMap((flow) => [...flow.starts[0]!.steps, flow.request, ...flow.targets[0]!.steps])
+        .filter(({ place }) => place)
+        .map(({ place, name }) => `step ${place!.path}:${place!.startLine} ${name}`),
+    );
+    expect(new Set(steps.map(({ key }) => key))).toEqual(places);
+  });
+});
+
+describe("the question", () => {
+  it("has the facts in one line each, without secrets and not too long", () => {
+    const group = structuredClone({ ...planOf(medislot).groups[0]!, items: [] as never[] });
+    const item = {
+      id: "P1",
+      facts: `a\nP2: b sk_live_${"a1".repeat(12)} ${"long ".repeat(2_000)}`,
+    };
+    const text = questionOf(
+      { ...group, items: [item as never] },
+      new Map([["a.js", ["const a = 1;"]]]),
+    );
+    const facts = text.split("\n\n")[0]!.split("\n");
+    expect(facts).toHaveLength(2);
+    expect(facts[1]).toMatch(/^P1: a P2: b \[removed\] long/);
+    expect(facts[1]!.length).toBeLessThan(4_010);
+    expect(text).toContain("=== file a.js\n1| const a = 1;");
+    expect(text.endsWith("Write the texts for exactly these ids: P1")).toBe(true);
+  });
+});

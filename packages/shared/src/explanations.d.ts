@@ -61,6 +61,12 @@ export interface StepText {
   writtenBy: WrittenBy;
 }
 
+/** What the whole project is about, in one or two sentences. */
+export interface ProjectAbout {
+  text: string;
+  writtenBy: WrittenBy;
+}
+
 export interface ExplanationTexts {
   purposes: Purpose[];
   pages: PageName[];
@@ -84,7 +90,9 @@ export type ExplanationState =
   | "ready"
   /** Finished, but some groups of texts could not be written. */
   | "partial"
-  | "failed";
+  | "failed"
+  /** The user stopped it. What was written until then stays. */
+  | "cancelled";
 
 export interface ExplanationsResponse extends ExplanationTexts {
   analysisId: string;
@@ -93,4 +101,8 @@ export interface ExplanationsResponse extends ExplanationTexts {
   sentence: string;
   /** Only for `waiting_until_tomorrow`: when it goes on at the earliest (ISO 8601). */
   continuesAt: string | null;
+  /** How many parts are written, of how many. Null until they are counted. */
+  progress: { done: number; total: number } | null;
+  /** Null: not written yet, or left out. */
+  about: ProjectAbout | null;
 }

@@ -1,4 +1,5 @@
 import { createGraphService } from "./analysis/graph.js";
+import { createExplanationService } from "./explanations/read.js";
 import { createPersonalService } from "./flows/personal.js";
 import { createFlowService } from "./flows/service.js";
 import { createAnalysisService } from "./analysis/service.js";
@@ -55,6 +56,7 @@ const app = createApp({
     graph: createGraphService(pool),
     flows: createFlowService(pool),
     personal: createPersonalService(pool),
+    explanations: createExplanationService(pool),
     source: requestSource,
   },
   auth: {

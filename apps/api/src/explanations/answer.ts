@@ -37,12 +37,13 @@ export const ANSWER_SCHEMA = {
         type: "object",
         properties: {
           id: { type: "string" },
-          name: { type: "string" },
+          name: { type: "string", description: "Only for P, R, A and S items" },
           text: { type: "string" },
-          about: { type: "string" },
+          about: { type: "string", description: "Only for A items" },
           sure: { type: "boolean" },
         },
-        required: ["id", "name", "text", "sure"],
+        // As in the test of the instructions: files have no name.
+        required: ["id", "text", "sure"],
       },
     },
   },

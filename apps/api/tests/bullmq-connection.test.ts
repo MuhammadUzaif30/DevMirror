@@ -80,8 +80,8 @@ describe("queue settings", () => {
     expect(BULLMQ_PREFIX + ":").toBe("devmirror:bull:");
   });
 
-  it("has exactly the analysis and cleanup queues", () => {
-    expect(Object.values(QUEUE_NAMES)).toEqual(["analysis", "cleanup"]);
+  it("has exactly the queues for analyses, cleanup and texts by an AI", () => {
+    expect(Object.values(QUEUE_NAMES)).toEqual(["analysis", "cleanup", "ai"]);
   });
 
   it("retries three times with exponential backoff and bounds the job history", () => {

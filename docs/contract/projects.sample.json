@@ -1,0 +1,82 @@
+{
+  "runs": [
+    {
+      "id": "4a50ce27-9b26-44e3-8684-f17fbd1bf2dd",
+      "repositoryId": "00000001-0000-4000-8000-000000000001",
+      "name": "example/thumbify",
+      "status": "COMPLETED",
+      "stage": null,
+      "commitSha": "94d06f2a6f0f3296911f146e2b3f1f00555a257a",
+      "branch": "main",
+      "engineVersion": "scan-example",
+      "starts": 1,
+      "errorCode": null,
+      "retryAt": null,
+      "summary": null,
+      "project": {
+        "about": {
+          "text": "People make pictures for their videos here. They describe what they want, and an AI draws it.",
+          "writtenBy": "ai"
+        },
+        "sentence": "A MERN project with React, Express and Mongoose: 1 website and 1 server.",
+        "pages": 19,
+        "routes": 17,
+        "models": 2
+      },
+      "reused": false,
+      "resultId": "4a50ce27-9b26-44e3-8684-f17fbd1bf2dd",
+      "retryable": false,
+      "cancelRequested": false,
+      "createdAt": "2026-12-29T09:00:00.000Z",
+      "completedAt": "2026-12-29T09:01:00.000Z"
+    },
+    {
+      "id": "8cc4ce68-824c-416f-8a7d-186965641cdd",
+      "repositoryId": "00000002-0000-4000-8000-000000000001",
+      "name": "example/medislot",
+      "status": "COMPLETED",
+      "stage": null,
+      "commitSha": "98f5aa5c9d7a38d78bf397851e90128dd3aead5f",
+      "branch": "main",
+      "engineVersion": "scan-example",
+      "starts": 1,
+      "errorCode": null,
+      "retryAt": null,
+      "summary": null,
+      "project": {
+        "about": null,
+        "sentence": "A MERN project with React, Express and Mongoose: 2 websites and 1 server.",
+        "pages": 21,
+        "routes": 29,
+        "models": 3
+      },
+      "reused": false,
+      "resultId": "8cc4ce68-824c-416f-8a7d-186965641cdd",
+      "retryable": false,
+      "cancelRequested": false,
+      "createdAt": "2026-12-29T09:00:00.000Z",
+      "completedAt": "2026-12-29T09:01:00.000Z"
+    },
+    {
+      "id": "00000000-0000-4000-8000-0000000000c1",
+      "repositoryId": "00000003-0000-4000-8000-000000000001",
+      "name": "example/new-project",
+      "status": "RUNNING",
+      "stage": "SCANNING",
+      "commitSha": "98f5aa5c9d7a38d78bf397851e90128dd3aead5f",
+      "branch": "main",
+      "engineVersion": "scan-example",
+      "starts": 1,
+      "errorCode": null,
+      "retryAt": null,
+      "summary": null,
+      "project": null,
+      "reused": false,
+      "resultId": "00000000-0000-4000-8000-0000000000c1",
+      "retryable": false,
+      "cancelRequested": false,
+      "createdAt": "2026-12-29T09:00:00.000Z",
+      "completedAt": null
+    }
+  ]
+}

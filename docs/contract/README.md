@@ -8,6 +8,7 @@ how they fit together.
 | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
 | [`thumbify.sample.json`](./thumbify.sample.json) | React, Express and Mongoose in TypeScript                                                                                       |
 | [`medislot.sample.json`](./medislot.sample.json) | Two frontends, services, roles, React Query                                                                                     |
+| [`projects.sample.json`](./projects.sample.json) | The list of projects: with a text by an AI, without one, and one that is not finished                                           |
 | [`states.sample.json`](./states.sample.json)     | Every other state: a gap, a Java backend, an unsupported project, a large project, an empty result, an analysis that is too old |
 
 The samples were traced by hand from the real code, at the commit in their
@@ -47,6 +48,8 @@ Send back the `version` you received. If somebody saved in between (another tab)
 the answer is `409 PERSONALIZATION_CHANGED`: load again and repeat the change. An
 item is found by `path` and `role`, so it survives a new analysis; `missing` says
 that the analysis in the query has no such item. Missing items are kept.
+The empty `path` with a role is everything with this role: a whole territory of the
+map. It is never `missing`.
 
 An item has exactly the seven fields of `PersonalItem`. At most 1,000 items, 2,000
 characters for a note (plain text; line breaks and tabs are fine), one megabyte for
@@ -122,6 +125,15 @@ All texts from the repository are plain text. Never put them into the page as HT
   the changed code directly. For a flow, 0 means that the changed code is a part of
   it. `untraced` always comes with a sentence; show it below the lists.
 
+## The list of projects
+
+`GET /api/v1/analysis` (and `GET /api/v1/analysis/:id`) has `project` for every
+finished analysis: the numbers of pages, routes and models, the traced `sentence`, and
+`about`, one or two sentences by an AI. Show `about` with its mark if it is there, else
+`sentence`. `project` is null while an analysis is not finished, and for results from
+before Phase 6B. The numbers are the real ones, also if a limit left something out.
+`summary` is shortened to null in the sample; it is as before.
+
 ## Explanations
 
 Plain words about what things are for. The types are in
@@ -144,13 +156,38 @@ visible next to the text.
   or security. Show these from the facts (`lock`, `checks`, `endings`). Plain
   code looks for such texts, and for some that a fact contradicts, and drops them
   before they are saved. It finds words, not every way to say something. The names of pages and routes may say "Log in".
-- `state` says how far it is. Show `sentence` for all of them, because new states can
-  be added. `waiting_until_tomorrow` has `continuesAt`; the requests to the AI are
-  limited per day for the whole app.
+- `about` says in one or two sentences what the whole project is for. Null: not written
+  (yet).
 - All texts are plain text. Never put them into the page as HTML.
 
-The address `GET /api/v1/analysis/:id/explanations` answers `ExplanationsResponse`.
-**It does not exist yet.**
+| Request                                         | Answer                                        |
+| ----------------------------------------------- | --------------------------------------------- |
+| `GET /api/v1/analysis/:id/explanations`         | `ExplanationsResponse`, or 304 without a body |
+| `POST /api/v1/analysis/:id/explanations/cancel` | 202 `{ id }`, or `409 EXPLANATIONS_FINISHED`  |
+
+Nobody has to start it: the texts are written by themselves after an analysis, if AI is
+on. `state` says how far it is. Always show `sentence`, because new states can be added.
+`states` in the sample has one answer for each:
+
+| `state`                  | Meaning                                                                                    | Ask again    |
+| ------------------------ | ------------------------------------------------------------------------------------------ | ------------ |
+| `off`                    | AI is turned off, and there are no texts                                                   | no           |
+| `none`                   | No texts for this analysis, for example because there is a newer one                       | every minute |
+| `waiting`                | In the line. Other projects come first                                                     | every minute |
+| `waiting_until_tomorrow` | The requests of today are used up, for everybody or for this user. `continuesAt` says when | every minute |
+| `running`                | Being written. `progress` says how many parts are done; null until they are counted        | every 10 s   |
+| `ready`                  | All texts are there                                                                        | no           |
+| `partial`                | Finished, but some texts are missing                                                       | no           |
+| `failed`                 | Finished without any text                                                                  | no           |
+| `cancelled`              | The user stopped it. What was written stays                                                | no           |
+
+- Texts arrive part by part, the project and its pages first. Every state but `off`,
+  `none`, `waiting` and `failed` can have some, and more follow while it is not finished.
+- Asking again is cheap: keep the `ETag` of the last answer and send it as
+  `If-None-Match`. 304 has no body and means that nothing is new. The browser does not do
+  this by itself here, because it may not store these answers (`no-store`).
+- Cancel needs the CSRF header and the body `{}`, like cancelling an analysis. It stops
+  only the texts. A new analysis of the repository starts the rest again.
 
 ## Changes to the format
 
@@ -181,3 +218,7 @@ Later changes only add fields, codes or files. They are listed here.
   changes four sentences and two numbers.
 - 2026-12-29: new are the types and a sample of the explanations. Nothing else changed,
   and there is no address for them yet.
+- 2026-12-29: `GET /explanations` and its cancel exist. New in `ExplanationsResponse`:
+  `about`, `progress` and the state `cancelled`; samples of all nine states. New in the
+  list of analyses: `project` (`projects.sample.json`). The empty `path` of a
+  personalization is a whole territory.

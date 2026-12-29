@@ -129,7 +129,10 @@ export function addPersonalRoutes(
   ): PersonalizationResponse => ({
     repositoryId,
     version,
-    items: items.map((item) => ({ ...item, missing: !roles.has(`${item.role}\0${item.path}`) })),
+    items: items.map((item) => ({
+      ...item,
+      missing: item.path !== "" && !roles.has(`${item.role}\0${item.path}`),
+    })),
   });
 
   router.get(path, async (request, response) => {

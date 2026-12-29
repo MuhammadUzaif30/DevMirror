@@ -120,6 +120,7 @@ describe("migration file selection", () => {
       "1798372800000_create_insights",
       "1798502400000_create_ai_requests",
       "1798506000000_create_explanations",
+      "1798542000000_explain_analyses",
     ]);
   });
 });

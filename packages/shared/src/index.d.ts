@@ -1,3 +1,5 @@
+import type { ProjectAbout } from "./explanations.js";
+
 export * from "./flows.js";
 export * from "./explanations.js";
 
@@ -99,6 +101,18 @@ export interface AnalysisFlowSummary {
   limited: boolean;
 }
 
+/** What a list says about a project. */
+export interface AnalysisProject {
+  /** One or two sentences by an AI. Null: there are none (yet), so show `sentence`. */
+  about: ProjectAbout | null;
+  /** Traced from the code: "A MERN project: React, Express and Mongoose." */
+  sentence: string;
+  /** How many were found, also those that a limit left out. */
+  pages: number;
+  routes: number;
+  models: number;
+}
+
 export interface AnalysisRun {
   id: string;
   /** Null until GitHub confirmed the repository. */
@@ -113,6 +127,8 @@ export interface AnalysisRun {
   errorCode: string | null;
   retryAt: string | null;
   summary: AnalysisSummary | null;
+  /** Null: not finished, or a result from before Phase 6B. Always there since 2026-12-29. */
+  project?: AnalysisProject | null;
   /** The result of an earlier analysis of the same commit. */
   reused: boolean;
   /** The analysis that holds the result: another one after "Analyze again", with other file IDs. */

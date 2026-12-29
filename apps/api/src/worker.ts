@@ -1,5 +1,5 @@
-// DevMirror background worker: consumes the analysis and cleanup BullMQ
-// queues. It never runs migrations (they are a one-off command run through
+// DevMirror background worker: consumes the BullMQ queues analysis and cleanup,
+// and ai if AI is on. It never runs migrations (they are a one-off command run through
 // the api service) and never executes code from analyzed repositories.
 //
 // This import must stay first: it refuses to start unless
@@ -19,10 +19,19 @@ import { describeGitHubAppConfig, loadGitHubAppConfig } from "./config/github.js
 import { loadRedisConfig } from "./config/redis.js";
 import { WORKER_QUERY_LIMITS } from "./config/timeouts.js";
 import { createDatabasePool } from "./db/pool.js";
+import { createCodeReader } from "./explanations/code-reader.js";
+import { createExplanationDispatcher } from "./explanations/dispatcher.js";
+import { createFactReader } from "./explanations/facts.js";
+import { createGeminiProvider } from "./explanations/gemini.js";
+import { type Instructions, loadInstructions } from "./explanations/instructions.js";
+import { createAiLimits, withLimits } from "./explanations/limits.js";
+import { createExplainer } from "./explanations/run.js";
+import { createExplanationStore } from "./explanations/store.js";
 import { createGitHubAppClient } from "./github/client.js";
 import { createHeartbeat } from "./jobs/heartbeat.js";
 import {
   cleanupProcessor,
+  createAiProcessor,
   createAnalysisProcessor,
   describeJobFailure,
 } from "./jobs/processors.js";
@@ -50,6 +59,7 @@ import { createSourceStore } from "./source/store.js";
 let redisConfig;
 let gitHubApp;
 let ai;
+let instructions: Instructions | undefined;
 let limits;
 
 try {
@@ -62,6 +72,7 @@ try {
   gitHubApp = loadGitHubAppConfig();
   // AI is optional, too: without a key everything works, and there are no texts.
   ai = loadAiConfig();
+  instructions = ai.enabled ? loadInstructions(ai.instructions) : undefined;
   limits = loadScanLimits();
 } catch (error) {
   console.error(
@@ -121,6 +132,29 @@ const source = createSourceServer(
   }),
 );
 const deleter = createDeleter({ store });
+// The texts by an AI, after the analyses and never in their way: a queue, a cache and a
+// GitHub client of their own. Without AI, or without GitHub, which has the code, only the
+// API is told that it is off.
+const explanationStore = createExplanationStore(analysisPool);
+const explaining =
+  ai.enabled && instructions && gitHubApp.configured
+    ? {
+        queue: new Queue(QUEUE_NAMES.ai, { connection: healthClient, prefix: BULLMQ_PREFIX }),
+        writing: { instructionsVersion: instructions.version, model: ai.model },
+        explainer: createExplainer({
+          store: explanationStore,
+          facts: createFactReader(analysisPool),
+          code: createCodeReader({
+            gitHub: createGitHubAppClient(gitHubApp, { rateLimitMaxWaitMs: -1 }),
+            cache: createSourceCache(),
+            record: (project, requests) => store.recordGitHubRequests(project, requests),
+          }),
+          provider: withLimits(createGeminiProvider(ai), createAiLimits(analysisPool, ai)),
+          instructions,
+        }),
+      }
+    : undefined;
+const explanations = createExplanationDispatcher({ store: explanationStore, on: explaining });
 
 const workerOptions = {
   connection: toWorkerConnectionOptions(redisConfig),
@@ -132,6 +166,9 @@ const workerOptions = {
 const workers = [
   new Worker(QUEUE_NAMES.analysis, createAnalysisProcessor(probePool, analyses), workerOptions),
   new Worker(QUEUE_NAMES.cleanup, cleanupProcessor, workerOptions),
+  ...(explaining
+    ? [new Worker(QUEUE_NAMES.ai, createAiProcessor(explaining.explainer), workerOptions)]
+    : []),
 ];
 
 const heartbeat = createHeartbeat({ ping: () => healthClient.ping(), workers });
@@ -143,6 +180,7 @@ function onConnectionError(error: unknown): void {
 
 healthClient.on("error", onConnectionError);
 analysisQueue.on("error", onConnectionError);
+explaining?.queue.on("error", onConnectionError);
 healthClient.on("ready", () => errorLogger.onReady());
 
 for (const worker of workers) {
@@ -157,10 +195,11 @@ for (const pool of [probePool, analysisPool]) {
 heartbeat.start();
 dispatcher.start();
 deleter.start();
+explanations.start();
 listenForSource(source.server, SOURCE_SOCKET_PATH);
 console.info(
   "DevMirror worker started (queues: " +
-    Object.values(QUEUE_NAMES).join(", ") +
+    workers.map(({ name }) => name).join(", ") +
     "; concurrency " +
     WORKER_CONCURRENCY +
     " each).",
@@ -173,7 +212,8 @@ const shutdown = createSignalShutdownHandler({
     stopHeartbeat: () => heartbeat.stop(),
     interruptWork: async () => {
       analyses.stop();
-      await Promise.all([dispatcher.stop(), deleter.stop(), source.close()]);
+      explaining?.explainer.stop();
+      await Promise.all([dispatcher.stop(), deleter.stop(), explanations.stop(), source.close()]);
     },
     closeResources: () =>
       closeResourcesInParallel([

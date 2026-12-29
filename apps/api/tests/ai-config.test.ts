@@ -22,19 +22,21 @@ describe("the AI settings", () => {
   });
 
   const load = (environment: NodeJS.ProcessEnv) =>
-    loadAiConfig({ AI_PROVIDER_KEY_FILE: keyFile, ...environment });
+    loadAiConfig({ AI_PROVIDER_KEY_FILE: keyFile, DEVMIRROR_AI: "on", ...environment });
 
   it("is off without a key, and says so", () => {
-    const config = loadAiConfig({});
+    const config = loadAiConfig({ DEVMIRROR_AI: "on" });
     expect(config).toEqual({ enabled: false, reason: "no_key" });
     expect(describeAiConfig(config)).toBe("DevMirror worker: AI is off (no key).");
   });
 
-  it("has one setting that turns it off, also with a key, and then reads no file", () => {
+  it("is off until somebody turns it on, also with a key, and then reads no file", () => {
     for (const path of [keyFile, "/does/not/exist"]) {
-      const config = loadAiConfig({ AI_PROVIDER_KEY_FILE: path, DEVMIRROR_AI: "off" });
-      expect(config).toEqual({ enabled: false, reason: "turned_off" });
-      expect(describeAiConfig(config)).toContain("AI is off (DEVMIRROR_AI is off)");
+      for (const wanted of [undefined, "", "off"]) {
+        const config = loadAiConfig({ AI_PROVIDER_KEY_FILE: path, DEVMIRROR_AI: wanted });
+        expect(config).toEqual({ enabled: false, reason: "turned_off" });
+        expect(describeAiConfig(config)).toContain("AI is off (DEVMIRROR_AI is not on)");
+      }
     }
   });
 
@@ -43,6 +45,7 @@ describe("the AI settings", () => {
       enabled: true,
       key: FAKE_KEY,
       model: "gemini-helium",
+      instructions: "v4",
       requestsPerDay: 18,
       requestsPerMinute: 5,
     });
@@ -50,24 +53,26 @@ describe("the AI settings", () => {
 
   it("takes the model and the limits from the settings", () => {
     const config = load({
-      DEVMIRROR_AI: "on",
       DEVMIRROR_AI_MODEL: "gemini-3.5-flash-lite",
+      DEVMIRROR_AI_INSTRUCTIONS: "v5",
       DEVMIRROR_AI_REQUESTS_PER_DAY: "200",
       DEVMIRROR_AI_REQUESTS_PER_MINUTE: "10",
     });
     expect(config).toMatchObject({
       model: "gemini-3.5-flash-lite",
+      instructions: "v5",
       requestsPerDay: 200,
       requestsPerMinute: 10,
     });
     expect(describeAiConfig(config)).toBe(
-      "DevMirror worker: AI is on (model gemini-3.5-flash-lite, at most 200 requests per day and 10 per minute).",
+      "DevMirror worker: AI is on (model gemini-3.5-flash-lite, instructions v5, at most 200 requests per day and 10 per minute).",
     );
   });
 
   it.each([
     [{ DEVMIRROR_AI: "no" }, 'DEVMIRROR_AI must be "on" or "off".'],
     [{ DEVMIRROR_AI_MODEL: "https://example.com/x" }, "DEVMIRROR_AI_MODEL"],
+    [{ DEVMIRROR_AI_INSTRUCTIONS: "../../secrets" }, "DEVMIRROR_AI_INSTRUCTIONS"],
     [{ DEVMIRROR_AI_REQUESTS_PER_DAY: "0" }, "DEVMIRROR_AI_REQUESTS_PER_DAY"],
     [{ DEVMIRROR_AI_REQUESTS_PER_DAY: "18.5" }, "DEVMIRROR_AI_REQUESTS_PER_DAY"],
     [{ DEVMIRROR_AI_REQUESTS_PER_MINUTE: "1001" }, "DEVMIRROR_AI_REQUESTS_PER_MINUTE"],
