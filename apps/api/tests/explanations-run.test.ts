@@ -35,9 +35,13 @@ const fails =
 function setup(reply: (count: number) => Reply = () => good) {
   let time = 0;
   let mine = true;
-  const claim = (saved: string[] = []): ClaimedExplanation => ({
+  const claim = (
+    saved: string[] = [],
+    more: Partial<ClaimedExplanation> = {},
+  ): ClaimedExplanation => ({
     id: "e1",
     claim: 1,
+    starts: 1,
     userId: "user",
     repositoryId: "repository",
     commitSha: project.commitSha,
@@ -45,6 +49,7 @@ function setup(reply: (count: number) => Reply = () => good) {
     instructionsVersion: "v1",
     model: "fake-model",
     saved,
+    ...more,
   });
   const line: ClaimedExplanation[] = [claim()];
   const saved: AnsweredGroup[] = [];
@@ -246,18 +251,20 @@ describe("a provider that is wrong", () => {
     ["nothing usable", nothing],
     ["something else", () => ({ hello: ["world"] })],
     ["null", () => null],
-  ])("%s: three tries, then the other parts, and later once more", async (_name, bad) => {
+  ])("%s: the other parts first, three tries, and later once more", async (_name, bad) => {
     const first = plan.groups[0]!.items.map(({ id }) => id).join();
     const t = setup(
       () => (request) => (idsOf(request).join() === first ? bad(request) : good(request)),
     );
     await t.explainer.process();
     expect(t.requests).toHaveLength(GROUP_TRIES + COUNT - 1);
+    // The bad one never stands in the way of the others.
+    expect(t.requests.slice(-2).every((request) => idsOf(request).join() === first)).toBe(true);
     expect(t.saved).toHaveLength(COUNT - 1);
     expect(t.store.finish).not.toHaveBeenCalled();
     expect(t.store.release).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
       reason: "retry",
-      until: new Date(3 * MINUTE + LEFT_OVER_WAIT_MS),
+      until: new Date(2 * MINUTE + LEFT_OVER_WAIT_MS),
     });
   });
 
@@ -266,35 +273,84 @@ describe("a provider that is wrong", () => {
     await t.explainer.process();
     expect(t.requests).toHaveLength(START_TRIES);
     expect(t.store.release).toHaveBeenCalledOnce();
+    // The next start begins with others.
+    const large = {
+      ...project,
+      files: new Map(
+        [...project.files].map(([path, file]) => [path, { ...file, sizeBytes: 8_000 }]),
+      ),
+    };
+    const { groups } = planOf(large);
+    expect(groups.length).toBeGreaterThan(START_TRIES);
+    const later = setup(() => nothing);
+    later.facts.mockResolvedValue(large);
+    later.line[0] = later.claim([], { starts: 2 });
+    await later.explainer.process();
+    expect(idsOf(later.requests[0]!)).toEqual(groups[START_TRIES]!.items.map(({ id }) => id));
+  });
+
+  it("two bad parts at the beginning do not keep the others from being asked", async () => {
+    const bad = plan.groups.slice(0, 2).map(({ items }) => items.map(({ id }) => id).join());
+    const t = setup(
+      () => (request) => (bad.includes(idsOf(request).join()) ? nothing : good)(request),
+    );
+    await t.explainer.process();
+    expect(t.saved.map(({ asked }) => asked)).toEqual(
+      plan.groups.slice(2).map(({ asked }) => asked),
+    );
   });
 
   it("asks again if most of it is missing, and in the end takes what there is", async () => {
-    const few: Reply = (request) => ({ items: goodAnswer(request).items.slice(0, 2) });
-    const t = setup((count) => (count <= GROUP_TRIES ? few : good));
+    const first = plan.groups[0]!.items.map(({ id }) => id).join();
+    const t = setup(() => (request) => ({
+      items:
+        idsOf(request).join() === first
+          ? goodAnswer(request).items.slice(0, 2)
+          : goodAnswer(request).items,
+    }));
     await t.explainer.process();
     expect(t.requests).toHaveLength(GROUP_TRIES + COUNT - 1);
     expect(t.saved).toHaveLength(COUNT);
-    expect(t.saved[0]?.texts.purposes.length).toBeLessThan(3);
+    expect(t.saved.at(-1)?.texts.purposes.length).toBeLessThan(3);
     expect(t.store.finish).toHaveBeenCalledOnce();
   });
 
-  it("goes on with another part when one is refused, and holds everybody after two", async () => {
-    const one = setup((count) => (count === 1 ? fails("REFUSED") : good));
-    await one.explainer.process();
-    expect(one.saved).toHaveLength(COUNT - 1);
-    expect(one.store.release).toHaveBeenCalledWith(
+  it("goes on with another part when one is refused", async () => {
+    const t = setup((count) => (count === 1 ? fails("REFUSED") : good));
+    await t.explainer.process();
+    expect(t.saved).toHaveLength(COUNT - 1);
+    expect(t.store.release).toHaveBeenCalledExactlyOnceWith(
       expect.anything(),
       expect.objectContaining({ reason: "retry" }),
     );
+  });
 
-    const all = setup(() => fails("REFUSED"));
-    await all.explainer.process();
-    expect(all.requests).toHaveLength(2);
-    expect(all.store.release).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
-      reason: "day_limit",
+  it("a project that is always refused uses up its starts, and others get their turn", async () => {
+    const t = setup((count) => (count <= 2 ? fails("REFUSED") : good));
+    t.line.push(t.claim([], { id: "e2" }));
+    await t.explainer.process();
+    expect(t.requests).toHaveLength(2);
+    // "retry" counts as a start, and holds nobody else.
+    expect(t.store.release).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "e1" }), {
+      reason: "retry",
+      until: new Date(LEFT_OVER_WAIT_MS),
+    });
+    await t.explainer.process();
+    expect(t.saved).toHaveLength(COUNT);
+    expect(t.log.error).not.toHaveBeenCalled();
+  });
+
+  it("holds everybody when two projects are refused", async () => {
+    const t = setup(() => fails("REFUSED"));
+    t.line.push(t.claim([], { id: "e2" }));
+    await t.explainer.process();
+    await t.explainer.process();
+    expect(t.requests).toHaveLength(3);
+    expect(t.store.release).toHaveBeenLastCalledWith(expect.objectContaining({ id: "e2" }), {
+      reason: "refused",
       until: new Date(REFUSED_WAIT_MS),
     });
-    expect(all.log.error).toHaveBeenCalledOnce();
+    expect(t.log.error).toHaveBeenCalledOnce();
   });
 });
 

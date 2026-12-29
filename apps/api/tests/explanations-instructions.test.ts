@@ -60,8 +60,8 @@ describe("the instructions for the AI", () => {
     }
   });
 
-  it.each(["v0", "../v4", "v4.project", "V4", ""])("refuses the version %j", (version) => {
-    expect(() => loadInstructions(version)).toThrow(/instructions/);
+  it.each(["../v4", "v4.project", "V4", ""])("reads nothing for the version %j", (version) => {
+    expect(() => loadInstructions(version)).toThrow("does not have the right form");
   });
 
   it("are a part of the image", () => {

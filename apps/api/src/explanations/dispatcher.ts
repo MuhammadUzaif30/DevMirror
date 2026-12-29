@@ -24,7 +24,7 @@ export interface ExplanationQueue {
 }
 
 export interface ExplanationDispatcherOptions {
-  store: Pick<ExplanationStore, "setStatus" | "endCancelled" | "enqueueFinished" | "next">;
+  store: Pick<ExplanationStore, "setStatus" | "tidy" | "enqueueFinished" | "next">;
   /** Undefined: AI is off. */
   on: { queue: ExplanationQueue; writing: Writing } | undefined;
   engineVersion?: string;
@@ -52,7 +52,7 @@ export function createExplanationDispatcher({
       isStatusKnown = true;
     }
 
-    await store.endCancelled();
+    await store.tidy(on?.writing);
 
     if (!on) {
       return;

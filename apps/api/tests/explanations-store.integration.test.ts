@@ -190,10 +190,10 @@ describe.skipIf(!shouldRun)("the AI texts in the database", { timeout: 30_000 },
       expect((await readAs(mine.source.userId, again))?.state).toBe("ready");
       expect(await enqueue(V5)).toBe(1);
       expect(await enqueue({ ...V4, model: "fake-model-2" })).toBe(1);
+      expect((await claim(V5)).instructionsVersion).toBe("v5");
       // A worker with the old instructions does not take them.
       expect(await store.next(V4)).toBeUndefined();
       expect(await store.claimNext(V4)).toBeUndefined();
-      expect((await claim(V5)).instructionsVersion).toBe("v5");
     });
 
     it("takes only projects with pages or routes, and their latest finished analysis", async () => {
@@ -261,12 +261,61 @@ describe.skipIf(!shouldRun)("the AI texts in the database", { timeout: 30_000 },
       const old = await project();
       const next = await project();
       await enqueue();
-      await admin.query("UPDATE analysis_runs SET commit_sha = $2 WHERE id = $1", [
-        old.analysisId,
-        "b".repeat(40),
-      ]);
+      const newer = "b".repeat(40);
+      await analyzedAgain(old, newer);
+      expect((await store.next(V4))?.id).toBeDefined();
       expect((await claim()).repositoryId).toBe(next.source.repositoryId);
       expect(await store.claimNext(V4)).toBeUndefined();
+      // Nothing waits for ever: the old one ended, and says that there are no texts.
+      expect((await read(old))?.state).toBe("none");
+      expect(await enqueue()).toBe(1);
+      const claimed = await claim();
+      expect(claimed.commitSha).toBe(newer);
+      await store.setGroups(claimed, 2);
+      await store.saveGroup(claimed, group("Loan"));
+
+      // Also while it is being written. The first commit again: it goes on at once.
+      await analyzedAgain(old);
+      await store.tidy(V4);
+      expect(await store.isMine(claimed)).toBe(false);
+      expect(await enqueue()).toBe(1);
+      expect((await read(old))?.state).toBe("waiting");
+      expect((await claim()).commitSha).toBe(SHA);
+    });
+
+    it("ends what waits for instructions that nobody uses any more", async () => {
+      const mine = await project();
+      await enqueue();
+      await store.release((await started()) as ClaimedExplanation);
+      await enqueue(V5);
+      await store.tidy(V5);
+      const failed = await claim(V5);
+      await store.finish(failed);
+      expect(await read(mine)).toMatchObject({ state: "partial", purposes: [{ name: "Loan" }] });
+      // Somebody goes back to the old ones: they continue where they were.
+      expect(await enqueue()).toBe(1);
+      expect((await claim()).saved).toEqual([asked("Loan")]);
+      // A worker that is still writing with others is left alone.
+      await store.tidy(V5);
+      expect((await read(mine))?.state).toBe("running");
+    });
+
+    it("holds everybody while the AI refuses, and says that it is paused", async () => {
+      const first = await project();
+      const second = await project();
+      await enqueue();
+      await store.release(await claim(), { reason: "refused", until: tomorrow() });
+      expect(await store.next(V4)).toBeUndefined();
+      expect(await store.claimNext(V4)).toBeUndefined();
+      for (const one of [first, second]) {
+        expect(await read(one)).toMatchObject({
+          state: "waiting",
+          continuesAt: null,
+          sentence: "The texts are not finished yet. The AI is asked again in a few hours.",
+        });
+      }
+      await waitIsOver();
+      expect((await claim()).starts).toBe(1);
     });
 
     it("tries a failed or partial one again after a new analysis, but not on the same day", async () => {
@@ -316,6 +365,8 @@ describe.skipIf(!shouldRun)("the AI texts in the database", { timeout: 30_000 },
       }
 
       expect(users).toEqual([...Array<string>(5).fill(mine.source.userId), other.source.userId]);
+      // The round before a job: without other work, too, the sixth hears "tomorrow".
+      await store.tidy(V4);
       const waiting = await admin.query<{ waits_for: string; later: boolean }>(
         `SELECT waits_for, continues_at > now() AS later FROM explanations WHERE status = 'WAITING'`,
       );
@@ -477,7 +528,9 @@ describe.skipIf(!shouldRun)("the AI texts in the database", { timeout: 30_000 },
           await age(claimed.id, 6);
         }
 
-        expect(await store.claimNext(V4)).toBeUndefined();
+        // No job is made for it, so every round looks for it.
+        expect(await store.next(V4)).toBeUndefined();
+        await store.tidy(V4);
         expect((await read(crashed))?.state).toBe(state);
       }
 
@@ -521,8 +574,7 @@ describe.skipIf(!shouldRun)("the AI texts in the database", { timeout: 30_000 },
       // A worker that gives it back does not put it into the line again.
       await store.release(claimed);
       expect(await store.claimNext(V4)).toBeUndefined();
-      expect(await store.endCancelled()).toBe(1);
-      expect(await store.endCancelled()).toBe(0);
+      await store.tidy();
       expect(await read(mine)).toMatchObject({ state: "cancelled", purposes: [{ name: "Loan" }] });
       // Finished: there is nothing to stop.
       expect(await cancel(mine)).toBe(false);
@@ -542,7 +594,7 @@ describe.skipIf(!shouldRun)("the AI texts in the database", { timeout: 30_000 },
       expect(await cancel(mine)).toBe(true);
       expect((await claim()).repositoryId).toBe(stranger.source.repositoryId);
       expect(await store.claimNext(V4)).toBeUndefined();
-      await store.endCancelled();
+      await store.tidy();
       expect((await read(mine))?.state).toBe("cancelled");
       expect((await read(stranger))?.state).toBe("running");
     });

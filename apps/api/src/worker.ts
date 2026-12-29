@@ -83,7 +83,11 @@ try {
 }
 
 console.info(describeGitHubAppConfig(gitHubApp));
-console.info(describeAiConfig(ai));
+console.info(
+  ai.enabled && !gitHubApp.configured
+    ? "DevMirror worker: AI is off (it needs the GitHub App, which reads the code)."
+    : describeAiConfig(ai),
+);
 
 // The probe's statements have no time limit: the shutdown checks hold one on a
 // lock on purpose. Every analysis statement is limited.

@@ -16,7 +16,7 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 /** Pauses after the first, second, … failure in a row, whatever was asked. */
 export const PAUSES_MS = [1 * MINUTE, 2 * MINUTE, 4 * MINUTE, 8 * MINUTE, 15 * MINUTE] as const;
-/** Bad or missing answers for one group, until the others get their turn. */
+/** Bad or missing answers for one group in one start. The other groups come first. */
 export const GROUP_TRIES = 3;
 /**
  * And for all groups of one start. A project whose code spoils every answer has three
@@ -46,7 +46,7 @@ class StopError extends Error {
   }
 }
 
-/** Two different questions were refused, so it is not about the question. */
+/** Questions of two projects were refused, so it is not about the questions. */
 class RefusedError extends Error {}
 
 /** Waits, or rejects at once with the signal's reason. */
@@ -101,7 +101,8 @@ export function createExplainer({
   let stopping = false;
   /** Of the provider, not of one explanation: it is busy for everybody. */
   let failuresInARow = 0;
-  let refusedInARow = 0;
+  /** Projects with a refused question since the last answer. */
+  const refused = new Set<string>();
 
   async function pause(id: string, code: string, signal: AbortSignal): Promise<void> {
     const ms = PAUSES_MS[Math.min(failuresInARow, PAUSES_MS.length - 1)] as number;
@@ -134,71 +135,67 @@ export function createExplainer({
     }
   }
 
-  /** Asks until there is a usable answer. Undefined: this group has to wait. */
+  /**
+   * Asks about one group, as often as the AI is busy. Otherwise what is wrong:
+   * WITHOUT_ANSWER if asking again soon cannot help, or the code of a bad answer.
+   */
   async function answerFor(
     mine: ClaimedExplanation,
     project: AnalyzedProject,
     group: PlannedGroup,
-    start: { badAnswers: number },
+    isLastTry: boolean,
     signal: AbortSignal,
-  ): Promise<AnsweredGroup | undefined> {
-    let badAnswers = 0;
-
-    while (start.badAnswers < START_TRIES) {
+  ): Promise<
+    AnsweredGroup | "WITHOUT_ANSWER" | "REFUSED" | "NO_ANSWER" | "BAD_ANSWER" | "MISSING_ITEMS"
+  > {
+    for (;;) {
       // Read again for every try: the repository may not be public any more.
       const files = await codeFor(mine, project, group, signal);
+      const items = askedItems(group, files);
+      const input = questionOf(group, files);
 
       // Without the code, the AI could only guess.
-      if (group.files.length > 0 && files.size === 0) {
-        return undefined;
+      if (input === undefined || (group.files.length > 0 && files.size === 0)) {
+        return "WITHOUT_ANSWER";
       }
-
-      const items = askedItems(group, files);
 
       if (!(await store.isMine(mine))) {
         throw new StopError("lost");
       }
 
-      let problem: string;
-
       try {
         const { json } = await provider.ask({
           instructions: group.asksForProject ? instructions.forProject : instructions.forItems,
-          input: questionOf(group, files),
+          input,
           schema: ANSWER_SCHEMA,
           signal,
         });
+        refused.clear();
         const { shown, missing, problems } = checkAnswer(items, json);
 
         // One that lacks more than half was cut off, or is about something else. In the
         // end, a few texts are better than none.
-        if (
-          missing.length <= items.length / 2 ||
-          (badAnswers >= GROUP_TRIES - 1 && missing.length < items.length)
-        ) {
-          failuresInARow = 0;
-          refusedInARow = 0;
-          const written: Written = { purposes: [], pages: [], routes: [], actions: [], steps: [] };
-
-          for (const item of group.items) {
-            const parts = shown.get(item.id);
-
-            if (parts) {
-              item.put(parts, written);
-            }
-          }
-
-          const { about, ...texts } = written;
-          log.info(
-            `DevMirror worker: explanation ${mine.id}: ${items.length} asked, ` +
-              `${missing.length} missing, ${[...problems.values()].reduce((a, b) => a + b, 0)} dropped.`,
-          );
-          return { asked: group.asked, texts: texts satisfies ExplanationTexts, about };
+        if (missing.length > items.length / 2 && !(isLastTry && missing.length < items.length)) {
+          return "MISSING_ITEMS";
         }
 
-        problem = "MISSING_ITEMS";
-        badAnswers += 1;
-        start.badAnswers += 1;
+        failuresInARow = 0;
+        const written: Written = { purposes: [], pages: [], routes: [], actions: [], steps: [] };
+
+        for (const item of group.items) {
+          const parts = shown.get(item.id);
+
+          if (parts) {
+            item.put(parts, written);
+          }
+        }
+
+        const { about, ...texts } = written;
+        log.info(
+          `DevMirror worker: explanation ${mine.id}: ${items.length} asked, ` +
+            `${missing.length} missing, ${[...problems.values()].reduce((a, b) => a + b, 0)} dropped.`,
+        );
+        return { asked: group.asked, texts: texts satisfies ExplanationTexts, about };
       } catch (error) {
         signal.throwIfAborted();
 
@@ -211,42 +208,31 @@ export function createExplainer({
           throw error;
         }
 
-        problem = error.code;
-
         switch (error.code) {
           case "DAY_LIMIT":
           case "COSTS":
             // The count knows it by now, and says until when.
             continue;
+          case "BUSY":
+            await pause(mine.id, error.code, signal);
+            continue;
           case "TOO_LARGE":
-            return undefined;
+            return "WITHOUT_ANSWER";
           case "REFUSED":
-            refusedInARow += 1;
+            refused.add(mine.id);
 
-            if (refusedInARow > 1) {
-              refusedInARow = 0;
+            if (refused.size > 1) {
+              refused.clear();
               throw new RefusedError();
             }
 
-            return undefined;
-          case "BUSY":
-            break;
+            return error.code;
           case "NO_ANSWER":
           case "BAD_ANSWER":
-            badAnswers += 1;
-            start.badAnswers += 1;
+            return error.code;
         }
       }
-
-      if (badAnswers >= GROUP_TRIES) {
-        failuresInARow += 1;
-        return undefined;
-      }
-
-      await pause(mine.id, problem, signal);
     }
-
-    return undefined;
   }
 
   async function explain(mine: ClaimedExplanation, signal: AbortSignal): Promise<string> {
@@ -264,16 +250,55 @@ export function createExplainer({
       throw new StopError("lost");
     }
 
-    const start = { badAnswers: 0 };
+    // A later start begins with groups that had no turn if the first ones are all bad.
+    const first = ((mine.starts - 1) * START_TRIES) % Math.max(open.length, 1);
+    const line = [...open.slice(first), ...open.slice(0, first)].map((group) => ({
+      group,
+      tries: 0,
+    }));
+    let badAnswers = 0;
+    let refusals = 0;
     let left = 0;
 
-    for (const group of open) {
-      const answer = await answerFor(mine, project, group, start, signal);
+    for (let next = line.shift(); next; next = line.shift()) {
+      const isLastTry = next.tries >= GROUP_TRIES - 1;
+      const result = await answerFor(mine, project, next.group, isLastTry, signal);
 
-      if (!answer) {
+      if (typeof result === "object") {
+        if (!(await store.saveGroup(mine, result))) {
+          throw new StopError("lost");
+        }
+
+        refusals = 0;
+      } else if (result === "WITHOUT_ANSWER") {
         left += 1;
-      } else if (!(await store.saveGroup(mine, answer))) {
-        throw new StopError("lost");
+      } else if (result === "REFUSED") {
+        left += 1;
+        refusals += 1;
+
+        // It may be about this project, so the next one gets its turn.
+        if (refusals > 1) {
+          left += line.length;
+          break;
+        }
+      } else {
+        next.tries += 1;
+        badAnswers += 1;
+
+        if (isLastTry) {
+          left += 1;
+        } else {
+          line.push(next);
+        }
+
+        if (badAnswers >= START_TRIES) {
+          left += line.length;
+          break;
+        }
+
+        if (line.length > 0) {
+          await pause(mine.id, result, signal);
+        }
       }
     }
 
@@ -304,7 +329,7 @@ export function createExplainer({
 
     if (error instanceof RefusedError) {
       const until = new Date(now() + REFUSED_WAIT_MS);
-      await store.release(mine, { reason: "day_limit", until });
+      await store.release(mine, { reason: "refused", until });
       log.error("DevMirror worker: the AI refuses every request. Check the key and the model.");
       return `on at ${until.toISOString()}`;
     }

@@ -181,8 +181,9 @@ on. `state` says how far it is. Always show `sentence`, because new states can b
 | `failed`                 | Finished without any text                                                                  | no           |
 | `cancelled`              | The user stopped it. What was written stays                                                | no           |
 
-- Texts arrive part by part, the project and its pages first. Every state but `off`,
-  `none`, `waiting` and `failed` can have some, and more follow while it is not finished.
+- Texts arrive part by part, the project and its pages first. Show what is there in every
+  state: only `off`, `none` and `failed` never have texts. `waiting` can have some after a
+  restart, or while the AI is left alone for a few hours; `sentence` says so.
 - Asking again is cheap: keep the `ETag` of the last answer and send it as
   `If-None-Match`. 304 has no body and means that nothing is new. The browser does not do
   this by itself here, because it may not store these answers (`no-store`).

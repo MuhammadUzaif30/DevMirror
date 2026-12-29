@@ -85,6 +85,17 @@ describe("the plan", () => {
 });
 
 describe("the question", () => {
+  it("never has half a character, and is not asked at all if it is huge", () => {
+    const [group] = planOf(medislot).groups;
+    const item = { id: "P1", facts: `${"a".repeat(3_999)}😀` };
+    const one = { ...group!, items: [item as never] };
+    const line = `${"b".repeat(399)}😀`.slice(0, 400);
+    const text = questionOf(one, new Map([["a.js", [line]]]))!;
+    expect(Buffer.from(text, "utf8").toString("utf8")).toBe(text);
+    expect(JSON.stringify(text)).not.toMatch(/\\ud[89a-f]/i);
+    expect(questionOf(one, new Map([["a.js", ["x".repeat(400_000)]]]))).toBeUndefined();
+  });
+
   it("has the facts in one line each, without secrets and not too long", () => {
     const group = structuredClone({ ...planOf(medislot).groups[0]!, items: [] as never[] });
     const item = {
@@ -95,11 +106,11 @@ describe("the question", () => {
       { ...group, items: [item as never] },
       new Map([["a.js", ["const a = 1;"]]]),
     );
-    const facts = text.split("\n\n")[0]!.split("\n");
+    const facts = text!.split("\n\n")[0]!.split("\n");
     expect(facts).toHaveLength(2);
     expect(facts[1]).toMatch(/^P1: a P2: b \[removed\] long/);
     expect(facts[1]!.length).toBeLessThan(4_010);
     expect(text).toContain("=== file a.js\n1| const a = 1;");
-    expect(text.endsWith("Write the texts for exactly these ids: P1")).toBe(true);
+    expect(text?.endsWith("Write the texts for exactly these ids: P1")).toBe(true);
   });
 });
