@@ -378,6 +378,17 @@ describe("the list of projects", () => {
     );
   });
 
+  it("keeps the card, and the keyboard at it, when it could not be deleted", async () => {
+    runs = [completed()];
+    render(<Projects />);
+    answers[`DELETE /api/v1/repositories/${REPOSITORY}`] = () => json(500, {});
+    await choose("Delete");
+    const ask = within(screen.getByRole("alertdialog", { name: "Delete Hello?" }));
+    fireEvent.click(ask.getByRole("button", { name: "Delete" }));
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "More for Hello" }));
+  });
+
   it("says in one sentence what to enter, with an example that fills the field", async () => {
     render(<Projects />);
     await screen.findByText(EMPTY);

@@ -188,4 +188,23 @@ describe("saving", () => {
     expect(puts).toBe(4);
     expect(troubles).toEqual(["failed"]);
   });
+
+  it("never replaces what another tab has saved, also when it is hidden during a request", async () => {
+    const own = new Saver(source, { ...stored });
+    const other = page();
+    other.edit(B, { note: "other" });
+    await later();
+    let merged = none;
+    own.listen({ onMerge: (repeat) => (merged = repeat(merged)), onTrouble: () => undefined });
+    const first = change(none, A, { note: "one" });
+    own.change(first);
+    const request = own.save();
+    // The page is hidden with something newer, before the first answer is there.
+    merged = change(first, A, { note: "one two" });
+    own.change(merged);
+    await own.save(true);
+    await request;
+    await later();
+    expect(notes(stored.items.values())).toEqual({ "a.ts": "one two", "b.ts": "other" });
+  });
 });

@@ -1,4 +1,4 @@
-import { type CSSProperties, useEffect, useId, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useId, useRef } from "react";
 import { displayText } from "../analysis-text";
 import { CodeView } from "./CodeView";
 import { ByAi } from "./explanation";
@@ -20,9 +20,7 @@ export interface Wanted {
   kind: FlowStep["kind"];
 }
 
-/** One step from close by. A second tab can join the first: until then, there is no tab bar. */
-const TABS = [{ id: "step", name: "This step" }] as const;
-
+/** One step from close by. */
 export function FlowPanel({
   state,
   source,
@@ -34,7 +32,6 @@ export function FlowPanel({
 }) {
   const { journey, opened, close } = state;
   const root = useRef<HTMLElement>(null);
-  const [tab, setTab] = useState<string>(TABS[0].id);
   const title = useId();
   const place = journey?.places.get(opened?.place ?? "");
 
@@ -62,21 +59,6 @@ export function FlowPanel({
       style={{ "--own": colorOf(place) } as CSSProperties}
       tabIndex={-1}
     >
-      {TABS.length > 1 && (
-        <div aria-label="Views" className="df-panel-tabs" role="tablist">
-          {TABS.map(({ id, name }) => (
-            <button
-              aria-selected={id === tab}
-              key={id}
-              onClick={() => setTab(id)}
-              role="tab"
-              type="button"
-            >
-              {name}
-            </button>
-          ))}
-        </div>
-      )}
       <button aria-label="Close" className="dp-round df-panel-close" onClick={close} type="button">
         <Icon name="close" />
       </button>

@@ -1669,12 +1669,6 @@
   scrollbar-color: var(--line-strong) transparent;
 }
 
-.dp-inventory-head {
-  margin-top: 1rem;
-  padding: 0.4rem 0.65rem;
-  color: var(--muted);
-}
-
 .dp-inventory h3 button {
   display: flex;
   align-items: center;

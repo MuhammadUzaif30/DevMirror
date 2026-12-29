@@ -947,10 +947,6 @@
   }
 }
 
-[data-grows] > :is(.df-message, .df-note) {
-  animation: df-shown 0.3s 0.42s backwards;
-}
-
 /* ------------------------------------------------------------------ The note */
 
 .df-stage .df-note {

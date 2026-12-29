@@ -119,6 +119,8 @@ const MAX_NOTE = 500;
 export function Note({ value, onChange }: { value: string; onChange: (note: string) => void }) {
   const [isEditing, setIsEditing] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const isByKey = useRef(false);
   const onLeave = useEffectEvent(() => {
     const text = field.current?.value.trim();
     if (text !== undefined && text !== value) flushSync(() => onChange(text));
@@ -140,15 +142,22 @@ export function Note({ value, onChange }: { value: string; onChange: (note: stri
     };
   }, [isEditing]);
 
+  // Enter and Escape close the field: the keyboard goes on where it was before.
+  useEffect(() => {
+    if (!isEditing && isByKey.current) button.current?.focus();
+    isByKey.current = false;
+  }, [isEditing]);
+
   if (!isEditing) {
     return value === "" ? (
-      <button className="dp-small" onClick={() => setIsEditing(true)} type="button">
+      <button className="dp-small" onClick={() => setIsEditing(true)} ref={button} type="button">
         Add a note
       </button>
     ) : (
       <button
         className="dp-note"
         onClick={() => setIsEditing(true)}
+        ref={button}
         title="Change the note"
         type="button"
       >
@@ -172,9 +181,11 @@ export function Note({ value, onChange }: { value: string; onChange: (note: stri
       onKeyDown={(event) => {
         if (event.key === "Escape") {
           event.stopPropagation();
+          isByKey.current = true;
           setIsEditing(false);
         } else if (event.key === "Enter" && !event.shiftKey) {
           event.preventDefault();
+          isByKey.current = true;
           keep();
         }
       }}
@@ -326,7 +337,7 @@ function MapTools({ state, close: closeMenu }: { state: OverviewState; close: ()
                     <span className="text-muted">{displayText(map.texts[item.land].name)}</span>
                   </span>
                   <button
-                    aria-label={`Show ${item.name}`}
+                    aria-label={`Show ${displayText(item.name)}`}
                     className="dp-small"
                     onClick={() => state.edit(itemWho(item), { hidden: false })}
                     type="button"
