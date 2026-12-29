@@ -73,7 +73,8 @@
 7. **The address holds folder, file, neighborhood, source file, lines and whether
    the reach of a change is shown.** Closing
    the source goes back in the history, so that Back does not open it again.
-8. Light and dark follow the system, on all pages.
+8. The pages after signing in are always dark (owner, 2026-12-27). Before that, light
+   and dark followed the system.
 
 ## The look of the map
 
