@@ -300,7 +300,7 @@ function Board({
             ? graph.truncated &&
               "There are more neighbors than can be shown here: the nearest were loaded. "
             : cut.nodes &&
-              `This folder has more than can be shown here: the first ${LOADED_NODES} entries were loaded. All files are under "Show files" in your analyses. `}
+              `This folder has more than can be shown here: the first ${LOADED_NODES} entries were loaded. All files are behind the three dots of its card in your projects. `}
           {content.kind === "folder" &&
             cut.edges &&
             `There are more links than can be shown here: the ${LOADED_EDGES.toLocaleString()} strongest were loaded. Open a folder to see more of its own. `}

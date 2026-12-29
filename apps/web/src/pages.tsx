@@ -140,22 +140,16 @@ export function AppHeader({
   signOutFailed: boolean;
 }) {
   return (
-    <header className="relative flex flex-wrap items-center justify-between gap-4">
+    <header className="dl-bar">
       <Brand />
-      <div className="flex items-center gap-4">
+      <div>
         {signOutFailed && (
-          <span className="text-sm text-danger" role="alert">
+          <span className="text-danger" role="alert">
             Sign-out failed. Please try again.
           </span>
         )}
-        <span className="text-sm text-muted" data-testid="display-name">
-          {displayName}
-        </span>
-        <button
-          className="rounded-full border border-line-strong px-4 py-1.5 text-sm font-medium outline-none hover:border-accent focus-visible:ring-2 focus-visible:ring-accent"
-          onClick={onSignOut}
-          type="button"
-        >
+        <span data-testid="display-name">{displayName}</span>
+        <button className="dp-button" onClick={onSignOut} type="button">
           Sign out
         </button>
       </div>

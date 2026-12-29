@@ -188,10 +188,10 @@ export default function MapPage({ runId, account }: { runId: string; account: Ac
           <p>
             {isActive(run)
               ? "It is not finished yet. Come back once it is complete."
-              : "It did not complete. Your analyses say why."}
+              : "It did not complete. Your projects say why."}
           </p>
           <Link className={actionClass} to={HOME_PATH}>
-            Back to your analyses
+            Back to your projects
           </Link>
         </Message>
       );
@@ -202,10 +202,10 @@ export default function MapPage({ runId, account }: { runId: string; account: Ac
         <Message title="This result has no map yet">
           <p>
             It was analyzed before DevMirror could find relationships. Submit {run.name} again to
-            get a map. This result stays readable in your analyses.
+            get a map. All its files stay readable in your projects.
           </p>
           <Link className={actionClass} to={HOME_PATH}>
-            Back to your analyses
+            Back to your projects
           </Link>
         </Message>
       );

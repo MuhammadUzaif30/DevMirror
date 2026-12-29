@@ -69,11 +69,24 @@ describe("App sign-in state", () => {
 
     expect(await screen.findByTestId("display-name")).toHaveProperty("textContent", "Test User");
     expect(screen.getByRole("button", { name: "Sign out" })).toBeTruthy();
-    expect(await screen.findByText("Connected to the API")).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Your projects" })).toBeTruthy();
+    // That everything works is not worth a word.
+    expect(screen.queryByText(/does not answer right now/)).toBeNull();
     const meInit = mock.mock.calls.find(([path]) => path === "/api/v1/auth/me")![1];
     expect(meInit.credentials).toBe("same-origin");
     expect(meInit.headers.has(CSRF_HEADER)).toBe(false);
     expect(address()).toBe("/");
+  });
+
+  it("says it if the server does not answer", async () => {
+    stubApi({
+      "GET /api/v1/auth/me": signedIn(),
+      "GET /api/v1/health": () => jsonResponse(503, { status: "down", service: "api" }),
+    });
+
+    render(<App />);
+
+    expect(await screen.findByText(/does not answer right now/)).toBeTruthy();
   });
 
   it("renders a display name as text, never as markup", async () => {
@@ -271,9 +284,9 @@ describe("the address of a map", () => {
     render(<App />);
     expect(await screen.findByText("Not found", {}, { timeout: 5000 })).toBeTruthy();
     expect(address()).toBe(`/map/${id}?in=src`);
-    // Back to the analyses, without loading the page again.
-    fireEvent.click(screen.getByRole("link", { name: "Back to your analyses" }));
-    expect(await screen.findByText(/Understand how/)).toBeTruthy();
+    // Back to the projects, without loading the page again.
+    fireEvent.click(screen.getByRole("link", { name: "Back to your projects" }));
+    expect(await screen.findByRole("heading", { name: "Your projects" })).toBeTruthy();
     expect(address()).toBe("/");
     cleanup();
 

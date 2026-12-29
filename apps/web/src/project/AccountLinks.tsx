@@ -12,7 +12,7 @@ export interface Account {
 export const AccountLinks = ({ displayName, onSignOut, signOutFailed }: Account) => (
   <>
     <Link className="dp-button" to={HOME_PATH}>
-      Your analyses
+      Your projects
     </Link>
     <button
       className="dp-button"
