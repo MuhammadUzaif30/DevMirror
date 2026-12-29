@@ -11,10 +11,17 @@ import {
  * The provider's day starts at midnight in California. It is worked out by the
  * database, with its clock and its rules for daylight saving time.
  */
-export const DAY_START = `(date_trunc('day', clock_timestamp() AT TIME ZONE 'America/Los_Angeles')
-  AT TIME ZONE 'America/Los_Angeles')`;
-export const NEXT_DAY = `((date_trunc('day', clock_timestamp() AT TIME ZONE 'America/Los_Angeles')
-  + interval '1 day') AT TIME ZONE 'America/Los_Angeles')`;
+export const dayStart = (time: string) =>
+  `(date_trunc('day', ${time} AT TIME ZONE 'America/Los_Angeles')
+    AT TIME ZONE 'America/Los_Angeles')`;
+export const nextDay = (time: string) =>
+  `((date_trunc('day', ${time} AT TIME ZONE 'America/Los_Angeles') + interval '1 day')
+    AT TIME ZONE 'America/Los_Angeles')`;
+
+// The same moment in the whole statement: midnight cannot fall into the middle of it.
+const NOW = "statement_timestamp()";
+export const DAY_START = dayStart(NOW);
+export const NEXT_DAY = nextDay(NOW);
 
 export type AiOutcome = "OK" | "CANCELLED" | AiErrorCode;
 
@@ -38,9 +45,17 @@ export interface AiLimits {
 
 /** Counts requests in the database, for all workers and all users together. */
 export function createAiLimits(pool: Pool, { requestsPerDay, requestsPerMinute }: AiLimits) {
+  let nextReset: Date | undefined;
+  // The provider said stop. Kept here as well, in case it cannot be written down.
+  let stoppedUntil: Date | undefined;
+
   return {
     /** Counts one request and returns its ID, or throws an AiLimitError. One at a time. */
     async reserve(model: string): Promise<string> {
+      if (stoppedUntil && stoppedUntil.getTime() > Date.now()) {
+        throw new AiLimitError("DAY", stoppedUntil);
+      }
+
       const client = await pool.connect();
       let broken: Error | undefined;
 
@@ -62,14 +77,16 @@ export function createAiLimits(pool: Pool, { requestsPerDay, requestsPerMinute }
                   -- The provider said so itself, whatever we counted.
                   COALESCE(bool_or(outcome IN ('DAY_LIMIT', 'COSTS')
                                    AND created_at >= ${DAY_START}), false) AS ended,
-                  count(*) FILTER (WHERE created_at > clock_timestamp() - interval '1 minute')::int
+                  count(*) FILTER (WHERE created_at > ${NOW} - interval '1 minute')::int
                     AS minute,
-                  min(created_at) FILTER (WHERE created_at > clock_timestamp() - interval '1 minute')
+                  min(created_at) FILTER (WHERE created_at > ${NOW} - interval '1 minute')
                     + interval '1 minute' AS next_minute,
                   ${NEXT_DAY} AS next_day
            FROM ai_requests
-           WHERE created_at >= least(${DAY_START}, clock_timestamp() - interval '1 minute')`,
+           WHERE created_at >= least(${DAY_START}, ${NOW} - interval '1 minute')`,
         );
+
+        nextReset = used?.next_day;
 
         if (!used || used.ended || used.today >= requestsPerDay) {
           throw new AiLimitError("DAY", used?.next_day ?? new Date(Date.now() + 86_400_000));
@@ -95,6 +112,10 @@ export function createAiLimits(pool: Pool, { requestsPerDay, requestsPerMinute }
 
     /** What became of it. The request counts, whatever is written here. */
     async finish(id: string, outcome: AiOutcome, answer?: AiAnswer): Promise<void> {
+      if (outcome === "DAY_LIMIT" || outcome === "COSTS") {
+        stoppedUntil = nextReset;
+      }
+
       await pool.query(
         `UPDATE ai_requests SET outcome = $2, input_tokens = $3, output_tokens = $4
          WHERE id = $1 AND outcome IS NULL`,
@@ -125,6 +146,7 @@ export function withLimits(
       const finish = (outcome: AiOutcome, answer?: AiAnswer) =>
         limits
           .finish(id, outcome, answer)
+          .catch(() => limits.finish(id, outcome, answer))
           .catch(() => onError("DevMirror worker: the result of an AI request was not recorded."));
 
       try {

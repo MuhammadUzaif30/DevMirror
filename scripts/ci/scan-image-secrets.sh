@@ -107,7 +107,7 @@ content_matches() {
       sed 's/^/google-client-secret\t/'
     grep_paths "${grep_common[@]}" -E -e '(^|[^A-Za-z0-9_.-])ya29\.[A-Za-z0-9_-]{20,}' -- "$target" |
       sed 's/^/google-access-token\t/'
-    grep_paths "${grep_common[@]}" -E -e '(^|[^A-Za-z0-9_-])AIza[A-Za-z0-9_-]{35}([^A-Za-z0-9_-]|$)' -- "$target" |
+    grep_paths "${grep_common[@]}" -E -e '(^|[^A-Za-z0-9_-])AIza[A-Za-z0-9_-]{35}([^A-Za-z0-9_-]|$)' -e '(^|[^A-Za-z0-9_.-])AQ\.[A-Za-z0-9_-]{35,}' -- "$target" |
       sed 's/^/google-api-key\t/'
   } | while IFS=$'\t' read -r check path; do
     printf '%s\t%s\n' "$check" "${path#"$base"/}"

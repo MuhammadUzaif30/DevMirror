@@ -45,10 +45,10 @@ expect_gated_tests "analysis graph" 31 \
 expect_gated_tests "analysis flows" 15 \
   "${compose[@]}" run --rm --no-deps -T -e NO_COLOR=1 -e XDG_DATA_HOME=/tmp/vitest-data -e DEVMIRROR_RUN_DB_PRIVILEGES=1 \
   db-roles node_modules/.bin/vitest run --configLoader runner apps/api/tests/analysis-flows.integration.test.ts
-expect_gated_tests "AI request limits" 5 \
+expect_gated_tests "AI request limits" 12 \
   "${compose[@]}" run --rm --no-deps -T -e NO_COLOR=1 -e XDG_DATA_HOME=/tmp/vitest-data -e DEVMIRROR_RUN_DB_PRIVILEGES=1 \
   db-roles node_modules/.bin/vitest run --configLoader runner apps/api/tests/explanations-limits.integration.test.ts
-expect_gated_tests "explanation store" 12 \
+expect_gated_tests "explanation store" 18 \
   "${compose[@]}" run --rm --no-deps -T -e NO_COLOR=1 -e XDG_DATA_HOME=/tmp/vitest-data -e DEVMIRROR_RUN_DB_PRIVILEGES=1 \
   db-roles node_modules/.bin/vitest run --configLoader runner apps/api/tests/explanations-store.integration.test.ts
 "${compose[@]}" up --detach --wait --no-deps worker

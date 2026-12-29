@@ -10,6 +10,8 @@ services:
   worker:
     environment:
       AI_PROVIDER_KEY_FILE: /run/secrets/ai_provider_key
+      # "off" in .env, which the wrapper does not read, turns AI off here.
+      DEVMIRROR_AI: "${DEVMIRROR_AI:-}"
       DEVMIRROR_AI_MODEL: "${DEVMIRROR_AI_MODEL:-}"
       DEVMIRROR_AI_REQUESTS_PER_DAY: "${DEVMIRROR_AI_REQUESTS_PER_DAY:-}"
       DEVMIRROR_AI_REQUESTS_PER_MINUTE: "${DEVMIRROR_AI_REQUESTS_PER_MINUTE:-}"

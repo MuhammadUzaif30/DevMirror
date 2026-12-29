@@ -141,9 +141,9 @@ visible next to the text.
 | `steps`    | a step, in every flow that passes it | `path`, `line` and `name`                            |
 
 - The AI never writes about login, permissions, roles, whether a payment succeeded,
-  or security. Show these from the facts (`lock`, `checks`, `endings`). A text that
-  mentions them anyway is dropped by plain code before it is saved, and so is one
-  that a fact contradicts. The names of pages and routes may say "Log in".
+  or security. Show these from the facts (`lock`, `checks`, `endings`). Plain
+  code looks for such texts, and for some that a fact contradicts, and drops them
+  before they are saved. It finds words, not every way to say something. The names of pages and routes may say "Log in".
 - `state` says how far it is. Show `sentence` for all of them, because new states can
   be added. `waiting_until_tomorrow` has `continuesAt`; the requests to the AI are
   limited per day for the whole app.

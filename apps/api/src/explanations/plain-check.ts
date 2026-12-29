@@ -21,7 +21,8 @@ export type TextProblem =
   | "no_email_sent"
   | "nothing_deleted"
   | "nothing_sent"
-  | "other_role";
+  | "other_role"
+  | "other_script";
 
 /** What is known about the thing that a text describes. Null: not known, so not checked. */
 export interface TextFacts {
@@ -38,18 +39,19 @@ export interface TextFacts {
 }
 
 const LOGIN =
-  /\b(?:(?:log|sign)(?:s|ed|ged|ing|ging)?[ -](?:(?:the |an? )?\w+ )?(?:back )?(?:in|out)|log(?:s|ged|ging)? on|log(?:ins?|outs?|ons?)|(?<!(?:checkout|billing|payment|portal|stripe) )sessions?|passwords?|credentials?|authenticat\w*|tokens?)\b/i;
+  /\b(?:(?:log|sign)(?:s|ed|ged|ing|ging)?[ -](?:(?:the |an? )?\w+ )?(?:back )?(?:in|out)|log(?:s|ged|ging)? on|log(?:ins?|outs?|ons?)|(?<!(?:checkout|billing|payment|portal|stripe) )sessions?|passwords?|credentials?|authenticat\w*|tokens?|jwts?|otps?|passcodes?|one-time|identity)\b/i;
 
 const PERMISSION =
-  /\b(?:permissions?|permitted|privileges?|(?:un)?authori[sz]\w*|unauthori[sz]ed|(?:gain|get|has|have|give|grant|block|restrict|limit|control)\w* access|access to|(?:not )?allowed to|restrict\w*|roles?|admin\w*|only (?:the |an? |for )?(?:\w+ )?(?:people|persons?|members?|visitors?|owners?|staff|creators?|accounts?)|(?:lets|allows|letting|allowing|open to|available to|for) (?:anyone|anybody|everyone|everybody)|(?:shared with|visible to|shown to|hidden from)|(?:anyone|anybody|everyone|everybody) (?:can|may))\b/i;
+  /\b(?:permissions?|permitted|privileges?|(?:un)?authori[sz]\w*|unauthori[sz]ed|(?:gain|get|has|have|give|grant|block|restrict|limit|control)\w* access|access to|(?:not )?allowed to|restrict\w*|roles?|admin\w*|only (?:the |an? |for )?(?:\w+ )?(?:people|persons?|members?|visitors?|owners?|staff|creators?|accounts?)|(?:lets|allows|letting|allowing|open to|available to|for) (?:anyone|anybody|everyone|everybody)|(?:shared with|visible to|shown to|hidden from)|(?:anyone|anybody|everyone|everybody|nobody|no one|owners?|moderators?|managers?|staff|others|other \w+)(?: else)? (?:can|cannot|may)|rights? to)\b/i;
 
 const PAYMENT =
-  /\b(?:(?:un)?paid(?! (?:plans?|tiers?|subscriptions?))|refund\w*|money|charg(?:e|es|ed|ing)|free of charge|(?:payment|checkout|purchase)s? (?:\w+ ){0,2}(?:succe\w*|complet\w*|confirm\w*|arriv\w*|receiv\w*|finish\w*|went through|goes through|fail\w*|is safe)|(?:successful|confirm|verif|finish|complet|receiv|record|process)\w* (?:\w+ ){0,3}(?:payment|purchase|checkout)s?)\b/i;
+  /\b(?:(?:un)?paid(?! (?:plans?|tiers?|subscriptions?))|refund\w*|money|charg(?:e|es|ed|ing)|free of charge|(?:payment|checkout|purchase)s? (?:\w+ ){0,2}(?:succe\w*|complet\w*|confirm\w*|arriv\w*|receiv\w*|finish\w*|went through|goes through|fail\w*|accept\w*|approv\w*|declin\w*|done|made|is safe)|debit\w*|(?:successful|confirm|verif|finish|complet|receiv|record|process)\w* (?:\w+ ){0,3}(?:payment|purchase|checkout)s?)\b/i;
 
 const SECURITY =
   /\b(?:safe(?:ly|ty|r)?|(?:in)?secur\w*|protect\w*|scrambl\w*|hash\w*|encrypt\w*|attack\w*|hack\w*|abus\w*|inject\w*|steal\w*|stolen|hijack\w*|fraud\w*|malicious|genuine|guess\w*|(?:nobody|no one|cannot|can't) (?:can |be )?read)\b/i;
 
 const NUMBERS: Record<string, string> = {
+  three: "3",
   four: "4",
   five: "5",
   six: "6",
@@ -59,6 +61,12 @@ const NUMBERS: Record<string, string> = {
   ten: "10",
   eleven: "11",
   twelve: "12",
+  fifteen: "15",
+  twenty: "20",
+  thirty: "30",
+  forty: "40",
+  fifty: "50",
+  hundred: "100",
 };
 
 const NEGATED = /\b(?:not|no|never|nothing|without|nobody|cannot|doesn't|isn't)\b/i;
@@ -109,12 +117,27 @@ function namesOtherRole(text: string, { role, projectRoles }: TextFacts): boolea
   );
 }
 
+/**
+ * One way to write everything, so that "can’t", "sign‑in" and "ádmin" are found
+ * like "can't", "sign-in" and "admin".
+ */
+const inPlainLetters = (text: string) =>
+  text
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .replace(/[\u2018\u2019\u02bc]/g, "'")
+    .replace(/[\u2010-\u2015\u2212]/g, "-");
+/** Letters of other alphabets look like ours: a word with them would not be found. */
+const OTHER_SCRIPT = /(?!\p{Script=Latin})\p{L}/u;
+
 /** Every reason not to show this text. Empty: nothing speaks against it. */
-export function problemsOf(text: string, facts: TextFacts): TextProblem[] {
+export function problemsOf(written: string, facts: TextFacts): TextProblem[] {
+  const text = inPlainLetters(written);
   const { given, serverSteps, requests } = facts;
   const steps = serverSteps?.join(" ") ?? "";
   const negated = NEGATED.test(text);
   const found: [TextProblem, boolean][] = [
+    ["other_script", OTHER_SCRIPT.test(text)],
     ["login", LOGIN.test(text)],
     ["permission", PERMISSION.test(text)],
     ["payment", PAYMENT.test(text)],
