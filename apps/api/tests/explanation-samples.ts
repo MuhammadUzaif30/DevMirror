@@ -45,6 +45,13 @@ export function sampleProject(name: "medislot" | "thumbify" = "medislot"): Analy
   };
 }
 
+/**
+ * How many pages the Overview map draws, for all websites together: buildMap in
+ * apps/web/src/project/model.ts has one shape for each component and file.
+ */
+export const drawnPages = ({ pages }: Pick<ProjectOverview, "pages">): number =>
+  new Set(pages.map(({ appId, id, place, name }) => `${appId} ${place?.path ?? id}:${name}`)).size;
+
 /** The IDs that a question asks for. */
 export const idsOf = ({ input }: Pick<AiRequest, "input">): string[] =>
   (input.split("Write the texts for exactly these ids: ").at(-1) ?? "").split(", ");

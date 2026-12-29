@@ -107,8 +107,12 @@ export interface AnalysisProject {
   about: ProjectAbout | null;
   /** Traced from the code: "A MERN project: React, Express and Mongoose." */
   sentence: string;
-  /** How many were found, also those that a limit left out. */
+  /**
+   * As many as the Overview draws for all websites together, without shared parts: a page
+   * with several addresses counts once.
+   */
   pages: number;
+  /** How many were found, also those that a limit left out. */
   routes: number;
   models: number;
 }

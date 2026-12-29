@@ -41,6 +41,7 @@ export function askedItems(
   group: PlannedGroup,
   code: ReadonlyMap<string, readonly string[]>,
 ): AskedItem[] {
+  // One text for all items: the plain check reads it once.
   const all = [...code.values()].map((lines) => lines.join("\n")).join("\n");
   return group.items.map((item) => ({
     id: item.id,
@@ -48,7 +49,8 @@ export function askedItems(
     facts: {
       ...item.known,
       // Line numbers of places are no numbers that a text may use.
-      given: `${factsOf(item).replace(/ at \S+:\d+/g, "")}\n${all}`,
+      given: factsOf(item).replace(/ at \S+:\d+/g, ""),
+      code: all,
     },
   }));
 }

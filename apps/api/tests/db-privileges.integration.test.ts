@@ -215,6 +215,11 @@ describe.skipIf(!shouldRun)("PostgreSQL least-privilege roles", { timeout: 30_00
         `UPDATE repositories SET delete_requested_at = now() WHERE id = ${id}`,
         0,
       );
+      await run(
+        "repositories.texts_wanted_at devmirror_api UPDATE",
+        `UPDATE repositories SET texts_wanted_at = now() WHERE id = ${id}`,
+        0,
+      );
       await run("relations SELECT", `SELECT * FROM relations WHERE analysis_id = ${id}`, 0);
       await run("routes SELECT", `SELECT * FROM routes WHERE id = ${id}`, 0);
       await run("external_packages SELECT", "SELECT * FROM external_packages WHERE name = '-'", 0);

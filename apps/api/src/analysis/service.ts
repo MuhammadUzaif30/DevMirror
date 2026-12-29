@@ -43,17 +43,25 @@ const RUN_COLUMNS = `
   run.error_code, run.retry_at, run.summary, run.reused_run_id IS NOT NULL AS reused,
   COALESCE(run.reused_run_id, run.id) AS result_id,
   run.cancel_requested_at IS NOT NULL AS cancel_requested, run.created_at, run.completed_at,
-  insight.project, insight.totals, explained.about`;
+  insight.project, insight.totals, shapes.pages, explained.about`;
 
 /**
  * The runs of VISIBLE_RUNS with what a list says about their projects: two small rows
- * for each run, found by their keys, and none of the pages, routes, flows or texts.
+ * for each run, found by their keys, and none of the routes, flows or texts. Pages are
+ * counted as the Overview draws them: one for each component and file of a website, however
+ * many addresses it has. Shared parts are not pages.
  */
 const withProjects = (runs: string) => `
   SELECT ${RUN_COLUMNS}
   FROM (SELECT run.*, COALESCE(repository.full_name, run.requested_name) AS name FROM ${runs}) AS run
   LEFT JOIN insights AS insight
     ON run.status = 'COMPLETED' AND insight.analysis_id = COALESCE(run.reused_run_id, run.id)
+  LEFT JOIN LATERAL (
+    SELECT count(DISTINCT (item.outline ->> 'app', item.outline ->> 'name',
+                           COALESCE(item.outline -> 'place' ->> 0, item.key)))::int AS pages
+    FROM insight_items AS item
+    WHERE item.analysis_id = insight.analysis_id AND item.kind = 'page'
+  ) AS shapes ON true
   LEFT JOIN LATERAL (
     SELECT e.about FROM explanations AS e
     WHERE e.user_id = run.user_id AND e.repository_id = run.repository_id
@@ -109,6 +117,7 @@ interface RunRow {
   completed_at: Date | null;
   project: ProjectFact | null;
   totals: FlowFacts["totals"] | null;
+  pages: number;
   about: string | null;
 }
 
@@ -132,7 +141,7 @@ function toRun(row: RunRow): AnalysisRun {
         : {
             about: row.about === null ? null : { text: row.about, writtenBy: "ai" },
             sentence: projectSentence(row.project.state, row.project.apps, row.project.reasons),
-            pages: row.totals.pages,
+            pages: row.pages,
             routes: row.totals.routes,
             models: row.totals.models,
           },

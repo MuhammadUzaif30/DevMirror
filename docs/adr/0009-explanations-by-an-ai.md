@@ -35,8 +35,11 @@ are always marked, and without it everything works as before.
    version, version of the instructions, and model. A new analysis of the same commit
    finds them again. Every group of texts is saved as soon as it is checked and is
    never asked for twice.
-6. **One line, oldest first.** When the day is used up, everybody waits until the next
-   day, and the order stays. A user gets five explained analyses a day; the sixth waits,
+6. **One line, the newest analysis first.** One that is begun is finished before a newer
+   one starts. But after as many requests as the app has in one day (18), a project goes
+   behind all that had fewer turns, so nobody waits longer than one day for a project that
+   gets no answers. The database counts the requests, also over restarts. When the day is
+   used up, everybody waits until the next day. A user gets five explained analyses a day; the sixth waits,
    and others go on. One counts when its first texts are saved. The API says "waiting until tomorrow" and when.
 7. **A claim is a number**, as for analyses: a worker that lost its explanation, or whose
    repository is being deleted, can write nothing. It gives a sign of life every five
@@ -44,8 +47,12 @@ are always marked, and without it everything works as before.
    Three bad starts end it; what is saved stays. It gets a new chance when the user
    analyzes the repository again, on another day.
 8. **It starts by itself, after the analysis and never in its way.** A round every five
-   seconds gives the latest finished analysis of every public repository its place in the
-   line (`dispatcher.ts`). The queue `ai` has its own BullMQ worker, and only exists if AI
+   seconds gives new finished analyses of public repositories their place in the line
+   (`dispatcher.ts`). **Projects from before AI was turned on get no texts by themselves**:
+   they would use up the requests of many days for nobody. Reading their explanations,
+   which the page does when somebody opens the project, is the wish for them
+   (`repositories.texts_wanted_at`). The same is true after a change of the instructions or
+   the model: the old texts stay, and new ones come after somebody opened the project. The queue `ai` has its own BullMQ worker, and only exists if AI
    is on. A job carries nothing: the database decides whose turn it is.
 9. **The plan is the same for the same facts** (`plan.ts`): the project in one or two
    sentences, pages and actions, the parts of the server, then the steps of the five most
@@ -62,10 +69,11 @@ are always marked, and without it everything works as before.
     finished. `v4` is word for word what the final test uses; `v4.project.txt`, for the
     sentence about the project, was **not** a part of that test.
 12. **What happens when it goes wrong:** the AI is busy: pauses of 1, 2, 4, 8 and then 15
-    minutes, until the day is used up. A bad or missing answer: the other groups come
-    first, then up to three tries for a group and six for a start, then again after six
-    hours, three starts in all; so one project never costs the others more than about one
-    day. A project with two refused questions uses up a start and others get their turn;
+    minutes. After two busy answers in a row, or one bad or missing one, the next group gets
+    its turn. A group that failed three times is asked in two halves, each with its own
+    code. A half that fails three times is left out, and the project ends as `partial`. The
+    failures are counted in the database, so a group costs nine requests at most, whatever
+    restarts. A project with two refused questions uses up a start and others get their turn;
     only if the questions of two projects are refused, everybody waits six hours, and the
     log says to check the key and the model.
 13. **Nothing stays open for ever.** Every round ends what was cancelled, what lost its
@@ -75,7 +83,8 @@ are always marked, and without it everything works as before.
 ## Rights
 
 The API may read `explanations`, `explanation_groups` and `ai_status`, and set
-`explanations.cancel_requested_at`, always with the user's ID. The worker may read
+`explanations.cancel_requested_at` and `repositories.texts_wanted_at`, always with the
+user's ID. The worker may read
 `insights` now, because it explains them. The API cannot see `ai_requests`. The worker cannot delete any of them, and
 cannot change when a request was made, or whose texts they are. Rows go with their repository (foreign key on
 owner and repository together).
@@ -92,10 +101,9 @@ owner and repository together).
   group is asked for again.
 - Shared parts, and files with the role `other`, get no text: the tested instructions do
   not know them.
-- When AI is turned on, the latest analysis of every project that is already there gets its
-  turn as well, the oldest first.
-- One worker writes one project at a time. While the AI is busy for one, the others wait,
-  because it is busy for them, too.
+- The newest goes first: while new analyses keep coming, an old one can wait for days.
+- One worker writes one project at a time. While the AI is busy for one, the others wait
+  through its pauses, but not longer than its turn.
 - The redaction finds secrets that look like secrets. Code of public repositories is
   public already; this only keeps us from passing on what somebody published by mistake.
 - The limits hold for this app. Other programs with the same key use up the same day.

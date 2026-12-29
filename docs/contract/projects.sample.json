@@ -19,7 +19,7 @@
           "writtenBy": "ai"
         },
         "sentence": "A MERN project with React, Express and Mongoose: 1 website and 1 server.",
-        "pages": 19,
+        "pages": 10,
         "routes": 17,
         "models": 2
       },
@@ -46,7 +46,7 @@
       "project": {
         "about": null,
         "sentence": "A MERN project with React, Express and Mongoose: 2 websites and 1 server.",
-        "pages": 21,
+        "pages": 17,
         "routes": 29,
         "models": 3
       },

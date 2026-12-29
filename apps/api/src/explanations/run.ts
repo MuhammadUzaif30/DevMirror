@@ -4,7 +4,7 @@ import { CodeError, type CodeReader } from "./code-reader.js";
 import type { AnalyzedProject, FactReader } from "./facts.js";
 import type { Instructions } from "./instructions.js";
 import { AiLimitError } from "./limits.js";
-import { type PlannedGroup, planOf, type Written } from "./plan.js";
+import { halvesOf, type Plan, type PlannedGroup, planOf, type Written } from "./plan.js";
 import { AiError, type AiProvider } from "./provider.js";
 import { askedItems, questionOf } from "./question.js";
 import { type AnsweredGroup, type ClaimedExplanation, type ExplanationStore } from "./store.js";
@@ -16,16 +16,17 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 /** Pauses after the first, second, … failure in a row, whatever was asked. */
 export const PAUSES_MS = [1 * MINUTE, 2 * MINUTE, 4 * MINUTE, 8 * MINUTE, 15 * MINUTE] as const;
-/** Bad or missing answers for one group in one start. The other groups come first. */
-export const GROUP_TRIES = 3;
 /**
- * And for all groups of one start. A project whose code spoils every answer has three
- * starts, so it never takes more requests from the others than those of one day.
+ * So often a question may stay without a usable answer: the AI was busy, or its answer was
+ * bad. Then it is asked in two halves. A half without an answer is left out in the end. The
+ * database counts, so a restart or a new day starts nothing over again.
  */
-export const START_TRIES = 6;
+export const GROUP_TRIES = 3;
+/** So often in a row the AI may be busy for one group before the next one gets its turn. */
+export const BUSY_IN_A_ROW = 2;
 /** So often GitHub may not answer before others get their turn. */
 const CODE_TRIES = 6;
-/** After that, groups without an answer are asked for again. Counts as one of three starts. */
+/** Then it goes on with a project that was refused, or whose code GitHub did not give. */
 export const LEFT_OVER_WAIT_MS = 6 * HOUR;
 /** The key or the model is not accepted: everybody waits, instead of trying one by one. */
 export const REFUSED_WAIT_MS = 6 * HOUR;
@@ -45,6 +46,9 @@ class StopError extends Error {
     this.stop = stop;
   }
 }
+
+/** It used the requests of one day, so others get their turn first. */
+class TurnOverError extends Error {}
 
 /** Questions of two projects were refused, so it is not about the questions. */
 class RefusedError extends Error {}
@@ -68,7 +72,14 @@ export function sleepFor(ms: number, signal: AbortSignal): Promise<void> {
 export interface ExplainerOptions {
   store: Pick<
     ExplanationStore,
-    "claimNext" | "isMine" | "setGroups" | "saveGroup" | "release" | "finish"
+    | "claimNext"
+    | "isMine"
+    | "countRequest"
+    | "countFailure"
+    | "setGroups"
+    | "saveGroup"
+    | "release"
+    | "finish"
   >;
   facts: FactReader;
   code: CodeReader;
@@ -79,6 +90,54 @@ export interface ExplainerOptions {
   sleep?: typeof sleepFor;
   now?: () => number;
   log?: Pick<Console, "info" | "error">;
+}
+
+/** What was not usable. Each one counts as a failure of its group. */
+type Failure = "BUSY" | "NO_ANSWER" | "BAD_ANSWER" | "MISSING_ITEMS";
+
+interface Part {
+  group: PlannedGroup;
+  isHalf: boolean;
+  busyInARow: number;
+}
+
+/**
+ * What is still to ask, after everything that happened before. `left`: parts that are given
+ * up. What failed already comes last, so it never stands in the way of the rest.
+ */
+function openParts({ groups }: Plan, { saved, failures }: ClaimedExplanation) {
+  const failed = ({ asked }: PlannedGroup) => failures[asked] ?? 0;
+  const parts: Part[] = [];
+  let left = 0;
+
+  for (const group of groups) {
+    if (saved.includes(group.asked)) {
+      continue;
+    }
+
+    if (failed(group) < GROUP_TRIES) {
+      parts.push({ group, isHalf: false, busyInARow: 0 });
+      continue;
+    }
+
+    const halves = halvesOf(group);
+    left += halves ? 0 : 1;
+
+    for (const half of halves ?? []) {
+      if (saved.includes(half.asked)) {
+        continue;
+      }
+
+      if (failed(half) < GROUP_TRIES) {
+        parts.push({ group: half, isHalf: true, busyInARow: 0 });
+      } else {
+        left += 1;
+      }
+    }
+  }
+
+  const isLate = ({ group, isHalf }: Part) => isHalf || failed(group) >= BUSY_IN_A_ROW;
+  return { left, parts: parts.sort((a, b) => Number(isLate(a)) - Number(isLate(b))) };
 }
 
 /**
@@ -136,8 +195,8 @@ export function createExplainer({
   }
 
   /**
-   * Asks about one group, as often as the AI is busy. Otherwise what is wrong:
-   * WITHOUT_ANSWER if asking again soon cannot help, or the code of a bad answer.
+   * Asks once about one group. Without an answer, what is wrong: WITHOUT_ANSWER if asking
+   * again cannot help, REFUSED, or a failure.
    */
   async function answerFor(
     mine: ClaimedExplanation,
@@ -145,10 +204,12 @@ export function createExplainer({
     group: PlannedGroup,
     isLastTry: boolean,
     signal: AbortSignal,
-  ): Promise<
-    AnsweredGroup | "WITHOUT_ANSWER" | "REFUSED" | "NO_ANSWER" | "BAD_ANSWER" | "MISSING_ITEMS"
-  > {
+  ): Promise<AnsweredGroup | "WITHOUT_ANSWER" | "REFUSED" | Failure> {
     for (;;) {
+      if (mine.requestsLeft < 1) {
+        throw new TurnOverError();
+      }
+
       // Read again for every try: the repository may not be public any more.
       const files = await codeFor(mine, project, group, signal);
       const items = askedItems(group, files);
@@ -159,9 +220,11 @@ export function createExplainer({
         return "WITHOUT_ANSWER";
       }
 
-      if (!(await store.isMine(mine))) {
+      if (!(await store.countRequest(mine))) {
         throw new StopError("lost");
       }
+
+      mine.requestsLeft -= 1;
 
       try {
         const { json } = await provider.ask({
@@ -197,6 +260,12 @@ export function createExplainer({
         );
         return { asked: group.asked, texts: texts satisfies ExplanationTexts, about };
       } catch (error) {
+        if (error instanceof AiLimitError) {
+          // Nothing was sent.
+          mine.requestsLeft += 1;
+          await store.countRequest(mine, -1);
+        }
+
         signal.throwIfAborted();
 
         if (error instanceof AiLimitError && error.limit === "MINUTE") {
@@ -213,9 +282,6 @@ export function createExplainer({
           case "COSTS":
             // The count knows it by now, and says until when.
             continue;
-          case "BUSY":
-            await pause(mine.id, error.code, signal);
-            continue;
           case "TOO_LARGE":
             return "WITHOUT_ANSWER";
           case "REFUSED":
@@ -227,6 +293,7 @@ export function createExplainer({
             }
 
             return error.code;
+          case "BUSY":
           case "NO_ANSWER":
           case "BAD_ANSWER":
             return error.code;
@@ -244,25 +311,24 @@ export function createExplainer({
     }
 
     const plan = planOf(project);
-    const open = plan.groups.filter(({ asked }) => !mine.saved.includes(asked));
-
-    if (!(await store.setGroups(mine, mine.saved.length + open.length))) {
-      throw new StopError("lost");
-    }
-
-    // A later start begins with groups that had no turn if the first ones are all bad.
-    const first = ((mine.starts - 1) * START_TRIES) % Math.max(open.length, 1);
-    const line = [...open.slice(first), ...open.slice(0, first)].map((group) => ({
-      group,
-      tries: 0,
-    }));
-    let badAnswers = 0;
+    const { parts, left: givenUp } = openParts(plan, mine);
+    const asked = parts.length;
+    let left = givenUp;
+    let total = mine.saved.length + asked + left;
+    const setTotal = async () => {
+      if (!(await store.setGroups(mine, Math.max(total, 1)))) {
+        throw new StopError("lost");
+      }
+    };
+    await setTotal();
     let refusals = 0;
-    let left = 0;
+    let isRefused = false;
 
-    for (let next = line.shift(); next; next = line.shift()) {
-      const isLastTry = next.tries >= GROUP_TRIES - 1;
-      const result = await answerFor(mine, project, next.group, isLastTry, signal);
+    for (let part = parts.shift(); part; part = parts.shift()) {
+      const { group, isHalf } = part;
+      const isLastTry =
+        (isHalf || group.items.length < 2) && (mine.failures[group.asked] ?? 0) + 1 >= GROUP_TRIES;
+      const result = await answerFor(mine, project, group, isLastTry, signal);
 
       if (typeof result === "object") {
         if (!(await store.saveGroup(mine, result))) {
@@ -270,45 +336,67 @@ export function createExplainer({
         }
 
         refusals = 0;
-      } else if (result === "WITHOUT_ANSWER") {
+        continue;
+      }
+
+      if (result === "WITHOUT_ANSWER") {
         left += 1;
-      } else if (result === "REFUSED") {
-        left += 1;
+        continue;
+      }
+
+      if (result === "REFUSED") {
+        isRefused = true;
         refusals += 1;
 
         // It may be about this project, so the next one gets its turn.
         if (refusals > 1) {
-          left += line.length;
           break;
         }
-      } else {
-        next.tries += 1;
-        badAnswers += 1;
 
-        if (isLastTry) {
-          left += 1;
+        continue;
+      }
+
+      const failures = await store.countFailure(mine, group.asked);
+
+      if (failures === undefined) {
+        throw new StopError("lost");
+      }
+
+      mine.failures = { ...mine.failures, [group.asked]: failures };
+      part.busyInARow = result === "BUSY" ? part.busyInARow + 1 : 0;
+
+      if (failures >= GROUP_TRIES) {
+        const halves = isHalf ? undefined : halvesOf(group);
+
+        if (halves) {
+          parts.push(...halves.map((half) => ({ group: half, isHalf: true, busyInARow: 0 })));
+          total += 1;
+          await setTotal();
         } else {
-          line.push(next);
+          left += 1;
         }
+      } else if (result === "BUSY" && part.busyInARow < BUSY_IN_A_ROW) {
+        parts.unshift(part);
+      } else {
+        parts.push({ ...part, busyInARow: 0 });
+      }
 
-        if (badAnswers >= START_TRIES) {
-          left += line.length;
-          break;
-        }
-
-        if (line.length > 0) {
-          await pause(mine.id, result, signal);
-        }
+      if (parts.length > 0) {
+        await pause(mine.id, result, signal);
       }
     }
 
-    if (left > 0) {
+    if (isRefused) {
       await store.release(mine, { reason: "retry", until: new Date(now() + LEFT_OVER_WAIT_MS) });
-      return `${left} of ${open.length} parts got no usable answer`;
+      return "the AI refused a question";
     }
 
-    await store.finish(mine, { isCut: plan.isCut });
-    return `finished (${open.length} new parts${plan.isCut ? ", the project is larger" : ""})`;
+    // With parts that are missing it ends as partial.
+    await store.finish(mine, { isCut: plan.isCut, ...(left > 0 && { errorCode: "NO_ANSWER" }) });
+    return (
+      `finished (${asked} parts to ask, ${left} without an answer` +
+      `${plan.isCut ? ", the project is larger" : ""})`
+    );
   }
 
   /** What becomes of an explanation that could not go on. Undefined: an error of our own. */
@@ -320,6 +408,11 @@ export function createExplainer({
 
       await store.release(mine);
       return "back in the line (shutdown)";
+    }
+
+    if (error instanceof TurnOverError) {
+      await store.release(mine);
+      return "had the requests of one day, others first";
     }
 
     if (error instanceof AiLimitError) {

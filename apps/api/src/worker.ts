@@ -139,7 +139,9 @@ const deleter = createDeleter({ store });
 // The texts by an AI, after the analyses and never in their way: a queue, a cache and a
 // GitHub client of their own. Without AI, or without GitHub, which has the code, only the
 // API is told that it is off.
-const explanationStore = createExplanationStore(analysisPool);
+const explanationStore = createExplanationStore(analysisPool, {
+  ...(ai.enabled && { requestsPerTurn: ai.requestsPerDay }),
+});
 const explaining =
   ai.enabled && instructions && gitHubApp.configured
     ? {
