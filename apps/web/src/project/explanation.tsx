@@ -17,6 +17,11 @@ import {
 import type { OverviewState } from "./use-overview";
 import { lockWords } from "./words";
 
+/** What was hidden with the keyboard takes its button with it. The menu can bring it back. */
+const toMenu = (detail: number) => {
+  if (detail === 0) document.querySelector<HTMLElement>(".dp-dots")?.focus();
+};
+
 /** Who says so. Without it, a guess would look like a fact. */
 export function ByAi() {
   return <span className="dp-ai">Written by AI</span>;
@@ -66,7 +71,7 @@ function FactLine({ fact, item, state }: { fact: Fact; item: Item; state: Overvi
           )}
           {isFunction && (
             <button
-              aria-label={isBroken ? `Repair ${name}` : `Break only ${name}`}
+              aria-label={`${isBroken ? "Repair" : "Break only"} ${displayText(name)}`}
               aria-pressed={isBroken}
               className="dp-crack"
               onClick={() => (isBroken ? state.heal() : void state.breakIt(item, name))}
@@ -156,7 +161,7 @@ export function Explanation({
 
   return (
     <section
-      aria-label={`About ${item.name}`}
+      aria-label={`About ${displayText(item.name)}`}
       className="dp-explain"
       id={id}
       style={tint(itemColor(personal, item))}
@@ -236,12 +241,19 @@ export function Explanation({
           </button>
         )}
         <Note key={item.key} onChange={(note) => save({ note })} value={own?.note ?? ""} />
-        <button className="dp-small" onClick={() => save({ hidden: true })} type="button">
+        <button
+          className="dp-small"
+          onClick={({ detail }) => {
+            save({ hidden: true });
+            toMenu(detail);
+          }}
+          type="button"
+        >
           Hide
         </button>
         <span className="grow" />
         <Swatches
-          label={`Color of ${item.name}`}
+          label={`Color of ${displayText(item.name)}`}
           onChoose={(color) => save({ color })}
           start={landColor(personal, item.land)}
           value={itemColor(personal, item)}
@@ -275,9 +287,10 @@ export function LandExplanation({ state, land }: { state: OverviewState; land: L
         />
         <button
           className="dp-small"
-          onClick={() => {
+          onClick={({ detail }) => {
             state.close();
             edit(landWho(land), { hidden: true });
+            toMenu(detail);
           }}
           type="button"
         >

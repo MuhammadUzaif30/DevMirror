@@ -569,6 +569,9 @@ export function OverviewMap({
     return stage.pick(x, y);
   };
 
+  /** The end of a drag is a click, too. One with the keyboard (no detail) always counts. */
+  const isClick = ({ detail }: { detail: number }) => detail === 0 || !wasDragged.current;
+
   const onPointerDown = (event: PointerEvent) => {
     wasDragged.current = false;
     if (event.button !== 0) return;
@@ -827,7 +830,7 @@ export function OverviewMap({
                   className="dp-title"
                   data-drag=""
                   data-land={land}
-                  onClick={() => !wasDragged.current && state.toggle(land)}
+                  onClick={(event) => isClick(event) && state.toggle(land)}
                   onFocus={(event) => event.target.matches(":focus-visible") && reveal(land)}
                   onKeyDown={(event) => onHeadKey(event, land)}
                   type="button"
@@ -938,7 +941,7 @@ export function OverviewMap({
                             <button
                               className={`dp-row ${isHurt(item.key) ? "is-hurt" : ""} ${look(item.key)}`}
                               data-row={item.key}
-                              onClick={() => !wasDragged.current && state.select(item)}
+                              onClick={(event) => isClick(event) && state.select(item)}
                               onFocus={() => setPointed({ dot: item.key, isRow: true })}
                               style={wave(item.key)}
                               type="button"
@@ -952,7 +955,7 @@ export function OverviewMap({
                       {more > 0 && (
                         <button
                           className="dp-more"
-                          onClick={() => !wasDragged.current && state.toggle(land)}
+                          onClick={(event) => isClick(event) && state.toggle(land)}
                           type="button"
                         >
                           and {more} more

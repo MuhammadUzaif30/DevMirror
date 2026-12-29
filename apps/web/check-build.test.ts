@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { piecesOf, samplesIn } from "./check-build";
+import { classesOf, piecesOf, samplesIn } from "./check-build";
 
 const clean = {
   name: "index.js",
@@ -38,5 +38,14 @@ describe("a production build without samples", () => {
       "/w/apps/web/src/project/api-source.ts",
     ];
     expect(samplesIn([{ ...clean, modules }], [])).toHaveLength(3);
+  });
+
+  it("finds the classes of the sample code in the styles", () => {
+    const classes = classesOf(read("medislot-code.sample.json"));
+    expect(classes.size).toBeGreaterThan(10);
+    const [one] = [...classes];
+    const styles = { name: "index.css", modules: [], text: `.${one}{color:red}` };
+    expect(samplesIn([styles], [], classes)).toContain(`index.css has the class ${one}`);
+    expect(samplesIn([{ ...styles, text: ".bg-surface{color:red}" }], [], classes)).toEqual([]);
   });
 });

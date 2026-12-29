@@ -1,15 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { navigate } from "../navigation";
 import { type FlowAddress, flowAddress, flowSearch } from "./address";
-import {
-  type Action,
-  type PageChoice,
-  actionsOf,
-  endingsOf,
-  pagesOf,
-  placeId,
-  usualEnding,
-} from "./flow-choices";
+import { endingsOf, pagesOf, placeId, usualEnding } from "./flow-choices";
 import { messageAt, noteAt, readingTime, screenText, spoken, textsOf } from "./flow-text";
 import type { FlowDetail, FlowStep } from "@devmirror/shared";
 import { type View, type Way, journeyOf, lastShared, sameStop } from "./journey";
@@ -257,6 +249,3 @@ export function useChoices(data: ProjectData, site: string | undefined, flow: Fl
   const endings = useMemo(() => (target ? endingsOf(data.flows, target) : []), [data, target]);
   return { pages, page, endings };
 }
-
-export const actionsFor = (data: ProjectData, page: PageChoice): Action[] =>
-  actionsOf(data, page.id);

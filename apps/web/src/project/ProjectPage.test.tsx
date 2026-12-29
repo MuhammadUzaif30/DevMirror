@@ -353,7 +353,8 @@ describe("changing the map", () => {
     const field = screen.getByRole("textbox", { name: "Note" });
     fireEvent.change(field, { target: { value: "<b>people</b>" } });
     fireEvent.keyDown(field, { key: "Enter" });
-    expect(screen.getByRole("button", { name: "<b>people</b>" })).toBeTruthy();
+    // The keyboard goes on where the note is now.
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "<b>people</b>" }));
     expect(await saved()).toMatchObject([{ note: "<b>people</b>", role: "model" }]);
     fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
     expect(screen.queryByRole("button", { name: "<b>people</b>" })).toBeNull();
@@ -366,6 +367,8 @@ describe("changing the map", () => {
     await withUser();
     click(row("Models", /^Hide$/));
     expect(region("Models").queryByRole("button", { name: /^User/ })).toBeNull();
+    // Its button is gone. The menu is where it can be brought back.
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Menu" }));
     click(screen.getByRole("button", { name: "1 hidden" }));
     click(screen.getByRole("button", { name: "Show User" }));
     expect(row("Models", /^User/)).toBeTruthy();
@@ -377,6 +380,7 @@ describe("changing the map", () => {
     fireEvent.keyDown(document.body, { key: "Escape" });
     click(row("Models", /^Hide all of Models$/));
     expect(screen.queryByRole("region", { name: "Models" })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Menu" }));
     expect(screen.getByRole("button", { name: "1 hidden" })).toBeTruthy();
   });
 
@@ -401,6 +405,24 @@ describe("changing the map", () => {
     click(row("Models", /^pink$/));
     fireEvent(window, new Event("pagehide"));
     expect((await screen.findByRole("alert")).textContent).toContain("could not be saved");
+  });
+
+  it("opens a territory with the keyboard, also after it was dragged", async () => {
+    await withUser();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    const head = region("Pages").getAllByRole("button")[0] as HTMLElement;
+    // jsdom does not have it.
+    Element.prototype.setPointerCapture = () => undefined;
+    const mouse = { button: 0, pointerId: 1, pointerType: "mouse" };
+    fireEvent.pointerDown(head, { ...mouse, clientX: 10, clientY: 10 });
+    fireEvent.pointerMove(head, { ...mouse, clientX: 60, clientY: 60 });
+    fireEvent.pointerUp(head, { ...mouse, clientX: 60, clientY: 60 });
+    // The click at the end of the drag opens nothing, Enter does.
+    fireEvent.click(head, { detail: 1 });
+    expect(head.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(head, { detail: 0 });
+    expect(head.getAttribute("aria-expanded")).toBe("true");
   });
 
   it("moves and sizes a territory with the keyboard", async () => {

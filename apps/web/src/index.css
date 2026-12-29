@@ -1,4 +1,6 @@
 @import "tailwindcss";
+/* The samples are full of classes, and for development only. */
+@source not "../samples";
 
 /*
  * The colors by what they are for, in light and in dark; the system setting

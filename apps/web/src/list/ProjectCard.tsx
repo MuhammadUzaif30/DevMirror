@@ -262,6 +262,8 @@ export function ProjectCard({
                 disabled={isBusy}
                 onClick={() => {
                   setIsAsking(false);
+                  // If it does not work, the card stays.
+                  window.setTimeout(toDots);
                   onAct("DELETE", `/api/v1/repositories/${run.repositoryId}`);
                 }}
                 type="button"

@@ -34,12 +34,29 @@ export function piecesOf(value: unknown): Set<string> {
   return pieces;
 }
 
+/**
+ * Classes of Tailwind's own colors in the code of the samples. DevMirror has names for its colors
+ * and uses none of these: in the styles, they can only come from a sample.
+ */
+export function classesOf(value: unknown): Set<string> {
+  const found = JSON.stringify(value).match(/\b(?:bg|from|to|via|text|border)-[a-z]+-\d{2,3}\b/g);
+  return new Set(found);
+}
+
 /** What of the samples is in these files. Nothing may be. */
-export function samplesIn(files: readonly BuiltFile[], pieces: Iterable<string>): string[] {
+export function samplesIn(
+  files: readonly BuiltFile[],
+  pieces: Iterable<string>,
+  classes: Iterable<string> = [],
+): string[] {
   const all = [...pieces];
+  const colors = [...classes];
   return files.flatMap(({ name, text, modules }) => [
     ...modules.filter((id) => SAMPLE_MODULE.test(id)).map((id) => `${name} contains ${id}`),
     ...all.filter((piece) => text.includes(piece)).map((piece) => `${name} says "${piece}"`),
+    ...(name.endsWith(".css") ? colors.filter((one) => text.includes(one)) : []).map(
+      (one) => `${name} has the class ${one}`,
+    ),
   ]);
 }
 
@@ -56,11 +73,14 @@ export function noSamples(): Plugin {
       order: "post",
       handler(_, bundle) {
         const folder = new URL("./samples/", import.meta.url);
-        const texts = readdirSync(fileURLToPath(folder))
-          .filter((name) => name.startsWith("purposes."))
-          .map((name) => JSON.parse(readFileSync(new URL(name, folder), "utf8")) as unknown);
-        const pieces = piecesOf(texts);
-        if (pieces.size === 0) this.error("The texts of the samples were not found.");
+        const read = (isWanted: (name: string) => boolean) =>
+          readdirSync(fileURLToPath(folder))
+            .filter(isWanted)
+            .map((name) => JSON.parse(readFileSync(new URL(name, folder), "utf8")) as unknown);
+        const pieces = piecesOf(read((name) => name.startsWith("purposes.")));
+        const classes = classesOf(read((name) => name.endsWith("-code.sample.json")));
+        if (pieces.size === 0 || classes.size === 0)
+          this.error("The texts of the samples were not found.");
         const found = samplesIn(
           Object.values(bundle).map((file) =>
             file.type === "chunk"
@@ -75,6 +95,7 @@ export function noSamples(): Plugin {
                 },
           ),
           pieces,
+          classes,
         );
         if (found.length > 0)
           this.error(`The production build contains samples:\n${found.slice(0, 10).join("\n")}`);
