@@ -12,15 +12,20 @@ import type {
   ProjectOverview,
   RouteSummary,
 } from "@devmirror/shared";
-import { namesOf, readable } from "./naming";
+import { type Closed, closedOf, isEnd } from "./closed";
+import { askedIn, namesOf, readable } from "./naming";
 import type { ProjectData, Purpose } from "./source";
 
 export { readable };
 
-/** The territories, in the order of a request, and beside them what is on every page. */
+/**
+ * The territories, in the order of a request, and beside them what is on every page. The server
+ * is one of them only if nothing of it can be read: then it stands for all that is in it.
+ */
 export const LANDS = [
   "pages",
   "api",
+  "server",
   "checks",
   "controllers",
   "services",
@@ -41,6 +46,7 @@ export interface LandText {
 export const LAND_TEXT: Record<LandKey, LandText> = {
   pages: { name: "Pages", meaning: "What people see", one: "page", role: "page" },
   api: { name: "API", meaning: "Where pages send requests", one: "route", role: "api_route" },
+  server: { name: "Server", meaning: "Answers the requests", one: "server", role: "other" },
   checks: { name: "Checks", meaning: "Can stop a request", one: "check", role: "check" },
   controllers: {
     name: "Controllers",
@@ -52,6 +58,9 @@ export const LAND_TEXT: Record<LandKey, LandText> = {
   models: { name: "Models", meaning: "What gets saved", one: "model", role: "model" },
   shared: { name: "Shared UI", meaning: "On every page", one: "part", role: "shared" },
 };
+
+/** Without a server that can be read, only the pages say which addresses there are. */
+const ASKED: LandText = { ...LAND_TEXT.api, meaning: "What the pages ask for", one: "address" };
 
 export interface Address {
   path: string;
@@ -106,6 +115,12 @@ export interface Link {
 export interface ProjectMap {
   items: ReadonlyMap<string, Item>;
   byLand: ReadonlyMap<LandKey, readonly Item[]>;
+  /** What the territories of this project are called. */
+  texts: Readonly<Record<LandKey, LandText>>;
+  /** The server, if nothing of it can be read. */
+  closed: Closed | null;
+  /** The API is only what the pages ask for: no server was read. */
+  isAsked: boolean;
   links: readonly Link[];
   /** By request: its route, its checks in the order in which they run, and its controller. */
   paths: ReadonlyMap<string, readonly string[]>;
@@ -470,6 +485,62 @@ export function buildMap(data: ProjectData, chosen?: string): ProjectMap {
     }
   }
 
+  // Requests that no route answers. They are sent all the same, so their pages are not dark.
+  const isAsked = overview.routes.length === 0;
+  const closed = closedOf(overview);
+  const server =
+    closed &&
+    add({
+      ids: [],
+      key: "server:",
+      land: "server",
+      name: closed.name,
+      code: closed.name,
+      detail: closed.why,
+      sentence: `${closed.why}.`,
+      path: "",
+      fileId: null,
+      place: null,
+      personal: { path: "server", role: "other" },
+      lock: null,
+      addresses: [],
+    });
+  for (const flow of overview.flows) {
+    if (flow.routeIds.length > 0) continue;
+    const starts = [...flow.pageIds, ...flow.sharedIds].flatMap(
+      (id) => items.get(pageKeys.get(id) ?? sharedKeys.get(id) ?? "") ?? [],
+    );
+    const apps = new Set([...flow.pageIds, ...flow.sharedIds].flatMap((id) => appOf.get(id) ?? []));
+    if (!isAsked) {
+      startedBy.set(`${flow.id} -`, apps);
+      for (const start of starts) start.threads.add(`${flow.id} -`);
+      continue;
+    }
+    for (const { address, method, path } of askedIn(flow)) {
+      const thread = `${flow.id} ${address}`;
+      const item = add({
+        ids: [],
+        key: `api:${address}`,
+        land: "api",
+        name: names.asked(address),
+        code: address,
+        detail: path === "" ? `${method}, to an address that is not known` : address,
+        // Only what is different from the others: it does not go to the server.
+        sentence: isEnd(flow.gap) ? "" : (flow.gap?.sentence ?? ""),
+        path: "",
+        fileId: null,
+        place: null,
+        personal: { path: address, role: "api_route" },
+        lock: null,
+        addresses: [],
+      });
+      item.threads.add(thread);
+      startedBy.set(thread, apps);
+      for (const start of starts) join(start, item, thread);
+      if (server && isEnd(flow.gap)) join(item, server, thread);
+    }
+  }
+
   for (const end of looseEnds) {
     const route = overview.routes.find(({ id }) => id === end.routeId);
     const flow = overview.flows.find(({ id }) => id === end.flowId);
@@ -503,6 +574,19 @@ export function buildMap(data: ProjectData, chosen?: string): ProjectMap {
   return {
     items,
     byLand,
+    texts: {
+      ...LAND_TEXT,
+      ...(isAsked
+        ? { api: ASKED }
+        : sites.length === 0
+          ? { api: { ...LAND_TEXT.api, meaning: "Where requests arrive" } }
+          : {}),
+      ...(closed
+        ? { server: { ...LAND_TEXT.server, name: closed.name, meaning: closed.why } }
+        : {}),
+    },
+    closed,
+    isAsked,
     links: followPaths([...links.values()], paths, () => true),
     paths,
     sites,

@@ -10,6 +10,8 @@ export interface Names {
   /** A page, or a part that is on every page. */
   page: (id: string) => string;
   route: (id: string) => string;
+  /** What a page asks for, if no route is known for it: by its method and its path. */
+  asked: (address: string) => string;
   /** A request, whoever starts it. */
   flow: (id: string) => string;
   /** What somebody does on a page, or what the page does by itself. */
@@ -45,13 +47,15 @@ export const several = (name: string) =>
 
 /** "stories" is one "story". A word that only looks like several stays. */
 const single = (name: string) =>
-  /(ss|us|is|news|series|stats|settings|analytics|details|credentials|statistics)$/.test(name)
-    ? name
-    : /ies$/.test(name)
-      ? `${name.slice(0, -3)}y`
-      : /(x|ch|sh|ss)es$/.test(name)
-        ? name.slice(0, -2)
-        : name.replace(/s$/, "");
+  /(calorie|cookie|movie)s$/.test(name)
+    ? name.slice(0, -1)
+    : /(ss|us|is|news|series|stats|settings|analytics|details|credentials|statistics)$/.test(name)
+      ? name
+      : /ies$/.test(name)
+        ? `${name.slice(0, -3)}y`
+        : /(x|ch|sh|ss)es$/.test(name)
+          ? name.slice(0, -2)
+          : name.replace(/s$/, "");
 
 const isSeveral = (name: string) => single(name) !== name;
 
@@ -144,11 +148,11 @@ const LOGIN: Record<string, string> = {
 /** At the end of an address, these say what is done. */
 const DOING = new Set(
   (
-    "accept activate add approve archive assign block cancel close complete confirm create deactivate " +
-    "decline delete disable download edit enable export follow generate import invite join leave like " +
-    "mark move open pause pay publish refresh reject remove rename reorder reply report request resend " +
-    "reset restore resume retry return save schedule search send share start stop submit subscribe " +
-    "sync toggle track unfollow unlike unsubscribe update upload verify vote"
+    "accept activate add approve archive ask assign block book buy calculate cancel close complete confirm " +
+    "consume create deactivate decline delete disable download edit enable estimate export follow generate import initiate invite join leave like " +
+    "mark move open pause pay publish purchase refresh reject remove rename reorder reply report request resend " +
+    "reset restore resume retry return save scan schedule search send share start stop submit subscribe " +
+    "sync toggle track trigger unfollow unlike unsubscribe update upload verify vote"
   ).split(" "),
 );
 const OWN = new Set(["me", "mine", "my", "self", "own", "current"]);
@@ -168,10 +172,14 @@ export function routeWords(
   const [first = ""] = words;
   const login = LOGIN[words.join("")];
   if (login !== undefined) return login;
-  if (/^(health|healthz|healthcheck|ping|status|ready|live)$/.test(last)) {
+  const before = known.at(-2);
+  // "/orders/:id/status" is about an order, not about the server.
+  if (
+    /^(health|healthz|healthcheck|ping)$/.test(last) ||
+    (before === undefined && /^(status|ready|live)$/.test(last))
+  ) {
     return "Check that the server runs";
   }
-  const before = known.at(-2);
   /** What the address before the last part is about. */
   const about =
     before === undefined || PEOPLE.has(before.toLowerCase())
@@ -183,6 +191,9 @@ export function routeWords(
   if (first === "webhook" || first === "webhooks") return `Hear from another service (${about})`;
   if (first === "verify" && about === "account") return "Check who is logged in";
   if (first === "checkout") return "Start a payment";
+  if (words.length > 1 && first === "register" && about !== "account") {
+    return `Register ${one(about)}`;
+  }
   if (words.length === 1 && DOING.has(first)) return `${start(first)} ${one(about)}`;
 
   // "POST /auth/google"
@@ -206,8 +217,26 @@ export function routeWords(
       ? ` of ${one(single(split(before).join(" ")))}`
       : "";
   // "config" alone says nothing: "google config".
-  const isVague = /^(config|configuration|status|info|data|settings|options)$/.test(name);
+  const isVague =
+    /^(config|configuration|status|info|data|settings|options|code|stream|today|day|week|month|year)$/.test(
+      name,
+    );
   const whose = isVague && before !== undefined && about !== "account" ? `${about} ` : "";
+  const isAbout = before !== undefined && about !== "account";
+  if (method === "GET" && isAbout && !isOwn) {
+    // "/plans/public": the word before says what they are.
+    if (/^(public|active|latest|recent|featured|popular)$/.test(name) && isSeveral(before)) {
+      return `List ${name} ${split(before).join(" ")}`;
+    }
+    // "/payments/member/:id" opens the payments, not the member.
+    if (isOne && !isSeveral(name) && !isPeople && before !== "admin") {
+      return `See ${split(before).join(" ")} of ${one(thing)}`;
+    }
+  }
+  // "PATCH /messages/:id/handled"
+  if (method !== "GET" && parent !== "" && words.length === 1 && /[^e]ed$/.test(name)) {
+    return `Mark ${one(about)} as ${name}`;
+  }
   switch (method) {
     case "GET":
     case "HEAD":
@@ -233,7 +262,9 @@ export function routeWords(
 }
 
 /** What is different about a route. Nothing: it is the plain one of them. */
-function difference(route: RouteSummary, others: readonly RouteSummary[]): string {
+type Told = Pick<RouteSummary, "path"> & { lock: Pick<RouteSummary["lock"], "login" | "role"> };
+
+function difference(route: Told, others: readonly Told[]): string {
   const known = (path: string) => partsOf(path).filter((part) => !isParameter(part));
   const { role } = route.lock;
   if (role !== null && others.every((other) => other === route || other.lock.role !== role)) {
@@ -243,9 +274,20 @@ function difference(route: RouteSummary, others: readonly RouteSummary[]): strin
     others.every((other) => other === route || !known(other.path).includes(part)),
   );
   if (own === undefined || PEOPLE.has(own.toLowerCase())) return "";
+  // "Open a member" is about members already.
+  if (known(route.path).length === 1 && others.length > 1) return "";
   return others.some(({ lock }) => lock.role !== null) || route.lock.login === "not_required"
     ? `as ${split(own).join(" ")}`
     : split(own).join(" ");
+}
+
+/** Every address that a request without a route can go to. An empty path: it is not known. */
+export function askedIn({ id, gap, method, paths, routeIds }: FlowSummary) {
+  if (routeIds.length > 0) return [];
+  const known = [...new Set(paths)].filter((path) => path !== "" && gap?.code !== "path_unknown");
+  return known.length === 0
+    ? [{ address: `${method} ${id}`, method, path: "" }]
+    : known.map((path) => ({ address: `${method} ${path}`, method, path }));
 }
 
 /** Two with the same name: each says what is different about it. */
@@ -348,9 +390,35 @@ function build(data: Known): Names {
     difference,
   );
 
-  const flowName = ({ id, routeIds, title }: FlowSummary) => {
+  // Without any route, the addresses are named by the same rules.
+  const asked = new Map<string, { name: string; address: string; path: string }>();
+  for (const flow of overview.routes.length === 0 ? overview.flows : []) {
+    for (const { address, method, path } of askedIn(flow)) {
+      // Its address belongs to somebody else, or is not known: then only its name in the code.
+      const isOwn = path !== "" && flow.gap?.code !== "outside_request";
+      const name = isOwn ? routeWords(method, path) : readable(flow.title);
+      if (!asked.has(address)) asked.set(address, { name, address: path || flow.title, path });
+    }
+  }
+  const nobody = { login: "unknown", role: null } as const;
+  const addresses = tellApart(
+    [...asked].map(([key, { address, name, path }]) => ({
+      key,
+      name,
+      address: path === "" ? address : key,
+      one: { path, lock: nobody },
+    })),
+    difference,
+  );
+
+  const flowName = (flow: FlowSummary) => {
+    const { id, routeIds, title } = flow;
     const own = labels(id);
     const [route, ...others] = routeIds;
+    if (routeIds.length === 0 && overview.routes.length === 0) {
+      const all = askedIn(flow).flatMap(({ address }) => addresses.get(address) ?? []);
+      return only(own) ?? either([...new Set(all)]) ?? readable(title);
+    }
     if (route !== undefined && others.length === 0) return routes.get(route) ?? readable(title);
     const names = [...new Set(routeIds.flatMap((one) => plain.get(one) ?? []))];
     return only(own) ?? either(names) ?? readable(title);
@@ -360,6 +428,7 @@ function build(data: Known): Names {
   return {
     page: (id) => pages.get(id) ?? "A page",
     route: (id) => routes.get(id) ?? "A route",
+    asked: (address) => addresses.get(address) ?? "A request",
     flow: (id) => requests.get(id) ?? "A request",
     action: (flow, begin) => {
       const label =

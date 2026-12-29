@@ -10,7 +10,8 @@ import { type Place, simple } from "./journey";
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 /** One stop in words that everybody reads, and what is known about it. */
-function wordsOf({ box, kind }: Place, { flow, page }: Entry): [name: string, detail: string] {
+function wordsOf(place: Place, { flow, page }: Entry): [name: string, detail: string] {
+  const { box, kind } = place;
   const steps = box?.steps ?? [];
   switch (kind) {
     case "page":
@@ -30,6 +31,10 @@ function wordsOf({ box, kind }: Place, { flow, page }: Entry): [name: string, de
       return ["The answer", "goes back to the page"];
     case "screen":
       return ["Back on the page", "the user sees what came out"];
+    case "gap":
+      return place.area === null
+        ? ["Not known", "the code does not tell more"]
+        : [place.name, "what happens there is not known"];
     default:
       return ["Not known", "the code does not tell more"];
   }
@@ -54,7 +59,7 @@ export function FlowSketch({ entry }: { entry: Entry }) {
               <StepIcon kind={place.kind} />
             </span>
             <span>
-              {name}
+              {displayText(name)}
               <small>{displayText(detail)}</small>
             </span>
           </li>

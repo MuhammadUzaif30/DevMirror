@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
+import { displayText } from "../analysis-text";
 import { leave } from "./leave";
+import { wayOf } from "./way";
 import type { OverviewState } from "./use-overview";
 
 /** The same dots and lines as on the map, small. */
@@ -43,10 +45,6 @@ const ON_MAP = [
   },
 ] as const;
 
-/** The way of a request through the territories. */
-const WAY =
-  "a page calls a route, checks can stop it, a controller decides, a service does the work, and a model keeps the data.";
-
 /** On a small screen there are lists instead of a picture. */
 const IN_LIST = [
   { name: "Each group", text: "is one kind of part: pages, routes, checks and so on." },
@@ -63,11 +61,14 @@ const IN_LIST = [
  */
 export function Guide({ state, isList = false }: { state: OverviewState; isList?: boolean }) {
   if (!state.isGuideOpen || state.stop) return null;
+  const way = wayOf(state.visible);
   return (
     <section aria-label="How to read this" className="dp-guide">
       <div className="grid gap-2">
         <p className="dp-guide-way">
-          A request runs {isList ? "from top to bottom" : "from left to right"}: {WAY}
+          {way === ""
+            ? "No request to a server was found in these pages, so there are no lines between them."
+            : `A request runs ${isList ? "from top to bottom" : "from left to right"}: ${displayText(way)}`}
         </p>
         <ul>
           {(isList ? IN_LIST : ON_MAP).map((one) => (

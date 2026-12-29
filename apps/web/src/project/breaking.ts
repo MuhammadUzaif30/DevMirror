@@ -1,6 +1,6 @@
 import { count } from "../analysis-text";
 import type { AffectedCode, ChangeCheckResponse } from "@devmirror/shared";
-import { type Item, LAND_TEXT, type LandKey, type ProjectMap, fileName } from "./model";
+import { type Item, type LandKey, type ProjectMap, fileName } from "./model";
 
 /** One part that could be affected, and why. */
 export interface Affected {
@@ -107,6 +107,14 @@ function sentenceOf(pages: number, flows: number, parts: number): string {
 const pagesIn = (map: ProjectMap, items: ReadonlyMap<string, number>) =>
   [...items.keys()].filter((key) => map.items.get(key)?.land === "pages").length;
 
+/** Nothing is known about what is in a server that cannot be read. */
+const insideOf = ({ closed }: ProjectMap) =>
+  closed === null
+    ? ""
+    : closed.isHere
+      ? ` Nor is anything inside the ${closed.name}: ${closed.why}.`
+      : " Nor is anything on the server: it is not in this repository.";
+
 /** Follows the traced requests backwards: for code that has no answer of its own. */
 export function damageFrom(map: ProjectMap, item: Item, symbol: string | null): Damage {
   const threads = (symbol === null ? undefined : item.functions.get(symbol)) ?? item.threads;
@@ -130,7 +138,7 @@ export function damageFrom(map: ProjectMap, item: Item, symbol: string | null): 
       });
     }
   }
-  const name = symbol ?? item.name;
+  const name = symbol ?? (item.land === "server" ? `the ${item.name}` : item.name);
   const flows = new Set(
     items.size === 0
       ? []
@@ -154,7 +162,7 @@ export function damageFrom(map: ProjectMap, item: Item, symbol: string | null): 
     items,
     links: linksOf(map, item.key, items, threads),
     sentence: sentenceOf(pagesIn(map, items), flows.size, items.size),
-    parts: tellApart(parts, ({ land }) => `(${LAND_TEXT[land].name})`),
+    parts: tellApart(parts, ({ land }) => `(${map.texts[land].name})`),
     flows: [...flows].map((id) => ({
       id,
       title: undefined,
@@ -165,7 +173,8 @@ export function damageFrom(map: ProjectMap, item: Item, symbol: string | null): 
     elsewhere: elsewhere(map, items.size === 0 ? new Set() : threads),
     isCut: false,
     unaffected: `${count(map.items.size - hurt.size, "other part")} of this map`,
-    unseen: "Code that uses it outside of the requests on this map is not listed here.",
+    unseen:
+      "Code that uses it outside of the requests on this map is not listed here." + insideOf(map),
   };
 }
 
@@ -255,6 +264,6 @@ export function damageOf(map: ProjectMap, item: Item, answer: ChangeCheckRespons
     ),
     isCut: answer.truncated,
     unaffected: `${count(unaffected.files, "other file")} and ${count(unaffected.flows, "other flow")}`,
-    unseen: untraced.sentence,
+    unseen: untraced.sentence + insideOf(map),
   };
 }

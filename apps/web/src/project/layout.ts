@@ -24,11 +24,12 @@ export const HEAD = 62;
 /** Shared UI has it on the left: lines come from above. */
 export const SIDE = 150;
 const GAP = 22;
-const ROW = ["pages", "api", "checks", "controllers", "services", "models"] as const;
+const ROW = ["pages", "api", "server", "checks", "controllers", "services", "models"] as const;
 /** Not quite in a line, like islands. */
 const SWAY: Record<(typeof ROW)[number], number> = {
   pages: -16,
   api: 20,
+  server: -14,
   checks: -24,
   controllers: 16,
   services: -20,
@@ -38,9 +39,18 @@ const SWAY: Record<(typeof ROW)[number], number> = {
 export const clamp = (value: number, least: number, most: number) =>
   Math.max(least, Math.min(most, value));
 
-/** On a very large screen they grow, too: otherwise they are lost in it. */
-export const widthFor = ({ left, right }: Frame) =>
-  clamp((right - left - 5 * 44) / 6, 104, Math.max(236, (right - left) * 0.135));
+/** How much of the width one of them may have, by how many stand in the row. */
+const SHARES = [0.4, 0.4, 0.29, 0.25, 0.195, 0.165];
+
+/**
+ * On a very large screen they grow, too: otherwise they are lost in it. A project with fewer
+ * kinds of parts has larger territories, and not an empty half of the window.
+ */
+export const widthFor = ({ left, right }: Frame, inRow = 6) => {
+  const width = right - left;
+  const n = Math.max(1, inRow);
+  return clamp((width - (n - 1) * 44) / n, 104, Math.max(236, width * (SHARES[n] ?? 0.135)));
+};
 
 /** Each in its place, from left to right in the order of a request, Shared UI below. */
 export function homes(
@@ -55,7 +65,13 @@ export function homes(
   const shared = sizes.get("shared");
   const width = frame.right - frame.left;
   const total = row.reduce((sum, { w }) => sum + w, 0);
-  const gap = row.length > 1 ? Math.min(90, (width - total) / (row.length - 1)) : 0;
+  const gap =
+    row.length > 1
+      ? Math.min(
+          row.length < 6 ? Math.max(90, width * 0.115) : 90,
+          (width - total) / (row.length - 1),
+        )
+      : 0;
   let x = frame.left + (width - total - gap * (row.length - 1)) / 2;
   const below = shared ? shared.h + 30 : 0;
   const middle = (frame.top + HEAD + frame.bottom - below) / 2;

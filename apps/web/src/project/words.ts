@@ -1,5 +1,5 @@
 import type { AccessLock } from "@devmirror/shared";
-import { type Item, LAND_TEXT, type LandKey } from "./model";
+import type { Item } from "./model";
 
 /** In two or three words, for a row. Null: nothing to say. */
 export function lockWords(lock: AccessLock | null): string | null {
@@ -20,5 +20,3 @@ export function lockWords(lock: AccessLock | null): string | null {
 /** Only what is worth a line: that a shape is in no request. How many others it has says nothing. */
 export const aloneWords = ({ name, threads }: Item) =>
   threads.size === 0 ? `${name} takes part in no request that was found.` : "";
-
-export const landName = (land: LandKey) => LAND_TEXT[land].name;

@@ -1,3 +1,4 @@
+import { closedBy } from "./closed";
 import {
   type Action,
   type PageChoice,
@@ -155,11 +156,16 @@ function loginOf(lock: AccessLock | null): { need: LoginNeed; text: string } {
 
 const ways = (count: number) => `${count} ${count === 1 ? "way" : "ways"}`;
 
-function endsOf({ endings }: FlowTarget): { good: string; bad: string } {
+function endsOf({ endings, gap }: FlowTarget): { good: string; bad: string } {
+  const closed = gap && closedBy(gap);
   const good = endings.filter(({ outcome }) => outcome === "success").length;
   const bad = endings.length - good;
   return {
-    good: good === 0 ? "How it succeeds is not known" : `${ways(good)} to succeed`,
+    good: closed
+      ? `Ends at the ${closed.isHere ? closed.name : "server"}: what it answers is not known`
+      : good === 0
+        ? "How it succeeds is not known"
+        : `${ways(good)} to succeed`,
     bad: bad === 0 ? "No failure is known" : `${ways(bad)} to fail`,
   };
 }

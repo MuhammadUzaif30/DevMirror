@@ -158,7 +158,7 @@ export function placeSteps(lanes: readonly boolean[], columns: number): Spot[] {
 /** More rows than this would make everything small. */
 const ROWS = 7;
 
-export function layoutOf({ places, visits }: Journey, metrics: Metrics): FlowLayout {
+export function layoutOf({ closed, places, visits }: Journey, metrics: Metrics): FlowLayout {
   const { browserW, columns, gapX, h, w } = metrics;
   const all = [...places.values()];
   const used = new Set(all.flatMap(({ area }) => area ?? []));
@@ -167,7 +167,9 @@ export function layoutOf({ places, visits }: Journey, metrics: Metrics): FlowLay
   for (const key of ["browser", "server", "database", "outside"] as const) {
     // The three stay, also if nothing is saved: that is something to learn, too.
     if (key === "outside" && !used.has(key)) continue;
-    const inner = key === "server" ? columns * w + (columns - 1) * gapX : browserW;
+    // Behind a server that nobody can look into, nothing is known: not even that there is one.
+    if (key === "database" && closed) continue;
+    const inner = key === "server" && !closed ? columns * w + (columns - 1) * gapX : browserW;
     areas.push({ key, x, w: inner + 2 * PAD });
     x += inner + 2 * PAD + GUTTER;
   }

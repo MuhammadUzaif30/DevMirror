@@ -145,6 +145,7 @@ export const tint = (color: LandColor) => ({ "--own": HEX[color] }) as CSSProper
 export const STARTING: Record<LandKey, LandColor> = {
   pages: "blue",
   api: "purple",
+  server: "gray",
   checks: "cyan",
   controllers: "pink",
   services: "green",
