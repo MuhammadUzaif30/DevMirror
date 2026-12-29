@@ -83,6 +83,7 @@ export const EXPECTED_COLUMN_PRIVILEGES = [
   "explanations.groups devmirror_worker UPDATE",
   "explanations.instructions_version devmirror_worker INSERT",
   "explanations.model devmirror_worker INSERT",
+  "explanations.replaced_at devmirror_worker UPDATE",
   "explanations.repository_id devmirror_worker INSERT",
   "explanations.starts devmirror_worker UPDATE",
   "explanations.status devmirror_worker UPDATE",

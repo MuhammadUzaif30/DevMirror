@@ -27,17 +27,28 @@ interface Row {
   /** Null until a worker has counted them. */
   groups: number | null;
   saved: number;
+  /** The AI could not answer some questions, or refuses all of them. Again in a few hours. */
+  isPaused: boolean;
+  isReplaced: boolean;
   /** When it can go on tomorrow, if a limit of the day holds it back. */
   tomorrow: Date | null;
 }
 
-function stateOf({ status, tomorrow, isOn, isCancelled, saved }: Row): ExplanationState {
+function stateOf({
+  status,
+  tomorrow,
+  isOn,
+  isCancelled,
+  isReplaced,
+  saved,
+}: Row): ExplanationState {
   switch (status) {
     case "COMPLETED":
       return "ready";
     case "PARTIAL":
       return isCancelled ? "cancelled" : "partial";
     case "FAILED":
+      if (isReplaced) return "none";
       return isCancelled ? "cancelled" : "failed";
     default:
       if (status !== null && isCancelled) return "cancelled";
@@ -51,8 +62,16 @@ function stateOf({ status, tomorrow, isOn, isCancelled, saved }: Row): Explanati
 
 export function sentenceOf(
   state: ExplanationState,
-  { saved, groups }: Pick<Row, "saved" | "groups">,
+  { saved, groups, isPaused = false }: Pick<Row, "saved" | "groups"> & { isPaused?: boolean },
 ): string {
+  if (state === "waiting" && isPaused) {
+    return "The texts are not finished yet. The AI is asked again in a few hours.";
+  }
+
+  if (state === "waiting" && saved > 0) {
+    return "Some texts are there already. The others are written soon.";
+  }
+
   if (state !== "running") {
     return SENTENCES[state];
   }
@@ -93,7 +112,13 @@ export async function readExplanations(
   const found = await pool.query<Row>(
     `SELECT run.id AS "analysisId", run.commit_sha AS "commitSha", e.id, e.status, e.about,
             COALESCE((SELECT is_on FROM ai_status), false) AS "isOn",
-            e.cancel_requested_at IS NOT NULL AS "isCancelled", e.groups,
+            e.cancel_requested_at IS NOT NULL AS "isCancelled",
+            e.replaced_at IS NOT NULL AS "isReplaced", e.groups,
+            COALESCE(e.status = 'WAITING' AND
+              ((e.waits_for = 'retry' AND e.continues_at > now())
+               OR EXISTS (SELECT 1 FROM explanations other
+                          WHERE other.status = 'WAITING' AND other.waits_for = 'refused'
+                            AND other.continues_at > now())), false) AS "isPaused",
             (SELECT count(*)::int FROM explanation_groups g WHERE g.explanation_id = e.id) AS saved,
             CASE WHEN e.waits_for = 'user_limit' AND e.continues_at > now() THEN e.continues_at
                  WHEN e.status = 'WAITING' THEN

@@ -13,7 +13,7 @@ import { createExplanationDispatcher } from "../src/explanations/dispatcher.js";
 import { createFactReader } from "../src/explanations/facts.js";
 import { createAiLimits, withLimits } from "../src/explanations/limits.js";
 import { planOf } from "../src/explanations/plan.js";
-import type { AiProvider, AiRequest } from "../src/explanations/provider.js";
+import { AiError, type AiProvider, type AiRequest } from "../src/explanations/provider.js";
 import { cancelExplanations, readExplanations } from "../src/explanations/read.js";
 import { createExplainer, sleepFor } from "../src/explanations/run.js";
 import { createExplanationStore, type ExplanationStore } from "../src/explanations/store.js";
@@ -30,6 +30,8 @@ import { thumbify } from "./flow-samples/thumbify.js";
 
 const shouldRun = process.env.DEVMIRROR_RUN_DB_PRIVILEGES === "1";
 const SHA = "a".repeat(40);
+/** On a busy computer, too. */
+const SOON = { timeout: 20_000 };
 const instructions = { version: "v-test", forItems: "ITEMS", forProject: "PROJECT" };
 const writing = { instructionsVersion: instructions.version, model: "fake-model" };
 const codeOf = (path: string, lines: number) => `// ${path}\n${"let a = 1;\n".repeat(lines)}`;
@@ -107,7 +109,7 @@ describe.skipIf(!shouldRun)("writing the texts", { timeout: 60_000 }, () => {
       perDay = 100,
       beatMs = 20,
     }: Partial<{
-      answer: (request: AiRequest) => unknown;
+      answer: (request: AiRequest, project: Analyzed) => unknown;
       perDay: number;
       beatMs: number;
     }> = {},
@@ -117,7 +119,7 @@ describe.skipIf(!shouldRun)("writing the texts", { timeout: 60_000 }, () => {
       model: writing.model,
       async ask(request) {
         requests.push(request);
-        return { json: await answer(request), inputTokens: 1, outputTokens: 1 };
+        return { json: await answer(request, current!), inputTokens: 1, outputTokens: 1 };
       },
     };
     // Every project here has the same name, so GitHub's ID says which one it is.
@@ -308,6 +310,31 @@ describe.skipIf(!shouldRun)("writing the texts", { timeout: 60_000 }, () => {
     ]);
   });
 
+  it("a project that the AI always refuses ends, and the one behind it gets its texts", async () => {
+    const refused = await analyzed();
+    const good = await analyzed(thumbify());
+    const t = start([refused, good], {
+      answer: (request, project) => {
+        if (project.runId === refused.runId) throw new AiError("REFUSED", 400);
+        return goodAnswer(request);
+      },
+    });
+    await t.work();
+    expect((await read(good))!.state).toBe("ready");
+    expect(await read(refused)).toMatchObject({
+      state: "waiting",
+      sentence: expect.stringContaining("in a few hours"),
+    });
+
+    for (let round = 2; round <= 3; round += 1) {
+      await nextDay();
+      await t.work();
+    }
+
+    expect((await read(refused))!.state).toBe("failed");
+    expect(t.requests).toHaveLength(3 * 2 + (await groupsOf(good)));
+  });
+
   it("two workers write two projects at the same time, each part once", async () => {
     const both = [await analyzed(), await analyzed(thumbify())];
     let waiting = 0;
@@ -350,7 +377,7 @@ describe.skipIf(!shouldRun)("writing the texts", { timeout: 60_000 }, () => {
     });
     await crashed.dispatcher.runOnce();
     const late = crashed.explainer.process();
-    await vi.waitFor(() => expect(crashed.requests).toHaveLength(2));
+    await vi.waitFor(() => expect(crashed.requests).toHaveLength(2), SOON);
 
     const next = start([mine]);
     await next.dispatcher.runOnce();
@@ -381,7 +408,7 @@ describe.skipIf(!shouldRun)("writing the texts", { timeout: 60_000 }, () => {
     });
     await first.dispatcher.runOnce();
     const running = first.explainer.process();
-    await vi.waitFor(() => expect(first.requests).toHaveLength(2));
+    await vi.waitFor(() => expect(first.requests).toHaveLength(2), SOON);
     first.explainer.stop();
     await running;
     expect(await read(mine)).toMatchObject({ state: "waiting", progress: { done: 1 } });
@@ -418,7 +445,7 @@ describe.skipIf(!shouldRun)("writing the texts", { timeout: 60_000 }, () => {
     });
     await t.dispatcher.runOnce();
     const running = t.explainer.process();
-    await vi.waitFor(() => expect(t.requests).toHaveLength(2));
+    await vi.waitFor(() => expect(t.requests).toHaveLength(2), SOON);
     await stop(mine);
     const began = performance.now();
     await running;

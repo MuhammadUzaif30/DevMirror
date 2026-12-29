@@ -62,11 +62,15 @@ are always marked, and without it everything works as before.
     finished. `v4` is word for word what the final test uses; `v4.project.txt`, for the
     sentence about the project, was **not** a part of that test.
 12. **What happens when it goes wrong:** the AI is busy: pauses of 1, 2, 4, 8 and then 15
-    minutes, until the day is used up. A bad or missing answer: three tries for a group and
-    six for a start, then again after six hours, three starts in all; so one project never
-    costs the others more than about one day. Two refused questions in a row: everybody
-    waits six hours, and the log says to check the key and the model.
-13. **The user can stop it** (`POST …/explanations/cancel`). What is written stays.
+    minutes, until the day is used up. A bad or missing answer: the other groups come
+    first, then up to three tries for a group and six for a start, then again after six
+    hours, three starts in all; so one project never costs the others more than about one
+    day. A project with two refused questions uses up a start and others get their turn;
+    only if the questions of two projects are refused, everybody waits six hours, and the
+    log says to check the key and the model.
+13. **Nothing stays open for ever.** Every round ends what was cancelled, what lost its
+    third worker, and what was replaced by a newer commit or by other instructions.
+14. **The user can stop it** (`POST …/explanations/cancel`). What is written stays.
 
 ## Rights
 
@@ -82,8 +86,8 @@ owner and repository together).
   of the first test in view, so only new texts show what it is worth.
 - The plain check knows English words. It drops texts in other alphabets, but not every
   other way to say a forbidden thing.
-- Texts of a commit that was replaced by a newer analysis stay until the repository is
-  deleted. They are not written any more, and nobody can open them.
+- Texts of a commit that was replaced by a newer analysis are not written any more. What
+  is there stays with the old analysis until the repository is deleted.
 - If the worker dies between the answer and saving it, that request is lost and the
   group is asked for again.
 - Shared parts, and files with the role `other`, get no text: the tested instructions do

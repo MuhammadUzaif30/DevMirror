@@ -21,6 +21,8 @@ export interface ExplanationClaim {
 export interface ClaimedExplanation extends ExplanationClaim, ExplanationSource {
   /** What the saved groups were asked about (hashes): never ask for them again. */
   saved: string[];
+  /** 1 to EXPLANATION_MAX_STARTS. Waits for a limit do not count. */
+  starts: number;
 }
 
 /** Which texts are made at the moment. */
@@ -35,7 +37,8 @@ export interface AnsweredGroup {
   about?: string | undefined;
 }
 
-export type WaitReason = "day_limit" | "retry";
+/** `day_limit` and `refused` hold everybody; `retry` only this one, and it counts as a start. */
+export type WaitReason = "day_limit" | "refused" | "retry";
 
 /** Explained analyses of one user in one day of the provider. */
 export const EXPLANATIONS_PER_USER_AND_DAY = 5;
@@ -61,6 +64,16 @@ const USED_TODAY = `(SELECT count(*) FROM usage_records u
   WHERE u.user_id = e.user_id AND u.operation_type = 'explanation'
     AND u.created_at >= ${DAY_START})`;
 
+/** The latest finished analysis of the repository is another one: nobody needs these texts. */
+const IS_REPLACED = `NOT EXISTS (
+  SELECT 1 FROM (
+    SELECT run.commit_sha, run.engine_version FROM analysis_runs run
+    WHERE run.repository_id = e.repository_id AND run.user_id = e.user_id
+      AND run.status = 'COMPLETED' AND run.superseded_at IS NULL
+    ORDER BY run.completed_at DESC, run.id LIMIT 1
+  ) latest
+  WHERE latest.commit_sha = e.commit_sha AND latest.engine_version = e.engine_version)`;
+
 /**
  * The oldest explanation whose time has come, also one that a crashed worker left
  * behind. $1 = most starts, $2 = minutes without a sign of life, $3 = most of one
@@ -73,19 +86,17 @@ const NEXT = `
     AND r.visibility = 'public'
   WHERE e.starts < $1 AND e.instructions_version = $4 AND e.model = $5
     AND e.cancel_requested_at IS NULL
-    -- An analysis that was replaced by a newer commit needs no texts.
-    AND EXISTS (SELECT 1 FROM analysis_runs run
-                WHERE run.repository_id = e.repository_id AND run.status = 'COMPLETED'
-                  AND run.commit_sha = e.commit_sha AND run.engine_version = e.engine_version)
+    AND NOT ${IS_REPLACED}
     -- What others are writing for the same user may count in a moment.
     AND (${HAS_TEXTS} OR $3 > ${USED_TODAY} +
          (SELECT count(*) FROM explanations o
           WHERE o.user_id = e.user_id AND o.id <> e.id AND o.status = 'RUNNING'
             AND o.updated_at >= now() - make_interval(mins => $2)
             AND NOT EXISTS (SELECT 1 FROM explanation_groups g WHERE g.explanation_id = o.id)))
-    -- The day of the whole app is used up: nobody gets a turn, and the order stays.
+    -- The day of the whole app is used up, or the AI refuses everything: nobody gets a
+    -- turn, and the order stays.
     AND NOT EXISTS (SELECT 1 FROM explanations d
-                    WHERE d.status = 'WAITING' AND d.waits_for = 'day_limit'
+                    WHERE d.status = 'WAITING' AND d.waits_for IN ('day_limit', 'refused')
                       AND d.continues_at > now())
     AND ((e.status = 'WAITING' AND (e.continues_at IS NULL OR e.continues_at <= now()))
       OR (e.status = 'RUNNING' AND e.updated_at < now() - make_interval(mins => $2)))
@@ -119,6 +130,55 @@ export function createExplanationStore(pool: Pool) {
 
   const changed = async (sql: string, values: unknown[]): Promise<boolean> =>
     ((await pool.query(sql, values)).rowCount ?? 0) > 0;
+
+  /**
+   * Ends or marks what no worker will touch any more, so that no state is left for ever.
+   * Every round does it, whether there is work or not. `writing`: undefined if AI is off.
+   */
+  async function tidy(client: Pool | PoolClient, writing?: Writing): Promise<void> {
+    const end = (code: string, where: string, values: unknown[] = [], more = "") =>
+      client.query(
+        `UPDATE explanations e
+         SET status = CASE WHEN ${HAS_TEXTS} THEN 'PARTIAL' ELSE 'FAILED' END,
+             error_code = CASE WHEN ${HAS_TEXTS} THEN NULL ELSE '${code}' END,
+             waits_for = NULL, continues_at = NULL, completed_at = now(), updated_at = now()
+             ${more}
+         WHERE e.status IN ('WAITING', 'RUNNING') AND ${where}`,
+        values,
+      );
+
+    await end("CANCELLED", "e.cancel_requested_at IS NOT NULL");
+    // Its last worker is gone, and there is no start left.
+    await end(
+      "INTERRUPTED",
+      `e.status = 'RUNNING' AND e.starts >= $1
+         AND e.updated_at < now() - make_interval(mins => $2)`,
+      [EXPLANATION_MAX_STARTS, EXPLANATION_STALE_MINUTES],
+    );
+    await end("REPLACED", IS_REPLACED, [], ", replaced_at = now()");
+
+    if (!writing) {
+      return;
+    }
+
+    // Waits for a worker with instructions or a model that are not used any more.
+    await end(
+      "REPLACED",
+      `(e.instructions_version, e.model) <> ($1, $2)
+         AND (e.status = 'WAITING' OR e.updated_at < now() - make_interval(mins => $3))`,
+      [writing.instructionsVersion, writing.model, EXPLANATION_STALE_MINUTES],
+      ", replaced_at = now()",
+    );
+    // All at once, so that a long line of one user costs one statement.
+    await client.query(
+      `UPDATE explanations e SET waits_for = 'user_limit', continues_at = ${NEXT_DAY},
+                                 updated_at = now()
+       WHERE e.status = 'WAITING' AND NOT ${HAS_TEXTS}
+         AND (e.continues_at IS NULL OR e.continues_at <= now())
+         AND ${USED_TODAY} >= $1`,
+      [EXPLANATIONS_PER_USER_AND_DAY],
+    );
+  }
 
   /**
    * Ends it: complete, partial, or failed if not a single group was saved. `isCut`: the
@@ -174,6 +234,8 @@ export function createExplanationStore(pool: Pool) {
                WHERE e.repository_id = r.id AND e.commit_sha = run.commit_sha
                  AND e.engine_version = run.engine_version
                  AND e.instructions_version = $2 AND e.model = $3
+                 -- One that was replaced goes on as soon as it is wanted again.
+                 AND e.replaced_at IS NULL
                  AND (e.status NOT IN ('FAILED', 'PARTIAL')
                       OR e.completed_at >= run.completed_at
                       OR (e.cancel_requested_at IS NULL AND e.completed_at >= ${DAY_START})))
@@ -182,7 +244,7 @@ export function createExplanationStore(pool: Pool) {
              (repository_id, commit_sha, engine_version, instructions_version, model)
            -- It keeps what it has.
            DO UPDATE SET status = 'WAITING', error_code = NULL, completed_at = NULL, starts = 0,
-                         cancel_requested_at = NULL, created_at = now(), updated_at = now()
+                         cancel_requested_at = NULL, replaced_at = NULL, created_at = now(), updated_at = now()
              WHERE explanations.status IN ('FAILED', 'PARTIAL')`,
           [engineVersion, writing.instructionsVersion, writing.model],
         ))
@@ -193,17 +255,7 @@ export function createExplanationStore(pool: Pool) {
       return count;
     },
 
-    /** Ends what users stopped, whether somebody works on it or not. */
-    async endCancelled(): Promise<number> {
-      const ended = await pool.query(
-        `UPDATE explanations e
-         SET status = CASE WHEN ${HAS_TEXTS} THEN 'PARTIAL' ELSE 'FAILED' END,
-             error_code = CASE WHEN ${HAS_TEXTS} THEN NULL ELSE 'CANCELLED' END,
-             waits_for = NULL, continues_at = NULL, completed_at = now(), updated_at = now()
-         WHERE e.status IN ('WAITING', 'RUNNING') AND e.cancel_requested_at IS NOT NULL`,
-      );
-      return ended.rowCount ?? 0;
-    },
+    tidy: (writing?: Writing) => tidy(pool, writing),
 
     /** Tells the API whether texts are written at all. */
     async setStatus(isOn: boolean): Promise<void> {
@@ -230,27 +282,7 @@ export function createExplanationStore(pool: Pool) {
         await client.query(
           "SELECT pg_advisory_xact_lock(hashtextextended('devmirror:explanations', 0))",
         );
-        await client.query(
-          `UPDATE explanations e
-           SET status = CASE WHEN saved.any THEN 'PARTIAL' ELSE 'FAILED' END,
-               error_code = CASE WHEN saved.any THEN NULL ELSE 'INTERRUPTED' END,
-               completed_at = now(), updated_at = now()
-           FROM (SELECT o.id, EXISTS (SELECT 1 FROM explanation_groups g
-                                      WHERE g.explanation_id = o.id) AS any
-                 FROM explanations o WHERE o.status = 'RUNNING') AS saved
-           WHERE saved.id = e.id AND e.status = 'RUNNING' AND e.starts >= $1
-             AND e.updated_at < now() - make_interval(mins => $2)`,
-          [EXPLANATION_MAX_STARTS, EXPLANATION_STALE_MINUTES],
-        );
-        // All at once, so that a long line of one user costs one statement.
-        await client.query(
-          `UPDATE explanations e SET waits_for = 'user_limit', continues_at = ${NEXT_DAY},
-                                     updated_at = now()
-           WHERE e.status = 'WAITING' AND NOT ${HAS_TEXTS}
-             AND (e.continues_at IS NULL OR e.continues_at <= now())
-             AND ${USED_TODAY} >= $1`,
-          [EXPLANATIONS_PER_USER_AND_DAY],
-        );
+        await tidy(client, writing);
         const claimed = await client.query<{
           id: string;
           claims: number;
@@ -260,13 +292,14 @@ export function createExplanationStore(pool: Pool) {
           engine_version: string;
           instructions_version: string;
           model: string;
+          starts: number;
         }>(
           `UPDATE explanations
            SET status = 'RUNNING', claims = claims + 1, starts = starts + 1, waits_for = NULL,
                continues_at = NULL, updated_at = now()
            WHERE id = (SELECT id FROM (${NEXT} FOR UPDATE OF e) AS turn)
            RETURNING id, claims, user_id, repository_id, commit_sha, engine_version,
-                     instructions_version, model`,
+                     instructions_version, model, starts`,
           nextValues(writing),
         );
         const row = claimed.rows[0];
@@ -288,6 +321,7 @@ export function createExplanationStore(pool: Pool) {
           engineVersion: row.engine_version,
           instructionsVersion: row.instructions_version,
           model: row.model,
+          starts: row.starts,
           saved: saved.rows.map(({ asked }) => asked),
         };
       });
@@ -366,7 +400,7 @@ export function createExplanationStore(pool: Pool) {
     },
 
     /**
-     * Gives it back, at its old place in the line. A wait for a limit or a clean
+     * Gives it back, at its old place in the line. A wait for everybody or a clean
      * shutdown (no reason) is not a failed start; "retry" is one, and after the
      * last one it ends with what is saved.
      */

@@ -24,6 +24,13 @@ describe("the redaction", () => {
     ["AWS", "AKIAABCDEFGHIJKLMNOP"],
     ["a session", `eyJ${letters(20)}.eyJ${letters(20)}.${letters(20)}`],
     ["an address with a password", `mongodb+srv://admin:${letters(12)}@cluster0.example.net/db`],
+    ["a fallback", `process.env.JWT_SECRET || "aB3dE5gH"`],
+    ["another fallback", `process.env.MONGO_PASS ?? 'aB3dE5gH aB3dE5gH'`],
+    ["the key of a session", `jwt.sign({ id: user._id }, "aB3dE5gH")`],
+    ["words as a secret", `session({ secret: "keyboard aB3dE5gH" })`],
+    ["a setting", `JWT_SECRET=${letters(16)}`],
+    ["an address with signs", `"mongodb://admin:aB3dE5gH$$x@host/db"`],
+    ["a bearer", `"Bearer ${letters(24)}"`],
     ["a named password", `const JWT_SECRET = "${letters(12)}"`],
     ["a named key", `apiKey: '${letters(12)}'`],
     ["a long value", `const x = "${letters(40)}"`],
@@ -44,11 +51,48 @@ describe("the redaction", () => {
     expect(withoutSecrets(code)).toBe(code);
   });
 
+  it("keeps messages, changing parts and names", () => {
+    for (const code of [
+      'errors: { password: "too short" }',
+      "`mongodb://${user}:${pass}@${host}/db`",
+      "headers: { Authorization: `Bearer ${token}` }",
+      'const url = process.env.CLIENT_URL || "http://localhost:3000";',
+      'jwt.sign({ id }, process.env.JWT_SECRET, { expiresIn: "7d" })',
+      "if (key=value) {}",
+    ]) {
+      expect(withoutSecrets(code)).toBe(code);
+    }
+
+    expect(withoutSecrets('password: "short77"')).toBe('password: "[removed]"');
+  });
+
+  it("keeps the number of every line", () => {
+    const code = [
+      '<div className="flex flex-col',
+      '  items-center justify-between">',
+      '<path d="' + "M0 0 ".repeat(10),
+      "M1 1 ".repeat(10) + '"/>',
+      "-----BEGIN PRIVATE KEY-----",
+      letters(64),
+      "-----END PRIVATE KEY-----",
+      "last",
+    ];
+    const lines = codeLines(Buffer.from(code.join("\n")))!;
+    expect(lines).toHaveLength(code.length);
+    expect(lines.at(-1)).toBe("last");
+    expect(lines.join()).not.toMatch(/items-center|M1|aB3/);
+  });
+
   it("needs no long time for a file that was made to take long", () => {
     const start = performance.now();
 
     for (const part of [
       "-----BEGIN ",
+      "-----BEGIN A-----",
+      "process.env.key",
+      "sign(a,",
+      "KEY_",
+      "Bearer ",
       "-eyJ",
       "a+b://c:",
       'secret="',
@@ -169,7 +213,7 @@ describe("reading the code", () => {
   });
 
   it.each([
-    ["private", { private: true, visibility: "private" }],
+    ["private", { private: true }],
     ["internal", { visibility: "internal" }],
     ["another repository", { id: 78 }],
     ["moved", { fullName: "other/shop" }],
@@ -206,6 +250,14 @@ describe("reading the code", () => {
     const t = setup();
     t.gitHub.getRepository.mockRejectedValueOnce(new GitHubError("TIMEOUT", "slow"));
     expect(await t.refused()).toEqual(["CodeError", "LATER", 300_000]);
+    for (const status of [403, 401, 400]) {
+      t.gitHub.getRepository.mockRejectedValueOnce(new GitHubError("HTTP_ERROR", "", { status }));
+      expect(await t.refused(), `${status}`).toEqual(["CodeError", "LATER", 300_000]);
+    }
+    for (const status of [404, 451]) {
+      t.gitHub.getRepository.mockRejectedValueOnce(new GitHubError("HTTP_ERROR", "", { status }));
+      expect(await t.refused(), `${status}`).toEqual(["CodeError", "GONE", 0]);
+    }
     t.gitHub.getRepository.mockRejectedValueOnce(new TypeError("ours"));
     expect((await t.refused())[0]).toBe("TypeError");
   });

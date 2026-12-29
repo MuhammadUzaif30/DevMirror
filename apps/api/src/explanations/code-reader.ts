@@ -31,6 +31,12 @@ export interface CodeReaderOptions {
   now?: () => number;
 }
 
+const GONE: ReadonlySet<string> = new Set([
+  "REPOSITORY_NOT_FOUND",
+  "REPOSITORY_MOVED",
+  "REPOSITORY_BLOCKED",
+]);
+
 function isAboutOneFile(error: unknown): boolean {
   const known = classifyFailure(error);
   return known?.kind === "final" && known.code !== "GITHUB_AUTH_FAILED";
@@ -51,10 +57,8 @@ function failure(error: unknown): unknown {
     case "transient":
       return new CodeError("LATER", LATER_MS);
     case "final":
-      // The key of the App: nothing about this repository.
-      return known.code === "GITHUB_AUTH_FAILED"
-        ? new CodeError("LATER", LATER_MS)
-        : new CodeError("GONE");
+      // Everything else says something about GitHub or the App, and can pass.
+      return GONE.has(known.code) ? new CodeError("GONE") : new CodeError("LATER", LATER_MS);
   }
 }
 
