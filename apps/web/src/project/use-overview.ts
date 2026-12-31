@@ -23,7 +23,7 @@ import {
   startHistory,
   undo,
 } from "./personal";
-import { type Question, quizOf } from "./quiz";
+import { type Question, keyOf, quizOf } from "./quiz";
 import { type SavedState, useSaving } from "./saving";
 import type { ProjectData, ProjectSource } from "./source";
 import { tourOf } from "./tour";
@@ -96,6 +96,8 @@ export function useOverview(
   const [breakFailed, setBreakFailed] = useState(false);
   const [tourAt, setTourAt] = useState<number | undefined>(undefined);
   const [quiz, setQuiz] = useState<Quiz | undefined>(undefined);
+  /** What was asked since this page was opened. */
+  const quizzed = useRef<ReadonlySet<string>>(new Set());
   /** Counts how often the map was put back: then it is shown from the start, too. */
   const [resets, setResets] = useState(0);
   // The example keeps nothing, so it does not begin with what would come again every time.
@@ -259,7 +261,12 @@ export function useOverview(
   /** Whatever is open stays open: the requests may have arrived a while after the button. */
   const makeQuiz = useCallback(() => {
     // What is hidden still takes part in the answers, but nobody is asked about it.
-    setQuiz({ questions: quizOf(data, map, visible), at: 0, picked: [] });
+    const questions = quizOf(data, map, visible, Math.random, quizzed.current);
+    const keys = (questions ?? []).map(keyOf);
+    // One that was there already: everything has been asked, so it starts again.
+    const isAgain = keys.some((key) => quizzed.current.has(key));
+    quizzed.current = new Set([...(isAgain ? [] : quizzed.current), ...keys]);
+    setQuiz({ questions, at: 0, picked: [] });
   }, [data, map, visible]);
   const startQuiz = useCallback(() => {
     showQuiz();

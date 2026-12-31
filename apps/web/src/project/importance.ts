@@ -33,6 +33,10 @@ function kindOf({ method, paths, title }: FlowDetail): number {
   return LOOK.test(address) ? 5 : 0;
 }
 
+/** Getting in: that this needs no login is no news. */
+export const isAboutLogin = ({ paths, title }: FlowDetail) =>
+  [title, ...paths].some((text) => ENTER.test(text));
+
 const stepsOf = ({ targets }: FlowDetail) =>
   Math.max(0, ...targets.map(({ steps }) => steps.length));
 

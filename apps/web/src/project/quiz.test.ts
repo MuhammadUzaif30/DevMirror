@@ -1,7 +1,15 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import type { FlowDetail, FlowTarget } from "@devmirror/shared";
 import { type ProjectMap, buildMap } from "./model";
-import { QUIZ_LENGTH, type Question, type QuestionKind, questionsOf, quizOf } from "./quiz";
+import {
+  LEAST_LENGTH,
+  QUIZ_LENGTH,
+  type Question,
+  type QuestionKind,
+  keyOf,
+  questionsOf,
+  quizOf,
+} from "./quiz";
 import { previewSource, sampleSource } from "./sample";
 import type { ProjectData } from "./source";
 
@@ -88,128 +96,229 @@ describe("every question", () => {
   });
 });
 
+const READS = /\.(find|findOne|findById|count\w*|exists|distinct|aggregate)$/;
+const changedBy = (data: ProjectData, address: string) =>
+  new Set(
+    stepsOf(data, address)
+      .filter(({ kind, name }) => kind === "database" && !READS.test(name))
+      .map(({ name }) => name.split(".")[0]),
+  );
+const locksOf = ({ overview }: ProjectData, address: string | null) =>
+  overview.routes
+    .filter(({ method, path }) => `${method} ${path}` === address)
+    .map(({ lock }) => lock);
+/** All requests that go through this function. */
+const through = ({ flows }: ProjectData, { about: { detail } }: Question) => {
+  const [name, file] = detail.split(" in ");
+  return flows.filter(({ targets }) =>
+    targets.some(({ steps }) =>
+      steps.some((step) => step.name === name && step.place?.path.endsWith(`/${file}`)),
+    ),
+  );
+};
+const IN_OR_OUT = /log-?(in|out)|sign-?(in|out|up)|register|\bauth\b/i;
+
 describe("the right answer is a fact, and no other choice can be right", () => {
-  it("about the page that starts a request", () => {
-    for (const { data, map, question } of of("page")) {
-      const requests = requestsTo(data, question.about.detail);
-      const starting = new Set(requests.flatMap(({ flow }) => flow.starts.map((s) => s.pageId)));
+  it("about whose request is accepted", () => {
+    for (const { data, question } of of("who")) {
+      const [lock] = locksOf(data, question.about.detail);
+      expect(right(question)).toBe(
+        lock?.login === "required"
+          ? `Only ${lock.role} accounts`
+          : "Everybody, also without a login",
+      );
+      // Who does not know that a check was found, is not told that there is none.
+      expect(lock?.login).not.toBe("unknown");
+      expect(wrong(question).map(({ text }) => text)).not.toContain(`Only ${lock?.role} accounts`);
+    }
+  });
+
+  it("about an account of another kind", () => {
+    for (const { data, question } of of("role")) {
+      const role = locksOf(data, question.about.detail)[0]?.role?.split(" or ") ?? [];
+      const who = /logged in as (\S+) sends/.exec(question.text)?.[1] ?? "";
+      expect(role.length).toBeGreaterThan(0);
+      expect(right(question)).toBe(
+        role.includes(who)
+          ? `It does the work: this is for ${role.join(" or ")} accounts`
+          : `It stops: this is only for ${role.join(" or ")} accounts`,
+      );
+      for (const { text } of wrong(question)) {
+        // Another reason for the same end would be half right.
+        if (/^It stops/.test(text)) expect(role.some((one) => text.includes(one))).toBe(false);
+      }
+    }
+  });
+
+  it("about the check that stops whoever is not logged in", () => {
+    for (const { data, question } of of("login")) {
+      const [lock] = locksOf(data, question.about.detail);
+      const steps = stepsOf(data, question.about.detail);
+      const guard = steps.find(({ name }) => name === right(question));
+      expect(lock?.login).toBe("required");
+      expect(guard?.place).toEqual(lock?.place);
+      const before = steps.slice(0, steps.indexOf(guard as (typeof steps)[number]));
+      expect(before.some(({ kind }) => kind === "controller")).toBe(false);
+      const checks = data.flows
+        .flatMap(({ targets }) => targets.flatMap((one) => one.steps))
+        .filter(({ kind }) => kind === "check")
+        .map(({ name }) => name);
+      const others = wrong(question).filter(({ detail }) => detail !== null);
+      expect(others.length).toBeGreaterThan(0);
+      for (const { text } of others) expect(checks).toContain(text);
+    }
+  });
+
+  it("about what still works without a login", () => {
+    // No route of the examples that changes something is open, so one of them forgets its check.
+    const { data, map } = all.at(-1) as (typeof all)[number];
+    const open = { login: "not_required", role: null, sentence: "", place: null } as const;
+    const [forgotten, ...others] = data.overview.routes.filter(({ method }) => method === "DELETE");
+    expect(others).toEqual([]);
+    const changed: ProjectData = {
+      ...data,
+      flows: data.flows.map((flow) => ({
+        ...flow,
+        targets: flow.targets.map((one) =>
+          one.routeId === forgotten?.id ? { ...one, lock: open } : one,
+        ),
+      })),
+      overview: {
+        ...data.overview,
+        routes: data.overview.routes.map((one) =>
+          one === forgotten ? { ...one, lock: open } : one,
+        ),
+      },
+    };
+    const asked = [1, 2, 3, 4].flatMap((seed) =>
+      questionsOf(changed, buildMap(changed, map.site), seeded(seed)).filter(
+        ({ kind }) => kind === "open",
+      ),
+    );
+    expect(asked).toHaveLength(4);
+    for (const { choices } of asked) {
+      for (const { detail, isRight } of choices) {
+        expect(locksOf(changed, detail)[0]?.login).toBe(isRight ? "not_required" : "required");
+        expect(detail === `DELETE ${forgotten?.path}`).toBe(isRight);
+        // Reading among things that are changed would be the odd one out.
+        expect(detail).not.toMatch(/^GET/);
+      }
+    }
+    // Nor does any check stop it: that is the answer now and then.
+    const about = [1, 2, 3, 4].flatMap((seed) =>
+      questionsOf(changed, buildMap(changed, map.site), seeded(seed)).filter(
+        ({ about: { detail }, kind }) => kind === "login" && detail === `DELETE ${forgotten?.path}`,
+      ),
+    );
+    expect(about.map(right)).toEqual(Array(4).fill("None: the server does what was asked for"));
+    // Where every choice would say in its name that it needs a login, nothing is asked.
+    for (const { question } of everything()) expect(question.kind).not.toBe("open");
+  });
+
+  it("about what is saved", () => {
+    for (const { data, map, question } of of("saved")) {
+      const changed = [...changedBy(data, question.about.detail)].sort();
+      const filesOf = (names: readonly (string | undefined)[]) =>
+        names.map((name) => map.items.get(`models:${name}`)?.path.split("/").at(-1)).join(", ");
+      const sorted = (text: string | null) => (text ?? "").split(", ").sort().join(", ");
+      for (const { detail, isRight } of question.choices) {
+        expect(sorted(detail) === sorted(filesOf(changed))).toBe(isRight);
+      }
+    }
+  });
+
+  it("about what comes after a check", () => {
+    for (const { data, question } of of("next")) {
+      const steps = stepsOf(data, question.about.detail).filter(({ depth }) => depth === 0);
+      const named = [...question.why.matchAll(/“([^”]+)”/g)].map(([, name]) => name);
+      const at = steps.findIndex(({ name }) => name === named[0]);
+      const next = steps[at + 1];
+      expect(next?.name).toBe(named[1]);
+      expect(next?.kind === "controller").toBe(
+        right(question) === "The server does what was asked for",
+      );
+    }
+  });
+
+  it("about what needs a part", () => {
+    for (const { data, question } of of("actions")) {
+      const paths = new Set(
+        through(data, question).flatMap((flow) => flow.targets.map(({ routeId }) => routeId)),
+      );
+      for (const { detail, isRight } of question.choices) {
+        const route = data.overview.routes.find(
+          ({ method, path }) => `${method} ${path}` === detail,
+        );
+        expect(paths.has(route?.id ?? "")).toBe(isRight);
+        expect(detail).not.toMatch(IN_OR_OUT);
+      }
+    }
+  });
+
+  it("about the pages where a request could fail", () => {
+    for (const { data, map, question } of of("pages")) {
+      const starting = new Set(
+        through(data, question).flatMap(({ starts }) => starts.map(({ pageId }) => pageId)),
+      );
+      expect(question.choices).toHaveLength(4);
       for (const { detail, isRight, text } of question.choices) {
         const pages = pagesOf(data, map, detail, text);
         expect(pages.length, text).toBeGreaterThan(0);
-        expect(
-          pages.some(({ id }) => starting.has(id)),
-          `${question.about.detail}: ${text}`,
-        ).toBe(isRight);
-      }
-    }
-  });
-
-  it("about the check before the database", () => {
-    for (const { data, question } of of("check")) {
-      const steps = stepsOf(data, question.about.detail);
-      const first = steps.findIndex(({ kind }) => kind === "database");
-      const before = steps.slice(0, first);
-      expect(before.some(({ kind, name }) => kind === "check" && name === right(question))).toBe(
-        true,
-      );
-      for (const { text } of wrong(question)) {
-        expect(steps.map(({ name }) => name)).not.toContain(text);
-      }
-    }
-  });
-
-  it("about the controller", () => {
-    for (const { data, question } of of("controller")) {
-      const files = stepsOf(data, question.about.detail)
-        .filter(({ kind }) => kind === "controller")
-        .map(({ place }) => place?.path.split("/").at(-1));
-      expect(files).toContain(right(question));
-      for (const { text } of wrong(question)) expect(files).not.toContain(text);
-    }
-  });
-
-  it("about the model that is saved", () => {
-    for (const { data, question } of of("model")) {
-      const changed = stepsOf(data, question.about.detail)
-        .filter(({ kind }) => kind === "database")
-        .map(({ name }) => name)
-        .filter((name) => /\.(create|save|insert|update|replace|delete|findOneAnd)/.test(name))
-        .map((name) => name.split(".")[0]);
-      expect(changed).toContain(right(question));
-      for (const { text } of wrong(question)) expect(changed).not.toContain(text);
-    }
-  });
-
-  it("about what can stop a request", () => {
-    for (const { data, question } of of("stop")) {
-      const endings = requestsTo(data, question.about.detail).flatMap(
-        ({ target }) => target.endings,
-      );
-      expect(endings.some(({ otherMessages }) => otherMessages)).toBe(false);
-      const messages = endings.flatMap((one) => one.messages.map((text) => `“${text}”`));
-      expect(messages).toContain(right(question));
-      for (const { text } of wrong(question)) {
-        expect(messages).not.toContain(text);
-        // An answer for every error that nobody expected could come from here, too.
-        const elsewhere = data.flows
-          .flatMap(({ targets }) => targets)
-          .flatMap((target) => target.endings)
-          .filter((one) => one.messages.some((message) => `“${message}”` === text));
-        expect(elsewhere.some(({ errorHandler }) => errorHandler === null)).toBe(true);
-      }
-    }
-  });
-
-  it("about the pages that could be affected", () => {
-    for (const { data, map, question } of of("affected")) {
-      const { detail: file, name } = question.about;
-      const through = data.flows.filter(({ targets }) =>
-        targets.some(({ steps }) =>
-          steps.some((step) => step.name === name && step.place?.path === file),
-        ),
-      );
-      const starting = new Set(through.flatMap(({ starts }) => starts.map((s) => s.pageId)));
-      for (const { detail, isRight, text } of question.choices) {
-        const pages = pagesOf(data, map, detail, text);
         expect(pages.some(({ id }) => starting.has(id))).toBe(isRight);
-        // Whoever cannot log in any more does not get there.
-        if (!isRight) expect(pages.every(({ lock }) => lock.login === "not_required")).toBe(true);
+        // Only pages that also send requests, and not only to get in.
+        expect(pages.some(({ flowIds }) => flowIds.length > 0)).toBe(true);
+        expect(text).not.toMatch(/not found|^log ?in$|^register$/i);
+      }
+    }
+  });
+});
+
+describe("nothing can be guessed from the words", () => {
+  const words = (text: string) =>
+    text
+      .replace(/([a-z])([A-Z])/g, "$1 $2")
+      .toLowerCase()
+      .split(/[^a-z]+/)
+      .filter((one) => one.length > 3);
+
+  it("of a part and the answer", () => {
+    for (const kind of ["actions", "pages"] as const) {
+      for (const { question } of of(kind)) {
+        const own = words(`${question.about.name} ${question.about.detail.split(" in ")[0]}`);
+        expect(words(right(question)).filter((one) => own.includes(one))).toEqual([]);
       }
     }
   });
 
-  it("about the login: only pages for which the code names a role", () => {
-    for (const { data, map, question } of of("login")) {
-      const pages = pagesOf(data, map, question.about.detail, question.about.name);
-      expect(pages.map(({ lock: { login, role } }) => `${login}: Yes, as ${role}`)).toEqual([
-        `required: ${right(question)}`,
-      ]);
+  it("of an address or a name that says the role", () => {
+    for (const kind of ["who", "role"] as const) {
+      for (const { data, question } of of(kind)) {
+        const role = locksOf(data, question.about.detail)[0]?.role?.split(" or ") ?? [];
+        for (const one of role) {
+          expect(words(`${question.about.name} ${question.about.detail}`)).not.toContain(one);
+        }
+      }
     }
   });
 
-  it("and no choice shares a role with the right one", () => {
-    const { data, map } = all.find(({ name }) => name.endsWith("admin")) as (typeof all)[number];
-    const [one] = questionsOf(data, map, seeded(1)).filter(({ kind }) => kind === "login");
-    const pages = data.overview.pages.map((page) =>
-      page.path === one?.about.detail
-        ? { ...page, lock: { ...page.lock, role: "admin or editor" } }
-        : page,
-    );
-    const changed = { ...data, overview: { ...data.overview, pages } };
-    const asked = [1, 2, 3, 4, 5, 6, 7, 8].flatMap((seed) =>
-      questionsOf(changed, buildMap(changed, map.site), seeded(seed)).filter(
-        ({ kind }) => kind === "login",
-      ),
-    );
-    expect(asked.map(right)).toContain("Yes, as admin or editor");
-    for (const question of asked) {
-      const roles = right(question).slice(9).split(" or ");
-      for (const { text } of wrong(question)) {
-        expect(
-          roles.some((role) => text.split(" ").includes(role)),
-          text,
-        ).toBe(false);
-      }
+  it("and what only runs after an error is no part of the way", () => {
+    // A picture is only removed when the doctor could not be saved.
+    for (const { question } of of("actions")) expect(question.about.name).not.toBe("Remove image");
+    // A thumbnail is only deleted again when it could not be made.
+    for (const { question } of of("saved")) expect(question.why).not.toMatch(/findByIdAndDelete/);
+  });
+
+  it("of one thing that is saved and named in the question, if nothing else is looked at", () => {
+    for (const { data, question } of of("saved")) {
+      const looked = stepsOf(data, question.about.detail).filter(({ kind }) => kind === "database");
+      expect(new Set(looked.map(({ name }) => name.split(".")[0])).size).toBeGreaterThan(1);
+    }
+  });
+
+  it("of the usual order of the checks", () => {
+    for (const { question } of of("next")) {
+      expect(right(question)).not.toBe("The server does what was asked for");
+      expect(`${question.text} ${right(question)}`).not.toMatch(/logged in.*The check of what was/);
     }
   });
 });
@@ -247,81 +356,44 @@ describe("what is not certain", () => {
     }
   });
 
-  it("does not call a page open to everybody: a check may not have been recognised", () => {
-    for (const { data, map } of all) {
-      for (const { kind, choices } of questionsOf(data, map, seeded(1))) {
-        if (kind !== "login") continue;
-        const open = choices.filter(({ text }) => /^No,|any account/.test(text));
-        expect(open.some(({ isRight }) => isRight)).toBe(false);
-      }
-    }
-  });
-
-  it("offers no message that differs only in its full stop", () => {
-    const { data } = thumbify();
-    const plain = (text: string) => text.toLowerCase().replace(/[^a-z ]/g, "");
-    const saidBy = ({ targets }: FlowDetail) =>
-      targets.flatMap(({ endings }) => endings.flatMap(({ messages }) => messages));
-    const about = ask(data).find(({ kind }) => kind === "stop")?.about.detail ?? "";
-    const [own] = requestsTo(data, about);
-    const last = own?.target.endings.findLast(({ messages }) => messages.length > 0);
-    if (!own || !last) throw new Error("No question about a message");
-    // Everything else can end with the same words, written a little differently.
-    const other = last.messages.map((text) => `${text.toUpperCase()}.`);
-    const changed = change((flow) =>
-      flow.id === own.flow.id
-        ? flow
-        : {
-            ...flow,
-            targets: flow.targets.map((target) => ({
-              ...target,
-              endings: target.endings.map((ending) =>
-                ending.kind === "answer" && ending.outcome === "failure"
-                  ? { ...ending, status: 418, messages: other, errorHandler: null }
-                  : ending,
-              ),
-            })),
-          },
-    );
-    const said = new Set(saidBy(own.flow).map(plain));
-    expect(said.has(plain(other[0] ?? ""))).toBe(true);
-    // And some other messages, so that there is something to choose from.
-    const flows = changed.flows.map((flow, at) => ({
-      ...flow,
-      targets: flow.targets.map((target) => ({
-        ...target,
-        endings:
-          flow.id === own.flow.id
-            ? target.endings
-            : target.endings.map((ending, n) =>
-                ending.status === 418 && n % 2 === 0
-                  ? { ...ending, messages: [`Something else ${at}`] }
-                  : ending,
-              ),
+  it("does not say that a route is open if that is not known", () => {
+    const { data } = all[0] as (typeof all)[number];
+    const unknown = { login: "unknown", role: null, sentence: "", place: null } as const;
+    const changed: ProjectData = {
+      ...data,
+      flows: data.flows.map((flow) => ({
+        ...flow,
+        targets: flow.targets.map((one) => ({ ...one, lock: unknown })),
       })),
-    }));
-    const again = { ...changed, flows };
-    const asked = Array.from({ length: 20 }, (_, seed) =>
-      questionsOf(again, buildMap(again), seeded(seed + 1)),
-    )
-      .flat()
-      .filter((one) => one.kind === "stop" && one.about.detail === about);
-    expect(asked.length).toBeGreaterThan(0);
-    for (const question of asked) {
-      for (const { text } of wrong(question)) expect(said).not.toContain(plain(text));
-    }
+      overview: {
+        ...data.overview,
+        routes: data.overview.routes.map((route) => ({ ...route, lock: unknown })),
+      },
+    };
+    const kinds = questionsOf(changed, buildMap(changed), seeded(1)).map(({ kind }) => kind);
+    for (const kind of ["who", "role", "login", "open"]) expect(kinds).not.toContain(kind);
   });
 
   it("makes a page no choice if one of its requests is not certain", () => {
-    const { data } = thumbify();
-    const login = data.overview.pages.find(({ path }) => path === "/login");
-    const [lost] = login?.flowIds ?? [];
-    const changed = change((flow) =>
+    const { data, map } = all.find(({ name }) => name.endsWith("admin")) as (typeof all)[number];
+    const asked = (own: ProjectData) =>
+      [1, 2, 3].flatMap((seed) =>
+        questionsOf(own, buildMap(own, map.site), seeded(seed)).filter(
+          ({ kind }) => kind === "pages",
+        ),
+      );
+    const [some] = asked(data).flatMap(wrong);
+    const page = pagesOf(data, map, some?.detail ?? null, some?.text ?? "").find(
+      ({ flowIds }) => flowIds.length > 0,
+    );
+    const [lost] = page?.flowIds ?? [];
+    expect(lost).toBeDefined();
+    const flows = data.flows.map((flow) =>
       flow.id === lost ? { ...flow, targets: flow.targets.map((one) => ({ ...one, gap })) } : flow,
     );
-    const asked = ask(changed).filter(({ kind }) => kind === "page" || kind === "affected");
-    expect(asked.length).toBeGreaterThan(0);
-    for (const one of asked) expect(wrong(one).map(({ text }) => text)).not.toContain("Login");
+    for (const one of asked({ ...data, flows })) {
+      expect(one.choices.map(({ detail }) => detail)).not.toContain(some?.detail);
+    }
   });
 
   it("leaves no questions if something was left out, or is not loaded yet", () => {
@@ -340,45 +412,38 @@ describe("what is not certain", () => {
 });
 
 describe("a quiz", () => {
-  it("has five questions of at least three kinds, and never the same one twice", () => {
+  it("has three to five questions of more than one kind, and never the same one twice", () => {
     for (const { data, map, name } of all) {
       for (let seed = 1; seed < 30; seed += 1) {
         const quiz = quizOf(data, map, map, seeded(seed)) ?? [];
-        expect(quiz, name).toHaveLength(QUIZ_LENGTH);
-        expect(new Set(quiz.map(({ kind }) => kind)).size).toBeGreaterThanOrEqual(3);
-        const asked = quiz.map(({ about, kind }) => `${kind} ${about.name} ${about.detail}`);
-        expect(new Set(asked).size).toBe(QUIZ_LENGTH);
+        expect(quiz.length, name).toBeGreaterThanOrEqual(LEAST_LENGTH);
+        expect(quiz.length, name).toBeLessThanOrEqual(QUIZ_LENGTH);
+        expect(new Set(quiz.map(({ kind }) => kind)).size).toBeGreaterThanOrEqual(2);
+        expect(new Set(quiz.map(keyOf)).size).toBe(quiz.length);
       }
     }
   });
 
-  it("does not ask the same twice if two requests do the same", () => {
-    // A small project: one request to save something, sent from two places in the code.
-    const { data, map } = all.at(-1) as (typeof all)[number];
-    const { overview } = data;
-    const first = data.flows.find(({ paths }) => paths[0] === "/api/auth/register");
-    const summary = overview.flows.find(({ id }) => id === first?.id);
-    if (!first || !summary) throw new Error("No request");
-    const both = (ids: string[]) => (ids.includes(first.id) ? [first.id, "twin"] : []);
-    const small: ProjectData = {
-      ...data,
-      flows: [first, { ...first, id: "twin" }],
-      overview: {
-        ...overview,
-        flows: [summary, { ...summary, id: "twin" }],
-        pages: overview.pages.map((page) => ({ ...page, flowIds: both(page.flowIds) })),
-        shared: overview.shared.map((part) => ({ ...part, flowIds: both(part.flowIds) })),
-        routes: overview.routes.map((route) => ({ ...route, flowIds: both(route.flowIds) })),
-      },
-    };
-    const own = buildMap(small, map.site);
-    expect(questionsOf(small, own, seeded(1)).length).toBeGreaterThanOrEqual(QUIZ_LENGTH);
-    for (let seed = 1; seed < 20; seed += 1) {
-      const asked = (quizOf(small, own, own, seeded(seed)) ?? []).map(
-        ({ about, kind }) => `${kind} ${about.name} ${about.detail}`,
-      );
-      expect(new Set(asked).size).toBe(asked.length);
+  it("does not tell the answer of one question in another", () => {
+    for (const { data, map } of all) {
+      for (let seed = 1; seed < 30; seed += 1) {
+        const touched = (quizOf(data, map, map, seeded(seed)) ?? []).flatMap((one) => one.touches);
+        expect(new Set(touched).size).toBe(touched.length);
+      }
     }
+  });
+
+  it("asks something else the next time, and starts again when nothing is left", () => {
+    const { data, map } = all[0] as (typeof all)[number];
+    const first = quizOf(data, map, map, seeded(1)) ?? [];
+    const before = new Set(first.map(keyOf));
+    const second = quizOf(data, map, map, seeded(2), before) ?? [];
+    expect(second.length).toBeGreaterThanOrEqual(LEAST_LENGTH);
+    expect(second.map(keyOf).filter((key) => !before.has(key)).length).toBeGreaterThan(0);
+    const everythingAsked = new Set(
+      [1, 2, 3, 4, 5, 6].flatMap((seed) => questionsOf(data, map, seeded(seed)).map(keyOf)),
+    );
+    expect(quizOf(data, map, map, seeded(3), everythingAsked)).not.toBeNull();
   });
 
   it("asks nothing about what the user has hidden", () => {

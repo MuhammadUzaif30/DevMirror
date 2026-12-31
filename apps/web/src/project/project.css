@@ -1060,8 +1060,15 @@
   cursor: default;
 }
 
-.dp-quiz-name {
-  margin-right: 0.6rem;
+/* What it is for first. How it is called in the code is small, below. */
+.dp-quiz-name,
+.dp-quiz-detail {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.dp-quiz-where {
+  margin-left: 0.6rem;
 }
 
 .dp-quiz-detail,
