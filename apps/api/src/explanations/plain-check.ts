@@ -44,13 +44,20 @@ const LOGIN =
   /\b(?:(?:log|sign)(?:s|ed|ged|ing|ging)?[ -](?:(?:the |an? )?\w+ )?(?:back )?(?:in|out)|log(?:s|ged|ging)? on|log(?:ins?|outs?|ons?)|(?<!(?:checkout|billing|payment|portal|stripe) )sessions?|passwords?|credentials?|authenticat\w*|tokens?|jwts?|otps?|passcodes?|one-time|identity)\b/i;
 
 const PERMISSION =
-  /\b(?:permissions?|permitted|privileges?|(?:un)?authori[sz]\w*|unauthori[sz]ed|(?:gain|get|has|have|give|grant|block|restrict|limit|control)\w* access|access to|(?:not )?allowed to|restrict\w*|roles?|admin\w*|only (?:the |an? |for )?(?:\w+ )?(?:people|persons?|members?|visitors?|owners?|staff|creators?|accounts?)|(?:lets|allows|letting|allowing|open to|available to|for) (?:anyone|anybody|everyone|everybody)|(?:shared with|visible to|shown to|hidden from)|(?:anyone|anybody|everyone|everybody|nobody|no one|owners?|moderators?|managers?|staff|others|other \w+)(?: else)? (?:can|cannot|may)|rights? to)\b/i;
+  /\b(?:permissions?|permitted|privileges?|(?:un)?authori[sz]\w*|unauthori[sz]ed|(?:gain|get|has|have|give|grant|block|restrict|limit|control)\w* access|access to|(?:not )?allowed to|restrict\w*|roles?|admin\w*|only (?:the |an? |for )?(?:\w+ )?(?:people|persons?|members?|visitors?|owners?|staff|creators?|accounts?)|(?:lets|allows|letting|allowing|open to|available to|(?<!\b(?:responsive|fast|quick|smooth) )for) (?:anyone|anybody|everyone|everybody)|(?:shared with|visible to|shown to|hidden from)|(?:anyone|anybody|everyone|everybody|nobody|no one|owners?|moderators?|managers?|staff|others|other \w+)(?: else)? (?:can|cannot|may)(?<!(?:nobody|no one) can(?= (?:use|open) (?:it|them) (?:after|any ?more|any longer)\b))|rights? to)\b/i;
 
 const PAYMENT =
   /\b(?:(?:un)?paid(?! (?:plans?|tiers?|subscriptions?))|refund\w*|money|charg(?:e|es|ed|ing)|free of charge|(?:payment|checkout|purchase)s? (?:\w+ ){0,2}(?:succe\w*|complet\w*|confirm\w*|arriv\w*|receiv\w*|finish\w*|went through|goes through|fail\w*|accept\w*|approv\w*|declin\w*|done|made|is safe)|debit\w*|(?:successful|confirm|verif|finish|complet|receiv|record|process)\w* (?:\w+ ){0,3}(?:payment|purchase|checkout)s?)\b/i;
 
 const SECURITY =
-  /\b(?:safe(?:ly|ty|r)?|(?:in)?secur\w*|protect\w*|scrambl\w*|hash\w*|encrypt\w*|attack\w*|hack\w*|abus\w*|inject\w*|steal\w*|stolen|hijack\w*|fraud\w*|malicious|genuine|guess\w*|(?:nobody|no one|cannot|can't) (?:can |be )?read)\b/i;
+  /\b(?:safe(?:ly|ty|r)?|(?:in)?secur\w*|protect\w*|scrambl\w*|hash\w*|encrypt\w*|attack\w*|hack\w*|abus\w*|inject\w*|steal\w*|stolen|hijack\w*|fraud\w*|malicious|guess\w*|(?:nobody|no one|cannot|can't) (?:can |be )?read)\b/i;
+
+const GENUINE = /\bgenuine\b/i;
+/** Says that something is checked, and not that it is so. */
+const CHECKS_IF_GENUINE =
+  /\b(?:checks?|asks? (?:\w+ ){1,3}to check) (?:that|if|whether) (?:\w+ ){1,4}(?:is|are) genuine\b/gi;
+/** Names of functions that really check a signature or a token of somebody else. */
+const REAL_CHECK = /verif(?:y|ies)|constructEvent|signature/i;
 
 const NUMBERS: Record<string, string> = {
   three: "3",
@@ -72,6 +79,12 @@ const NUMBERS: Record<string, string> = {
 };
 
 const NEGATED = /\b(?:not|no|never|nothing|without|nobody|cannot|doesn't|isn't)\b/i;
+/**
+ * "links it by email" says how something is found, and "sent to or from their email"
+ * is an address: neither says that the app sends an email.
+ */
+const MAIL_AS_ADDRESS =
+  /\b(?:(?:find|match|link|identif|recogni[sz]|look)\w*(?: \w+){0,3} by (?:their |the |an? )?e-?mail|(?:to or from|from or to|to and from) (?:their|the|an?|this|that) e-?mail)\b(?! address)/gi;
 const SENDS_MAIL =
   /\b(?:(?:sends?|sent|gets?|receives?|tells?|informs?|notif\w+)\b[^.]{0,40}\be-?mails?\b(?!,| (?:and|or|address))|e-?mails (?:the|a|an|all|every)|by e-?mail)/i;
 const DELETES = /(?<!-)\b(?:delet(?:es?|ing)|(?:is|are|gets?) deleted|eras(?:es?|ing))\b/i;
@@ -158,6 +171,14 @@ const inPlainLetters = (text: string) =>
 /** Letters of other alphabets look like ours: a word with them would not be found. */
 const OTHER_SCRIPT = /(?!\p{Script=Latin})\p{L}/u;
 
+/** "Genuine" may be said about a check that the traced facts name, and in no other way. */
+const claimsGenuine = (text: string, { given, serverSteps }: TextFacts) =>
+  GENUINE.test(
+    REAL_CHECK.test(`${given} ${serverSteps?.join(" ") ?? ""}`)
+      ? text.replace(CHECKS_IF_GENUINE, "")
+      : text,
+  );
+
 /** Every reason not to show this text. Empty: nothing speaks against it. */
 export function problemsOf(written: string, facts: TextFacts): TextProblem[] {
   const text = inPlainLetters(written);
@@ -169,11 +190,14 @@ export function problemsOf(written: string, facts: TextFacts): TextProblem[] {
     ["login", LOGIN.test(text)],
     ["permission", PERMISSION.test(text)],
     ["payment", PAYMENT.test(text)],
-    ["security", SECURITY.test(text)],
+    ["security", SECURITY.test(text) || claimsGenuine(text, facts)],
     ["unknown_number", hasUnknownNumber(text, facts)],
     [
       "no_email_sent",
-      serverSteps !== null && !negated && SENDS_MAIL.test(text) && !/mail/i.test(steps),
+      serverSteps !== null &&
+        !negated &&
+        SENDS_MAIL.test(text.replace(MAIL_AS_ADDRESS, "")) &&
+        !/mail/i.test(steps),
     ],
     [
       "nothing_deleted",

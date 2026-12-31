@@ -85,6 +85,69 @@ describe("topics that the AI must not write about", () => {
   });
 });
 
+// Each right text that the check dropped in the final test of v4, next to the ones it must still stop.
+describe("words that only look like a forbidden topic", () => {
+  const steps = (...serverSteps: string[]) => facts({ serverSteps });
+
+  it("knows an address of somebody from an email that is sent", () => {
+    for (const text of [
+      "Finds the account of the reader, or links it by email, or creates a new one.",
+      "Removes the reader with every note that was sent to or from their email.",
+    ]) {
+      expect(problemsOf(text, steps("Reader.deleteOne"))).toEqual([]);
+    }
+
+    for (const text of [
+      "Reminds the reader by email.",
+      "Finds the late loans and tells the readers by email.",
+      "Matches the loan by email and sends an email to the reader.",
+      "Sends a note to their email.",
+      "The answer is sent to the email of the reader.",
+    ]) {
+      expect(problemsOf(text, steps("Reader.deleteOne"))).toEqual(["no_email_sent"]);
+    }
+  });
+
+  it("knows that something works well for everyone from something that everyone may do", () => {
+    expect(problemsOf("Keeps the library fast for everyone.", facts())).toEqual([]);
+
+    for (const text of [
+      "A list for everyone.",
+      "Open for everyone.",
+      "Available for anyone.",
+      "Keeps the library fast, and open to everyone.",
+    ]) {
+      expect(problemsOf(text, facts())).toEqual(["permission"]);
+    }
+  });
+
+  it("knows the end of a thing from a rule about people", () => {
+    const end = "Closes the order page, so nobody can use it after the book is gone.";
+    expect(problemsOf(end, facts())).toEqual([]);
+
+    for (const text of [
+      "Nobody can use it without a card.",
+      "Nobody can use it.",
+      "Nobody else can use it after closing time.",
+      "Only one person can order, and others cannot use it any more.",
+      "Nobody can change it after the book is gone.",
+    ]) {
+      expect(problemsOf(text, facts())).toContain("permission");
+    }
+  });
+
+  it("lets a traced check of something genuine be named, but promises nothing", () => {
+    const text = "Asks the publisher to check that the card is genuine.";
+    const checked = facts({ given: "step verifyCard (library)" });
+    expect(problemsOf(text, checked)).toEqual([]);
+    expect(problemsOf(text, facts({ serverSteps: ["Card.find"] }))).toEqual(["security"]);
+
+    for (const claim of ["The card is genuine.", "Makes sure that every card is genuine."]) {
+      expect(problemsOf(claim, checked)).toEqual(["security"]);
+    }
+  });
+});
+
 describe("texts that the facts contradict", () => {
   it("knows every number that was given to the AI", () => {
     expect(problemsOf("At most five books, 300 requests in 15 minutes.", facts())).toEqual([]);
