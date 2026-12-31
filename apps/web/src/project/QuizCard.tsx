@@ -9,7 +9,7 @@ export function QuizButton({ state }: { state: OverviewState }) {
   return (
     <button
       aria-pressed={state.quiz !== undefined}
-      className="dp-button"
+      className="dp-button dp-quiz-start"
       onClick={state.quiz ? state.endQuiz : state.startQuiz}
       type="button"
     >
@@ -65,7 +65,7 @@ function Choices({
 
 /** One question at a time, below the map. After the answer, the map shows why. */
 export function QuizCard({ state }: { state: OverviewState }) {
-  const { answer, endQuiz, nextQuestion, question, quiz, requests, startQuiz } = state;
+  const { answer, nextQuestion, question, quiz, requests, startQuiz } = state;
   const card = useRef<HTMLElement>(null);
   const next = useRef<HTMLButtonElement>(null);
   const isLoading = requests?.isLoading === true;
@@ -87,6 +87,12 @@ export function QuizCard({ state }: { state: OverviewState }) {
   useEffect(() => {
     if (isShown && picked !== undefined) next.current?.focus({ preventScroll: true });
   }, [isShown, picked]);
+
+  /** Whoever uses the keyboard goes on where they started. */
+  const endQuiz = () => {
+    state.endQuiz();
+    document.querySelector<HTMLElement>(".dp-quiz-start")?.focus({ preventScroll: true });
+  };
 
   if (!quiz) return null;
   const all = quiz.questions ?? [];
