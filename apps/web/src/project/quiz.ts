@@ -77,8 +77,8 @@ export interface Question {
   choices: readonly Choice[];
   /** Why this is so, from the code. */
   why: string;
-  /** What the map shows then. */
-  lit: Focus;
+  /** What the map shows then. Only worked out for a question that is asked. */
+  light: () => Focus;
   /** The thing that can be opened: its key, because the map is built again when texts arrive. */
   item: string;
   /** What it is called in the question: on the map it can have a name by an AI. */
@@ -144,11 +144,18 @@ function tracedOf({ flows, overview }: ProjectData): Map<string, Traced> {
 }
 
 const modelOf = ({ name }: FlowStep) => name.slice(0, name.indexOf("."));
-/** A calculation can end with saving its result, so it is not one of them. */
-const ONLY_READS = /\.(find(One|ById)?|count\w*|estimated\w*|exists|distinct)$/;
-/** Getting in and out: everybody knows what these do. */
+const ONLY_READS = /\.(find(One|ById)?|count\w*|estimated\w*|exists|distinct|aggregate)$/;
+/** A calculation can end with saving its result somewhere. The facts do not say if it does. */
+const CAN_SAVE = /\.aggregate$/;
+/**
+ * Getting in and out: everybody knows what these do. And whoever has forgotten a password proves
+ * in another way who they are, so that "nothing asks for a login" would be half of the truth.
+ */
 const IN_OR_OUT = (flow: FlowDetail) =>
-  isAboutLogin(flow) || /log-?out|sign-?out/i.test([flow.title, ...flow.paths].join(" "));
+  isAboutLogin(flow) ||
+  /log-?out|sign-?out|passw|forg[eo]t|\breset|verif|\botp\b|confirm-?email/i.test(
+    [flow.title, ...flow.paths].join(" "),
+  );
 const changing = (steps: readonly FlowStep[]) =>
   steps.filter(({ kind, name }) => kind === "database" && !ONLY_READS.test(name));
 const isSame = (a: ReadonlySet<string>, b: ReadonlySet<string>) =>
@@ -195,6 +202,13 @@ const loginCheckOf = ({ route, target }: Traced) => {
       own.startLine === place.startLine,
   );
 };
+
+/** Where it says "who are you?" or "not you". */
+const refusalsOf = ({ endings }: FlowTarget) =>
+  endings.filter(
+    ({ kind, outcome, status }) =>
+      kind === "answer" && outcome === "failure" && (status === 401 || status === 403),
+  );
 
 /** The steps that this one calls, directly or not. */
 function insideOf(step: FlowStep, steps: readonly FlowStep[]): FlowStep[] {
@@ -350,6 +364,17 @@ export function questionsOf(data: ProjectData, map: ProjectMap, random: Random):
   const roles = [...new Set(overview.routes.flatMap(({ lock }) => rolesOf(lock.role)))];
   const guards = guardNamesOf(traced.values());
 
+  /** Every check that stands before some work, once. */
+  const allChecks = new Map<string, { step: FlowStep; isLogin: boolean; purpose: string | null }>();
+  for (const one of traced.values()) {
+    const guard = loginCheckOf(one);
+    for (const step of one.target.steps) {
+      if (step.depth !== 0 || step.kind !== "check" || allChecks.has(functionOf(step))) continue;
+      const purpose = purposeOf(step, one, guards);
+      allChecks.set(functionOf(step), { step, isLogin: step === guard, purpose });
+    }
+  }
+
   /* What people do on this website, the most important first. What a page asks for by itself, or
      while somebody types, is no question. */
   interface Deed extends Traced {
@@ -410,7 +435,7 @@ export function questionsOf(data: ProjectData, map: ProjectMap, random: Random):
       thing: item.code,
       // What is saved, and which checks are on its way, do not tell each other.
       touches: [`${about.detail} ${kind === "saved" ? kind : CHECKS}`, ...lessons],
-      lit: lightOf(new Set([thread]), item),
+      light: () => lightOf(new Set([thread]), item),
     });
     const itemOf = (step: FlowStep | undefined, key: LandKey) => {
       const item = step && map.items.get(`${key}:${step.place?.path}`);
@@ -425,6 +450,11 @@ export function questionsOf(data: ProjectData, map: ProjectMap, random: Random):
       !guard.sometimes &&
       changing(steps.slice(0, steps.indexOf(guard))).length === 0;
 
+    /** Its checks and its work, one after the other. */
+    const line = steps.filter(
+      ({ depth, kind }) => depth === 0 && (kind === "check" || kind === "controller"),
+    );
+
     /* Whose request is accepted? If a name tells the role, there is nothing to find out. */
     const own = rolesOf(lock.role);
     const isTold = sharesWord(own.join(" "), `${name} ${about.detail}`);
@@ -436,19 +466,45 @@ export function questionsOf(data: ProjectData, map: ProjectMap, random: Random):
       .filter((other) => other.length > 0 && !isSame(new Set(other), new Set(own)))
       .map(forOnly);
     const isGuarded = lock.login === "required" && guard && guardItem && isFirst;
-    if (isGuarded && own.length > 0 && !isTold) {
+    /* The work can refuse somebody as well: because it is not their order, or because an admin is
+       not enough here. Then the checks before it do not say who is let in. */
+    const checks = line.filter(({ kind }) => kind === "check");
+    const inChecks = new Set(
+      checks.flatMap((step) => [step.id, ...insideOf(step, steps).map(({ id }) => id)]),
+    );
+    const refusals = refusalsOf(target);
+    const isAllKnown = refusals.every(({ stepIds }) => stepIds.every((id) => inChecks.has(id)));
+    /** Nothing on its way asks who somebody is, and other requests do. */
+    const isOpen =
+      lock.login === "not_required" &&
+      controller !== undefined &&
+      guards.size > 0 &&
+      refusals.length === 0 &&
+      !IN_OR_OUT(flow);
+    /** The one that refuses other accounts. It can be another one than the login check. */
+    const strict = checks.filter((step) =>
+      refusals.some(({ status, stepIds }) => status === 403 && stepIds.includes(step.id)),
+    );
+    const roleCheck = strict.length === 1 ? strict[0] : undefined;
+    const roleItem = itemOf(roleCheck, "checks") ?? itemOf(roleCheck, "controllers");
+    const byWhom =
+      roleCheck && roleItem
+        ? `“${roleCheck.name}” in ${roleItem.code} looks at this for every request`
+        : "The server looks at this for every request";
+    const ruled = roleItem ?? controller;
+    if (isGuarded && isAllKnown && own.length > 0 && !isTold && ruled) {
       ask(
         question(
           "who",
           "Whose request does the server accept?",
-          `${lock.sentence} “${guard.name}” in ${guardItem.code} looks at this for every request, because a request can also be sent without the page.`,
-          guardItem,
+          `${lock.sentence} ${byWhom}, because a request can also be sent without the page.`,
+          ruled,
           [ROLE],
         ),
         forOnly(own),
         [...shuffled(theirs, random).slice(0, 1), account, anybody],
       );
-    } else if (lock.login === "not_required" && controller && !IN_OR_OUT(flow) && guards.size > 0) {
+    } else if (isOpen && controller) {
       ask(
         question(
           "who",
@@ -464,24 +520,18 @@ export function questionsOf(data: ProjectData, map: ProjectMap, random: Random):
 
     /* Which check stops it if nobody is logged in? They are called as in the code here: what
        each of them is for is the answer. */
-    const isOpen = lock.login === "not_required" && controller !== undefined;
     if (!IN_OR_OUT(flow) && (isGuarded || isOpen)) {
-      const isCheck = ({ depth, kind }: FlowStep) => depth === 0 && kind === "check";
-      const everywhere = [...traced.values()].flatMap((one) =>
-        one.target.steps
-          .filter(isCheck)
-          .map((step) => ({ step, isLogin: step === loginCheckOf(one) })),
-      );
       const aCheck = ({ name: text, place }: FlowStep): Option => ({
         text,
         detail: place?.path.split("/").at(-1) ?? null,
       });
       const none = only("None: the server does what was asked for");
-      const others = shuffled(everywhere, random).sort(
+      const onWay = new Set(checks.map(functionOf));
+      const others = shuffled([...allChecks.values()], random).sort(
         // Another login check, then what is on this way, too.
         (a, b) =>
           Number(b.isLogin) - Number(a.isLogin) ||
-          Number(steps.includes(b.step)) - Number(steps.includes(a.step)),
+          Number(onWay.has(functionOf(b.step))) - Number(onWay.has(functionOf(a.step))),
       );
       const text = "Nobody is logged in. Which check stops this request?";
       if (isGuarded) {
@@ -509,7 +559,7 @@ export function questionsOf(data: ProjectData, map: ProjectMap, random: Random):
           question(
             "login",
             text,
-            `Nothing on its way asks for a login. ${guard ? "" : "Other requests of this project have a check for that, and this one goes straight to its work: "}whoever knows its address can send it.`,
+            `Other requests of this project have a check for that. ${checks.length === 0 ? "This one goes straight to its work" : "Nothing on the way of this one asks who somebody is"}, so whoever knows its address can send it.`,
             controller,
             [NO_LOGIN],
           ),
@@ -525,7 +575,7 @@ export function questionsOf(data: ProjectData, map: ProjectMap, random: Random):
       random,
     ).sort((a, b) => Number(/admin/i.test(b)) - Number(/admin/i.test(a)));
     const tells = (role: string) => sharesWord(role, `${name} ${about.detail}`);
-    if (isGuarded && own.length > 0) {
+    if (isGuarded && isAllKnown && own.length > 0 && ruled) {
       const letIn =
         own.length > 1
           ? shuffled(
@@ -544,8 +594,8 @@ export function questionsOf(data: ProjectData, map: ProjectMap, random: Random):
           question(
             "role",
             `What does the server do if somebody who is logged in as ${who} sends this request?`,
-            `${lock.sentence} The server looks at this for every request, not only on the page.`,
-            guardItem,
+            `${lock.sentence} ${byWhom}, not only on the page.`,
+            ruled,
             [ROLE],
           ),
           only(
@@ -573,6 +623,7 @@ export function questionsOf(data: ProjectData, map: ProjectMap, random: Random):
     if (
       model &&
       isSame(models, sure) &&
+      !steps.some(({ name: step }) => CAN_SAVE.test(step)) &&
       [...models].every((one) => map.items.has(`models:${one}`))
     ) {
       const some = (all: readonly string[]): Option => ({
@@ -603,8 +654,8 @@ export function questionsOf(data: ProjectData, map: ProjectMap, random: Random):
         ask(
           question(
             "saved",
-            "If this works, what is different in the database afterwards?",
-            `The request runs ${listed(ran)}. ${read.size > 0 ? `It only looks at ${listed(more.map((one) => aOr(readable(one).toLowerCase())))}, and changes nothing there.` : "Nothing else in the database changes."}`,
+            "If this works, what does its code change in the database?",
+            `Its code runs ${listed(ran)}. ${read.size > 0 ? `It only looks at ${listed(more.map((one) => aOr(readable(one).toLowerCase())))}, and changes nothing there.` : ""}`.trim(),
             model,
           ),
           some([...models]),
@@ -619,9 +670,6 @@ export function questionsOf(data: ProjectData, map: ProjectMap, random: Random):
     }
 
     /* What comes right after this check? */
-    const line = steps.filter(
-      ({ depth, kind }) => depth === 0 && (kind === "check" || kind === "controller"),
-    );
     const labels = line.map((step) =>
       step.kind === "controller"
         ? "the server does what was asked for"
@@ -648,11 +696,7 @@ export function questionsOf(data: ProjectData, map: ProjectMap, random: Random):
     if (at !== undefined && subject && item) {
       const label = labels[at] as string;
       const next = labels[at + 1] as string;
-      const elsewhere = [...traced.values()].flatMap((one) =>
-        one.target.steps
-          .filter(({ depth, kind }) => depth === 0 && kind === "check")
-          .map((step) => purposeOf(step, one, guards)),
-      );
+      const elsewhere = [...allChecks.values()].map(({ purpose }) => purpose);
       const isOffered = (one: string | null): one is string =>
         one !== null &&
         one !== label &&
@@ -667,7 +711,7 @@ export function questionsOf(data: ProjectData, map: ProjectMap, random: Random):
       ask(
         question(
           "next",
-          `What comes right after ${label}, if it lets the request through?`,
+          `What comes right after ${label}?`,
           `“${subject.name}” looks at ${looksAt(label)}. After it comes “${line[at + 1]?.name}”, which looks at ${looksAt(next)}: whoever is stopped before does not get that far.`,
           item,
         ),
@@ -693,7 +737,8 @@ export function questionsOf(data: ProjectData, map: ProjectMap, random: Random):
   const tellsRole = (one: Traced & { name: string }) =>
     sharesWord(roles.join(" "), `${one.name} ${addressOf(one)}`);
   const free = every
-    .filter(({ login }) => login === "not_required")
+    // One that can refuse somebody all the same looks at something else than a login.
+    .filter(({ login, target }) => login === "not_required" && refusalsOf(target).length === 0)
     .sort((a, b) => harmOf(a) - harmOf(b));
   for (const [rank, one] of free.entries()) {
     const place = one.target.steps.find(({ kind }) => kind === "controller")?.place?.path;
@@ -718,7 +763,7 @@ export function questionsOf(data: ProjectData, map: ProjectMap, random: Random):
         text: "Nobody is logged in. Which of these does the server still do?",
         about: { name: "Without a login", detail: "" },
         why: `Nothing on the way of “${one.name}” asks for a login, so whoever knows its address can send it${isReading ? "" : ", also without the page"}. The others have to pass a login check first.`,
-        lit: lightOf(new Set([one.thread]), item),
+        light: () => lightOf(new Set([one.thread]), item),
         item: item.key,
         thing: item.code,
         rank,
@@ -795,7 +840,7 @@ export function questionsOf(data: ProjectData, map: ProjectMap, random: Random):
         const common = {
           about,
           rank: deed.rank,
-          lit: lightOf(threads, item),
+          light: () => lightOf(threads, item),
           item: item.key,
           thing: item.code,
           touches: [about.detail, ...(isGuard ? [GUARD, `${addressOf(deed)} ${CHECKS}`] : [])],
@@ -933,11 +978,11 @@ export function quizOf(
       : null;
   };
   // Which ones fit together depends on chance. Making them takes time, and choosing takes none.
-  const sets = Array.from({ length: SETS }, fair);
+  const sets: Question[][] = [];
   const longest = (order: (all: Question[]) => Question[]): Question[] | null => {
     let best: Question[] | null = null;
     for (let i = 0; i < TRIES_TO_FIT && best?.length !== QUIZ_LENGTH; i += 1) {
-      const next = choose(order(sets[i % SETS] ?? []));
+      const next = choose(order((sets[i % SETS] ??= fair())));
       if (next && next.length > (best?.length ?? 0)) best = next;
     }
     return best;

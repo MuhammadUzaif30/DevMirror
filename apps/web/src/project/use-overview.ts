@@ -178,7 +178,7 @@ export function useOverview(
     if (!quiz || isQuizAside) return undefined;
     if (!question || !isAnswered) return { lit: undefined, item: null, row: null };
     return {
-      lit: { ...question.lit, named: question.item },
+      lit: { ...question.light(), named: question.item },
       item: null,
       row: visible.items.get(question.item) ?? null,
     };

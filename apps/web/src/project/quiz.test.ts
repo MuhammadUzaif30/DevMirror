@@ -65,6 +65,20 @@ const pagesOf = ({ overview }: ProjectData, map: ProjectMap, detail: string | nu
         (detail === null && name === text)),
   );
 
+const isRefusal = ({ status }: FlowTarget["endings"][number]) => status === 401 || status === 403;
+/** The same project, with other facts about its requests. */
+const withTargets = (
+  data: ProjectData,
+  change: (target: FlowTarget) => FlowTarget,
+): ProjectData => ({
+  ...data,
+  flows: data.flows.map((flow) => ({ ...flow, targets: flow.targets.map(change) })),
+});
+const kindsOf = (data: ProjectData, site: string | undefined) =>
+  [1, 2, 3, 4].flatMap((seed) =>
+    questionsOf(data, buildMap(data, site), seeded(seed)).map(({ kind }) => kind),
+  );
+
 describe("every question", () => {
   it("has one right answer and two or three others that read differently", () => {
     for (const { name, question } of everything()) {
@@ -83,8 +97,8 @@ describe("every question", () => {
   it("lights up the thing that it is about, on the map that is shown", () => {
     for (const { map, question } of everything()) {
       expect(map.items.has(question.item)).toBe(true);
-      expect(question.lit.items.get(question.item)).toBe(0);
-      for (const key of question.lit.items.keys()) expect(map.items.has(key)).toBe(true);
+      expect(question.light().items.get(question.item)).toBe(0);
+      for (const key of question.light().items.keys()) expect(map.items.has(key)).toBe(true);
     }
   });
 
@@ -180,7 +194,9 @@ describe("the right answer is a fact, and no other choice can be right", () => {
       flows: data.flows.map((flow) => ({
         ...flow,
         targets: flow.targets.map((one) =>
-          one.routeId === forgotten?.id ? { ...one, lock: open } : one,
+          one.routeId === forgotten?.id
+            ? { ...one, lock: open, endings: one.endings.filter((end) => !isRefusal(end)) }
+            : one,
         ),
       })),
       overview: {
@@ -374,6 +390,80 @@ describe("what is not certain", () => {
     for (const kind of ["who", "role", "login", "open"]) expect(kinds).not.toContain(kind);
   });
 
+  it("asks nothing about an account that the work itself can still refuse", () => {
+    for (const { data, map } of all) {
+      const changed = withTargets(data, (target) => {
+        const work = target.steps.find(({ kind }) => kind === "controller");
+        const some = target.endings.find(({ kind }) => kind === "answer");
+        if (!work || !some) return target;
+        const end = { ...some, outcome: "failure" as const, status: 403, stepIds: [work.id] };
+        return { ...target, endings: [...target.endings, end] };
+      });
+      const kinds = kindsOf(changed, map.site);
+      expect(kinds.length).toBeGreaterThan(0);
+      for (const kind of ["who", "role", "open"]) expect(kinds).not.toContain(kind);
+    }
+  });
+
+  it("asks nothing about what is saved after a calculation: it can save its result", () => {
+    expect(all.flatMap(({ data, map }) => kindsOf(data, map.site))).toContain("saved");
+    for (const { data, map } of all) {
+      const changed = withTargets(data, (target) => ({
+        ...target,
+        steps: target.steps.flatMap((step) =>
+          step.kind === "database"
+            ? [step, { ...step, id: `${step.id}+`, name: "Bill.aggregate" }]
+            : [step],
+        ),
+      }));
+      expect(kindsOf(changed, map.site)).not.toContain("saved");
+    }
+  });
+
+  it("says nothing about a missing login in a project that has none", () => {
+    const open = { login: "not_required", role: null, sentence: "", place: null } as const;
+    for (const { data, map } of all) {
+      const changed = withTargets(data, (target) => ({
+        ...target,
+        lock: open,
+        endings: target.endings.filter((end) => !isRefusal(end)),
+      }));
+      const { overview } = changed;
+      const routes = overview.routes.map((route) => ({ ...route, lock: open }));
+      const kinds = kindsOf({ ...changed, overview: { ...overview, routes } }, map.site);
+      for (const kind of ["who", "role", "login", "open"]) expect(kinds).not.toContain(kind);
+    }
+  });
+
+  it("names the check that looks at the role, and not the one before it", () => {
+    const { data, map } = all.find(
+      ({ name }) => name === "medislot medislot-frontend",
+    ) as (typeof all)[number];
+    const changed = withTargets(data, (target) => {
+      const at = target.steps.findIndex(({ kind, depth }) => kind === "check" && depth === 0);
+      const guard = target.steps[at];
+      if (!guard || target.lock?.login !== "required") return target;
+      const steps = [...target.steps];
+      steps.splice(at + 1, 0, { ...guard, id: "allow", name: "allow" });
+      const some = target.endings.find(isRefusal);
+      const refused = (status: number, id: string) =>
+        some ? [{ ...some, status, stepIds: [id] }] : [];
+      const endings = target.endings.filter((end) => !isRefusal(end));
+      return {
+        ...target,
+        steps,
+        endings: [...endings, ...refused(401, guard.id), ...refused(403, "allow")],
+      };
+    });
+    const asked = [1, 2, 3, 4].flatMap((seed) =>
+      questionsOf(changed, buildMap(changed, map.site), seeded(seed)).filter(({ kind }) =>
+        ["who", "role"].includes(kind),
+      ),
+    );
+    expect(asked.length).toBeGreaterThan(0);
+    for (const { why } of asked) expect(why).toContain("“allow” in ");
+  });
+
   it("makes a page no choice if one of its requests is not certain", () => {
     const { data, map } = all.find(({ name }) => name.endsWith("admin")) as (typeof all)[number];
     const asked = (own: ProjectData) =>
@@ -465,8 +555,8 @@ describe("a quiz", () => {
     const written = { ...plain, about, actions, pages, purposes, routes, steps };
     const map = buildMap(written);
     expect([...map.items.values()].some(({ isNamedByAi }) => isNamedByAi)).toBe(true);
-    expect(questionsOf(written, map, seeded(3))).toEqual(
-      questionsOf(plain, buildMap(plain), seeded(3)),
-    );
+    const asked = (data: ProjectData) =>
+      questionsOf(data, buildMap(data), seeded(3)).map((one) => ({ ...one, light: one.light() }));
+    expect(asked(written)).toEqual(asked(plain));
   });
 });
