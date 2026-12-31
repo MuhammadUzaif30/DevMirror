@@ -8,5 +8,5 @@
     "allowImportingTsExtensions": true,
     "types": ["node"]
   },
-  "include": ["vite.config.ts", "check-build.ts", "check-build.test.ts"]
+  "include": ["vite.config.ts", "check-build.ts", "check-build.test.ts", "make-example.ts"]
 }

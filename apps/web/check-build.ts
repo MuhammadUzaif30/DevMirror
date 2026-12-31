@@ -10,6 +10,8 @@ export interface BuiltFile {
 }
 
 const SAMPLE_MODULE = /\/samples\/|\/project\/(?:SamplePage|sample)\.tsx?$/;
+/** The example of the homepage. It has some texts of the samples, and stands in a file of its own. */
+const EXAMPLE_MODULE = /\/apps\/web\/src\/home\/example\.json$/;
 /**
  * Shorter pieces are common words: "Check that the server runs" is also what a general rule calls
  * such a route. The modules are looked at as well, so nothing gets through with them.
@@ -43,21 +45,42 @@ export function classesOf(value: unknown): Set<string> {
   return new Set(found);
 }
 
-/** What of the samples is in these files. Nothing may be. */
+/**
+ * What the public example says, without the sentences that were written by hand: those are never
+ * public. A path or an address is in both.
+ */
+export const publicOf = (example: unknown, byHand: ReadonlySet<string>): Set<string> =>
+  new Set([...piecesOf(example)].filter((one) => !byHand.has(one) || one.split(" ").length < 4));
+
+/** What is made of the public example, and of nothing else. */
+const isExample = ({ modules }: BuiltFile) =>
+  modules.length > 0 && modules.every((id) => EXAMPLE_MODULE.test(id));
+
+/**
+ * What of the samples is in these files. Nothing may be, except for the texts that are public: they
+ * may be in the file of the example, and only there.
+ */
 export function samplesIn(
   files: readonly BuiltFile[],
   pieces: Iterable<string>,
   classes: Iterable<string> = [],
+  published: ReadonlySet<string> = new Set(),
 ): string[] {
   const all = [...pieces];
   const colors = [...classes];
-  return files.flatMap(({ name, text, modules }) => [
-    ...modules.filter((id) => SAMPLE_MODULE.test(id)).map((id) => `${name} contains ${id}`),
-    ...all.filter((piece) => text.includes(piece)).map((piece) => `${name} says "${piece}"`),
-    ...(name.endsWith(".css") ? colors.filter((one) => text.includes(one)) : []).map(
-      (one) => `${name} has the class ${one}`,
-    ),
-  ]);
+  return files.flatMap((file) => {
+    const { name, text, modules } = file;
+    const isAllowed = (piece: string) => isExample(file) && published.has(piece);
+    return [
+      ...modules.filter((id) => SAMPLE_MODULE.test(id)).map((id) => `${name} contains ${id}`),
+      ...all
+        .filter((piece) => !isAllowed(piece) && text.includes(piece))
+        .map((piece) => `${name} says "${piece}"`),
+      ...(name.endsWith(".css") ? colors.filter((one) => text.includes(one)) : []).map(
+        (one) => `${name} has the class ${one}`,
+      ),
+    ];
+  });
 }
 
 /**
@@ -81,6 +104,9 @@ export function noSamples(): Plugin {
           piecesOf(read((name) => own.test(name))),
         );
         const pieces = new Set(written.flatMap((own) => [...own]));
+        const example = JSON.parse(
+          readFileSync(new URL("./src/home/example.json", import.meta.url), "utf8"),
+        ) as unknown;
         const classes = classesOf(read((name) => name.endsWith("-code.sample.json")));
         if (written.some(({ size }) => size === 0) || classes.size === 0)
           this.error("The texts of the samples were not found.");
@@ -99,6 +125,7 @@ export function noSamples(): Plugin {
           ),
           pieces,
           classes,
+          publicOf(example, written[0] ?? new Set()),
         );
         if (found.length > 0)
           this.error(`The production build contains samples:\n${found.slice(0, 10).join("\n")}`);
