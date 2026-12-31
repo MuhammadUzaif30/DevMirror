@@ -15,6 +15,7 @@ import { Icon } from "./icons";
 import { Inventory } from "./Inventory";
 import { Menu } from "./Menu";
 import { LoadFailure, Name, Notice } from "./Notice";
+import { QuizButton } from "./QuizCard";
 import { type Item, flowsOf, itemFor } from "./model";
 import { move, slide } from "./motion";
 import { LooseEnds, SiteSwitch, Toolbar } from "./parts";
@@ -249,7 +250,7 @@ function Project({
   const inFront = JSON.stringify(
     tab === "flow"
       ? [tab, openedFlow, openedStart]
-      : [tab, state.map.site, state.open, state.selected, state.tourAt],
+      : [tab, state.map.site, state.open, state.selected, state.tourAt, state.quiz?.at],
   );
   if (inFront !== reading) setReading(inFront);
 
@@ -393,7 +394,10 @@ function Project({
           <div {...panel("overview")}>
             {isWide ? (
               <AboutProject data={data}>
-                <LooseEnds state={state} />
+                <div className="dp-project-end">
+                  <LooseEnds state={state} />
+                  <QuizButton state={state} />
+                </div>
               </AboutProject>
             ) : (
               <LooseEnds state={state} />
@@ -403,7 +407,9 @@ function Project({
                 <OverviewMap isNarrow={inventory !== null} state={state} texts={written} />
               ) : (
                 <OverviewList state={state} texts={written}>
-                  <AboutProject data={data} />
+                  <AboutProject data={data}>
+                    <QuizButton state={state} />
+                  </AboutProject>
                 </OverviewList>
               )}
             </div>

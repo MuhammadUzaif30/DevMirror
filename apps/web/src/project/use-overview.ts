@@ -23,6 +23,7 @@ import {
   startHistory,
   undo,
 } from "./personal";
+import { type Question, quizOf } from "./quiz";
 import { type SavedState, useSaving } from "./saving";
 import type { ProjectData, ProjectSource } from "./source";
 import { tourOf } from "./tour";
@@ -66,6 +67,14 @@ interface Broken {
   answer: ChangeCheckResponse | null;
 }
 
+export interface Quiz {
+  /** Null: too little about this project is certain. */
+  questions: readonly Question[] | null;
+  at: number;
+  /** The choice for each question so far. */
+  picked: readonly number[];
+}
+
 /** What is open, selected, broken and changed: the same for the map and for the list. */
 export function useOverview(
   source: ProjectSource,
@@ -84,6 +93,7 @@ export function useOverview(
   const [pointed, setPointed] = useState<ReadonlySet<string> | undefined>(undefined);
   const [breakFailed, setBreakFailed] = useState(false);
   const [tourAt, setTourAt] = useState<number | undefined>(undefined);
+  const [quiz, setQuiz] = useState<Quiz | undefined>(undefined);
   /** Counts how often the map was put back: then it is shown from the start, too. */
   const [resets, setResets] = useState(0);
   const [isNew, setIsNew] = useState(() => !wasSeen(looseEndsKey(data.overview.analysisId)));
@@ -132,6 +142,9 @@ export function useOverview(
   const tour = useMemo(() => tourOf(data, visible), [data, visible]);
   const stop = tourAt === undefined ? undefined : tour.stops[tourAt];
 
+  const question = quiz?.questions?.[quiz.at];
+  const isAnswered = quiz !== undefined && quiz.picked[quiz.at] !== undefined;
+
   // Hidden, or of the other website: then nothing is selected.
   const current = visible.items.has(selected ?? "") ? selected : undefined;
   const focus = useMemo(
@@ -148,6 +161,16 @@ export function useOverview(
       ? damageOf(map, item, broken.answer)
       : damageFrom(map, item, broken.symbol);
   }, [broken, map, visible]);
+
+  /** Something is open: the quiz waits, and keeps its place. */
+  const isQuizAside = open !== undefined || current !== undefined || damage !== undefined;
+  /** What the tour or the quiz shows. Nothing is lit before the answer: it would tell it. */
+  const guided = useMemo(() => {
+    if (stop) return { lit: stop.lit, item: stop.item, row: stop.item };
+    if (!quiz || isQuizAside) return undefined;
+    if (!question || !isAnswered) return { lit: undefined, item: null, row: null };
+    return { lit: question.lit, item: null, row: visible.items.get(question.item) ?? null };
+  }, [isAnswered, isQuizAside, question, quiz, stop, visible]);
 
   const select = useCallback((item: Item | undefined) => {
     setTourAt(undefined);
@@ -198,6 +221,7 @@ export function useOverview(
     (id: string) => {
       heal();
       setTourAt(undefined);
+      setQuiz(undefined);
       setSelected(undefined);
       setSite(id);
     },
@@ -209,10 +233,32 @@ export function useOverview(
       heal();
       setSelected(undefined);
       setOpen(undefined);
+      setQuiz(undefined);
       setTourAt(at);
     },
     [heal],
   );
+
+  /** Back to the question: what was opened from it is closed. */
+  const showQuiz = useCallback(() => {
+    heal();
+    setTourAt(undefined);
+    setSelected(undefined);
+    setOpen(undefined);
+  }, [heal]);
+  const startQuiz = useCallback(() => {
+    showQuiz();
+    // What is hidden still takes part in the answers, but nobody is asked about it.
+    setQuiz({ questions: quizOf(data, map, visible), at: 0, picked: [] });
+  }, [data, map, showQuiz, visible]);
+  const answer = useCallback((choice: number) => {
+    setQuiz((now) =>
+      !now || now.picked[now.at] !== undefined ? now : { ...now, picked: [...now.picked, choice] },
+    );
+  }, []);
+  const nextQuestion = useCallback(() => {
+    setQuiz((now) => now && { ...now, at: now.at + 1 });
+  }, []);
 
   const seen = useCallback(() => {
     keepSeen(looseEndsKey(data.overview.analysisId));
@@ -252,6 +298,15 @@ export function useOverview(
     tour,
     tourAt,
     stop,
+    guided,
+    quiz,
+    question,
+    isQuizAside,
+    startQuiz,
+    showQuiz,
+    answer,
+    nextQuestion,
+    endQuiz: useCallback(() => setQuiz(undefined), []),
     resets,
     isGuideOpen,
     openGuide: useCallback(() => setIsGuideOpen(true), []),

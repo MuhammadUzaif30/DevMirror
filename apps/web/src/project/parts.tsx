@@ -480,14 +480,14 @@ export function Messages({
   }
   return (
     <div className="dp-message">
-      {/* On a tour, its card has the word. */}
+      {/* On a tour or in a quiz, its card has the word. */}
       <p
-        className={`dp-hint ${hint === "" ? "" : "grow"} text-center ${state.stop || damage ? "invisible" : ""}`}
+        className={`dp-hint ${hint === "" ? "" : "grow"} text-center ${state.guided || damage ? "invisible" : ""}`}
       >
         {displayText(hint)}
       </p>
       {/* Behind the hint, but the keyboard finds it all the time: then it comes to the front. */}
-      {texts && !state.stop && (
+      {texts && !state.guided && (
         <div className={hint === "" ? "contents" : "dp-aside"}>
           <TextProgress texts={texts} />
         </div>

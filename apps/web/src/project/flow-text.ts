@@ -232,10 +232,11 @@ export interface NoteText {
   tone: "plain" | "bad" | "gap";
 }
 
-const sentenceOf = (step: FlowStep) =>
+export const sentenceOf = (step: FlowStep) =>
   step.kind === "request" && step.fields.length === 0
     ? step.sentence
-    : step.sentence.replace(/^Saves a ([AEIOU])/, "Saves an $1");
+    : // "An order", but "a user" and "a unit".
+      step.sentence.replace(/^Saves a (?=[AEIO]|U(?!s|ni))/, "Saves an ");
 
 const ONLY_SOMETIMES = "This happens only sometimes.";
 
