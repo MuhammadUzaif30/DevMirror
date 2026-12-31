@@ -31,7 +31,7 @@ import { QuizCard } from "./QuizCard";
 import { TourCard } from "./TourCard";
 import { DamageCard } from "./DamageCard";
 import { shortOf } from "./explain";
-import { ByAi } from "./ByAi";
+import { ListByAi, RowWords } from "./RowWords";
 import { Explanation, LandExplanation } from "./explanation";
 import { EDGE, cardWidth, inside } from "./card-place";
 import { type Item, type LandKey, focusOn, focusOnLand } from "./model";
@@ -43,10 +43,8 @@ import type { OverviewState } from "./use-overview";
 import type { TextState } from "./use-texts";
 import { aloneWords, lockWords } from "./words";
 
-/** The height of a name in an open territory. More than fit are shown when asked for. */
-const ROW = 47;
-/** With all the room, a row has one line. */
-const LIST_ROW = 30;
+/** An opened list scrolls. Only a very long one shows the rest when asked for. */
+const MOST_ROWS = 40;
 /** The height of a name in another one. */
 const LOW_ROW = 23;
 /** Named shapes in a territory that is not open. */
@@ -199,16 +197,10 @@ export function OverviewMap({
             ? [...byDistance, ...items.filter(({ key }) => !near.has(key))]
             : items;
         const height = opened?.get(land)?.h ?? 0;
-        const fits = Math.max(
-          4,
-          Math.floor(
-            (height - (isHome && !damage ? 60 : 150)) / (isHome && !damage ? ROW : LIST_ROW),
-          ),
-        );
         // A few more are no reason to hide them.
-        const isLong = isOpen && items.length > fits + 6;
+        const isLong = isOpen && items.length > MOST_ROWS + 6;
         const main = order.filter(
-          ({ key }, i) => !isLong || all.has(land) || i < fits || key === selected,
+          ({ key }, i) => !isLong || all.has(land) || i < MOST_ROWS || key === selected,
         );
         const room = opened ? Math.max(1, Math.floor((height - 12) / LOW_ROW)) : named;
         // "and 2 more" needs a line, too.
@@ -878,6 +870,7 @@ export function OverviewMap({
                 {isOpen && (
                   <div className={`dp-open ${chosen ? "" : "is-list"}`}>
                     <div className="dp-list" onScroll={() => follow(land)}>
+                      {!chosen && <ListByAi items={items} />}
                       <ul className="dp-rows">
                         {rows.map((item) => {
                           const isSelected = item.key === selected;
@@ -896,27 +889,29 @@ export function OverviewMap({
                                 type="button"
                               >
                                 <span className="dp-dot" data-dot={item.key} />
-                                <span className="min-w-0 grow">
-                                  <RowName name={item.name} />
-                                  {isAddressed && (
-                                    <span className="dp-row-detail">
-                                      {displayText(item.detail)}
+                                {chosen ? (
+                                  <>
+                                    <span className="dp-row-words">
+                                      <span className="dp-row-title">{displayText(item.name)}</span>
+                                      {isAddressed && (
+                                        <span className="dp-row-where dp-row-address">
+                                          {displayText(item.detail)}
+                                        </span>
+                                      )}
                                     </span>
-                                  )}
-                                  {(!isAddressed || !chosen) && (
-                                    <span className="dp-row-text">
-                                      <span className="dp-row-about">
-                                        {displayText(shorts.get(item.key) ?? "")}
+                                    {words !== null && (
+                                      <span className="dp-lock" title={words}>
+                                        <Icon className="size-3.5" name="lock" />
+                                        <span className="sr-only">{displayText(words)}</span>
                                       </span>
-                                      {item.purpose?.writtenBy === "ai" && <ByAi />}
-                                    </span>
-                                  )}
-                                </span>
-                                {words !== null && (
-                                  <span className="dp-lock" title={words}>
-                                    <Icon className="size-3.5" name="lock" />
-                                    <span className="sr-only">{displayText(words)}</span>
-                                  </span>
+                                    )}
+                                  </>
+                                ) : (
+                                  <RowWords
+                                    among={items}
+                                    item={item}
+                                    text={shorts.get(item.key) ?? ""}
+                                  />
                                 )}
                               </button>
                             </li>

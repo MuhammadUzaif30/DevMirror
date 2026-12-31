@@ -677,7 +677,7 @@
   translate: calc((100% - var(--w, 100%)) / 2) 0;
 }
 
-/* Nothing is chosen: the list has all the room, and one line for each. */
+/* Nothing is chosen: the list has all the room, and every text is there in full. */
 .dp-open.is-list {
   grid-template-rows: auto minmax(0, 1fr) auto;
   grid-template-columns: minmax(0, 1fr);
@@ -702,25 +702,6 @@
   margin: 0;
   color: var(--muted);
   font-size: var(--t-md);
-}
-
-.dp-open.is-list .dp-row > .grow {
-  display: grid;
-  grid-template-columns: clamp(7rem, 38%, 15rem) minmax(0, 1fr) fit-content(16rem);
-  gap: 1.25rem;
-  align-items: baseline;
-}
-
-.dp-open.is-list .dp-row-text {
-  order: 1;
-}
-
-.dp-open.is-list .dp-row-about {
-  font-size: var(--t-sm);
-}
-
-.dp-open.is-list .dp-row-detail {
-  order: 2;
 }
 
 .dp-list {
@@ -1199,43 +1180,52 @@
   font-size: var(--t-sm);
 }
 
-/* A long text is cut, but never who wrote it. */
-.dp-row-text {
-  display: flex;
-  gap: 0.6rem;
-  align-items: baseline;
+/* In an opened list: the name, what it is for, then where it is and who may use it. */
+.dp-row-words {
+  display: grid;
+  flex-grow: 1;
+  gap: 0.15rem;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
-.dp-row-text .dp-ai {
-  flex: none;
+.dp-row:has(.dp-row-words) {
+  align-items: flex-start;
 }
 
-/* No room for both in one line: the text has one of its own. */
-.dp-open.is-list .dp-list {
-  container-type: inline-size;
+/* At the height of the first line. */
+.dp-row:has(.dp-row-words) > :is(.dp-dot, .dp-lock) {
+  margin-top: 0.25em;
 }
 
-@container (width < 48rem) {
-  .dp-open.is-list .dp-row:has(.dp-ai) > .grow {
-    grid-template-columns: minmax(0, 1fr) fit-content(16rem);
-    row-gap: 0;
-  }
-
-  .dp-open.is-list .dp-row .dp-row-text:has(.dp-ai) {
-    grid-column: 1 / -1;
-    order: 3;
-  }
+.dp-row-title {
+  font-weight: 600;
 }
 
-.dp-row-about,
-.dp-row-detail {
-  display: block;
-  overflow: hidden;
+.dp-row-about {
+  max-width: 85ch;
+  color: #d5d3dd;
+  font-size: var(--t-md);
+  line-height: 1.5;
+}
+
+.dp-row-where {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.1rem 1rem;
+  align-items: center;
   color: var(--muted);
   font-size: var(--t-xs);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+}
+
+.dp-open.is-list .dp-row {
+  padding-block: 0.55rem;
+}
+
+.dp-list-by {
+  padding: 0 0.5rem 0.4rem;
+  color: var(--muted);
+  font-size: var(--t-xs);
 }
 
 .dp-lock {

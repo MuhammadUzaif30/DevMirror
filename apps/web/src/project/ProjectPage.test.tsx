@@ -67,11 +67,9 @@ describe("the overview", () => {
     expect(screen.getByRole("button", { name: "Other files 39" })).toBeTruthy();
   });
 
-  it("has one territory open at a time, and shows as many as fit first", async () => {
+  it("has one territory open at a time, with everything in it", async () => {
     await open("medislot");
     openLand("API");
-    expect(region("API").getAllByRole("listitem").length).toBeLessThan(29);
-    click(row("API", /^Show all 29$/));
     expect(region("API").getAllByRole("listitem")).toHaveLength(29);
     openLand("Models");
     expect(region("API").queryAllByRole("listitem")).toHaveLength(0);
@@ -108,6 +106,32 @@ describe("the overview", () => {
     openLand("Pages");
     expect(row("Pages", /^Add a doctor/).textContent).toContain("Only admin");
     expect(row("Pages", /^Doctor's profile/).textContent).toContain("Only doctor");
+  });
+
+  it("has every text of an opened list in full: name, text, then address and lock", async () => {
+    const data = await source("thumbify").load();
+    const long = `${"A long text that nobody cuts. ".repeat(12)}This is its end.`;
+    const [one, other, ...purposes] = data.purposes.filter(({ role }) => role === "api_route");
+    const load = async () =>
+      ({
+        ...data,
+        purposes: [{ ...one, text: long }, { ...other, writtenBy: "person" }, ...purposes],
+      }) as ProjectData;
+    await open("thumbify", { load });
+    openLand("API");
+    const list = document.querySelector(".dp-list") as Element;
+    expect(list.querySelectorAll(".dp-ai")).toHaveLength(1);
+    expect(list.firstElementChild?.textContent).toBe("Written by AI, if nothing else is said");
+    const rows = [...list.querySelectorAll(".dp-row-words")];
+    expect(rows).toHaveLength(17);
+    const words = (row: Element | undefined) =>
+      [...(row?.children ?? [])].map(({ textContent }) => textContent);
+    const [, text, where] = words(rows.find(({ textContent }) => textContent?.includes(long)));
+    expect(text).toBe(long);
+    expect(where?.startsWith(one?.path ?? "?")).toBe(true);
+    const byPerson = rows.filter(({ textContent }) => textContent?.includes("Written by a person"));
+    expect(byPerson).toHaveLength(1);
+    expect(byPerson[0]?.textContent).toContain(other?.text);
   });
 
   it("explains what is selected: what it is for, who says so, and what it does", async () => {

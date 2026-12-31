@@ -5,14 +5,13 @@ import { Guide } from "./Guide";
 import { QuizCard } from "./QuizCard";
 import { TourCard } from "./TourCard";
 import { shortOf } from "./explain";
-import { ByAi } from "./ByAi";
+import { ListByAi, RowWords } from "./RowWords";
 import { Explanation, LandExplanation } from "./explanation";
 import { Icon } from "./icons";
 import { Messages } from "./parts";
 import { itemColor, landColor, tint } from "./personal";
 import type { OverviewState } from "./use-overview";
 import type { TextState } from "./use-texts";
-import { lockWords } from "./words";
 
 /** The same as on the map, for a small screen: one territory after the other. */
 export function OverviewList({
@@ -96,10 +95,10 @@ export function OverviewList({
               </h2>
               {isOpen && (
                 <>
+                  <ListByAi items={items} />
                   <ul className="px-2 pb-2">
                     {items.map((item) => {
                       const isSelected = item.key === selected;
-                      const words = lockWords(item.lock);
                       const danger = could(item.key);
                       return (
                         <li key={item.key}>
@@ -114,19 +113,11 @@ export function OverviewList({
                               style={tint(itemColor(personal, item))}
                             />
                             <span className="min-w-0 grow">
-                              <span className="dp-row-name">{displayText(item.name)}</span>
-                              <span className="dp-row-text">
-                                <span className="dp-row-detail">
-                                  {displayText(
-                                    land === "pages" || land === "api"
-                                      ? item.detail
-                                      : shortOf(state.data, visible, item),
-                                  )}
-                                </span>
-                                {land !== "pages" &&
-                                  land !== "api" &&
-                                  item.purpose?.writtenBy === "ai" && <ByAi />}
-                              </span>
+                              <RowWords
+                                among={items}
+                                item={item}
+                                text={isSelected ? "" : shortOf(state.data, visible, item)}
+                              />
                               {danger && <span className="block text-xs">{danger}</span>}
                               {item.looseEnds.length > 0 && (
                                 <span className="block text-xs text-[#ffb469]">
@@ -134,12 +125,6 @@ export function OverviewList({
                                 </span>
                               )}
                             </span>
-                            {words !== null && (
-                              <span className="dp-lock">
-                                <Icon className="size-3.5" name="lock" />
-                                {displayText(words)}
-                              </span>
-                            )}
                           </button>
                           {damage && hasCard && item.key === damage.key && (
                             <DamageCard
