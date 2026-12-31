@@ -142,9 +142,14 @@ export function apiSource({
       const own = items.map((item) => (item.path === TERRITORY ? { ...item, path: "" } : item));
       return { items: own, version };
     },
-    savePersonal: async (version, items, isLast = false) => {
+    savePersonal: async (version, items, isLast = false, previous) => {
       const wanted: PersonalizationRequest = { version, items: items.map(itemOf) };
-      const body = JSON.stringify(wanted);
+      const both = previous && JSON.stringify({ ...wanted, previous: previous.map(itemOf) });
+      // Without `previous` it may come too late, but a longer one does not even leave.
+      const body =
+        both !== undefined && new Blob([both]).size < MAX_LAST_BYTES
+          ? both
+          : JSON.stringify(wanted);
       const saved = await ask<PersonalizationResponse>(personal, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },

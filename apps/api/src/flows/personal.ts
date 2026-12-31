@@ -112,24 +112,14 @@ function parseItem(value: unknown): PersonalItem | undefined {
   };
 }
 
-/** Exactly { version, items }, each item once and complete; otherwise undefined. */
-export function parsePersonalization(body: unknown): PersonalizationRequest | undefined {
-  const given = record(body, ["version", "items"]);
-
-  if (
-    !given ||
-    !isNumber(given.version, 0, MAX_VERSION) ||
-    !Number.isInteger(given.version) ||
-    !Array.isArray(given.items) ||
-    given.items.length > MAX_PERSONAL_ITEMS
-  ) {
-    return undefined;
-  }
+/** Each item once and complete; otherwise undefined. */
+function parseItems(values: unknown): PersonalItem[] | undefined {
+  if (!Array.isArray(values) || values.length > MAX_PERSONAL_ITEMS) return undefined;
 
   const items: PersonalItem[] = [];
   const seen = new Set<string>();
 
-  for (const value of given.items as unknown[]) {
+  for (const value of values as unknown[]) {
     const item = parseItem(value);
     const key = item && `${item.role}\0${item.path}`;
     if (!item || seen.has(key as string)) return undefined;
@@ -137,7 +127,23 @@ export function parsePersonalization(body: unknown): PersonalizationRequest | un
     items.push(item);
   }
 
-  return { version: given.version, items };
+  return items;
+}
+
+/** Exactly { version, items }, and `previous` if it is needed; otherwise undefined. */
+export function parsePersonalization(body: unknown): PersonalizationRequest | undefined {
+  const given =
+    record(body, ["version", "items"]) ?? record(body, ["version", "items", "previous"]);
+
+  if (!given || !isNumber(given.version, 0, MAX_VERSION) || !Number.isInteger(given.version)) {
+    return undefined;
+  }
+
+  const items = parseItems(given.items);
+  const previous = Object.hasOwn(given, "previous") ? parseItems(given.previous) : null;
+
+  if (!items || previous === undefined) return undefined;
+  return { version: given.version, items, ...(previous && { previous }) };
 }
 
 export interface Personalization {
@@ -166,13 +172,18 @@ export function createPersonalService(pool: Pool) {
      * Replaces everything, if nobody saved since `version`: one statement decides,
      * so of two saves at the same time only one succeeds. The new version, or
      * undefined.
+     *
+     * A page that goes away cannot wait for its last save. It sends the next one with
+     * what that save sent as `previous`: if it came first, and nothing after it, this
+     * is no change of somebody else. If it comes later, its version is too old.
      */
     async save(
       userId: string,
       repositoryId: string,
-      { version, items }: PersonalizationRequest,
+      { version, items, previous }: PersonalizationRequest,
     ): Promise<number | undefined> {
-      const values = [userId, repositoryId, JSON.stringify(items)];
+      const own = previous === undefined ? null : JSON.stringify(previous);
+      const values = [userId, repositoryId, JSON.stringify(items), own];
       const mine = `SELECT owner_user_id, id FROM repositories
                     WHERE owner_user_id = $1 AND id = $2 AND delete_requested_at IS NULL`;
       const result =
@@ -180,13 +191,19 @@ export function createPersonalService(pool: Pool) {
           ? await pool.query<{ version: number }>(
               `INSERT INTO personalizations (user_id, repository_id, version, items)
                SELECT owner_user_id, id, 1, $3::jsonb FROM (${mine}) AS repository
-               ON CONFLICT (user_id, repository_id) DO NOTHING RETURNING version`,
+               ON CONFLICT (user_id, repository_id) DO UPDATE
+                 SET version = personalizations.version + 1, items = EXCLUDED.items,
+                     updated_at = now()
+                 WHERE personalizations.version = 1 AND personalizations.items = $4::jsonb
+               RETURNING version`,
               values,
             )
           : await pool.query<{ version: number }>(
               `UPDATE personalizations SET version = version + 1, items = $3::jsonb,
                       updated_at = now()
-               WHERE (user_id, repository_id) IN (${mine}) AND version = $4 RETURNING version`,
+               WHERE (user_id, repository_id) IN (${mine})
+                 AND (version = $5 OR (version = $5 + 1 AND items = $4::jsonb))
+               RETURNING version`,
               [...values, version],
             );
       return result.rows[0]?.version;

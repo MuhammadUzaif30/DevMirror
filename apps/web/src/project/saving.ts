@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import type { PersonalItem } from "@devmirror/shared";
 import { type Personal, fitting, repeatOn, samePersonal, toPersonal } from "./personal";
 import { type ProjectSource, SourceError } from "./source";
 
@@ -28,6 +29,10 @@ export class Saver {
   #saved: SavedState;
   #now: Personal;
   #isBusy = false;
+  /** On its way, without an answer yet. */
+  #sending: (SavedState & { sent: readonly PersonalItem[] }) | undefined;
+  /** What was sent after it, because the page went away. */
+  #last: Personal | undefined;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #listener: Listener | undefined;
 
@@ -51,8 +56,11 @@ export class Saver {
   /** Now, not in a moment. */
   async save(isLast = false): Promise<void> {
     clearTimeout(this.#timer);
-    // What has changed since then follows on its own.
-    if (this.#isBusy) return;
+    if (this.#isBusy) {
+      // What has changed since then follows on its own, if the page is still there.
+      if (isLast) this.#sendLast();
+      return;
+    }
     this.#isBusy = true;
     try {
       for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
@@ -71,14 +79,40 @@ export class Saver {
     }
   }
 
+  /**
+   * The page goes away before the answer to its last save is there. The API is told what that
+   * save sent, so it can tell it from the change of another tab.
+   */
+  #sendLast(): void {
+    const before = this.#sending;
+    const { items } = fitting(this.#now);
+    const wanted = toPersonal(items);
+    if (!before || this.#last === this.#now || samePersonal(wanted, before.items)) return;
+    this.#last = this.#now;
+    this.#source.savePersonal(before.version, items, true, before.sent).then(
+      (version) => this.#keep({ items: wanted, version }),
+      // If the page is still there, the change follows as always.
+      () => undefined,
+    );
+  }
+
+  /** Two answers can come in any order: the later version counts. */
+  #keep(saved: SavedState): void {
+    if (saved.version > this.#saved.version) this.#saved = saved;
+  }
+
   /** False: somebody else was faster. Then `#now` has both, and has to be sent again. */
   async #send(own: Personal, isLast: boolean): Promise<boolean> {
     const { items, left } = fitting(own);
     const wanted = toPersonal(items);
     if (!samePersonal(wanted, this.#saved.items)) {
       try {
-        const version = await this.#source.savePersonal(this.#saved.version, items, isLast);
-        this.#saved = { items: wanted, version };
+        const { version: base } = this.#saved;
+        this.#sending = { items: wanted, sent: items, version: base };
+        const version = await this.#source
+          .savePersonal(base, items, isLast)
+          .finally(() => (this.#sending = undefined));
+        this.#keep({ items: wanted, version });
       } catch (error) {
         if (!(error instanceof SourceError) || error.code !== "PERSONALIZATION_CHANGED")
           throw error;

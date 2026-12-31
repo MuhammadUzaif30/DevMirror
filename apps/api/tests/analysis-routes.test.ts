@@ -743,6 +743,25 @@ describe("personalization", () => {
     expect([late.status, late.body]).toEqual([409, { error: { code: "PERSONALIZATION_CHANGED" } }]);
   });
 
+  it("takes the last change of a page with the one before it", async () => {
+    const t = await setup();
+    const body = { version: 3, items: [item], previous: [{ ...item, note: "before" }] };
+    expect((await t.send(["put", path, body])).status).toBe(200);
+    expect(t.personal.save).toHaveBeenCalledWith(OWNER_USER_ID, ID, body);
+    t.personal.save.mockClear();
+    for (const previous of [
+      null,
+      {},
+      [item, item],
+      [{ ...item, path: "a\u0000" }],
+      [{ path: "a" }],
+    ]) {
+      const { status } = await t.send(["put", path, { version: 3, items: [], previous }]);
+      expect(status, JSON.stringify(previous)).toBe(400);
+    }
+    expect(t.personal.save).not.toHaveBeenCalled();
+  });
+
   const all = (count: number, note: string) =>
     Array.from({ length: count }, (_, at) => ({ ...item, path: `${at}`, note }));
 

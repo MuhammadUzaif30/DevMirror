@@ -475,4 +475,9 @@ export interface PersonalizationResponse {
 export interface PersonalizationRequest {
   version: number;
   items: PersonalItem[];
+  /**
+   * Only for a page that goes away while its last save has no answer yet: what that save sent,
+   * with the same `version`. If exactly this was saved in between, `items` replaces it.
+   */
+  previous?: PersonalItem[];
 }

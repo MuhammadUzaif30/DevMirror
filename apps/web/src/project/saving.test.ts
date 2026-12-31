@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PersonalItem } from "@devmirror/shared";
-import { type Personal, change, fitting, repeatOn, toPersonal } from "./personal";
+import { type Personal, change, fitting, repeatOn, samePersonal, toPersonal } from "./personal";
 import { SAVE_AFTER_MS, type SaveTrouble, Saver } from "./saving";
 import { SourceError } from "./source";
 
@@ -80,10 +80,21 @@ describe("saving", () => {
       version: stored.version,
       items: [...stored.items.values()].map((item) => ({ ...item, missing: false })),
     }),
-    savePersonal: async (version: number, items: readonly PersonalItem[]) => {
+    savePersonal: async (
+      version: number,
+      items: readonly PersonalItem[],
+      _isLast?: boolean,
+      previous?: readonly PersonalItem[],
+    ) => {
       puts += 1;
       if (broken) throw broken;
-      if (version !== stored.version) throw new SourceError({ code: "PERSONALIZATION_CHANGED" });
+      const isMine =
+        previous !== undefined &&
+        version + 1 === stored.version &&
+        samePersonal(toPersonal(previous), stored.items);
+      if (version !== stored.version && !isMine) {
+        throw new SourceError({ code: "PERSONALIZATION_CHANGED" });
+      }
       stored = { version: version + 1, items: toPersonal(items) };
       return stored.version;
     },
@@ -206,5 +217,87 @@ describe("saving", () => {
     await request;
     await later();
     expect(notes(stored.items.values())).toEqual({ "a.ts": "one two", "b.ts": "other" });
+  });
+
+  describe("when the page goes away during a save", () => {
+    /** Holds back requests, and lets them arrive in any order. */
+    function slow() {
+      const arrivals: (() => Promise<void>)[] = [];
+      const own = new Saver(
+        {
+          ...source,
+          savePersonal: (...sent: Parameters<typeof source.savePersonal>) =>
+            new Promise<number>((resolve, reject) => {
+              arrivals.push(() => source.savePersonal(...sent).then(resolve, reject));
+            }),
+        },
+        { ...stored },
+      );
+      return { arrivals, own };
+    }
+    const first = change(none, A, { note: "one" });
+    const second = change(first, A, { note: "one two" });
+    async function leave() {
+      const { arrivals, own } = slow();
+      own.change(first);
+      void own.save();
+      own.change(second);
+      void own.save(true);
+      // The browser says it twice.
+      void own.save(true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(arrivals).toHaveLength(2);
+      return arrivals;
+    }
+
+    it("the last change arrives, too", async () => {
+      const [save, last] = await leave();
+      await save?.();
+      await last?.();
+      expect(notes(stored.items.values())).toEqual({ "a.ts": "one two" });
+    });
+
+    it("also if it overtakes the one before", async () => {
+      const [save, last] = await leave();
+      await last?.();
+      await save?.();
+      expect(notes(stored.items.values())).toEqual({ "a.ts": "one two" });
+    });
+
+    it("but never over the change of another tab", async () => {
+      const theirs = { version: 1, items: change(none, B, { note: "theirs" }) };
+      const [, last] = await leave();
+      stored = theirs;
+      await last?.();
+      expect(stored).toEqual(theirs);
+      stored = { version: 0, items: none };
+      const [save, late] = await leave();
+      await save?.();
+      // Another tab has seen the first one and changed it.
+      stored = { version: 2, items: change(stored.items, B, { note: "theirs" }) };
+      await late?.();
+      expect(notes(stored.items.values())).toEqual({ "a.ts": "one", "b.ts": "theirs" });
+    });
+
+    it("and a page that was only hidden goes on as always", async () => {
+      const { arrivals, own } = slow();
+      const troubles: unknown[] = [];
+      own.listen({ onMerge: () => undefined, onTrouble: (trouble) => troubles.push(trouble) });
+      own.change(first);
+      const saving = own.save();
+      own.change(second);
+      void own.save(true);
+      for (let i = 0; i < 6; i += 1) {
+        await arrivals.shift()?.();
+        await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+      }
+      await saving;
+      expect(notes(stored.items.values())).toEqual({ "a.ts": "one two" });
+      expect(troubles.at(-1)).toBeNull();
+      own.change(change(second, A, { note: "three" }));
+      await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+      await arrivals.shift()?.();
+      expect(notes(stored.items.values())).toEqual({ "a.ts": "three" });
+    });
   });
 });
