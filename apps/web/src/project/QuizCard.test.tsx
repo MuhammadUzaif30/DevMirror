@@ -80,6 +80,7 @@ it("can be left at any moment, with the keyboard, too", async () => {
   await open();
   fireEvent.keyDown(card(1), { key: "Escape" });
   expect(screen.queryByRole("region", { name: "Question 1 of 5" })).toBeNull();
+  expect(document.activeElement).toBe(button("Quiz me"));
   fireEvent.click(button("Quiz me"));
   fireEvent.click(within(card(1)).getByRole("button", { name: "Close" }));
   expect(screen.queryByRole("region", { name: "Question 1 of 5" })).toBeNull();
