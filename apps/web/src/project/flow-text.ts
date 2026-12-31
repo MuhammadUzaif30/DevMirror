@@ -324,8 +324,7 @@ export interface ScreenText {
 function effectLine(
   effect: ScreenEffect,
   view: View,
-  /** The words of the answer. */
-  said: readonly string[],
+  { messages: said, otherMessages }: Pick<FlowEnding, "messages" | "otherMessages">,
 ): string | null {
   const { certain, fields, kind, sentence, text } = effect;
   const can = certain ? "" : "can ";
@@ -336,7 +335,7 @@ function effectLine(
         `A message ${certain ? "appears" : "can appear"}.`,
         // Traced, too. That the page shows the same words would be a guess.
         said.length === 1 || said.length === 2
-          ? `The server answers ${said.map((one) => `“${one}”`).join(" or ")}. If the page uses the same words is not known.`
+          ? `The server answers ${said.map((one) => `“${one}”`).join(" or ")}${otherMessages ? " or another message" : ""}. Whether the page uses the same words is not known.`
           : "Its words are not known from the code.",
       ].join(" ");
     case "go_to":
@@ -352,13 +351,14 @@ function effectLine(
   }
 }
 
-export function screenText({ messages, screen }: FlowEnding, view: View): ScreenText {
+export function screenText(ending: FlowEnding, view: View): ScreenText {
+  const { screen } = ending;
   const message = screen.effects.find(({ kind, text }) => kind === "message" && text !== null);
   // What is seen first, then where it leads.
   const rank = ({ kind }: ScreenEffect) => ["message", "go_to", "reload"].indexOf(kind) + 1 || 9;
   const lines = [...screen.effects]
     .sort((a, b) => rank(a) - rank(b))
-    .flatMap((effect) => effectLine(effect, view, messages) ?? []);
+    .flatMap((effect) => effectLine(effect, view, ending) ?? []);
   const isUpdateOnly = lines.length === 0 && !message && screen.effects.length > 0;
   return {
     message: message?.text ?? null,

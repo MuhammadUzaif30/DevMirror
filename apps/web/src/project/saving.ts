@@ -22,6 +22,15 @@ interface Listener {
   onTrouble: (trouble: SaveTrouble | null) => void;
 }
 
+/** What was sent, and the version that it was sent for. */
+interface Sent {
+  version: number;
+  items: Personal;
+  sent: readonly PersonalItem[];
+}
+
+const isLost = (error: unknown) => !(error instanceof SourceError) || error.code === undefined;
+
 /** Keeps what the user changes, one request after the other. */
 export class Saver {
   readonly #source: Pick<ProjectSource, "loadPersonal" | "savePersonal">;
@@ -30,9 +39,12 @@ export class Saver {
   #now: Personal;
   #isBusy = false;
   /** On its way, without an answer yet. */
-  #sending: (SavedState & { sent: readonly PersonalItem[] }) | undefined;
-  /** What was sent after it, because the page went away. */
+  #sending: Sent | undefined;
+  /** What was sent after it, because the page went away. True: it was saved. */
+  #late: { items: Personal; sent: readonly PersonalItem[]; answer: Promise<boolean> }[] = [];
   #last: Personal | undefined;
+  /** Sent, but the answer was lost: it can be saved or not. */
+  #unsure: Personal[] = [];
   #timer: ReturnType<typeof setTimeout> | undefined;
   #listener: Listener | undefined;
 
@@ -85,49 +97,88 @@ export class Saver {
    */
   #sendLast(): void {
     const before = this.#sending;
-    const { items } = fitting(this.#now);
-    const wanted = toPersonal(items);
-    if (!before || this.#last === this.#now || samePersonal(wanted, before.items)) return;
+    const { items: sent } = fitting(this.#now);
+    const items = toPersonal(sent);
+    if (!before || this.#last === this.#now || samePersonal(items, before.items)) return;
     this.#last = this.#now;
-    this.#source.savePersonal(before.version, items, true, before.sent).then(
-      (version) => this.#keep({ items: wanted, version }),
-      // If the page is still there, the change follows as always.
-      () => undefined,
+    const answer = this.#source.savePersonal(before.version, sent, true, before.sent).then(
+      (version) => {
+        this.#keep({ items, version });
+        return true;
+      },
+      (error: unknown) => {
+        if (isLost(error)) this.#unsure.push(items);
+        return false;
+      },
     );
+    this.#late.push({ items, sent, answer });
   }
 
   /** Two answers can come in any order: the later version counts. The samples have only one. */
   #keep(saved: SavedState): void {
-    if (saved.version >= this.#saved.version) this.#saved = saved;
+    if (saved.version < this.#saved.version) return;
+    this.#saved = saved;
+    this.#unsure = [];
   }
 
-  /** False: somebody else was faster. Then `#now` has both, and has to be sent again. */
+  /** False: what is saved is not what was sent. Then it has to be looked at again. */
   async #send(own: Personal, isLast: boolean): Promise<boolean> {
-    const { items, left } = fitting(own);
-    const wanted = toPersonal(items);
-    if (!samePersonal(wanted, this.#saved.items)) {
-      try {
-        const { version: base } = this.#saved;
-        this.#sending = { items: wanted, sent: items, version: base };
-        const version = await this.#source
-          .savePersonal(base, items, isLast)
-          .finally(() => (this.#sending = undefined));
-        this.#keep({ items: wanted, version });
-      } catch (error) {
+    if (this.#unsure.length > 0) {
+      await this.#load();
+      return false;
+    }
+    const { items: sent, left } = fitting(own);
+    const items = toPersonal(sent);
+    if (!samePersonal(items, this.#saved.items)) {
+      const { version: base } = this.#saved;
+      this.#sending = { items, sent, version: base };
+      const failure = await this.#source.savePersonal(base, sent, isLast).then(
+        (version) => {
+          this.#keep({ items, version });
+          return undefined;
+        },
+        (error: unknown) => ({ error }),
+      );
+      // The page was only hidden: what it sent then comes first. Nothing overtakes it.
+      const isKept = await this.#settle(failure === undefined ? base + 1 : undefined);
+      if (failure && !isKept) {
+        const { error } = failure;
+        if (isLost(error)) this.#unsure.push(items);
         if (!(error instanceof SourceError) || error.code !== "PERSONALIZATION_CHANGED")
           throw error;
-        const latest = await this.#source.loadPersonal();
-        const base = this.#saved.items;
-        const theirs = toPersonal(latest.items);
-        const repeat = (mine: Personal) => repeatOn(theirs, base, mine);
-        this.#saved = { items: theirs, version: latest.version };
-        this.#now = repeat(this.#now);
-        this.#listener?.onMerge(repeat);
+        await this.#load();
         return false;
       }
+      if (isKept || this.#unsure.length > 0) return false;
     }
     this.#listener?.onTrouble(left > 0 ? "full" : null);
     return true;
+  }
+
+  /** Waits for what was sent when the page went away. True: one of them was saved. */
+  async #settle(version: number | undefined): Promise<boolean> {
+    let isKept = false;
+    for (let late = this.#late.shift(); late; late = this.#late.shift()) {
+      // Hidden once more: this one is what the next last save comes after.
+      this.#sending = version === undefined ? undefined : { ...late, version };
+      isKept = (await late.answer) || isKept;
+    }
+    this.#sending = undefined;
+    return isKept;
+  }
+
+  /** What is saved now. If somebody else did it, `#now` has both afterwards. */
+  async #load(): Promise<void> {
+    const { items, version } = await this.#source.loadPersonal();
+    const base = this.#saved.items;
+    const theirs = toPersonal(items);
+    const isOwn = [base, ...this.#unsure].some((one) => samePersonal(one, theirs));
+    this.#saved = { items: theirs, version };
+    this.#unsure = [];
+    if (isOwn) return;
+    const repeat = (mine: Personal) => repeatOn(theirs, base, mine);
+    this.#now = repeat(this.#now);
+    this.#listener?.onMerge(repeat);
   }
 }
 
