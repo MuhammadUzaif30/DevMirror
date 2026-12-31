@@ -152,6 +152,36 @@ it("stops the writing behind the three dots, after a question", async () => {
   expect(stopExplanations).toHaveBeenCalledOnce();
 });
 
+it("says it in the same place if the texts could not be stopped, and asks again", async () => {
+  await open("running", { stopExplanations: async () => Promise.reject(new Error("no")) });
+  fireEvent.click(screen.getByRole("button", { name: "Stop the AI texts", hidden: true }));
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Stop writing" })));
+  expect(screen.getByRole("alert").textContent).toMatch(/did not work/);
+  expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+});
+
+it("leaves the keyboard a place after stopping", async () => {
+  await open("running", { stopExplanations: async () => true });
+  fireEvent.click(screen.getByRole("button", { name: "Stop the AI texts", hidden: true }));
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Stop writing" })));
+  expect(document.activeElement?.className).toBe("dp-dots");
+});
+
+it("has the quiet line for the keyboard also while something is pointed at", async () => {
+  await open("partial");
+  openLand("Models");
+  fireEvent.focus(row("Models", /^User/));
+  expect(screen.getByRole("button", { name: "Close the message about AI texts" })).toBeTruthy();
+});
+
+it("says that names in the facts are by an AI, if nothing else on the card does", async () => {
+  await open("ready");
+  openLand("Checks");
+  fireEvent.click(row("Checks", /^rateLimits/));
+  const card = within(region("Checks").getByRole("region", { name: /^About / }));
+  expect(card.getAllByText(/written by AI/i).length).toBeGreaterThan(0);
+});
+
 it("shows a text with code in it as plain text", async () => {
   const { explanations, ...own } = previewSource("ready");
   let hasAnswer = false;

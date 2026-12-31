@@ -353,6 +353,21 @@
   overflow-wrap: anywhere;
 }
 
+/* A hint has the line. This one is still there for the keyboard, and comes when it is reached. */
+.dp-aside:not(:focus-within) {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.dp-message:has(.dp-aside:focus-within) .dp-hint {
+  display: none;
+}
+
+.dp-aside:focus-within {
+  display: contents;
+}
+
 .dp-progress {
   display: flex;
   gap: 0.75rem;
@@ -1105,6 +1120,23 @@
 
 .dp-row-text .dp-ai {
   flex: none;
+}
+
+/* No room for both in one line: the text has one of its own. */
+.dp-open.is-list .dp-list {
+  container-type: inline-size;
+}
+
+@container (width < 48rem) {
+  .dp-open.is-list .dp-row:has(.dp-ai) > .grow {
+    grid-template-columns: minmax(0, 1fr) fit-content(16rem);
+    row-gap: 0;
+  }
+
+  .dp-open.is-list .dp-row .dp-row-text:has(.dp-ai) {
+    grid-column: 1 / -1;
+    order: 3;
+  }
 }
 
 .dp-row-about,
@@ -1881,13 +1913,13 @@
   .dp-project {
     flex-direction: column;
     /* Not 0: the list would press it together. */
-    min-height: auto;
+    min-height: max-content;
     padding: 0.5rem 0.25rem 0.75rem;
   }
 
-  .dp-progress {
-    padding: 0 0.25rem 0.75rem;
-    color: var(--muted);
+  /* Words that come later have their room already. */
+  .dp-project-about {
+    min-height: 4.6rem;
   }
 
   /* Below its button: there is no room beside it. */

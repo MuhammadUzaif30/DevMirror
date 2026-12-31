@@ -43,7 +43,7 @@ export function TourCard({ state }: { state: OverviewState }) {
         </h2>
         <div className="dp-purpose">
           <p>{displayText(stop.text)}</p>
-          {stop.isByAi && <ByAi />}
+          {stop.isByAi ? <ByAi /> : stop.isNamedByAi && <ByAi what="The name was" />}
         </div>
         <p>
           <strong>Why now:</strong> {displayText(stop.why)}

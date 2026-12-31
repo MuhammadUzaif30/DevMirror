@@ -130,6 +130,7 @@ function groupsIn(data: ProjectData, site: string | undefined): EntryGroup[] {
           if (!known.pages.includes(name)) known.pages.push(name);
           // It can be found by each of its pages.
           known.texts = [...known.texts, { text: name, weight: 3 }];
+          known.names = [...(known.names ?? []), ...(entry.names ?? [])];
         }
       }
     }

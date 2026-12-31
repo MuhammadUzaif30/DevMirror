@@ -15,6 +15,7 @@ import {
   personalOf,
   tint,
 } from "./personal";
+import type { ProjectData } from "./source";
 import type { OverviewState } from "./use-overview";
 import { lockWords } from "./words";
 
@@ -130,6 +131,16 @@ function Group({ group, item, state }: { group: FactGroup; item: Item; state: Ov
   );
 }
 
+/** Its facts name what it works together with, and an AI wrote some of these names. */
+function hasNamesByAi({ actions, overview, pages }: ProjectData, item: Item): boolean {
+  const flows = flowsOf(item);
+  const byAi = new Set(pages.flatMap((one) => (one.writtenBy === "ai" ? one.pageId : [])));
+  return (
+    actions.some((one) => one.writtenBy === "ai" && one.label !== null && flows.has(one.flowId)) ||
+    overview.pages.some(({ flowIds, id }) => byAi.has(id) && flowIds.some((one) => flows.has(one)))
+  );
+}
+
 /** What one shape is for, what it does, and what can be done with it. */
 export function Explanation({
   state,
@@ -189,6 +200,9 @@ export function Explanation({
         ) : (
           item.isNamedByAi && <ByAi what="The name was" />
         )}
+        {item.purpose?.writtenBy !== "ai" &&
+          !item.isNamedByAi &&
+          hasNamesByAi(state.data, item) && <ByAi what="Some of these names were" />}
       </header>
 
       <div className="dp-facts" key={item.key} tabIndex={0}>

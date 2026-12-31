@@ -296,7 +296,14 @@ export function Toolbar({
 }
 
 /** The texts of the AI are extra: somebody may not want them. */
-function StopTexts({ stop, close: closeMenu }: { stop: () => Promise<void>; close: () => void }) {
+function StopTexts({
+  stop,
+  close: closeMenu,
+}: {
+  stop: () => Promise<boolean>;
+  close: () => void;
+}) {
+  const [is, setIs] = useState<"asked" | "busy" | "failed">("asked");
   return (
     <Popover label="Stop the AI texts">
       {(close) => (
@@ -305,17 +312,28 @@ function StopTexts({ stop, close: closeMenu }: { stop: () => Promise<void>; clos
             Write no more texts for this project? Those that are there stay. The rest is only
             written after a new analysis.
           </p>
+          {is === "failed" && (
+            <p role="alert">That did not work. The texts are still being written.</p>
+          )}
           <div className="flex gap-2">
             <button
               className="dp-button dp-strong"
-              onClick={() => {
-                close();
-                closeMenu();
-                void stop();
+              disabled={is === "busy"}
+              onClick={({ currentTarget }) => {
+                const dots = currentTarget.closest("nav")?.querySelector<HTMLElement>(".dp-dots");
+                setIs("busy");
+                void stop().then((isDone) => {
+                  setIs(isDone ? "asked" : "failed");
+                  if (!isDone) return;
+                  // This button goes away: the keyboard goes on from the menu.
+                  dots?.focus();
+                  close();
+                  closeMenu();
+                });
               }}
               type="button"
             >
-              Stop writing
+              {is === "failed" ? "Try again" : "Stop writing"}
             </button>
             <button className="dp-button" onClick={close} type="button">
               Go on
@@ -464,12 +482,16 @@ export function Messages({
     <div className="dp-message">
       {/* On a tour, its card has the word. */}
       <p
-        className={`${hint === "" ? "" : "grow"} text-center ${state.stop || damage ? "invisible" : ""}`}
+        className={`dp-hint ${hint === "" ? "" : "grow"} text-center ${state.stop || damage ? "invisible" : ""}`}
       >
         {displayText(hint)}
       </p>
-      {/* It has the line only while nothing else is said there. */}
-      {texts && hint === "" && !state.stop && <TextProgress texts={texts} />}
+      {/* Behind the hint, but the keyboard finds it all the time: then it comes to the front. */}
+      {texts && !state.stop && (
+        <div className={hint === "" ? "contents" : "dp-aside"}>
+          <TextProgress texts={texts} />
+        </div>
+      )}
       {!state.requests?.isLoading && (state.requests?.missing.size ?? 0) > 0 && (
         <p role="status">
           {count(state.requests?.missing.size ?? 0, "request")} could not be loaded, so some lines

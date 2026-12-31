@@ -77,9 +77,12 @@ export function noSamples(): Plugin {
           readdirSync(fileURLToPath(folder))
             .filter(isWanted)
             .map((name) => JSON.parse(readFileSync(new URL(name, folder), "utf8")) as unknown);
-        const pieces = piecesOf(read((name) => /^(purposes|explanations)\./.test(name)));
+        const written = [/^purposes\./, /^explanations\./].map((own) =>
+          piecesOf(read((name) => own.test(name))),
+        );
+        const pieces = new Set(written.flatMap((own) => [...own]));
         const classes = classesOf(read((name) => name.endsWith("-code.sample.json")));
-        if (pieces.size === 0 || classes.size === 0)
+        if (written.some(({ size }) => size === 0) || classes.size === 0)
           this.error("The texts of the samples were not found.");
         const found = samplesIn(
           Object.values(bundle).map((file) =>
