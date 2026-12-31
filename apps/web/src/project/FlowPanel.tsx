@@ -276,6 +276,7 @@ function PlaceBody({
                     <span>
                       {displayText(text?.label ?? shortName(step.name))}
                       {text && <small>{displayText(step.name)}</small>}
+                      {text?.writtenBy === "ai" && <ByAi />}
                     </span>
                   </button>
                 </li>

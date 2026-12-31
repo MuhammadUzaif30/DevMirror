@@ -8,7 +8,7 @@ import { TABS, type Tab, flowAddress, flowSearch, tabOf } from "./address";
 import { isEnd } from "./closed";
 import { siteOf, siteOfRequest } from "./flow-choices";
 import { NoActions } from "./FlowStart";
-import { AboutProject, TextProgress } from "./AboutProject";
+import { AboutProject } from "./AboutProject";
 import { FlowTab } from "./FlowTab";
 import { Glide } from "./Glide";
 import { Icon } from "./icons";
@@ -249,7 +249,7 @@ function Project({
   const inFront = JSON.stringify(
     tab === "flow"
       ? [tab, openedFlow, openedStart]
-      : [tab, state.map.site, state.open, state.selected, state.tourAt, state.damage?.key],
+      : [tab, state.map.site, state.open, state.selected, state.tourAt],
   );
   if (inFront !== reading) setReading(inFront);
 
@@ -402,9 +402,8 @@ function Project({
               {isWide ? (
                 <OverviewMap isNarrow={inventory !== null} state={state} texts={written} />
               ) : (
-                <OverviewList state={state}>
+                <OverviewList state={state} texts={written}>
                   <AboutProject data={data} />
-                  <TextProgress texts={written} />
                 </OverviewList>
               )}
             </div>

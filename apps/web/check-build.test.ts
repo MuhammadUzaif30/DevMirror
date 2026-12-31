@@ -18,6 +18,13 @@ describe("a production build without samples", () => {
     expect([...pieces].some((piece) => piece.includes("video thumbnail"))).toBe(true);
   });
 
+  it("knows the texts of the AI for the preview", () => {
+    const own = piecesOf(read("explanations.sample.json"));
+    expect(own.size).toBeGreaterThan(80);
+    const [text = ""] = own;
+    expect(samplesIn([{ ...clean, text: `x("${text}")` }], own)).not.toEqual([]);
+  });
+
   it("accepts files without them", () => {
     expect(samplesIn([clean], pieces)).toEqual([]);
   });

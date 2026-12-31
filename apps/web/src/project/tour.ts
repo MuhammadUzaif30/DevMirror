@@ -11,6 +11,7 @@ export interface Stop {
   /** What it is for. */
   text: string;
   isByAi: boolean;
+  isNamedByAi: boolean;
   /** Why it comes now. */
   why: string;
   lit: Focus;
@@ -65,6 +66,7 @@ export function tourOf({ overview, startHere, purposes }: ProjectData, map: Proj
       path: item.path,
       text: item.purpose?.text ?? fallback,
       isByAi: item.purpose?.writtenBy === "ai",
+      isNamedByAi: item.isNamedByAi,
       why,
       lit: focusOn(map, item.key),
       item,
@@ -82,6 +84,7 @@ export function tourOf({ overview, startHere, purposes }: ProjectData, map: Proj
       path,
       text: purpose?.text ?? fallback,
       isByAi: purpose?.writtenBy === "ai",
+      isNamedByAi: false,
       why,
       lit,
       item: null,

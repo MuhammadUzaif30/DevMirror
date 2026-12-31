@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from "react";
+import type { ChangeCheckResponse } from "@devmirror/shared";
 import { type Damage, damageFrom, damageOf } from "./breaking";
 import {
   type Item,
@@ -59,6 +60,12 @@ export interface Links {
   requests?: Requests;
 }
 
+interface Broken {
+  key: string;
+  symbol: string | null;
+  answer: ChangeCheckResponse | null;
+}
+
 /** What is open, selected, broken and changed: the same for the map and for the list. */
 export function useOverview(
   source: ProjectSource,
@@ -70,7 +77,8 @@ export function useOverview(
   const [history, setHistory] = useState(() => startHistory(saved.items));
   const [open, setOpen] = useState<LandKey | undefined>(undefined);
   const [selected, setSelected] = useState<string | undefined>(undefined);
-  const [broken, setBroken] = useState<Damage | undefined>(undefined);
+  /** What was broken, and the answer about it. Null: only the traced requests are known. */
+  const [broken, setBroken] = useState<Broken | undefined>(undefined);
   /** The one whose wave has arrived everywhere. */
   /** The shapes of the line that is pointed at. */
   const [pointed, setPointed] = useState<ReadonlySet<string> | undefined>(undefined);
@@ -132,7 +140,14 @@ export function useOverview(
   );
 
   // What is hidden cannot be broken.
-  const damage = broken && visible.items.has(broken.key) ? broken : undefined;
+  const damage = useMemo((): Damage | undefined => {
+    const item = broken && visible.items.has(broken.key) && map.items.get(broken.key);
+    if (!item) return undefined;
+    // Worked out again with the map: a name that has come since then is the same everywhere.
+    return broken.answer
+      ? damageOf(map, item, broken.answer)
+      : damageFrom(map, item, broken.symbol);
+  }, [broken, map, visible]);
 
   const select = useCallback((item: Item | undefined) => {
     setTourAt(undefined);
@@ -167,12 +182,12 @@ export function useOverview(
         // Something else was asked for in the meantime.
         if (own !== asked.current) return;
         setPointed(undefined);
-        setBroken(answer ? damageOf(map, item, answer) : damageFrom(map, item, symbol));
+        setBroken({ key: item.key, symbol, answer });
       } catch {
         if (own === asked.current) setBreakFailed(true);
       }
     },
-    [map, source],
+    [source],
   );
 
   const edit = useCallback((who: Who, what: Change) => {

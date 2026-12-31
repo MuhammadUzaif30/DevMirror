@@ -10,14 +10,18 @@ import { Icon } from "./icons";
 import { Messages } from "./parts";
 import { itemColor, landColor, tint } from "./personal";
 import type { OverviewState } from "./use-overview";
+import type { TextState } from "./use-texts";
 import { lockWords } from "./words";
 
 /** The same as on the map, for a small screen: one territory after the other. */
 export function OverviewList({
   state,
+  texts,
   children,
 }: {
   state: OverviewState;
+  /** How far the texts of the AI are. */
+  texts?: TextState;
   /** Above the first group. */
   children?: ReactNode;
 }) {
@@ -159,7 +163,12 @@ export function OverviewList({
         })}
       </div>
       {!stop && (
-        <Messages hasCard={hasCard} hint="Tap a part of the project to open it." state={state} />
+        <Messages
+          hasCard={hasCard}
+          hint={texts?.news ? "" : "Tap a part of the project to open it."}
+          state={state}
+          texts={texts}
+        />
       )}
       {stop && <TourCard state={state} />}
     </>

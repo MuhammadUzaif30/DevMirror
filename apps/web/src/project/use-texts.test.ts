@@ -141,6 +141,23 @@ describe("when a text appears", () => {
     expect(result.current.news).toBeNull();
   });
 
+  it("also if the page was opened behind another tab, or the first answer took its time", async () => {
+    isHidden = true;
+    next = async () => answer("ready", about("A shop."));
+    const { result } = renderHook(() => useTexts(source, NO_TEXTS, "map"));
+    await pass(20 * SOON_MS);
+    expect(known).toHaveLength(0);
+    await see(false);
+    expect(result.current.texts.about?.text).toBe("A shop.");
+    cleanup();
+    let come: (found: Explained) => void = () => undefined;
+    next = () => new Promise((resolve) => (come = resolve));
+    const slow = renderHook(() => useTexts(source, NO_TEXTS, "map"));
+    await pass(8_000);
+    await act(async () => come(answer("ready", about("A shop."))));
+    expect(slow.result.current.texts.about?.text).toBe("A shop.");
+  });
+
   it("later ones wait until somebody goes on", async () => {
     const hook = await start(answer("running", about("An old text.")));
     const result = await later(hook);
@@ -211,8 +228,10 @@ describe("the quiet line", () => {
     source = { ...source, stopExplanations };
     const { result } = await start(answer("running"));
     next = async () => answer("cancelled");
-    await act(async () => result.current.stop?.());
+    let isDone: boolean | undefined;
+    await act(async () => (isDone = await result.current.stop?.()));
     await pass(0);
+    expect(isDone).toBe(true);
     expect(stopExplanations).toHaveBeenCalledOnce();
     expect(result.current.news?.sentence).toBe(states.cancelled.sentence);
     expect(result.current.stop).toBeNull();
@@ -221,7 +240,9 @@ describe("the quiet line", () => {
   it("says so if that did not work", async () => {
     source = { ...source, stopExplanations: async () => Promise.reject(new Error("no")) };
     const { result } = await start(answer("waiting"));
-    await act(async () => result.current.stop?.());
-    expect(result.current.stopFailed).toBe(true);
+    let isDone: boolean | undefined;
+    await act(async () => (isDone = await result.current.stop?.()));
+    expect(isDone).toBe(false);
+    expect(result.current.stop).not.toBeNull();
   });
 });
