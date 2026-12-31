@@ -37,12 +37,15 @@ async function open(own: Partial<ProjectSource> = {}) {
   return savePersonal;
 }
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
-const card = (at: number) => screen.getByRole("region", { name: `Question ${at} of 5` });
+const card = (at: number) =>
+  screen.getByRole("region", { name: new RegExp(`^Question ${at} of [345]$`) });
+const isAsked = () => screen.queryByRole("region", { name: /^Question 1 of/ }) !== null;
 const choices = (at: number) => within(within(card(at)).getByRole("list")).getAllByRole("button");
 
-it("asks five questions one after the other, shows why, and saves nothing", async () => {
+it("asks its questions one after the other, shows why, and saves nothing", async () => {
   const savePersonal = await open();
-  for (let at = 1; at <= 5; at += 1) {
+  const count = Number(card(1).getAttribute("aria-label")?.at(-1));
+  for (let at = 1; at <= count; at += 1) {
     expect(document.activeElement).toBe(card(at));
     expect(screen.queryByText("This is it")).toBeNull();
     expect(within(card(at)).queryByRole("button", { name: /^(Next|Finish|Open)/ })).toBeNull();
@@ -53,12 +56,12 @@ it("asks five questions one after the other, shows why, and saves nothing", asyn
     fireEvent.click(second as HTMLElement);
     expect(card(at).textContent).toBe(said);
     expect(said).toMatch(/This is it.*Not quite\. The answer: |Your answer, right.*Right\./);
-    const next = button(at === 5 ? "Finish" : "Next");
+    const next = button(at === count ? "Finish" : "Next");
     expect(document.activeElement).toBe(next);
     fireEvent.click(next);
   }
   expect(screen.getByRole("heading", { name: "That was the last one" })).toBeTruthy();
-  fireEvent.click(button("Five more"));
+  fireEvent.click(button("More questions"));
   expect(card(1)).toBeTruthy();
   expect(savePersonal).not.toHaveBeenCalled();
   expect(Object.keys(localStorage).filter((key) => key.includes("quiz"))).toEqual([]);
@@ -71,7 +74,7 @@ it("opens the thing with one click, and comes back to the same question", async 
   const name = (button(/^Open /).textContent ?? "").slice(5);
   fireEvent.click(button(/^Open /));
   expect(screen.getAllByRole("heading", { name }).length).toBeGreaterThan(0);
-  expect(screen.queryByRole("region", { name: "Question 1 of 5" })).toBeNull();
+  expect(isAsked()).toBe(false);
   fireEvent.click(button("Back to the quiz"));
   expect(card(1).textContent).toBe(said);
 });
@@ -79,11 +82,11 @@ it("opens the thing with one click, and comes back to the same question", async 
 it("can be left at any moment, with the keyboard, too", async () => {
   await open();
   fireEvent.keyDown(card(1), { key: "Escape" });
-  expect(screen.queryByRole("region", { name: "Question 1 of 5" })).toBeNull();
+  expect(isAsked()).toBe(false);
   expect(document.activeElement).toBe(button("Quiz me"));
   fireEvent.click(button("Quiz me"));
   fireEvent.click(within(card(1)).getByRole("button", { name: "Close" }));
-  expect(screen.queryByRole("region", { name: "Question 1 of 5" })).toBeNull();
+  expect(isAsked()).toBe(false);
 });
 
 it("shows the answer in the list of a small screen", async () => {
@@ -128,5 +131,5 @@ it("waits for the requests, and then starts by itself", async () => {
   await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
   expect(pages.queryByRole("button", { name: /^Login/ })).not.toBeNull();
   fireEvent.click(button("Back to the quiz"));
-  expect(await screen.findByRole("region", { name: "Question 1 of 5" })).toBeTruthy();
+  expect(await screen.findByRole("region", { name: /^Question 1 of/ })).toBeTruthy();
 });

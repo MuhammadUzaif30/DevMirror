@@ -4,7 +4,7 @@ import { Icon } from "./icons";
 import type { Choice, Question } from "./quiz";
 import type { OverviewState } from "./use-overview";
 
-/** Starts five questions about this project. */
+/** Starts three to five questions about this project. */
 export function QuizButton({ state }: { state: OverviewState }) {
   // The example on the homepage does not have all of its requests step by step.
   if (state.source.example) return null;
@@ -159,7 +159,7 @@ export function QuizCard({ state }: { state: OverviewState }) {
         <div className="dp-tour-buttons">
           {isDone && (
             <button className="dp-button dp-strong" onClick={startQuiz} type="button">
-              Five more
+              More questions
             </button>
           )}
           {close}
@@ -176,8 +176,10 @@ export function QuizCard({ state }: { state: OverviewState }) {
     <>
       <div className="dp-tour-text" key={at}>
         <p className="text-muted">
-          Question {at + 1} of {all.length} · {displayText(question.about.name)}{" "}
-          <span className="dp-path">{displayText(question.about.detail)}</span>
+          Question {at + 1} of {all.length} · {displayText(question.about.name)}
+          {question.about.detail !== "" && (
+            <span className="dp-quiz-where dp-path">{displayText(question.about.detail)}</span>
+          )}
         </p>
         <h2>{question.text}</h2>
         <Choices onPick={answer} picked={picked} question={question} />
