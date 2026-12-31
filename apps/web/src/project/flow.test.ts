@@ -71,14 +71,19 @@ const all = [thumbify, medislot].flatMap((data) =>
 
 describe("a message without known words", () => {
   const effect = { kind: "message", text: null, fields: [], certain: true, sentence: "" };
-  const ending = (messages: string[]) =>
-    ({ messages, screen: { sentence: "", effects: [effect], gap: null } }) as unknown as FlowEnding;
+  const ending = (messages: string[], otherMessages = false) =>
+    ({
+      messages,
+      otherMessages,
+      screen: { sentence: "", effects: [effect], gap: null },
+    }) as unknown as FlowEnding;
 
   it("names what the server answers, and claims nothing about the page", () => {
     expect(screenText(ending(["Invalid request"]), "simple").lines).toEqual([
-      "A message appears. The server answers “Invalid request”. If the page uses the same words is not known.",
+      "A message appears. The server answers “Invalid request”. Whether the page uses the same words is not known.",
     ]);
-    expect(screenText(ending(["A", "B"]), "simple").lines[0]).toContain("“A” or “B”");
+    expect(screenText(ending(["A", "B"]), "simple").lines[0]).toContain("“A” or “B”.");
+    expect(screenText(ending(["A"], true), "simple").lines[0]).toContain("“A” or another message.");
     for (const messages of [[], ["A", "B", "C"]]) {
       expect(screenText(ending(messages), "simple").lines).toEqual([
         "A message appears. Its words are not known from the code.",

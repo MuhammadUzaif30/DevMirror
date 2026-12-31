@@ -299,5 +299,116 @@ describe("saving", () => {
       await arrivals.shift()?.();
       expect(notes(stored.items.values())).toEqual({ "a.ts": "three" });
     });
+
+    /** Two saves are on their way, and the page is still there. Answers wait until told. */
+    async function hidden() {
+      const requests: { arrive: () => Promise<void>; lose: () => void; answer: () => void }[] = [];
+      const own = new Saver(
+        {
+          ...source,
+          savePersonal: (...sent: Parameters<typeof source.savePersonal>) =>
+            new Promise<number>((resolve, reject) => {
+              let answer = () => undefined as void;
+              requests.push({
+                arrive: () =>
+                  source.savePersonal(...sent).then(
+                    (version) => void (answer = () => resolve(version)),
+                    (error: unknown) => void (answer = () => reject(error as Error)),
+                  ),
+                lose: () => reject(new SourceError({ isOffline: true })),
+                answer: () => answer(),
+              });
+            }),
+        },
+        { ...stored },
+      );
+      const page = { shown: none, trouble: undefined as SaveTrouble | null | undefined };
+      own.listen({
+        onMerge: (repeat) => own.change((page.shown = repeat(page.shown))),
+        onTrouble: (trouble) => (page.trouble = trouble),
+      });
+      const show = (now: Personal) => own.change((page.shown = now));
+      show(first);
+      void own.save();
+      show(second);
+      void own.save(true);
+      await vi.advanceTimersByTimeAsync(0);
+      const [save, last] = requests;
+      if (!save || !last) throw new Error("Two saves are on their way");
+      /** Everything after the first two is answered at once. */
+      const finish = async () => {
+        for (let i = 2; i < 12; i += 1) {
+          await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS + 1);
+          await requests[i]?.arrive();
+          requests[i]?.answer();
+        }
+        await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS + 1);
+      };
+      return { finish, last, own, page, requests, save, show };
+    }
+
+    it("what is taken back afterwards is taken back in the API, too", async () => {
+      const { finish, last, page, save, show } = await hidden();
+      show(first);
+      await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS + 1);
+      await save.arrive();
+      await last.arrive();
+      save.answer();
+      await vi.advanceTimersByTimeAsync(0);
+      last.answer();
+      await finish();
+      expect(notes(page.shown.values())).toEqual({ "a.ts": "one" });
+      expect(notes(stored.items.values())).toEqual({ "a.ts": "one" });
+    });
+
+    it("also if the answer to the last save is lost", async () => {
+      const { finish, last, page, save, show } = await hidden();
+      show(change(first, B, { note: "new" }));
+      await save.arrive();
+      await last.arrive();
+      save.answer();
+      last.lose();
+      await finish();
+      expect(notes(page.shown.values())).toEqual({ "a.ts": "one", "b.ts": "new" });
+      expect(notes(stored.items.values())).toEqual({ "a.ts": "one", "b.ts": "new" });
+      expect(page.trouble).toBeNull();
+    });
+
+    it("no trouble is left if only the answer to the first save was lost", async () => {
+      const { finish, last, page, save } = await hidden();
+      await save.arrive();
+      await last.arrive();
+      save.lose();
+      await vi.advanceTimersByTimeAsync(0);
+      last.answer();
+      await finish();
+      expect(notes(stored.items.values())).toEqual({ "a.ts": "one two" });
+      expect(page.trouble).toBeNull();
+    });
+
+    it("another tab that saved the same does not bring the older state back", async () => {
+      const { finish, last, page, save } = await hidden();
+      stored = { version: 1, items: first };
+      await save.arrive();
+      await last.arrive();
+      save.answer();
+      await vi.advanceTimersByTimeAsync(0);
+      last.answer();
+      await finish();
+      expect(notes(page.shown.values())).toEqual({ "a.ts": "one two" });
+      expect(notes(stored.items.values())).toEqual({ "a.ts": "one two" });
+    });
+
+    it("hidden once more, the newest change arrives if the first save is confirmed", async () => {
+      const { last, own, requests, save, show } = await hidden();
+      await save.arrive();
+      save.answer();
+      await vi.advanceTimersByTimeAsync(0);
+      show(change(second, A, { note: "three" }));
+      void own.save(true);
+      await last.arrive();
+      await requests[2]?.arrive();
+      expect(notes(stored.items.values())).toEqual({ "a.ts": "three" });
+    });
   });
 });
