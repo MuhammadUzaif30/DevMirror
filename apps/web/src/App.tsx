@@ -1,6 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useState } from "react";
 import { type MeResult, UNAUTHENTICATED_EVENT, fetchMe, signOut } from "./api";
 import { Home } from "./Home";
+import { HomePage } from "./home/HomePage";
 import { HOME_PATH, SIGN_IN_PATH, currentPathname, navigate, usePathname } from "./navigation";
 import { mapRunId } from "./map/address";
 import { projectRunId } from "./project/address";
@@ -15,7 +16,9 @@ type AuthState = { kind: "loading" } | MeResult;
 /**
  * On load the app asks GET /api/v1/auth/me (the document itself never needs
  * the session cookie): 200 shows the app, 401 goes to /sign-in, 503 shows
- * the "not configured" page.
+ * the "not configured" page. At "/" there is a page for everybody who is not
+ * signed in: it waits for no answer, and shows none of these messages. They are
+ * at /sign-in, for somebody who wants to sign in.
  */
 export function App() {
   const pathname = usePathname();
@@ -51,7 +54,7 @@ export function App() {
 
   // Keep the address in step with the sign-in state.
   useEffect(() => {
-    if (auth.kind === "signed-out" && pathname !== SIGN_IN_PATH) {
+    if (auth.kind === "signed-out" && pathname !== SIGN_IN_PATH && pathname !== HOME_PATH) {
       navigate(SIGN_IN_PATH, { replace: true });
     } else if (
       auth.kind === "signed-in" &&
@@ -76,6 +79,10 @@ export function App() {
       setSignOutFailed(true);
     }
   }, []);
+
+  if (auth.kind !== "signed-in" && pathname === HOME_PATH) {
+    return <HomePage isAsking={auth.kind === "loading"} />;
+  }
 
   switch (auth.kind) {
     case "loading":

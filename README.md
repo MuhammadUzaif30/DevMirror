@@ -121,7 +121,7 @@ From the repository root in Ubuntu:
 node scripts/dev-compose.mjs up --build
 ```
 
-This starts `postgres`, `redis`, the one-shot role setup `db-roles` (it exits when done), `api`, `worker` (see [Background worker](#background-worker)) and `frontend`. Open [http://localhost:5173](http://localhost:5173). The page first asks `GET /api/v1/auth/me` through Vite: without a session it shows the sign-in page, and without the owner settings it shows "Sign-in is not configured" (see [Sign-in sessions and the owner-only gate](#sign-in-sessions-and-the-owner-only-gate-phase-1c)). Once signed in, the page calls the liveness endpoint through Vite. The API readiness endpoint is available at `http://localhost:4000/api/v1/ready` and through Vite at `http://localhost:5173/api/v1/ready`.
+This starts `postgres`, `redis`, the one-shot role setup `db-roles` (it exits when done), `api`, `worker` (see [Background worker](#background-worker)) and `frontend`. Open [http://localhost:5173](http://localhost:5173). The page first asks `GET /api/v1/auth/me` through Vite: without a session it shows the homepage with its example project, and at `/sign-in` the sign-in page; without the owner settings, that says "Sign-in is not configured" (see [Sign-in sessions and the owner-only gate](#sign-in-sessions-and-the-owner-only-gate-phase-1c)). Once signed in, the page calls the liveness endpoint through Vite. The API readiness endpoint is available at `http://localhost:4000/api/v1/ready` and through Vite at `http://localhost:5173/api/v1/ready`.
 
 The API container connects to PostgreSQL using the Compose service name `postgres`. PostgreSQL is also published only on `127.0.0.1:5432` so the API can be run directly in WSL for development. Redis is published only on `127.0.0.1:6379` for the same reason, and always requires its password (see [Redis](#redis)).
 
@@ -821,14 +821,26 @@ Paste back only statuses, the log lines named above and yes/no answers: never a 
 
 ### Sign-in web page (Phase 1c PR3)
 
-The web app at `http://localhost:5173` asks `GET /api/v1/auth/me` after the page loads. With a session it shows the app, with your display name and a **Sign out** button; without one it goes to `/sign-in`, which has two plain links, "Sign in with Google" and "Sign in with GitHub" (full-page navigations to the start routes above). If the owner settings are missing (503), it shows "Sign-in is not configured". The `?error=` value on `/sign-in` only selects one of three fixed messages (any other value gets a generic one); the page never shows text from the address. The page never reads the session cookie (it is `HttpOnly`); the CSRF value from `/auth/me` is kept in memory only and is sent as `X-CSRF-Token` on non-GET requests, such as the sign-out `POST /api/v1/auth/logout`.
+The web app at `http://localhost:5173` asks `GET /api/v1/auth/me` after the page loads. With a session it shows the app, with your display name and a **Sign out** button; without one, `/` is the [homepage](#homepage), and every other address goes to `/sign-in`, which has two plain links, "Sign in with Google" and "Sign in with GitHub" (full-page navigations to the start routes above). If the owner settings are missing (503), `/sign-in` shows "Sign-in is not configured". The `?error=` value on `/sign-in` only selects one of three fixed messages (any other value gets a generic one); the page never shows text from the address. The page never reads the session cookie (it is `HttpOnly`); the CSRF value from `/auth/me` is kept in memory only and is sent as `X-CSRF-Token` on non-GET requests, such as the sign-out `POST /api/v1/auth/logout`.
 
 **Live proof with the page (owner-run; pending, not tested)**, in Chrome or Firefox at `localhost`:
 
-1. Open `http://localhost:5173/`: you land on `/sign-in`. Click "Sign in with Google": after the provider you land on `/` and see your display name, without reloading (this is the live-proof item "the first load after sign-in stays signed in"). Repeat with GitHub after signing out.
-2. Click **Sign out**: you land on `/sign-in`; reloading `/` keeps you there.
+1. Open `http://localhost:5173/`: you see the homepage. Click "Sign in", then "Sign in with Google": after the provider you land on `/` and see your display name, without reloading (this is the live-proof item "the first load after sign-in stays signed in"). Repeat with GitHub after signing out.
+2. Click **Sign out**: you land on `/sign-in`; `/` is the homepage again, and the address of a project leads to `/sign-in`.
 3. With a not-allowed account: you land on `/sign-in` with "This account is not allowed to use DevMirror."
 4. Open `http://localhost:5173/sign-in?error=%3Cimg%20src%3Dx%20onerror%3Dalert(1)%3E`: the page shows the generic message and no alert.
+
+### Homepage
+
+Who is not signed in sees at `/` what DevMirror does, with a real project to try: the project page itself, with the public example `apps/web/src/home/example.json` instead of an analysis. It needs no session, database or AI. It asks the API only `GET /api/v1/auth/me`, does not wait for the answer, and keeps nothing, not in the browser either. The example has the map of the project, one request step by step and reviewed AI texts; no code, commit, address or person.
+
+The file is made from `docs/contract/thumbify.sample.json` and `apps/web/samples/explanations.sample.json`. After a change of one of them (Ubuntu (WSL)):
+
+```sh
+cd apps/web && node make-example.ts && npx prettier --write src/home/example.json
+```
+
+Read the whole file before you commit it: everything in it is public. A production build still fails if a text of the samples is anywhere else than in this file (`check-build.ts`), and a test fails if the file is not what the script makes.
 
 ## API health endpoints
 

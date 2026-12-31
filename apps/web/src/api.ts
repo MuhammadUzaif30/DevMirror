@@ -8,8 +8,12 @@ import { SIGN_IN_PATH, currentPathname, navigate } from "./navigation";
  * - The CSRF value from GET /api/v1/auth/me lives in this module's memory
  *   only (never in web storage or a cookie). It is added as
  *   X-CSRF-Token on non-GET requests only.
- * - Any 401 forgets the CSRF value and sends the user to /sign-in.
+ * - Any 401 forgets the CSRF value and sends the user to /sign-in. Only the
+ *   question who is signed in does not: "nobody" is an answer to it, and App
+ *   knows which pages are there for everybody.
  */
+
+const ME_PATH = "/api/v1/auth/me";
 
 export const CSRF_HEADER = "X-CSRF-Token";
 
@@ -50,7 +54,7 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
     window.dispatchEvent(new Event(UNAUTHENTICATED_EVENT));
 
     // Keep the current address (and its ?error=) when already on /sign-in.
-    if (currentPathname() !== SIGN_IN_PATH) {
+    if (path !== ME_PATH && currentPathname() !== SIGN_IN_PATH) {
       navigate(SIGN_IN_PATH, { replace: true });
     }
   }
@@ -73,7 +77,7 @@ export async function fetchMe(signal?: AbortSignal): Promise<MeResult> {
   let response: Response;
 
   try {
-    response = await apiFetch("/api/v1/auth/me", signal === undefined ? {} : { signal });
+    response = await apiFetch(ME_PATH, signal === undefined ? {} : { signal });
   } catch (error) {
     if (signal?.aborted) {
       throw error;
