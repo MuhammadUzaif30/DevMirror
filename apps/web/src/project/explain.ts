@@ -745,6 +745,34 @@ function shortly(all: readonly string[], most = 3): string {
   return rest > 0 ? `${names.slice(0, most).join(", ")} and ${rest} more` : listed(names);
 }
 
+/**
+ * What `shortOf` says about a thing that nobody has described is made of the names of others:
+ * what people do on a page, or what the routes of a controller are for. An AI can have written
+ * these names.
+ */
+export function isShortByAi(data: Asked, item: Item): boolean {
+  if (item.purpose) return item.purpose.writtenBy === "ai";
+  const { isByAi } = namesOf(data);
+  const flows = flowsOf(item);
+  switch (item.land) {
+    case "controllers":
+      return data.overview.routes.some(
+        ({ controller, id }) => controller?.place?.path === item.path && isByAi.route(id),
+      );
+    case "api":
+      return data.overview.pages.some(
+        ({ flowIds, id }) => isByAi.page(id) && flowIds.some((one) => flows.has(one)),
+      );
+    case "pages":
+    case "shared":
+      return data.flows.some(
+        ({ id, starts }) => flows.has(id) && starts.some((start) => isByAi.action(id, start.id)),
+      );
+    default:
+      return false;
+  }
+}
+
 /** One line about a shape: what it is for. What somebody has written about it comes first. */
 export function shortOf(data: Asked, map: ProjectMap, item: Item): string {
   if (item.purpose) return item.purpose.text;

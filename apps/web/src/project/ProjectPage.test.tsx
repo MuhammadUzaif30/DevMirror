@@ -129,9 +129,32 @@ describe("the overview", () => {
     const [, text, where] = words(rows.find(({ textContent }) => textContent?.includes(long)));
     expect(text).toBe(long);
     expect(where?.startsWith(one?.path ?? "?")).toBe(true);
-    const byPerson = rows.filter(({ textContent }) => textContent?.includes("Written by a person"));
+    const byPerson = rows.filter(({ textContent }) =>
+      textContent?.includes("Text by a person, name by AI"),
+    );
     expect(byPerson).toHaveLength(1);
     expect(byPerson[0]?.textContent).toContain(other?.text);
+  });
+
+  it("never calls the words of an AI something else", async () => {
+    const data = await source("thumbify").load();
+    const isAuth = ({ path }: { path: string }) => path.endsWith("AuthControllers.ts");
+    const [own] = data.purposes.filter(isAuth);
+    const marks = async (change: Partial<ProjectData>) => {
+      await open("thumbify", { load: async () => ({ ...data, ...change }) as ProjectData });
+      openLand("Controllers");
+      const text = [...document.querySelectorAll(".dp-list .dp-row-words")]
+        .map(({ textContent }) => textContent ?? "")
+        .find((one) => one.startsWith("AuthControllers"));
+      cleanup();
+      return text;
+    };
+    const purposes = data.purposes.filter((one) => !isAuth(one));
+    // Nobody describes it: it is made of the names of its routes.
+    expect(await marks({ purposes })).toContain("Some of these names were written by AI");
+    expect(await marks({ purposes, actions: [], routes: [] })).toContain("Read from the code");
+    const byPerson = [...purposes, { ...own, writtenBy: "person" }] as ProjectData["purposes"];
+    expect(await marks({ purposes: byPerson })).toContain("Written by a person");
   });
 
   it("explains what is selected: what it is for, who says so, and what it does", async () => {

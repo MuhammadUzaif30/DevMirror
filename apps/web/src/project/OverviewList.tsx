@@ -95,7 +95,7 @@ export function OverviewList({
               </h2>
               {isOpen && (
                 <>
-                  <ListByAi items={items} />
+                  <ListByAi data={state.data} items={items} />
                   <ul className="px-2 pb-2">
                     {items.map((item) => {
                       const isSelected = item.key === selected;
@@ -115,8 +115,10 @@ export function OverviewList({
                             <span className="min-w-0 grow">
                               <RowWords
                                 among={items}
+                                data={state.data}
+                                isOpen={isSelected}
                                 item={item}
-                                text={isSelected ? "" : shortOf(state.data, visible, item)}
+                                text={shortOf(state.data, visible, item)}
                               />
                               {danger && <span className="block text-xs">{danger}</span>}
                               {item.looseEnds.length > 0 && (

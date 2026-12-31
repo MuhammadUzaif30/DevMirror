@@ -870,7 +870,7 @@ export function OverviewMap({
                 {isOpen && (
                   <div className={`dp-open ${chosen ? "" : "is-list"}`}>
                     <div className="dp-list" onScroll={() => follow(land)}>
-                      {!chosen && <ListByAi items={items} />}
+                      {!chosen && <ListByAi data={state.data} items={items} />}
                       <ul className="dp-rows">
                         {rows.map((item) => {
                           const isSelected = item.key === selected;
@@ -909,6 +909,7 @@ export function OverviewMap({
                                 ) : (
                                   <RowWords
                                     among={items}
+                                    data={state.data}
                                     item={item}
                                     text={shorts.get(item.key) ?? ""}
                                   />
