@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 
 /**
  * Hand-rolled client-side paths (no router dependency). The app knows "/",
- * "/sign-in" and "/map/<analysis ID>"; navigation uses the History API and a
+ * "/sign-in", "/project/<analysis ID>" and "/map/<analysis ID>"; navigation uses the History API and a
  * custom event so every hook here re-renders.
  */
 

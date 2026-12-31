@@ -77,6 +77,46 @@ export function failureMessage(run: Pick<AnalysisRun, "errorCode" | "retryAt">):
   );
 }
 
+const TOO_LARGE = "DevMirror cannot read projects of this size. Try a smaller one.";
+const ANOTHER = "Choose another repository.";
+const SERVER = "Only the person who runs this server can change that.";
+
+/** What somebody can do about it, if the reason does not say it already. */
+const ADVICE: Readonly<Record<string, string>> = {
+  ARCHIVE_TOO_LARGE: TOO_LARGE,
+  EXTRACTED_TOO_LARGE: TOO_LARGE,
+  TOO_MANY_ENTRIES: TOO_LARGE,
+  TOO_MANY_FILES: TOO_LARGE,
+  ARCHIVE_UNSAFE_PATH: ANOTHER,
+  ARCHIVE_UNSUPPORTED_ENTRY: ANOTHER,
+  REPOSITORY_BLOCKED: ANOTHER,
+  GITHUB_REFUSED: "Check that the repository is public on GitHub.",
+  GITHUB_NOT_CONFIGURED: SERVER,
+  GITHUB_AUTH_FAILED: SERVER,
+  GITHUB_RATE_LIMITED: "",
+  REPOSITORY_NOT_FOUND: "Check how it is written, and that it is public on GitHub.",
+  REPOSITORY_MOVED: "",
+  REPOSITORY_EMPTY: "Push some code to it, then try again.",
+  REPOSITORY_DELETING: "",
+  BRANCH_UNSUPPORTED: "Rename the default branch on GitHub, then try again.",
+  TIMED_OUT: "Try again, or try a smaller project.",
+  SCANNER_BUSY: "",
+  SCANNER_FAILED: "",
+  GITHUB_UNAVAILABLE: "",
+  INTERRUPTED: "",
+};
+
+export const adviceFor = ({ errorCode, retryAt }: Pick<AnalysisRun, "errorCode" | "retryAt">) =>
+  errorCode === "GITHUB_RATE_LIMITED" && retryAt === null
+    ? "Try again later."
+    : (lookUp(ADVICE, errorCode ?? "") ?? "Try again in a few minutes.");
+
+const NEVER: ReadonlySet<string> = new Set([TOO_LARGE, ANOTHER, SERVER]);
+
+/** Whether the same repository could work another time. A new name is not the same one. */
+export const mayWorkLater = (run: AnalysisRun) =>
+  run.errorCode !== "REPOSITORY_MOVED" && !NEVER.has(adviceFor(run));
+
 export function requestErrorMessage(code: unknown, retryAt?: unknown): string {
   return (
     (lookUp(REQUEST_ERRORS, String(code)) ?? "The request failed. Please try again.") +
@@ -91,15 +131,15 @@ export function statusText(run: AnalysisRun): string {
 
   switch (run.status) {
     case "PENDING":
-      return "Waiting";
+      return "Waiting for its turn";
     case "QUEUED":
-      return run.retryAt === null ? "Waiting" : "Waiting to try again";
+      return run.retryAt === null ? "Waiting for its turn" : "Waiting to try again";
     case "RUNNING":
       return run.stage === "SCANNING"
-        ? "Scanning files"
+        ? "Reading the files"
         : run.stage === "FINALIZING"
           ? "Saving the result"
-          : "Contacting GitHub";
+          : "Getting the code from GitHub";
     case "COMPLETED":
       return run.reused ? "Completed (commit already analyzed)" : "Completed";
     case "FAILED":

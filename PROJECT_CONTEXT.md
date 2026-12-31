@@ -14,8 +14,8 @@
   with its queries) are complete (2026-12-26; ADR 0006; live proofs
   owner-run, reported passed). Phase 6 (interactive graph with clickable
   source, Milestone 1) is built (ADR 0007); the owner's live proofs are
-  pending. Phase 6B (understand a MERN app) is built (ADR 0008); its new
-  UI and the owner's live proofs are pending.
+  pending. Phase 6B (understand a MERN app) is built, with its UI (ADR 0008);
+  the owner tried the UI with real projects (2026-12-29).
   (Update this line and Section 21
   as slices are completed.)
 - **Document precedence:** This file is the source of truth for product
@@ -1323,7 +1323,7 @@ A student opens an unfamiliar MERN project and understands what it is
 made of, how a request travels, and what depends on what. Never guess:
 what cannot be traced is an explicit gap with a reason. Built on the
 branch `flow-analysis` and merged with one pull request when the owner
-asked for it (2026-12-27). The new UI is a separate task on its own branch.
+asked for it (2026-12-27). The new UI followed in its own pull request (#57).
 
 -   Stage 1, data format: types in `packages/shared/src/flows.d.ts`, the
     guide and hand-traced samples in `docs/contract`. Later changes only add,
@@ -2924,7 +2924,7 @@ Update after each completed slice.
         -   [x] a running analysis was cancelled;
         -   [x] a repository was deleted.
         The notice on a result from before symbols is covered by automated
-        tests (`Analyses.test.tsx`, `analysis-service.integration.test.ts`).
+        tests (`Projects.test.tsx`, `analysis-service.integration.test.ts`).
     -   Open, to decide with Phases 4 and 5 (ADR 0005 "Consequences"): the
         API's database connections have no statement time limit; deleting a
         repository takes longer with every stored commit; a result with
@@ -2944,18 +2944,26 @@ Update after each completed slice.
     -   Covered by automated tests only, not proven live: "Analyze again", and
         the 409 for a repository that is still being deleted
         (`analysis-graph.integration.test.ts`, `analysis-routes.test.ts`,
-        `Analyses.test.tsx`).
+        `Projects.test.tsx`).
     -   [ ] Tracked: routes are missed when a router is passed as a parameter
         (`register(router)`, `app.use("/x", createRouter(service))`; ADR 0006
         "What is not found").
 -   [ ] 6. Architecture graph UI and clickable source (Milestone 1)
     -   Built, not closed yet (ADR 0007): source through the worker, map and
         list, details, neighbors, source with marked lines.
-    -   [ ] Live proofs by the owner (README "The map").
+    -   The interface was drawn again as "Constellation" (ADR 0007 "The look
+        of the map"): folders as areas with their files in them, a selected
+        file open in its place, what a change to it reaches, finding a file.
+    -   [ ] Live proofs by the owner (README "The folder map").
 -   [ ] 6B. Understand a MERN app (Section 17, ADR 0008)
     -   Built and merged: tracing in the scanner, storage, API and
         personalizations.
-    -   [ ] The new UI (branch `ui-redesign`) and the owner's live proofs.
+    -   Built: the new UI (#57). The list of projects with one card for each
+        repository, the project page with "Overview" and "Request flow", and
+        the folder map in the same look. Always dark after signing in.
+    -   [x] The owner tried the UI with real projects (2026-12-29).
+    -   Open: the list's answer has no sentence about the project and no
+        number of models, so the cards show pages and routes only.
 -   [ ] 7. Private repository authorization and revocation handling
 -   [ ] 8. Ask DevMirror with source validation and private-data controls
 -   [ ] 9. Documentation Intelligence

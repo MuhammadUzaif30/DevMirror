@@ -1,0 +1,610 @@
+/* The list of projects: pitch black, like the project page. */
+.dl-page {
+  color-scheme: dark;
+  --canvas: #000;
+  --surface: #0c0c0f;
+  --raised: #1a1a1f;
+  --line: #2a2a31;
+  --line-strong: #6d6d78;
+  --ink: #f2f2f5;
+  --muted: #adadb9;
+  --accent: #f2f2f5;
+  --on-accent: #0a0a0d;
+  --danger: #ff8f97;
+  --notice: #0c0c0f;
+  --notice-line: #2d3657;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --spring: cubic-bezier(0.3, 1.16, 0.4, 1);
+  --t-sm: 0.8125rem;
+  --t-md: 0.875rem;
+  --t-lg: 1rem;
+  --t-xl: 1.25rem;
+  --t-2xl: 1.5rem;
+  --display:
+    "Segoe UI Variable Display", "SF Pro Display", Inter, system-ui, "Segoe UI", sans-serif;
+  min-height: 100vh;
+  color: var(--ink);
+  background: #000;
+  font-family: "Segoe UI Variable Text", "SF Pro Text", Inter, system-ui, "Segoe UI", sans-serif;
+  font-size: var(--t-md);
+  line-height: 1.45;
+}
+
+/* The page behind it is black, too, if somebody pulls it down. */
+html:has(.dl-page) {
+  background: #000;
+}
+
+.dl-page :focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.dl-page :is(h1, .dl-panel):focus {
+  outline: none;
+}
+
+.dl-page main {
+  width: min(100%, 108rem);
+  margin: 0 auto;
+  padding: 1.75rem clamp(1rem, 3vw, 2.5rem) 5rem;
+}
+
+/* ------------------------------------------------------------ The start */
+
+.dl-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  min-height: 3.5rem;
+  padding: 0.45rem clamp(1rem, 3vw, 2.5rem) 0.35rem;
+}
+
+.dl-bar > div {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  min-width: 0;
+  color: var(--muted);
+}
+
+.dl-bar [data-testid="display-name"] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dl-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1.25rem 3rem;
+}
+
+.dl-top h1 {
+  font-family: var(--display);
+  font-size: 2.25rem;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+}
+
+.dl-top form {
+  flex: 0 1 30rem;
+  min-width: min(100%, 18rem);
+}
+
+.dl-top label {
+  display: block;
+  margin: 0 0 0.45rem 1.1rem;
+  color: var(--muted);
+  font-size: var(--t-sm);
+}
+
+.dl-top form > div {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.3rem;
+  background: #0a0b12;
+  border: 1px solid #2d3657;
+  border-radius: 99px;
+  transition: border-color 0.2s;
+}
+
+.dl-top form > div:focus-within {
+  border-color: #7f9cf5;
+}
+
+.dl-top input {
+  flex: 1;
+  min-width: 0;
+  height: 2.5rem;
+  padding: 0 0.85rem;
+  color: var(--ink);
+  font-size: var(--t-lg);
+  background: none;
+  outline: none;
+}
+
+.dl-top input::placeholder {
+  color: var(--muted);
+}
+
+.dl-top form button,
+.dl-main {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 2.5rem;
+  padding: 0 1.15rem;
+  color: var(--on-accent);
+  font-weight: 650;
+  background: var(--accent);
+  border-radius: 99px;
+  cursor: pointer;
+  transition:
+    opacity 0.2s,
+    box-shadow 0.25s,
+    scale 0.35s var(--spring);
+}
+
+.dl-top form button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.dl-top form button:active:not(:disabled),
+.dl-main:active {
+  scale: 0.96;
+}
+
+.dl-problem {
+  margin-top: 0.75rem;
+  color: var(--danger);
+}
+
+.dl-top .dl-problem {
+  margin-left: 1.1rem;
+}
+
+.dl-empty {
+  margin-top: 18vh;
+  color: var(--muted);
+  font-size: var(--t-lg);
+  text-align: center;
+  text-wrap: balance;
+}
+
+.dl-empty button {
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 0.25em;
+  cursor: pointer;
+}
+
+.dl-empty button:hover {
+  text-decoration-color: var(--ink);
+}
+
+/* ------------------------------------------------------------ The cards */
+
+/*
+ * What opens takes a whole row below its card. The next cards fill the row of the card, so none
+ * of them moves to another place.
+ */
+.dl-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr));
+  grid-auto-flow: dense;
+  gap: 1rem;
+  margin-top: 2.25rem;
+}
+
+.dl-project {
+  display: contents;
+}
+
+.dl-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 12.5rem;
+  padding: 1.25rem 1.35rem 1.3rem;
+  background: #06070c;
+  border: 1px solid #1d2338;
+  border-radius: 1.6rem;
+  transition:
+    border-color 0.25s,
+    background-color 0.25s,
+    box-shadow 0.35s;
+}
+
+.dl-card[data-is="done"]:hover,
+.dl-card:has(.dl-main:focus-visible),
+.dl-card[data-open] {
+  background: #090b14;
+  border-color: #6f8ff0;
+  box-shadow: 0 0 2.2rem rgb(95 130 255 / 0.13);
+}
+
+.dl-card > header {
+  padding-right: 2.75rem;
+}
+
+.dl-card h2 {
+  display: -webkit-box;
+  overflow: hidden;
+  font-family: var(--display);
+  font-size: var(--t-2xl);
+  font-weight: 700;
+  line-height: 1.2;
+  /* The tails of letters are not cut off. */
+  padding-bottom: 0.12em;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.dl-owner {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--t-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dl-figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 1.35rem;
+  margin-top: 1rem;
+  color: var(--muted);
+}
+
+.dl-figures li::before {
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-right: 0.5rem;
+  content: "";
+  background: var(--dot);
+  border-radius: 99px;
+  box-shadow: 0 0 0.6rem color-mix(in srgb, var(--dot) 55%, transparent);
+}
+
+.dl-figures b {
+  color: var(--ink);
+  font-size: var(--t-lg);
+  font-weight: 650;
+}
+
+[data-land="pages"] {
+  --dot: #7aa5ff;
+}
+
+[data-land="api"] {
+  --dot: #b794ff;
+}
+
+[data-land="models"] {
+  --dot: #f7d36b;
+}
+
+[data-land="files"] {
+  --dot: #a9adb8;
+}
+
+.dl-hint {
+  margin-top: 0.8rem;
+  color: var(--muted);
+}
+
+.dl-card > footer {
+  margin-top: auto;
+  padding-top: 1.1rem;
+}
+
+/* The whole card is the way in. What can be pressed besides lies above it. */
+.dl-main::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+  border-radius: inherit;
+}
+
+.dl-card .dl-main::after {
+  border-radius: 1.6rem;
+}
+
+.dl-main:focus-visible {
+  outline-offset: 3px;
+}
+
+.dl-card :is(.dl-menu, .dp-button) {
+  z-index: 1;
+}
+
+.dl-card .dp-button {
+  position: relative;
+}
+
+/* ------------------------------------------------- While it is analyzed */
+
+.dl-progress {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 0.6rem 1rem;
+  margin-top: 1rem;
+}
+
+.dl-steps {
+  display: flex;
+  grid-row: 2;
+  gap: 0.35rem;
+}
+
+.dl-steps i {
+  flex: 1;
+  max-width: 5rem;
+  height: 4px;
+  background: #1d2338;
+  border-radius: 99px;
+  transition:
+    background-color 0.4s,
+    box-shadow 0.4s;
+}
+
+.dl-steps [data-is="done"] {
+  background: #4b62ad;
+}
+
+.dl-steps [data-is="now"] {
+  background: #9db6ff;
+  box-shadow: 0 0 0.8rem rgb(122 162 255 / 0.7);
+}
+
+.dl-progress .dp-button {
+  grid-row: 1 / 3;
+  grid-column: 2;
+}
+
+.dl-failure {
+  margin-top: 1rem;
+  padding-left: 0.8rem;
+  border-left: 2px solid #ff5a67;
+}
+
+.dl-failure p:first-child {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.dl-failure p + p {
+  margin-top: 0.15rem;
+  color: var(--muted);
+}
+
+/* ------------------------------------------------------ The three dots */
+
+.dl-menu {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.8rem;
+}
+
+.dl-dots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 2.75rem;
+  height: 2.75rem;
+  color: var(--muted);
+  border-radius: 99px;
+  cursor: pointer;
+  transition:
+    color 0.2s,
+    background-color 0.2s;
+}
+
+.dl-dots:is(:hover, [aria-expanded="true"]) {
+  color: var(--ink);
+  background: rgb(255 255 255 / 0.07);
+}
+
+.dl-dots i {
+  width: 6px;
+  height: 6px;
+  background: currentcolor;
+  border-radius: 99px;
+}
+
+.dl-card:has(.dl-menu-panel) {
+  z-index: 5;
+}
+
+.dl-menu-panel {
+  position: absolute;
+  top: 3rem;
+  right: 0;
+  display: grid;
+  width: 11.5rem;
+  padding: 0.4rem;
+  background: #0a0b12;
+  border: 1px solid #2d3657;
+  border-radius: 1.1rem;
+  box-shadow: 0 1rem 2.5rem #000;
+  transform-origin: 100% 0;
+  animation: dl-grow 0.3s var(--spring);
+}
+
+.dl-menu-panel > * {
+  padding: 0.5rem 0.75rem;
+  text-align: left;
+  border-radius: 0.7rem;
+  cursor: pointer;
+}
+
+.dl-menu-panel > :is(:hover, :focus-visible):not(:disabled) {
+  background: rgb(255 255 255 / 0.08);
+  outline-offset: -2px;
+}
+
+.dl-menu-panel > :disabled {
+  color: var(--muted);
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* A line and some distance: nobody presses it by accident. */
+.dl-delete:not(:first-child) {
+  position: relative;
+  margin-top: 0.85rem;
+}
+
+.dl-delete:not(:first-child)::before {
+  position: absolute;
+  inset: -0.45rem 0.6rem auto;
+  height: 1px;
+  content: "";
+  background: #2d3657;
+}
+
+.dl-ask {
+  position: absolute;
+  inset: -1px;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.35rem;
+  padding: 1.25rem 1.35rem;
+  overflow: auto;
+  background: #0b0d16;
+  border: 1px solid #6f8ff0;
+  border-radius: 1.6rem;
+  animation: dl-show 0.2s;
+}
+
+.dl-ask p:first-child {
+  font-size: var(--t-lg);
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.dl-ask p + p {
+  color: var(--muted);
+}
+
+.dl-ask div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-top: 0.7rem;
+}
+
+/* ------------------------------------------------- What opens below it */
+
+.dl-panel {
+  grid-column: 1 / -1;
+  min-width: 0;
+  padding: 1.1rem 1.5rem 1.6rem;
+  background: #06070c;
+  border: 1px solid #2d3657;
+  border-radius: 1.6rem;
+  scroll-margin: 1rem;
+  transform-origin: 50% 0;
+  animation: dl-grow 0.35s var(--ease);
+}
+
+.dl-panel > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.dl-panel h3 {
+  min-width: 0;
+  font-size: var(--t-lg);
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.dl-panel h3 span {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.dl-details {
+  margin-top: 1rem;
+  columns: 21rem;
+  column-gap: 2.5rem;
+}
+
+.dl-details section {
+  margin-bottom: 1.2rem;
+  break-inside: avoid;
+}
+
+.dl-details h4 {
+  margin-bottom: 0.25rem;
+  color: var(--ink);
+  font-weight: 650;
+}
+
+.dl-details :is(li, p) {
+  padding: 0.1rem 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.dl-details a {
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 0.2em;
+}
+
+.dl-details a:hover {
+  color: var(--ink);
+}
+
+@keyframes dl-grow {
+  from {
+    opacity: 0;
+    scale: 0.96 0.9;
+  }
+}
+
+@keyframes dl-show {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (max-width: 40rem) {
+  .dl-top form {
+    flex-basis: 100%;
+  }
+
+  .dl-panel {
+    padding-inline: 1rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dl-page *,
+  .dl-page *::before,
+  .dl-page *::after {
+    transition: none;
+    animation: none;
+  }
+}

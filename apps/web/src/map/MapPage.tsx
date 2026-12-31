@@ -1,45 +1,37 @@
-import type { AnalysisGraphResponse, AnalysisRun } from "@devmirror/shared";
+import type { AnalysisFilesResponse, AnalysisRun } from "@devmirror/shared";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
-import { displayText, isActive } from "../analysis-text";
+import { count, displayText, isActive } from "../analysis-text";
 import { Link } from "../Link";
-import { HOME_PATH, navigate, useSearch } from "../navigation";
+import { HOME_PATH, type NavigateOptions, navigate, useSearch } from "../navigation";
 import { type MapAddress, formatAddress, parseAddress } from "./address";
-import { Icon } from "./icons";
-import { type Loaded, type Loader, createLoader, useLoaded } from "./loader";
+import { Find } from "./Find";
+import { MapGuide } from "./MapGuide";
+import { type Account, AccountLinks } from "../project/AccountLinks";
+import { Icon } from "../project/icons";
+import { Menu } from "../project/Menu";
+import "../project/project.css";
+import "./map.css";
+import { createLoader, useLoaded } from "./loader";
 import { Failure, Loading, Message } from "./messages";
-import { MAP_MIN_WIDTH, useMedia } from "./media";
-import { graphUrl, onlyFolder } from "./model";
+import { MAP_MIN_WIDTH, TREE_MIN_WIDTH, useMedia } from "./media";
+import { folderOf } from "./model";
+import { startFolder } from "./more";
+import { ViewSwitch } from "./ViewSwitch";
 import { actionClass } from "./words";
 import { Workspace } from "./Workspace";
 
-/** The first folder, from the top, in which there is something to choose. */
-async function startFolder(loader: Loader, runId: string): Promise<Loaded<string>> {
-  let within = "";
-
-  for (;;) {
-    const answer = await loader<AnalysisGraphResponse>(graphUrl(runId, within));
-
-    if (answer.kind === "error") {
-      return answer;
-    }
-
-    const next = onlyFolder(answer.value);
-
-    if (next === undefined) {
-      return { kind: "ok", value: within };
-    }
-
-    within = next;
-  }
-}
+const isWithin = (path: string, folder: string) => folder !== "" && path.startsWith(`${folder}/`);
 
 function Breadcrumb({
   repository,
   within,
+  file,
   hrefOf,
 }: {
   repository: string;
   within: string;
+  /** Path of the selected file. */
+  file: string | undefined;
   hrefOf: (within: string) => string;
 }) {
   const parts = within === "" ? [] : within.split("/");
@@ -49,41 +41,55 @@ function Breadcrumb({
   ];
 
   return (
-    <nav aria-label="Folder" className="min-w-0">
-      <ol className="flex flex-wrap items-center gap-x-1 text-sm">
+    <nav aria-label="Folder" className="dm-crumbs">
+      <ol>
         {crumbs.map(({ path, name }, index) => (
-          <li className="flex min-w-0 items-center gap-1" key={path}>
-            {index > 0 && (
-              <span aria-hidden="true" className="text-muted">
-                /
-              </span>
-            )}
+          <li key={path}>
             {index === crumbs.length - 1 ? (
-              <span aria-current="page" className="font-semibold break-all">
+              <span aria-current="page" title={displayText(name)}>
                 <bdi>{displayText(name)}</bdi>
               </span>
             ) : (
-              <Link
-                className="rounded break-all text-accent underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent"
-                to={hrefOf(path)}
-              >
+              <Link title={displayText(name)} to={hrefOf(path)}>
                 <bdi>{displayText(name)}</bdi>
               </Link>
             )}
           </li>
         ))}
+        {file !== undefined && (
+          <li className="is-file">
+            <bdi>{displayText(isWithin(file, within) ? file.slice(within.length + 1) : file)}</bdi>
+          </li>
+        )}
       </ol>
     </nav>
   );
 }
 
+/** The help comes by itself once. The browser may refuse to keep that: then it comes again. */
+const GUIDE = "devmirror-map-guide";
+const wasGuided = () => {
+  try {
+    return localStorage.getItem(GUIDE) !== null;
+  } catch {
+    return false;
+  }
+};
+
 /** The architecture of one finished analysis (/map/<analysis ID>). */
-export default function MapPage({ runId, account }: { runId: string; account: ReactNode }) {
+export default function MapPage({ runId, account }: { runId: string; account: Account }) {
   const [loader] = useState(createLoader);
   const address = parseAddress(useSearch());
   const wide = useMedia(MAP_MIN_WIDTH);
   const [announcement, setAnnouncement] = useState("");
   const [answer, retryRun] = useLoaded<AnalysisRun>(loader, `/api/v1/analysis/${runId}`);
+  // The same answer as that of its details.
+  const [selected] = useLoaded<AnalysisFilesResponse>(
+    loader,
+    answer?.kind === "ok" && address.view === "map" && address.file !== undefined
+      ? `/api/v1/analysis/${runId}/files?file=${address.file}`
+      : undefined,
+  );
   const run = answer?.kind === "ok" ? answer.value : undefined;
   const readable = run?.status === "COMPLETED" && run.summary?.relations !== undefined;
 
@@ -91,10 +97,41 @@ export default function MapPage({ runId, account }: { runId: string; account: Re
   const covered = !wide && readable && address.source !== undefined;
 
   const go = useCallback(
-    (change: Partial<MapAddress>) =>
-      navigate(formatAddress(runId, { ...parseAddress(window.location.search), ...change })),
+    (change: Partial<MapAddress>, options?: NavigateOptions) =>
+      navigate(
+        formatAddress(runId, { ...parseAddress(window.location.search), ...change }),
+        options,
+      ),
     [runId],
   );
+
+  const isMap = wide && readable && address.view === "map";
+  const canHaveTree = useMedia(TREE_MIN_WIDTH);
+  const [hasTree, setHasTree] = useState(false);
+  const [hasPanel, setHasPanel] = useState(false);
+  const [isFinding, setIsFinding] = useState(false);
+  const [hasGuide, setHasGuide] = useState(() => !wasGuided());
+  const showGuide = (isShown: boolean) => {
+    setHasGuide(isShown);
+    try {
+      localStorage.setItem(GUIDE, "1");
+    } catch {
+      // See above.
+    }
+  };
+
+  useEffect(() => {
+    if (!readable) return;
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        // Also while it is held down: browsers have a use of their own for it.
+        event.preventDefault();
+        setIsFinding(true);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [readable]);
 
   // An address without a folder: find the first one worth showing.
   const [startProblem, setStartProblem] = useState<{ code: string | undefined }>();
@@ -151,10 +188,10 @@ export default function MapPage({ runId, account }: { runId: string; account: Re
           <p>
             {isActive(run)
               ? "It is not finished yet. Come back once it is complete."
-              : "It did not complete. Your analyses say why."}
+              : "It did not complete. Your projects say why."}
           </p>
           <Link className={actionClass} to={HOME_PATH}>
-            Back to your analyses
+            Back to your projects
           </Link>
         </Message>
       );
@@ -165,10 +202,10 @@ export default function MapPage({ runId, account }: { runId: string; account: Re
         <Message title="This result has no map yet">
           <p>
             It was analyzed before DevMirror could find relationships. Submit {run.name} again to
-            get a map. This result stays readable in your analyses.
+            get a map. All its files stay readable in your projects.
           </p>
           <Link className={actionClass} to={HOME_PATH}>
-            Back to your analyses
+            Back to your projects
           </Link>
         </Message>
       );
@@ -194,6 +231,10 @@ export default function MapPage({ runId, account }: { runId: string; account: Re
       <Workspace
         address={address}
         go={go}
+        hasGuide={hasGuide}
+        hasPanel={hasPanel}
+        onClosePanel={() => setHasPanel(false)}
+        hasTree={hasTree}
         loader={loader}
         onShown={setAnnouncement}
         run={run}
@@ -202,51 +243,131 @@ export default function MapPage({ runId, account }: { runId: string; account: Re
     );
   }
 
+  const isOnMap = isMap && address.within !== undefined;
+
   return (
-    <main className="flex min-h-dvh flex-col bg-canvas text-ink min-[900px]:h-dvh">
-      <header
-        className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b border-line bg-surface px-4 py-2.5"
-        inert={covered}
-      >
-        <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
-          <Link
-            className="flex items-center gap-1 rounded text-sm text-muted outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
-            to={HOME_PATH}
-          >
-            <Icon name="back" />
-            Analyses
-          </Link>
-          <h1 className="sr-only">Map of {name ?? "a repository"}</h1>
-          {run && (
-            <Breadcrumb
-              hrefOf={(within) =>
-                formatAddress(runId, {
-                  within,
-                  view: address.view,
-                  file: undefined,
-                  around: undefined,
-                  source: undefined,
-                })
-              }
-              repository={run.name}
-              within={address.within ?? ""}
-            />
+    <main className="dm-project dm-page">
+      <header className="dp-header" inert={covered}>
+        <h1 className="sr-only">Map of {name ?? "a repository"}</h1>
+        {run && (
+          <Breadcrumb
+            file={selected?.kind === "ok" ? selected.value.files[0]?.path : undefined}
+            hrefOf={(within) =>
+              formatAddress(runId, {
+                within,
+                view: address.view,
+                file: undefined,
+                reach: false,
+                around: undefined,
+                source: undefined,
+              })
+            }
+            repository={run.name}
+            within={address.within ?? ""}
+          />
+        )}
+        <div className="dp-end">
+          {readable && address.within !== undefined && (
+            <>
+              <button
+                className="dp-button dm-find"
+                onClick={() => setIsFinding(true)}
+                type="button"
+              >
+                Find a file
+                <span className="dp-keys max-[899px]:hidden">
+                  <kbd>Ctrl</kbd> <kbd>K</kbd>
+                </span>
+              </button>
+              {isMap && (
+                <button
+                  aria-label="Help"
+                  aria-pressed={hasGuide}
+                  className="dp-help"
+                  onClick={() => showGuide(!hasGuide)}
+                  title="How to read this map"
+                  type="button"
+                >
+                  <Icon name="help" />
+                </button>
+              )}
+              {wide && (
+                <ViewSwitch onView={(view) => go({ view, reach: false })} view={address.view} />
+              )}
+            </>
           )}
-          {run?.commitSha && (
-            <a
-              className="rounded text-xs text-muted underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent"
-              href={`https://github.com/${run.name}/tree/${run.commitSha}`}
-              rel="noreferrer"
-              target="_blank"
-            >
-              commit <code>{run.commitSha.slice(0, 12)}</code>
-              <span className="sr-only"> on GitHub, opens in a new tab</span>
-            </a>
-          )}
+          <Menu>
+            {(close) => (
+              <div aria-label="Tools" className="dp-toolbar" role="group">
+                {isOnMap && canHaveTree && (
+                  <button
+                    aria-pressed={hasTree}
+                    className="dp-button"
+                    onClick={() => {
+                      close();
+                      setHasTree(!hasTree);
+                    }}
+                    type="button"
+                  >
+                    Tree
+                  </button>
+                )}
+                {isOnMap && (
+                  <button
+                    aria-pressed={hasPanel}
+                    className="dp-button"
+                    onClick={() => {
+                      close();
+                      setHasPanel(!hasPanel);
+                    }}
+                    type="button"
+                  >
+                    About this folder
+                  </button>
+                )}
+                {run?.commitSha && (
+                  <a
+                    className="dp-button"
+                    href={`https://github.com/${run.name}/tree/${run.commitSha}`}
+                    rel="noreferrer"
+                    target="_blank"
+                    title={
+                      run.summary
+                        ? `${count(run.summary.files, "file")}, ${count(run.summary.directories, "folder")}`
+                        : undefined
+                    }
+                  >
+                    Commit <code>{run.commitSha.slice(0, 7)}</code>
+                    <span className="sr-only"> on GitHub, opens in a new tab</span>
+                  </a>
+                )}
+                <AccountLinks {...account} />
+              </div>
+            )}
+          </Menu>
         </div>
-        {account}
       </header>
       <div className="flex min-h-0 flex-1 flex-col">{content()}</div>
+      {isOnMap && hasGuide && address.source === undefined && (
+        <MapGuide onClose={() => showGuide(false)} />
+      )}
+      {isFinding && run && (
+        <Find
+          loader={loader}
+          onChoose={({ id, path }) => {
+            setIsFinding(false);
+            go({
+              within: folderOf(path),
+              file: id,
+              reach: false,
+              around: undefined,
+              source: undefined,
+            });
+          }}
+          onClose={() => setIsFinding(false)}
+          run={run}
+        />
+      )}
       <p aria-live="polite" className="sr-only">
         {announcement}
       </p>

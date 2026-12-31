@@ -18,7 +18,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import MapPage from "./MapPage";
-import { RUN, completedRun, edge, file, fileId, folder, graph } from "./test-data";
+import { ACCOUNT, RUN, completedRun, edge, file, fileId, folder, graph } from "./test-data";
 import { graphUrl } from "./model";
 
 const BASE = `/api/v1/analysis/${RUN}`;
@@ -86,9 +86,11 @@ function serveFile(details: AnalysisFile, parts: Record<string, unknown> = {}) {
   answers[`${BASE}/files?file=${details.id}`] = () => json(200, page(1, { files: [details] }));
   const relations = `${BASE}/relations?file=${details.id}`;
   const urls: Record<string, [string, object]> = {
-    imports: [`${relations}&direction=out&type=IMPORTS,RE_EXPORTS&page=1`, { relations: [] }],
+    uses: [
+      `${relations}&direction=out&type=IMPORTS,RE_EXPORTS,CALLS,EXTENDS,IMPLEMENTS&page=1`,
+      { relations: [] },
+    ],
     usedBy: [`${relations}&direction=in&page=1`, { relations: [] }],
-    calls: [`${relations}&direction=out&type=CALLS,EXTENDS,IMPLEMENTS&page=1`, { relations: [] }],
     handled: [`${relations}&direction=out&type=HANDLES&page=1`, { relations: [] }],
     routes: [`${BASE}/routes?file=${details.id}&page=1`, { routes: [] }],
     symbols: [`${BASE}/symbols?file=${details.id}&page=1`, { symbols: [] }],
@@ -113,7 +115,7 @@ beforeEach(() => {
     graph({ within: "lib", nodes: [file("lib/b.ts", 3)] }),
   );
   serveFile(detailsOf(2, "api/a.ts"), {
-    imports: page(3, {
+    uses: page(4, {
       relations: [
         relation(),
         relation({
@@ -126,10 +128,6 @@ beforeEach(() => {
           target: { kind: "package", name: "depd" },
           evidence: { fileId: fileId(2), path: "api/a.ts", startLine: 7, endLine: 7 },
         }),
-      ],
-    }),
-    calls: page(1, {
-      relations: [
         relation({
           type: "CALLS",
           confidence: "uncertain",
@@ -209,14 +207,27 @@ afterEach(() => {
 
 const open = (search: string) => {
   window.history.replaceState(null, "", `/map/${RUN}${search}`);
-  return render(<MapPage account={<span>account</span>} runId={RUN} />);
+  return render(<MapPage account={ACCOUNT} runId={RUN} />);
 };
 const address = () => new URLSearchParams(window.location.search);
 const details = () => screen.getByRole("complementary", { name: "Details" });
-const section = async (name: string) =>
-  within(await screen.findByRole("complementary", { name: "Details" })).findByRole("region", {
-    name,
-  });
+/** Next to the map, each part of the details has a tab. */
+const TABS = ["Used by", "Uses", "Inside"];
+const section = async (name: string, tab = name) => {
+  const card = within(await screen.findByRole("complementary", { name: "Details" }));
+  if (wide && TABS.includes(tab)) {
+    const button = await card.findByRole("button", { name: new RegExp(`^${tab}( ?\\d+)?$`) });
+    if (button.getAttribute("aria-pressed") !== "true") fireEvent.click(button);
+  }
+  return card.findByRole("region", { name });
+};
+/** One file or package of a list, with its lines, which come out on a click. */
+const entry = async (list: HTMLElement, name: string) => {
+  const row = (await within(list).findByText(name)).closest<HTMLElement>("li")!;
+  const more = within(row).queryByRole("button", { name: /^\d+ places, / });
+  if (more?.getAttribute("aria-expanded") === "false") fireEvent.click(more);
+  return row;
+};
 /** What React does after it has changed the page is done too, for what must not happen. */
 const settled = () => act(() => new Promise((resolve) => setTimeout(resolve, 50)));
 /** Ready once it has the keyboard: only then does the page listen for Escape as well. */
@@ -227,71 +238,70 @@ const sourcePanel = async () => {
 };
 
 describe("the details of a file", () => {
-  it("say what it imports, what uses it, and what is not known", async () => {
+  it("say what it uses, what uses it, and what is not known", async () => {
     open(`?in=api&file=${fileId(2)}`);
-    const imports = await section("Imports");
-    expect(await within(imports).findByRole("link", { name: "lib/b.ts" })).toBeTruthy();
-    expect(within(imports).getByText("External packages", { exact: false })).toBeTruthy();
-    expect(within(imports).getByText("express")).toBeTruthy();
-    // Next to a package stands only what is not usual, how sure it is above all.
-    expect(imports.textContent).toContain("depdline 7 (2 times, inferred)");
-    expect(imports.textContent).toMatch(/expresslines 3-4$|expresslines 3-4depd/);
-    // A package is no file: there is nothing to go to.
-    expect(within(imports).queryByRole("link", { name: "express" })).toBeNull();
-    expect((await section("Calls and base types")).textContent).toContain(
-      "line 4: calls b, uncertain, one of several candidates",
+    const uses = await section("Uses");
+    // The same file once, with everything that connects it.
+    expect(await within(uses).findAllByRole("link", { name: "lib/b.ts" })).toHaveLength(1);
+    const other = await entry(uses, "b.ts");
+    expect(other.textContent).toContain("lib · import, call, at least one uncertain");
+    expect(other.textContent).toMatch(/line 1import(?!,)/);
+    expect(other.textContent).toContain("line 4calls b, uncertain, one of several candidates");
+    // A package is no file: there is nothing to go to. How sure it is stands next to it.
+    expect(within(uses).getByText("Packages from outside this project")).toBeTruthy();
+    expect((await entry(uses, "express")).textContent).toBe("expressimportlines 3-4");
+    expect((await entry(uses, "depd")).textContent).toBe("depd2 imports, inferredline 7");
+    expect(within(uses).queryByRole("link", { name: "express" })).toBeNull();
+    expect((await section("Not resolved", "Uses")).textContent).toContain("2 calls");
+
+    expect((await section("Routes", "Inside")).textContent).toContain(
+      "GET .../itemsmore may stand before this path, handler not foundline 2",
     );
-    expect((await section("Routes")).textContent).toContain(
-      "GET .../itemsline 2, more may stand before this path, handler not found",
+    expect((await section("Inside")).textContent).toContain(
+      "mainfunction, other files can use itlines 2-4",
     );
-    expect((await section("Symbols")).textContent).toContain("main function, exported");
-    expect((await section("Not resolved")).textContent).toContain("2 calls");
     expect((await section("Used by")).textContent).toContain("Nothing found that uses this file");
   });
 
   it("lead to the other file on the map of its folder", async () => {
     open(`?in=api&file=${fileId(2)}`);
-    fireEvent.click(
-      await within(await section("Imports")).findByRole("link", { name: "lib/b.ts" }),
-    );
-    expect(
-      await within(await section("Used by")).findByRole("link", { name: "api/a.ts" }),
-    ).toBeTruthy();
+    fireEvent.click(await within(await section("Uses")).findByRole("link", { name: "lib/b.ts" }));
+    await screen.findByRole("heading", { name: "b.ts" });
+    const usedBy = await section("Used by");
+    expect(await within(usedBy).findByRole("link", { name: "api/a.ts" })).toBeTruthy();
     expect(address().get("in")).toBe("lib");
     expect(address().get("file")).toBe(fileId(3));
-    // What the file does within itself is told apart, after its users.
-    expect((await section("Used by")).textContent).toMatch(
-      /^Used by2 relationshipsapi\/a\.ts.*Within this fileline 1: calls, detected$/,
-    );
+    // What the file does within itself is not among its users.
+    expect(within(usedBy).getAllByRole("listitem")).toHaveLength(1);
   });
 
   it("take the keyboard along when the link that was followed is gone", async () => {
     open(`?in=api&file=${fileId(2)}`);
-    const link = await within(await section("Imports")).findByRole("link", { name: "lib/b.ts" });
+    const link = await within(await section("Uses")).findByRole("link", { name: "lib/b.ts" });
     link.focus();
     fireEvent.click(link);
-    await section("Used by");
+    await screen.findByRole("heading", { name: "b.ts" });
     await screen.findByRole("button", { name: /^File b\.ts/ });
     await settled();
     expect(document.activeElement).toBe(details());
   });
 
   it("do not count what a file does within itself as its users", async () => {
-    serveFile(detailsOf(3, "lib/b.ts"), {
-      usedBy: page(1, {
-        relations: [
-          relation({
-            type: "CALLS",
-            source: { fileId: fileId(3), path: "lib/b.ts", symbol: null },
-          }),
-        ],
-      }),
+    const own = page(1, {
+      relations: [
+        relation({
+          type: "CALLS",
+          source: { fileId: fileId(3), path: "lib/b.ts", symbol: null },
+        }),
+      ],
     });
+    serveFile(detailsOf(3, "lib/b.ts"), { usedBy: own, uses: own });
     open(`?in=lib&file=${fileId(3)}`);
     const usedBy = await section("Used by");
     await within(usedBy).findByText("Nothing found in other files");
-    expect(usedBy.textContent).toContain("1 relationship");
-    expect(usedBy.textContent).toContain("Within this file");
+    expect(usedBy.textContent).not.toContain("Within this file");
+    // It is not kept back: it is something that the file does.
+    expect((await section("Uses")).textContent).toContain("Within this filecallline 1");
   });
 
   it("show the routes that a file handles, at the line of the route's file", async () => {
@@ -312,22 +322,23 @@ describe("the details of a file", () => {
       }),
     });
     open(`?in=lib&file=${fileId(3)}`);
-    const handled = await section("Handles routes");
-    expect(handled.textContent).toContain("GET /itemsline 2 of api/a.ts, by list, detected");
+    const handled = await section("Handles routes", "Inside");
+    expect(handled.textContent).toContain("GET /itemsby list, written in api/a.tsline 2");
     fireEvent.click(within(handled).getByRole("link", { name: "line 2" }));
     expect(address().get("source")).toBe(fileId(2));
     // It is there only for files that have some.
     cleanup();
     open(`?in=api&file=${fileId(2)}`);
-    await section("Symbols");
+    await section("Inside");
     expect(within(details()).queryByRole("region", { name: "Handles routes" })).toBeNull();
   });
 
   it("keep names apart from the words around them", async () => {
     const name = "\u05d0\u05d1";
     serveFile(detailsOf(3, "lib/b.ts"), {
-      calls: page(1, {
+      uses: page(2, {
         relations: [
+          relation({ target: { kind: "file", fileId: fileId(2), path: "api/a.ts", symbol: null } }),
           relation({
             type: "CALLS",
             count: 3,
@@ -342,9 +353,30 @@ describe("the details of a file", () => {
       }),
     });
     open(`?in=lib&file=${fileId(3)}`);
-    const calls = await section("Calls and base types");
-    expect((await within(calls).findByText(name)).tagName).toBe("BDI");
-    expect(calls.textContent).toContain(`calls ${name}, 3 times, detected`);
+    const uses = await section("Uses");
+    const row = await entry(uses, "a.ts");
+    expect(within(row).getByText("a.ts").tagName).toBe("BDI");
+    expect(within(row).getByText(name).tagName).toBe("BDI");
+    expect(row.textContent).toContain(`calls ${name}, 3 times`);
+  });
+
+  it("explain a file that is not code, and claim nothing about its links", async () => {
+    serveGraph(graph({ within: "api", nodes: [file("api/vercel.json", 5)] }));
+    serveFile(
+      detailsOf(5, "api/vercel.json", {
+        language: null,
+        parseStatus: null,
+        referenceStatus: null,
+        referenceCounts: null,
+      }),
+    );
+    open(`?in=api&file=${fileId(5)}`);
+    expect(await screen.findByText(/^Settings for Vercel/)).toBeTruthy();
+    const card = details();
+    // It is known from the name only, and it says so.
+    expect(within(card).getByText("By its name")).toBeTruthy();
+    expect(within(card).queryByRole("button", { name: /^(Uses|Inside)/ })).toBeNull();
+    expect(within(card).getByRole("link", { name: "Read the source" })).toBeTruthy();
   });
 
   it("say so if the file is not of this analysis", async () => {
@@ -368,7 +400,7 @@ describe("the details of a file", () => {
     wide = false;
     open("?in=api");
     fireEvent.click(await screen.findByRole("button", { name: "File a.ts" }));
-    expect(await section("Imports")).toBeTruthy();
+    expect(await section("Uses")).toBeTruthy();
     expect(screen.queryByRole("list", { name: /Folders and files in/ })).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(details()));
     fireEvent.click(screen.getByRole("button", { name: /Close the details/ }));
@@ -379,7 +411,7 @@ describe("the details of a file", () => {
 describe("the source", () => {
   it("opens from a reference, with its lines marked, and gives the keyboard back", async () => {
     const { container } = open(`?in=api&file=${fileId(2)}`);
-    const calledAt = await within(await section("Calls and base types")).findByRole("link", {
+    const calledAt = within(await entry(await section("Uses"), "b.ts")).getByRole("link", {
       name: "line 4",
     });
     calledAt.focus();
@@ -412,10 +444,10 @@ describe("the source", () => {
     window.history.pushState(null, "", "/");
     open(`?in=api&file=${fileId(2)}`);
     // A second reference takes the place of the first.
-    fireEvent.click(await screen.findByRole("link", { name: "Show source" }));
+    fireEvent.click(await screen.findByRole("link", { name: "Read the source" }));
     await sourcePanel();
     fireEvent.click(
-      await within(await section("Symbols")).findByRole("link", { name: "lines 2-4" }),
+      await within(await section("Inside")).findByRole("link", { name: "lines 2-4" }),
     );
     // Escape twice in a row goes back once. Counted: jsdom would make one step of two.
     const back = vi.spyOn(window.history, "back");
@@ -478,7 +510,7 @@ describe("the source", () => {
 
   it("closes with Back too", async () => {
     open(`?in=api&file=${fileId(2)}`);
-    fireEvent.click(await screen.findByRole("link", { name: "Show source" }));
+    fireEvent.click(await screen.findByRole("link", { name: "Read the source" }));
     await sourcePanel();
     act(() => window.history.back());
     await waitFor(() => expect(screen.queryByRole("region", { name: /^Source of/ })).toBeNull());
@@ -489,7 +521,7 @@ describe("the source", () => {
     const panel = await sourcePanel();
     await within(panel).findByText(/line 1 is marked/);
     fireEvent.click(
-      await within(await section("Symbols")).findByRole("link", { name: "lines 2-4" }),
+      await within(await section("Inside")).findByRole("link", { name: "lines 2-4" }),
     );
     expect(await within(panel).findByText(/lines 2 to 4 are marked/)).toBeTruthy();
     expect(calls.filter((path) => path === sourceUrl(2))).toHaveLength(1);
@@ -497,12 +529,12 @@ describe("the source", () => {
 
   it("is asked for again once it was closed: the repository may be private by now", async () => {
     open(`?in=api&file=${fileId(2)}`);
-    fireEvent.click(await screen.findByRole("link", { name: "Show source" }));
+    fireEvent.click(await screen.findByRole("link", { name: "Read the source" }));
     await within(await sourcePanel()).findByText("4 lines");
     fireEvent.keyDown(window, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("region", { name: /^Source of/ })).toBeNull());
     answers[sourceUrl(2)] = () => json(410, { error: { code: "SOURCE_UNAVAILABLE" } });
-    fireEvent.click(screen.getByRole("link", { name: "Show source" }));
+    fireEvent.click(screen.getByRole("link", { name: "Read the source" }));
     expect(await within(await sourcePanel()).findByText("Source unavailable")).toBeTruthy();
     expect(document.querySelector(".dm-text")).toBeNull();
   });
@@ -624,7 +656,8 @@ describe("the files around one file", () => {
     ).toBeTruthy();
     expect(address().get("steps")).toBe("2");
     expect(screen.getByRole("note").textContent).toContain("the nearest were loaded");
-    expect(document.querySelectorAll(".react-flow__edge")).toHaveLength(2);
+    // The map that the reader comes from stays until the next one is drawn, and no longer.
+    await waitFor(() => expect(document.querySelectorAll(".react-flow__edge")).toHaveLength(2));
 
     fireEvent.click(screen.getByRole("link", { name: "Back to api" }));
     expect(await screen.findByRole("button", { name: /^File a\.ts/ })).toBeTruthy();
@@ -670,6 +703,7 @@ describe("the part of the map that is seen", () => {
   it("follows a selection that is far away, but no filter", async () => {
     open(`?in=api&file=${fileId(20)}`);
     await screen.findByRole("button", { name: /^File 39\.ts/ });
+    fireEvent.click(screen.getByRole("button", { name: "Tree" }));
     const first = place();
     const tree = await screen.findByRole("navigation", { name: "Folders and files" });
     fireEvent.click(await within(tree).findByRole("link", { name: "39.ts" }));
@@ -694,12 +728,14 @@ describe("the tree", () => {
   it("can be skipped with the keyboard", async () => {
     open("?in=api");
     await screen.findByRole("button", { name: /^File a\.ts/ });
+    fireEvent.click(screen.getByRole("button", { name: "Tree" }));
     fireEvent.click(screen.getByRole("button", { name: "Skip the tree" }));
     expect(document.activeElement).toBe(screen.getByRole("region", { name: "Map of api" }));
   });
 
   it("is open where the reader is, and opens and closes without moving the map", async () => {
     open(`?in=api&file=${fileId(2)}`);
+    fireEvent.click(await screen.findByRole("button", { name: "Tree" }));
     const tree = await screen.findByRole("navigation", { name: "Folders and files" });
     const current = await within(tree).findByRole("link", { name: "a.ts" });
     expect(current.getAttribute("aria-current")).toBe("true");

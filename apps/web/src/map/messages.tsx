@@ -29,7 +29,7 @@ export function Failure({
       <p role="alert">{loadErrorText(answer.code)}</p>
       {gone ? (
         <Link className={actionClass} to={HOME_PATH}>
-          Back to your analyses
+          Back to your projects
         </Link>
       ) : (
         <button className={actionClass} onClick={onRetry} type="button">

@@ -16,7 +16,17 @@ import { displayText } from "../analysis-text";
 import { Link } from "../Link";
 import MapPage from "./MapPage";
 import { MAX_DRAWN_NODES } from "./layout";
-import { RUN, completedRun, edge, file, fileId, folder, graph, outsideLink } from "./test-data";
+import {
+  ACCOUNT,
+  RUN,
+  completedRun,
+  edge,
+  file,
+  fileId,
+  folder,
+  graph,
+  outsideLink,
+} from "./test-data";
 
 // Whole pages with hundreds of boxes: on a busy machine they need longer than the
 // usual second to appear.
@@ -72,7 +82,7 @@ afterEach(() => {
 
 const open = (search = "") => {
   window.history.replaceState(null, "", `/map/${RUN}${search}`);
-  return render(<MapPage account={<span>account</span>} runId={RUN} />);
+  return render(<MapPage account={ACCOUNT} runId={RUN} />);
 };
 const address = () => new URLSearchParams(window.location.search);
 const box = (name: RegExp) => screen.findByRole("button", { name });
@@ -119,7 +129,9 @@ describe("the way to the first map", () => {
     serve(completedRun(), top);
     const { container } = open();
     expect(
-      await box(/^Folder api, 3 files, uses 1, used by 2 on this map, 7 references not resolved$/),
+      await box(
+        /^Folder api, 3 files, uses 1 folder, used by 1 folder, 1 file on this map, 7 references not resolved$/,
+      ),
     ).toBeTruthy();
     expect(await box(/^Folder web, 2 files/)).toBeTruthy();
     expect(await box(/^File main\.ts/)).toBeTruthy();
@@ -162,8 +174,12 @@ describe("the way to the first map", () => {
     );
 
     const requests = calls.length;
+    // The map that was left is not kept: only then does its folder say that Back has worked.
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^Folder api/ })).toBeNull());
     act(() => window.history.back());
-    expect(await box(/^Folder web/)).toBeTruthy();
+    // Not "web": next to the contents of api, the map shows that folder as well.
+    expect(await box(/^Folder api/)).toBeTruthy();
+    expect(address().get("in")).toBe("");
     expect(calls.length).toBe(requests);
   });
 
@@ -173,7 +189,13 @@ describe("the way to the first map", () => {
     fireEvent.click(await box(/^File a\.ts/));
     expect(address().get("file")).toBe(fileId(2));
     expect((await box(/^File a\.ts/)).getAttribute("aria-pressed")).toBe("true");
-    expect(container.querySelectorAll(".react-flow__edge.is-near")).toHaveLength(1);
+    // Also what connects it with other folders, each by its own line.
+    const near = [...container.querySelectorAll(".react-flow__edge.is-near")];
+    expect(near.map((one) => one.getAttribute("data-id")?.replace("\0", " -> ")).sort()).toEqual([
+      "api/a.ts -> api/b.ts",
+      "api/a.ts -> main.ts",
+      "web -> api/a.ts",
+    ]);
   });
 });
 
@@ -241,9 +263,25 @@ describe("what is not on the map", () => {
     expect(note.textContent).toContain(
       "leaves out the 5 least connected boxes. The list has all that was loaded",
     );
-    fireEvent.click(within(note).getByRole("button"));
+    fireEvent.click(within(note).getByRole("button", { name: /^The list has/ }));
     expect(container.querySelectorAll("[data-list-node]")).toHaveLength(many.length);
     expect(screen.getByRole("note").textContent).not.toContain("leaves out");
+  });
+});
+
+describe("while the map is on its way", () => {
+  it("says nothing yet about what it leaves out", async () => {
+    serve(completedRun(), graph({ nodes: [folder("a"), folder("b")], truncated: true }));
+    let answer: (response: Response) => void = () => undefined;
+    const query = new URLSearchParams({ level: "file", within: "" });
+    answers[`/api/v1/analysis/${RUN}/graph?${query}`] = () =>
+      new Promise<Response>((resolve) => (answer = resolve));
+    open();
+    await waitFor(() => expect(calls.some((path) => path.includes("level=file"))).toBe(true));
+    await screen.findByRole("region", { name: "Map of octo/hello" });
+    expect(screen.queryByRole("note")).toBeNull();
+    answer(json(200, graph({ level: "file" })));
+    expect(await box(/^Folder a,/)).toBeTruthy();
   });
 });
 
@@ -262,6 +300,7 @@ describe("what the page claims", () => {
       "the first 500 entries were loaded",
     );
     expect(screen.getByRole("note").textContent).not.toContain("links");
+    fireEvent.click(screen.getByRole("button", { name: "About this folder" }));
     expect(screen.getByText(/^More than 500 files/)).toBeTruthy();
   });
 
@@ -272,6 +311,7 @@ describe("what the page claims", () => {
       "the 2,000 strongest were loaded",
     );
     expect(screen.getByRole("note").textContent).not.toContain("entries");
+    fireEvent.click(screen.getByRole("button", { name: "About this folder" }));
     expect(screen.getByText(/^100 files/)).toBeTruthy();
   });
 
@@ -418,6 +458,8 @@ describe("when there is no map", () => {
     fireEvent.click(await box(/^Folder api/));
     // The tree has the same problem, and a button of its own.
     const map = within(document.querySelector<HTMLElement>("[data-board]")!);
+    // Until then, the map before it is still there.
+    await map.findByText("The map could not be loaded");
     const retry = await map.findByRole("button", { name: "Try again" });
     serve(completedRun(), top, api);
     fireEvent.click(retry);

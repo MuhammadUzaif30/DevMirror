@@ -7,6 +7,9 @@ import type {
   RelationType,
 } from "@devmirror/shared";
 
+/** Nobody signs out in the tests of the map. */
+export const ACCOUNT = { displayName: "Octo", onSignOut: () => undefined, signOutFailed: false };
+
 type GraphNode = AnalysisGraphResponse["nodes"][number];
 
 /** Made-up results for the tests of the map. */

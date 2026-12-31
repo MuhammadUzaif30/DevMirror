@@ -7,19 +7,24 @@ import type {
   AnalysisRun,
   AnalysisSymbol,
 } from "@devmirror/shared";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ANALYSIS_ERROR_CODES } from "../../api/src/analysis/errors";
-import { Analyses, POLL_INTERVAL_MS, REQUEST_TIMEOUT_MS } from "./Analyses";
+import { ANALYSIS_ERROR_CODES } from "../../../api/src/analysis/errors";
 import {
+  adviceFor,
   displayText,
   failureMessage,
+  mayWorkLater,
   parseSummary,
   relationSummary,
   requestErrorMessage,
   unresolvedLines,
-} from "./analysis-text";
-import { CSRF_HEADER, setCsrfToken } from "./api";
+} from "../analysis-text";
+import { CSRF_HEADER, setCsrfToken } from "../api";
+import { REQUEST_TIMEOUT_MS } from "./ask";
+import { projectName } from "./project-name";
+import { figuresOf, projectsOf } from "./projects";
+import { POLL_INTERVAL_MS, Projects } from "./Projects";
 
 const TOKEN = "test-csrf-value-not-a-secret";
 const RUN = "00000000-0000-4000-8000-000000000001";
@@ -148,22 +153,31 @@ const stalled = (init: RequestInit) =>
     init.signal?.addEventListener("abort", () => reject(init.signal?.reason as Error));
   });
 
+const FIELD = "Analyze a public GitHub repository";
+const EMPTY = /^Enter the owner and the name/;
+/** The three dots of a card, and one of the entries behind them. */
+async function choose(entry: string, project = "Hello") {
+  const card = within(await screen.findByRole("article", { name: project }));
+  fireEvent.click(card.getByRole("button", { name: `More for ${project}` }));
+  fireEvent.click(card.getByRole("button", { name: entry }));
+}
+
 const lists = () => calls.filter((call) => call.path === "/api/v1/analysis").length;
 
-describe("Analyses", () => {
+describe("the list of projects", () => {
   it("submits the typed repository with the CSRF value and shows the new run", async () => {
-    render(<Analyses />);
-    await screen.findByText("No analyses yet.");
+    render(<Projects />);
+    await screen.findByText(EMPTY);
     answers["POST /api/v1/repositories"] = () => {
       runs = [run()];
       return json(202, { id: RUN });
     };
-    fireEvent.change(screen.getByLabelText("Repository (owner/name)"), {
+    fireEvent.change(screen.getByLabelText(FIELD), {
       target: { value: " octo/hello " },
     });
     fireEvent.click(screen.getByRole("button", { name: "Analyze" }));
 
-    expect(await screen.findByText("octo/hello")).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Hello" })).toBeTruthy();
     const post = calls.find((call) => call.method === "POST")!;
     expect(post.init.body).toBe('{"name":"octo/hello"}');
     expect(post.init.headers.get(CSRF_HEADER)).toBe(TOKEN);
@@ -171,8 +185,8 @@ describe("Analyses", () => {
   });
 
   it("clears the submitted text, but keeps what was typed meanwhile", async () => {
-    render(<Analyses />);
-    const input = screen.getByLabelText<HTMLInputElement>("Repository (owner/name)");
+    render(<Projects />);
+    const input = screen.getByLabelText<HTMLInputElement>(FIELD);
     const type = (value: string) => fireEvent.change(input, { target: { value } });
     answers["POST /api/v1/repositories"] = () => json(202, { id: RUN });
     type(" octo/hello ");
@@ -191,17 +205,21 @@ describe("Analyses", () => {
   });
 
   it("disables Cancel and Delete while another request is under way", async () => {
-    runs = [run({ status: "RUNNING" }), { ...completed(), id: REPOSITORY }];
-    render(<Analyses />);
+    runs = [
+      run({ status: "RUNNING", name: "octo/second" }),
+      { ...completed(), id: REPOSITORY, name: "octo/hello" },
+    ];
+    render(<Projects />);
     await screen.findByRole("button", { name: "Cancel" });
+    fireEvent.click(screen.getByRole("button", { name: "More for Hello" }));
     let answer!: (response: Response) => void;
     answers["POST /api/v1/repositories"] = () => new Promise((resolve) => (answer = resolve));
     const disabled = () =>
-      ["Cancel", "Delete repository"].map(
+      ["Cancel", "Delete"].map(
         (name) => screen.getByRole<HTMLButtonElement>("button", { name }).disabled,
       );
     expect(disabled()).toEqual([false, false]);
-    fireEvent.change(screen.getByLabelText("Repository (owner/name)"), {
+    fireEvent.change(screen.getByLabelText(FIELD), {
       target: { value: "octo/hello" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Analyze" }));
@@ -211,10 +229,10 @@ describe("Analyses", () => {
   });
 
   it("shows a fixed message for a refused submit, and keeps the text", async () => {
-    render(<Analyses />);
+    render(<Projects />);
     answers["POST /api/v1/repositories"] = () =>
       json(409, { error: { code: "ANALYSIS_ACTIVE", message: "<b>from the server</b>" } });
-    const input = screen.getByLabelText<HTMLInputElement>("Repository (owner/name)");
+    const input = screen.getByLabelText<HTMLInputElement>(FIELD);
     fireEvent.change(input, { target: { value: "octo/hello" } });
     fireEvent.click(screen.getByRole("button", { name: "Analyze" }));
 
@@ -225,14 +243,13 @@ describe("Analyses", () => {
   it("polls every 2 s while a run is active, and stops when it is over", async () => {
     vi.useFakeTimers();
     runs = [run({ status: "RUNNING", stage: "SCANNING" })];
-    render(<Analyses />);
+    render(<Projects />);
     await act(() => vi.advanceTimersByTimeAsync(0));
-    expect(screen.getByText(/Scanning files/)).toBeTruthy();
+    expect(screen.getByText("Reading the files")).toBeTruthy();
 
     runs = [completed()];
     await act(() => vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS));
-    expect(screen.getByText(/^Completed/)).toBeTruthy();
-    expect(screen.getByText("3 skipped: binary")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Open Hello" })).toBeTruthy();
     const before = lists();
     await act(() => vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 5));
     expect(lists()).toBe(before);
@@ -250,19 +267,19 @@ describe("Analyses", () => {
       open -= 1;
       return json(200, { runs: [answer] });
     });
-    render(<Analyses />);
+    render(<Projects />);
     await act(() => vi.advanceTimersByTimeAsync(3_000));
-    expect(screen.getByText(/Contacting GitHub/)).toBeTruthy();
+    expect(screen.getByText("Getting the code from GitHub")).toBeTruthy();
     current = completed();
     await act(() => vi.advanceTimersByTimeAsync(10_000));
-    expect(screen.getByText(/^Completed/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Open Hello" })).toBeTruthy();
     expect(most).toBe(1);
   });
 
   it("gives up a stalled action, so its buttons work again", async () => {
     useFakeTimeouts();
     runs = [run({ status: "RUNNING" })];
-    render(<Analyses />);
+    render(<Projects />);
     await act(() => vi.advanceTimersByTimeAsync(0));
     answers[`POST /api/v1/analysis/${RUN}/cancel`] = () => stalled(calls.at(-1)!.init);
     const cancel = () => screen.getByRole<HTMLButtonElement>("button", { name: "Cancel" });
@@ -278,22 +295,23 @@ describe("Analyses", () => {
   it("gives up a stalled list request and recovers with the next one", async () => {
     useFakeTimeouts();
     answers["GET /api/v1/analysis"] = () => stalled(calls.at(-1)!.init);
-    render(<Analyses />);
+    render(<Projects />);
     await act(() => vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS + 100));
     expect(screen.getByRole("alert").textContent).toContain("Trying again");
     delete answers["GET /api/v1/analysis"];
     await act(() => vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS));
     expect(screen.queryByRole("alert")).toBeNull();
-    expect(screen.getByText("No analyses yet.")).toBeTruthy();
+    expect(screen.getByText(EMPTY)).toBeTruthy();
   });
 
   it("gives up a stalled files request with a message", async () => {
     useFakeTimeouts();
     runs = [completed()];
-    render(<Analyses />);
+    render(<Projects />);
     await act(() => vi.advanceTimersByTimeAsync(0));
     answers[`GET /api/v1/analysis/${RUN}/files?page=1`] = () => stalled(calls.at(-1)!.init);
-    fireEvent.click(screen.getByRole("button", { name: "Show files" }));
+    fireEvent.click(screen.getByRole("button", { name: "More for Hello" }));
+    fireEvent.click(screen.getByRole("button", { name: "All files" }));
     await act(() => vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS - 100));
     expect(screen.getByText("Loading files...")).toBeTruthy();
     await act(() => vi.advanceTimersByTimeAsync(200));
@@ -304,7 +322,7 @@ describe("Analyses", () => {
   it("ignores a poll answered after the newer refresh of an action", async () => {
     vi.useFakeTimers();
     runs = [run({ status: "RUNNING" })];
-    render(<Analyses />);
+    render(<Projects />);
     await act(() => vi.advanceTimersByTimeAsync(0));
     const pending: ((response: Response) => void)[] = [];
     answers["GET /api/v1/analysis"] = () => new Promise((resolve) => pending.push(resolve));
@@ -316,14 +334,14 @@ describe("Analyses", () => {
     const answer = (index: number, status: AnalysisRun["status"]) =>
       act(async () => pending[index]!(json(200, { runs: [run({ status })] })));
     await answer(1, "CANCELLED");
-    expect(screen.getByText("Cancelled")).toBeTruthy();
+    expect(screen.getByText("You cancelled this analysis.")).toBeTruthy();
     await answer(0, "RUNNING");
-    expect(screen.getByText("Cancelled")).toBeTruthy();
+    expect(screen.getByText("You cancelled this analysis.")).toBeTruthy();
   });
 
   it("cancels an active run", async () => {
     runs = [run({ status: "RUNNING" })];
-    render(<Analyses />);
+    render(<Projects />);
     answers[`POST /api/v1/analysis/${RUN}/cancel`] = () => {
       runs = [run({ status: "RUNNING", cancelRequested: true })];
       return json(202, { id: RUN });
@@ -333,22 +351,150 @@ describe("Analyses", () => {
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Cancel" }).disabled).toBe(true);
   });
 
-  it("deletes a repository only after a confirmation", async () => {
+  it("deletes a project only after a confirmation, in its card", async () => {
     runs = [completed()];
-    render(<Analyses />);
-    const confirm = vi.fn(() => false);
-    vi.stubGlobal("confirm", confirm);
+    render(<Projects />);
     answers[`DELETE /api/v1/repositories/${REPOSITORY}`] = () => {
       runs = [];
       return json(202, { id: REPOSITORY });
     };
-    const button = await screen.findByRole("button", { name: "Delete repository" });
-    fireEvent.click(button);
+    await choose("Delete");
+    const question = () => within(screen.getByRole("alertdialog", { name: "Delete Hello?" }));
+    // Pressing Enter right away deletes nothing.
+    expect(document.activeElement).toBe(question().getByRole("button", { name: "Keep it" }));
+    fireEvent.click(question().getByRole("button", { name: "Keep it" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await choose("Delete");
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(calls.some((call) => call.method === "DELETE")).toBe(false);
 
-    confirm.mockReturnValue(true);
-    fireEvent.click(button);
-    expect(await screen.findByText("No analyses yet.")).toBeTruthy();
+    await choose("Delete");
+    fireEvent.click(question().getByRole("button", { name: "Delete" }));
+    expect(await screen.findByText(EMPTY)).toBeTruthy();
+    // The card is gone: the keyboard goes on at the top.
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Your projects" })),
+    );
+  });
+
+  it("keeps the card, and the keyboard at it, when it could not be deleted", async () => {
+    runs = [completed()];
+    render(<Projects />);
+    answers[`DELETE /api/v1/repositories/${REPOSITORY}`] = () => json(500, {});
+    await choose("Delete");
+    const ask = within(screen.getByRole("alertdialog", { name: "Delete Hello?" }));
+    fireEvent.click(ask.getByRole("button", { name: "Delete" }));
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "More for Hello" }));
+  });
+
+  it("says in one sentence what to enter, with an example that fills the field", async () => {
+    render(<Projects />);
+    await screen.findByText(EMPTY);
+    fireEvent.click(screen.getByRole("button", { name: "MuhammadUzaif30/thumbify" }));
+    expect(screen.getByLabelText<HTMLInputElement>(FIELD).value).toBe("MuhammadUzaif30/thumbify");
+    // Nothing starts before somebody says so.
+    expect(calls.some(({ method }) => method === "POST")).toBe(false);
+  });
+
+  it("shows a readable name, its owner and at most three numbers", async () => {
+    const flows = { state: "ready", flows: 9, limited: false } as const;
+    const one = completed(40);
+    runs = [
+      { ...one, summary: { ...one.summary!, flows: { ...flows, pages: 10, routes: 1 } } },
+      {
+        ...one,
+        id: REPOSITORY,
+        name: "octo/apex-gym",
+        summary: { ...one.summary!, flows: { ...flows, state: "partial", pages: 43, routes: 0 } },
+      },
+    ];
+    render(<Projects />);
+    const card = async (name: string) => within(await screen.findByRole("article", { name }));
+    const figures = async (name: string) =>
+      (await card(name)).getAllByRole("listitem").map((item) => item.textContent);
+    expect(await figures("Hello")).toEqual(["10 pages", "1 route"]);
+    expect((await card("Hello")).getByText("octo")).toBeTruthy();
+    // No zero for what could not be read.
+    expect(await figures("Apex Gym")).toEqual(["43 pages"]);
+  });
+
+  it("keeps the exact numbers behind Details", async () => {
+    runs = [completed(1, parsed(), related())];
+    render(<Projects />);
+    await screen.findByRole("article", { name: "Hello" });
+    expect(screen.queryByText("3 skipped: binary")).toBeNull();
+    await choose("Details");
+    const details = within(screen.getByRole("region", { name: "Details of Hello" }));
+    for (const line of ["octo/hello", "3 skipped: binary", "1,234 symbols detected"]) {
+      expect(details.getByText(line)).toBeTruthy();
+    }
+    expect(details.getByText("aaaaaaaaaaaa")).toBeTruthy();
+    fireEvent.click(details.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("region", { name: "Details of Hello" })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "More for Hello" }));
+  });
+
+  it("works with the keyboard: the arrows go through the menu, Escape closes it", async () => {
+    runs = [completed()];
+    render(<Projects />);
+    const dots = await screen.findByRole("button", { name: "More for Hello" });
+    // A click without a pointer is the Enter key.
+    fireEvent.click(dots, { detail: 0 });
+    const down = () => fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+    expect(document.activeElement?.textContent).toBe("Folder map");
+    down();
+    expect(document.activeElement?.textContent).toBe("All files");
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowUp" });
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowUp" });
+    expect(document.activeElement?.textContent).toBe("Delete");
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+    expect(document.activeElement).toBe(dots);
+  });
+
+  it("says why an analysis did not work and what to do, and tries it again", async () => {
+    runs = [run({ status: "FAILED", errorCode: "TIMED_OUT" })];
+    render(<Projects />);
+    expect(
+      await screen.findByText(/took longer than 5 minutes.*try a smaller project/),
+    ).toBeTruthy();
+    answers["POST /api/v1/repositories"] = () =>
+      json(429, { error: { code: "DAILY_LIMIT_REACHED" } });
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    // The answer stands in the card, where somebody looks.
+    const card = within(screen.getByRole("article", { name: "Hello" }));
+    expect((await card.findByRole("alert")).textContent).toContain("limit of 10 analyses");
+    expect(calls.find(({ method }) => method === "POST")!.init.body).toBe('{"name":"octo/hello"}');
+  });
+
+  it("offers no second try where it cannot help", async () => {
+    runs = [run({ status: "FAILED", errorCode: "TOO_MANY_FILES" })];
+    render(<Projects />);
+    expect(await screen.findByText(/Try a smaller one/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("keeps the project in sight while it is analyzed again, or if that fails", async () => {
+    const again = { id: REPOSITORY, createdAt: "2026-12-23T00:00:00.000Z" };
+    runs = [
+      completed(),
+      run({ ...again, name: "Octo/Hello", status: "RUNNING", stage: "SCANNING" }),
+    ];
+    const { unmount } = render(<Projects />);
+    expect(await screen.findAllByRole("article")).toHaveLength(1);
+    expect(screen.getByRole("link", { name: "Open Hello" }).getAttribute("href")).toBe(
+      `/project/${RUN}`,
+    );
+    expect(screen.getByText("Reading the files")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
+    unmount();
+
+    runs = [completed(), run({ ...again, status: "FAILED", errorCode: "INTERRUPTED" })];
+    render(<Projects />);
+    expect(await screen.findByText("Analyzing it again did not work")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Open Hello" })).toBeTruthy();
   });
 
   it("shows paths as text, with deceptive characters written out, page by page", async () => {
@@ -361,8 +507,8 @@ describe("Analyses", () => {
       });
     answers[`GET /api/v1/analysis/${RUN}/files?page=1`] = page(1, "<img src=x>/\u202Egpj.ts");
     answers[`GET /api/v1/analysis/${RUN}/files?page=2`] = page(2, "second.ts");
-    const { container } = render(<Analyses />);
-    fireEvent.click(await screen.findByRole("button", { name: "Show files" }));
+    const { container } = render(<Projects />);
+    await choose("All files");
 
     const path = await screen.findByText("<img src=x>/\\u{202e}gpj.ts");
     // Repeated spaces in a path stay visible.
@@ -398,8 +544,8 @@ describe("Symbols", () => {
     runs = [completed(1, parse)];
     answers[`GET /api/v1/analysis/${RUN}/files?page=1`] = () =>
       json(200, { page: 1, pageSize: 100, files: [{ ...file, path: "src/a.ts", parseStatus }] });
-    const result = render(<Analyses />);
-    fireEvent.click(await screen.findByRole("button", { name: "Show files" }));
+    const result = render(<Projects />);
+    await choose("All files");
     await screen.findByText("src/a.ts");
     return result;
   }
@@ -521,8 +667,8 @@ describe("Relationships", () => {
           },
         ],
       });
-    render(<Analyses />);
-    fireEvent.click(await screen.findByRole("button", { name: "Show files" }));
+    render(<Projects />);
+    await choose("All files");
     fireEvent.click(await screen.findByRole("button", { name: "src/a.ts" }));
   }
   const rows = async (name: string) =>
@@ -600,9 +746,11 @@ describe("Relationships", () => {
   it("an older result says that relationships were not supported yet, and asks for none", async () => {
     await open(completed(1, parsed()), { referenceStatus: null, referenceCounts: null });
     const text = "This result was analyzed before relationships were supported.";
-    // Once for the run and once for the file.
-    expect(screen.getAllByText(text)).toHaveLength(2);
+    // For the file here, and for the run behind Details.
+    expect(screen.getAllByText(text)).toHaveLength(1);
     expect(calls.some(({ path }) => path.includes("/relations"))).toBe(false);
+    await choose("Details");
+    expect(screen.getAllByText(text)).toHaveLength(1);
   });
 
   it("loads the files again when another result takes the place of the shown one", async () => {
@@ -617,7 +765,7 @@ describe("Relationships", () => {
       { ...run(), id: REPOSITORY, name: "octo/other" },
     ];
     answers["POST /api/v1/repositories"] = () => json(202, { id: REPOSITORY });
-    fireEvent.change(screen.getByLabelText("Repository (owner/name)"), {
+    fireEvent.change(screen.getByLabelText(FIELD), {
       target: { value: "octo/other" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Analyze" }));
@@ -626,20 +774,83 @@ describe("Relationships", () => {
     expect(screen.queryByText("No imports detected")).toBeNull();
   });
 
-  it("offers to analyze again only where that may help, and shows a refusal", async () => {
+  it("analyzes the same commit again only where that may help, and shows a refusal", async () => {
     runs = [
       { ...completed(1, parsed({ timed_out: 1 }), related()), retryable: true },
-      { ...completed(1, parsed(), related()), id: REPOSITORY },
+      { ...completed(1, parsed(), related()), id: REPOSITORY, name: "octo/other" },
     ];
-    render(<Analyses />);
-    const button = await screen.findByRole("button", { name: "Analyze again" });
+    render(<Projects />);
+    await choose("Details", "Other");
+    expect(screen.queryByText(/This result stays until the new one is complete/)).toBeNull();
+    await choose("Details");
     expect(screen.getAllByText(/This result stays until the new one is complete/)).toHaveLength(1);
     answers[`POST /api/v1/analysis/${RUN}/again`] = () =>
       json(409, { error: { code: "ANALYSIS_COMPLETE" } });
-    fireEvent.click(button);
+    await choose("Analyze again");
     expect((await screen.findByRole("alert")).textContent).toMatch(/would find nothing more/);
     const post = calls.find(({ method }) => method === "POST")!;
     expect(post.init.headers.get(CSRF_HEADER)).toBe(TOKEN);
+
+    // The other one: its newest commit.
+    answers["POST /api/v1/repositories"] = () => json(202, { id: RUN });
+    await waitFor(() => choose("Analyze again", "Other"));
+    await waitFor(() =>
+      expect(calls.filter(({ method }) => method === "POST").at(-1)!.init.body).toBe(
+        '{"name":"octo/other"}',
+      ),
+    );
+  });
+});
+
+describe("one card for each repository", () => {
+  const at = (day: number, overrides: Partial<AnalysisRun>) =>
+    run({ createdAt: `2026-12-${day}T00:00:00.000Z`, ...overrides });
+
+  it("puts the newest first, whatever the order of the answer", () => {
+    const found = projectsOf([
+      at(10, { name: "a/old", status: "COMPLETED" }),
+      at(20, { name: "a/new", status: "FAILED" }),
+      at(15, { name: "a/middle", status: "COMPLETED" }),
+    ]);
+    expect(found.map(({ run: { name } }) => name)).toEqual(["a/new", "a/middle", "a/old"]);
+  });
+
+  it("shows the newest result, and what came after it only if it matters", () => {
+    const all = [
+      at(10, { id: "1", status: "COMPLETED" }),
+      at(12, { id: "2", status: "COMPLETED" }),
+      at(14, { id: "3", status: "RUNNING" }),
+    ];
+    const [project] = projectsOf(all);
+    expect(project?.run.id).toBe("2");
+    expect(project?.attempt?.id).toBe("3");
+    expect(project?.earlier.map(({ id }) => id)).toEqual(["1"]);
+    const cancelled = [all[0]!, at(14, { id: "3", status: "CANCELLED" })];
+    expect(projectsOf(cancelled)[0]?.attempt).toBeNull();
+    // Nothing to show yet: then the attempt itself is the card.
+    expect(projectsOf([at(14, { id: "3", status: "FAILED" })])[0]).toMatchObject({
+      run: { id: "3" },
+      attempt: null,
+    });
+  });
+
+  it("counts files where there are no pages and no routes", () => {
+    expect(figuresOf(completed(7))).toEqual([{ land: "files", value: 7, noun: "file" }]);
+    expect(figuresOf(run())).toEqual([]);
+  });
+});
+
+describe("the readable name", () => {
+  it.each([
+    ["MuhammadUzaif30/thumbify", "Thumbify", "MuhammadUzaif30"],
+    ["octo/apex-gym", "Apex Gym", "octo"],
+    ["octo/MediSlot", "MediSlot", "octo"],
+    ["octo/next.js", "Next.js", "octo"],
+    ["octo/my_todo-api", "My Todo API", "octo"],
+    ["octo/---", "---", "octo"],
+    ["A Java backend", "A Java backend", ""],
+  ])("%s is %s", (address, title, owner) => {
+    expect(projectName(address)).toEqual({ title, owner });
   });
 });
 
@@ -714,6 +925,26 @@ describe("texts", () => {
     expect(missing).toEqual(["INTERNAL_ERROR"]);
   });
 
+  it("says for every error code what can be done, or that nothing can", () => {
+    for (const code of ANALYSIS_ERROR_CODES) {
+      const failed = { errorCode: code, retryAt: null };
+      expect(`${failureMessage(failed)} ${adviceFor(failed)}`, code).toMatch(
+        /try|submit|check|choose|only the person/i,
+      );
+    }
+    const works = (errorCode: string) => mayWorkLater(run({ status: "FAILED", errorCode }));
+    expect(["TIMED_OUT", "INTERNAL_ERROR", "REPOSITORY_NOT_FOUND"].map(works)).toEqual([
+      true,
+      true,
+      true,
+    ]);
+    expect(["TOO_MANY_FILES", "REPOSITORY_BLOCKED", "REPOSITORY_MOVED"].map(works)).toEqual([
+      false,
+      false,
+      false,
+    ]);
+  });
+
   it("names the time to try again for rate limits, and never shows unknown codes", () => {
     const retryAt = "2026-12-22T10:00:00.000Z";
     expect(failureMessage({ errorCode: "GITHUB_RATE_LIMITED", retryAt })).toContain(
@@ -735,17 +966,20 @@ describe("texts", () => {
   });
 });
 
-describe("the way to the map", () => {
+describe("the way to the project and to the map", () => {
   it("is offered for finished analyses only", async () => {
     runs = [completed(1, parsed(), related())];
-    const { unmount } = render(<Analyses />);
-    const link = await screen.findByRole("link", { name: "Open map of octo/hello" });
-    expect(link.getAttribute("href")).toBe(`/map/${RUN}`);
+    const { unmount } = render(<Projects />);
+    const link = await screen.findByRole("link", { name: "Open Hello" });
+    expect(link.getAttribute("href")).toBe(`/project/${RUN}`);
+    fireEvent.click(screen.getByRole("button", { name: "More for Hello" }));
+    const map = screen.getByRole("link", { name: "Folder map" });
+    expect(map.getAttribute("href")).toBe(`/map/${RUN}`);
     unmount();
 
     runs = [run({ status: "FAILED", errorCode: "SCAN_FAILED" })];
-    render(<Analyses />);
-    await screen.findByText("octo/hello");
-    expect(screen.queryByRole("link", { name: /Open the map/ })).toBeNull();
+    render(<Projects />);
+    await screen.findByRole("heading", { name: "Hello" });
+    expect(screen.queryByRole("link")).toBeNull();
   });
 });

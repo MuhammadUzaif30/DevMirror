@@ -669,38 +669,51 @@ The wrapper checks the file like the other secrets, never opens it, and adds `co
 
 ## Analyzing a public repository
 
-Sign in, type `owner/name` on the home page and press **Analyze**. The page follows the run and then lists the files DevMirror found at the default branch's current commit: path, language, size and line count. File contents are never stored.
+Sign in, type `owner/name` under **Your projects** and press **Analyze**. The page follows the analysis of the default branch's current commit and then shows a card for the project: its name, its owner, and how many pages and routes were found (or files, if there are none). **Open project** opens the project page. File contents are never stored.
+
+There is one card for each repository, the newest first. The three dots of a card have everything else: **Folder map**, **All files**, **Details**, **Analyze again** and **Delete**.
 
 - One analysis at a time per user, and at most 10 in 24 hours. Deleting a repository does not give an analysis back.
 - The same commit is not downloaded twice: the earlier result is shown.
-- **Show files** lists the files of a result. Click a file to see the symbols detected in it, with their kinds and lines (JavaScript and TypeScript only). The summary of each analysis says how many files could not be parsed completely, and why. Time limits depend on the load of your computer, so two analyses can differ there. An earlier result is reused as it is.
-- A click on a file also shows what it imports, which files use it, and what could not be resolved. Every relationship is marked as _detected_ (the name leads to exactly one place), _inferred_ (a rule was needed) or _uncertain_ (one of several candidates). The summary counts calls as resolved, ambiguous, external or built-in, and unresolved.
-- **Analyze again** appears where a limit or time-out left something out. It scans the same commit again and counts toward the 10 analyses in 24 hours. The earlier result stays until the new one is complete.
-- A result from before symbols or relationships were supported stays readable, with a notice. Submit the repository again to get them.
-- **Cancel** stops a running analysis within a few seconds. **Delete repository** removes it from the page at once, with all its analyses; the worker then deletes the data in the background, which can take some minutes for a very large one with several results. Until that is done, submitting it again is refused with a message.
+- **All files** lists the files of a result, with path, language, size and line count. Click a file to see the symbols detected in it, with their kinds and lines (JavaScript and TypeScript only). **Details** has the numbers of the analysis, and says how many files could not be parsed completely, and why. Time limits depend on the load of your computer, so two analyses can differ there. An earlier result is reused as it is.
+- A click on a file also shows what it imports, which files use it, and what could not be resolved. Every relationship is marked as _detected_ (the name leads to exactly one place), _inferred_ (a rule was needed) or _uncertain_ (one of several candidates). **Details** counts calls as resolved, ambiguous, external or built-in, and unresolved.
+- **Analyze again** analyzes the default branch's current commit. Where a limit or time-out left something out, it scans the same commit again. That counts toward the 10 analyses in 24 hours. The earlier result stays until the new one is complete.
+- A result from before symbols or relationships were supported stays readable, with a notice. Press **Analyze again** to get them.
+- **Cancel** stops a running analysis within a few seconds. **Delete** asks first, then removes the project from the page at once, with all its analyses; the worker then deletes the data in the background, which can take some minutes for a very large one with several results. Until that is done, submitting it again is refused with a message.
 - Limits: 50 MB compressed, 200 MB uncompressed, 100,000 entries, 5,000 files, 1 MB per file, 5 minutes. A repository over a limit is refused as a whole; a file over 1 MB is skipped and counted.
 - Files marked `export-ignore` in the repository's `.gitattributes` are missing from GitHub's archives, so they are missing from the result too.
 - Without a GitHub App (above) the stack runs, and every analysis fails with "GitHub access is not configured on this server."
 
 After pulling this version, rebuild and run the migrations once, in an Ubuntu (WSL) shell: `node scripts/dev-compose.mjs build`, then `node scripts/dev-compose.mjs run --rm migrate`, then `up --detach --wait`.
 
-### The map
+### The folder map
 
-Press **Open map** on a finished result. The first view shows the top folders, with an arrow from the code that uses something to the code it uses.
+Choose **Folder map** behind the three dots of a card or of the project page. The first view shows the top folders as rings with their files in them, and a line from the code that uses something to the code it uses. If a file next to them connects them, it stands in the middle.
 
-- Click a folder to look inside, and a file to see what it imports, what uses it, its routes and symbols, and what could not be resolved. **Show neighbors** draws the files around it, 1 to 5 steps away.
+- Point at anything to see what it is connected with. Click a folder to look inside. Click a file to open it in its place: its functions stand around it, and a card says what it imports, what uses it, its routes and symbols, and what could not be resolved.
+- **See what a change reaches** (or press R) follows the imports backwards, step by step. **Show neighbors** draws the files around it, 1 to 5 steps away.
+- **Find a file** (Ctrl K) looks for a path. **Tree** and **About this folder**, behind the three dots, open the panels at the sides. **?** explains how to read the map. With the keyboard, Tab goes to the map and the arrow keys go from box to box.
 - Click a line (for example "line 27") to see it marked in the source. **Open on GitHub** leads to the same commit and line. Escape closes what was opened last.
 - A solid arrow is _detected_, a dashed one _inferred_, a dotted one with "?" _uncertain_. The filters hide kinds of relationships, or how sure they are.
 - **List** shows the same as text. Narrow windows always show the list.
-- Not everything can be found without running the code: calls and routes can be missing. At most 120 boxes and 300 arrows are drawn; the page says when something is left out.
+- Not everything can be found without running the code: calls and routes can be missing. At most 120 boxes and 300 arrows are drawn; the page says when something is left out. Colors help to tell folders apart (with more than eight they repeat) and mean nothing else; a larger file is more connected.
 - The source comes from GitHub at the analyzed commit, through the worker, which keeps it in memory for at most 15 minutes. It is never written to the database or a disk. Each time you open a file, DevMirror checks that it is yours and that the repository is still public. "Source unavailable" means that the repository was renamed, deleted, replaced or made private. If the worker is restarting, try again after a moment; the map works without it.
-- Light and dark follow the setting of your system.
+- The pages after signing in are always dark.
 
 ADR 0007 (`docs/adr/0007-interactive-map-and-source.md`) has the decisions and measurements.
 
 ### Flows of a MERN project (Phase 6B)
 
-For projects with React, Express and Mongoose, an analysis also finds the pages, the requests that a page can start, the routes that answer them, and every way in which that can end. The format of the answers, with two complete examples, is in `docs/contract/README.md`; ADR 0008 (`docs/adr/0008-flows-of-a-mern-project.md`) has the decisions, and says which texts of the source are stored. There is no page for it yet. An analysis from before answers `409 FLOWS_NOT_SUPPORTED`; submit the repository again for a new one.
+For projects with React, Express and Mongoose, an analysis also finds the pages, the requests that a page can start, the routes that answer them, and every way in which that can end. The format of the answers, with two complete examples, is in `docs/contract/README.md`; ADR 0008 (`docs/adr/0008-flows-of-a-mern-project.md`) has the decisions, and says which texts of the source are stored. An analysis from before answers `409 FLOWS_NOT_SUPPORTED`; press **Analyze again** for a new one.
+
+**Open project** shows this on the project page:
+
+- **Overview** draws the project as groups: pages, API, checks, controllers, services and models, with lines between the parts that a traced request goes through. Click a group or a part to read what it does. **Give me a tour**, behind the three dots, explains the groups one after the other.
+- **Break this** shows what could stop working if a part fails. Nothing is run or changed.
+- **Request flow** lists what people can do in the app. Choose an action and press **Watch it happen** to follow its request from the page to the answer, also for the ways in which it can fail.
+- You can move, color and hide parts and add notes. They are saved for you and the repository.
+- What cannot be traced is shown as a gap, never guessed. If the server is written in something that DevMirror can't read, for example Java, one closed group stands for it, and API shows the addresses that the pages ask for.
+- Narrow windows show the Overview as a list.
 
 ### GitHub App spike: live run
 
