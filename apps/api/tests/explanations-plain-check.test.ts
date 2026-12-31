@@ -190,6 +190,16 @@ describe("topics that the AI must not write about", () => {
     "Takes a name, an email address and a password, and saves everything.",
     "Takes a name and a password and saves these.",
     "Takes a name and a password and stores all three.",
+    "The server keeps the plain text and reads the password.",
+    "The server writes the name and the password.",
+    "Unlocks the account for whoever enters the password.",
+    "The owner reads their passwords.",
+    "The app writes the password and a plain copy.",
+    "Enters a name and a password. The server keeps it in plain text.",
+    "Enters a name and a password. The server mixes it up before saving.",
+    "Enters a name and a password. The browser keeps them.",
+    "Enters a name and a password. The dashboard opens if they fit.",
+    "Enters a name and a password. The page remembers the person for a week.",
     "Compares the email address and password with the saved ones.",
     "Takes an email address and a password, and finds the matching reader.",
     "Goes on if the reader enters the correct password.",
@@ -200,6 +210,22 @@ describe("topics that the AI must not write about", () => {
     "Passwords have at least 6 letters.",
   ])("and nothing else about it: %s", (text) => {
     expect(problemsOf(text, facts())).not.toEqual([]);
+  });
+
+  it("needs no time, also for a text that was made to take some", () => {
+    const start = "takes a password and clicks ";
+    for (const text of [
+      `${start}${"a'".repeat(145)}!x`,
+      `${start}${"a ".repeat(145)}!`,
+      `Takes ${"a name, ".repeat(36)}and a password and?`,
+      `${"new ".repeat(75)}types a password!x`,
+      `Enters a password. ${"then ".repeat(60)}`,
+      `takes the ${"a-".repeat(140)} and a password x!`,
+    ]) {
+      const from = performance.now();
+      problemsOf(text, facts());
+      expect(performance.now() - from, text.slice(0, 60)).toBeLessThan(100);
+    }
   });
 
   it("does not hide another forbidden topic behind it", () => {

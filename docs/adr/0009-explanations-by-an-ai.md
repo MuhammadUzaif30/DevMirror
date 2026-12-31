@@ -68,6 +68,9 @@ are always marked, and without it everything works as before.
     Better instructions are new files. The old texts are shown until the new ones are
     finished. `v4` is word for word what the final test uses; `v4.project.txt`, for the
     sentence about the project, was **not** a part of that test.
+    `v5` missed the goal and `v6` is still to be tested, so `v4` stays the default.
+    From `v6` on, the AI may name the password as something people type in. The plain
+    check allows only sentences of one known shape for it, for texts of every version.
 12. **What happens when it goes wrong:** the AI is busy: pauses of 1, 2, 4, 8 and then 15
     minutes. After two busy answers in a row, or one bad or missing one, the next group gets
     its turn. A group that failed three times is asked in two halves, each with its own
@@ -95,6 +98,8 @@ owner and repository together).
   of the first test in view, so only new texts show what it is worth.
 - The plain check knows English words. It drops texts in other alphabets, but not every
   other way to say a forbidden thing.
+- The sentences that may name a password are few. A good text in another shape is
+  dropped, and the page shows the facts.
 - Texts of a commit that was replaced by a newer analysis are not written any more. What
   is there stays with the old analysis until the repository is deleted.
 - If the worker dies between the answer and saving it, that request is lost and the
