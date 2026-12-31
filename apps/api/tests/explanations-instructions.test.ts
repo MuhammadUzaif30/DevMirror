@@ -19,6 +19,8 @@ const KNOWN: Record<string, string> = {
   "v4.txt": "6c295c62d4b4fc591a3e6bfb4ecf981a8f6f954fd345d75824eee64d37c1e20d",
   "v5.project.txt": "36ee3ba842742eeace5a3ebca3d756e803cc8accbf55759d092e81858c1a0ed9",
   "v5.txt": "492c17c7357dd58b7e481211bd33c74ded52338ee613f78a36d21eb92fe89b5e",
+  "v6.project.txt": "36ee3ba842742eeace5a3ebca3d756e803cc8accbf55759d092e81858c1a0ed9",
+  "v6.txt": "e7861f6e53a5c879bb86c3b8ef36b32491ef0d06019f57816f66481edd1e8fcc",
 };
 
 describe("the instructions for the AI", () => {
