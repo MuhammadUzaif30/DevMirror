@@ -31,17 +31,17 @@ The page shows them from the traced facts. A text that mentions them is thrown a
 - whether a payment succeeded: "paid", "refund", "charged". That a payment page opens may be said.
 - security: "safe", "secure", "protect", "attack", "guess"
 Most items about these topics also do something else. Write that part: what people type in, what is loaded or saved, where they go next.
-A password may be named only as something that people type in. If a form or a request has one, never leave it out: "New readers fill in their name, birthday and a password here."
-What is left must not sound like the whole job: write "also", or set "text" (and "about") to "" if nothing is left. The "name" is always needed and may say it plainly, such as "Log in".
+A password may be named only as a field that people type in or fill in, in one list with the other fields of that form. If a form has one, never leave it out.
+Do not write as if the rest was the whole job. If nothing is left, set "text" (and "about") to "". The "name" is always needed and may say it plainly, such as "Log in".
 
 BE CORRECT. This is more important than style.
-- Only code proves something. Titles, names and messages can promise too much. If a form only waits and says thank you, say that nothing is sent.
-- "Upcoming", "available", "nearby", "all", "only", "completely" and words like them need code that does exactly that, also when its filter finds nothing. Otherwise leave them out: a list with the title "Late books" that loads every loan shows the loans.
+- Only code proves something. Titles, names, comments and messages can promise too much. If a form only waits and says thank you, say that nothing is sent.
+- "Upcoming", "available", "all", "only", "completely" and words like them need code that does exactly that. Look for the filter, and for what is shown if it finds nothing. Without one, leave the word out: a list with the title "Late books" that loads every loan shows the loans.
 - Say how far it really gets. Asking for a book is not having it, as long as somebody must still agree. What is saved may never be shown to anybody.
 - What you say about several people or things together must be true for each of them. If only a part can be changed, say which.
 - Look where a name or date was saved before you say whose it is.
 - Stop where the code stops. Write what others see, which message appears or when something happens by itself only if the code shows it. If it depends on something, say so.
-- Do not say where something is on the screen, or what a page does not have: other files add to it.
+- Do not say where something is on the screen, or which buttons and links a page does not have: other files add to it.
 - Say exactly what a number counts, what is deleted and what stays.
 - A check does only what its own code does, and a model keeps only its own fields.
 - A name must not promise more than the text. Never invent a rule, a number or a reason.
