@@ -1,8 +1,13 @@
 import type { ReactNode } from "react";
 import { Constellation } from "./Constellation";
+import { Link } from "./Link";
+import { HOME_PATH } from "./navigation";
 import { signInErrorMessage } from "./sign-in-errors";
+import "./project/project.css";
+import "./list/list.css";
+import "./home/home.css";
 
-function Brand() {
+export function Brand() {
   return (
     <span className="flex items-center gap-2.5 text-[15px] font-semibold">
       <svg aria-hidden="true" className="size-6" viewBox="0 0 24 24">
@@ -32,31 +37,45 @@ export function CenteredPage({
   hasDrawing?: boolean;
 }) {
   return (
-    <main className="relative flex min-h-screen flex-col overflow-hidden bg-canvas px-6 py-6 text-ink sm:px-8">
-      {hasDrawing && (
-        <Constellation className="mx-auto mt-6 h-[38vh] w-full max-w-xl lg:absolute lg:top-1/2 lg:left-[40%] lg:mt-0 lg:h-[92vh] lg:w-[62vw] lg:max-w-none lg:-translate-y-1/2" />
-      )}
-      <header className="absolute top-6 left-6 sm:left-8">
-        <Brand />
+    <div className="dl-page dh-page dh-sign">
+      {hasDrawing && <Constellation />}
+      <header className="dl-bar">
+        <Link aria-label="DevMirror, to the homepage" to={HOME_PATH}>
+          <Brand />
+        </Link>
       </header>
-      <section
-        className={`relative mx-auto flex w-full max-w-sm flex-col justify-center py-8 lg:mx-0 lg:ml-[7vw] lg:flex-1 ${hasDrawing ? "" : "flex-1"}`}
-      >
-        {children}
-      </section>
-    </main>
+      <main>
+        <section>{children}</section>
+      </main>
+    </div>
   );
 }
-
-const headingClass = "text-[34px] leading-[1.15] font-semibold tracking-[-0.02em] text-balance";
-const linkClass =
-  "flex items-center justify-between rounded-full border border-line-strong bg-surface px-5 py-3 font-medium outline-none hover:border-accent hover:bg-accent hover:text-on-accent focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas";
 
 const Arrow = () => (
   <svg aria-hidden="true" className="size-4" fill="none" stroke="currentColor" viewBox="0 0 16 16">
     <path d="M3 8h10M9 4l4 4-4 4" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" />
   </svg>
 );
+
+/** Only what the code does: ADR 0002 (signing in), 0004 and 0006 (what is stored), 0009 (AI). */
+const FACTS = [
+  {
+    name: "Google",
+    text: "DevMirror asks for your email address and the ID of your account. Nothing else.",
+  },
+  {
+    name: "GitHub",
+    text: "DevMirror reads your name, the ID of your account and, if GitHub gives it, your email address. Then it gives its permission back. It gets no access to your repositories.",
+  },
+  {
+    name: "What it keeps",
+    text: "These details, to know you again. No password, and no key to your account. A cookie keeps you signed in, for 24 hours at most.",
+  },
+  {
+    name: "What it reads",
+    text: "The files of public GitHub projects that you choose. It cannot change them. It keeps names, short texts and connections, not the files. If AI texts are turned on, parts of this public code go to an AI service.",
+  },
+];
 
 /**
  * Plain links: sign-in is a full-page navigation to the API, which answers
@@ -68,36 +87,55 @@ export function SignInPage({ search }: { search: string }) {
 
   return (
     <CenteredPage>
-      <h1 className={headingClass}>Sign in to DevMirror</h1>
-      <p className="mt-3 text-muted">
-        See how a public repository fits together: its folders, its files, and what uses what.
+      <h1>Sign in to DevMirror</h1>
+      <p>
+        Signing in only tells DevMirror who you are. For now, only its owner can sign in. Every
+        other account is turned away.
       </p>
       {message !== undefined && (
-        <p className="mt-4 rounded-xl border border-danger bg-surface p-3 text-sm" role="alert">
+        <p className="dh-error" role="alert">
           {message}
         </p>
       )}
-      <div className="mt-8 flex flex-col gap-3">
-        <a className={linkClass} href="/api/v1/auth/google">
+      <div className="dh-ways">
+        <a href="/api/v1/auth/google">
           Sign in with Google
           <Arrow />
         </a>
-        <a className={linkClass} href="/api/v1/auth/github">
+        <a href="/api/v1/auth/github">
           Sign in with GitHub
           <Arrow />
         </a>
       </div>
+      <dl className="dh-facts">
+        {FACTS.map(({ name, text }) => (
+          <div key={name}>
+            <dt>{name}</dt>
+            <dd>{text}</dd>
+          </div>
+        ))}
+      </dl>
     </CenteredPage>
   );
 }
 
+/** There is something to see without signing in, too. */
+const ToExample = () => (
+  <Link className="dp-button" to={HOME_PATH}>
+    See the example project
+  </Link>
+);
+
 export function NotConfiguredPage() {
   return (
     <CenteredPage>
-      <h1 className={headingClass}>Sign-in is not configured</h1>
-      <p className="mt-4 text-muted">
+      <h1>Sign-in is not configured</h1>
+      <p>
         The server administrator has not finished setting up sign-in for this DevMirror instance.
       </p>
+      <div className="dh-actions">
+        <ToExample />
+      </div>
     </CenteredPage>
   );
 }
@@ -105,7 +143,7 @@ export function NotConfiguredPage() {
 export function LoadingPage({ text = "Checking your sign-in..." }: { text?: string }) {
   return (
     <CenteredPage hasDrawing={false}>
-      <p aria-live="polite" className="text-muted" role="status">
+      <p aria-live="polite" role="status">
         {text}
       </p>
     </CenteredPage>
@@ -115,17 +153,14 @@ export function LoadingPage({ text = "Checking your sign-in..." }: { text?: stri
 export function UnavailablePage({ onRetry }: { onRetry: () => void }) {
   return (
     <CenteredPage>
-      <h1 className={headingClass}>DevMirror is unavailable</h1>
-      <p className="mt-4 text-muted" role="alert">
-        Could not check your sign-in. Check that the API service is running.
-      </p>
-      <button
-        className="mt-6 self-start rounded-full border border-line-strong px-5 py-2 font-medium outline-none hover:border-accent focus-visible:ring-2 focus-visible:ring-accent"
-        onClick={onRetry}
-        type="button"
-      >
-        Try again
-      </button>
+      <h1>DevMirror is unavailable</h1>
+      <p role="alert">Could not check your sign-in. Check that the API service is running.</p>
+      <div className="dh-actions">
+        <button className="dp-button dp-strong" onClick={onRetry} type="button">
+          Try again
+        </button>
+        <ToExample />
+      </div>
     </CenteredPage>
   );
 }

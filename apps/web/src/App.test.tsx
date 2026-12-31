@@ -103,7 +103,8 @@ describe("App sign-in state", () => {
     expect(container.querySelector("img")).toBeNull();
   });
 
-  it("on 401 goes to /sign-in and shows the two provider links", async () => {
+  it("on 401 goes from a deep link to /sign-in and shows the two provider links", async () => {
+    goTo("/project/00000000-0000-4000-8000-000000000001?tab=flow");
     stubApi({ "GET /api/v1/auth/me": unauthenticated });
 
     render(<App />);
@@ -120,6 +121,7 @@ describe("App sign-in state", () => {
   });
 
   it("on 503 shows the fixed not-configured page", async () => {
+    goTo("/sign-in");
     stubApi({
       "GET /api/v1/auth/me": () => jsonResponse(503, { error: { code: "AUTH_NOT_CONFIGURED" } }),
     });
@@ -127,10 +129,15 @@ describe("App sign-in state", () => {
     render(<App />);
 
     expect(await screen.findByRole("heading", { name: "Sign-in is not configured" })).toBeTruthy();
-    expect(screen.queryByRole("link")).toBeNull();
+    // Nothing to sign in with, only ways to the page that needs no account.
+    expect(screen.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
+      "/",
+      "/",
+    ]);
   });
 
   it("on another failure shows an unavailable page with a working retry", async () => {
+    goTo("/sign-in");
     let calls = 0;
     stubApi({
       "GET /api/v1/auth/me": () => {
@@ -201,6 +208,21 @@ describe("the sign-in page error message", () => {
     expect((await screen.findByRole("alert")).textContent).toBe(GENERIC_SIGN_IN_ERROR);
     expect(container.querySelector("script")).toBeNull();
     expect(container.textContent).not.toContain("alert(1)");
+  });
+});
+
+describe("the sign-in page", () => {
+  it("says what the two are used for, what is kept, and who can sign in", async () => {
+    goTo("/sign-in");
+    stubApi({ "GET /api/v1/auth/me": unauthenticated });
+    const { container } = render(<App />);
+    await screen.findByRole("heading", { name: "Sign in to DevMirror" });
+    const words = container.textContent;
+    expect(words).toContain("only its owner can sign in");
+    expect(words).toContain("It gets no access to your repositories.");
+    expect(words).toContain("No password, and no key to your account.");
+    const links = screen.getAllByRole("link").map((link) => link.getAttribute("href"));
+    expect(links).toEqual(["/", "/api/v1/auth/google", "/api/v1/auth/github"]);
   });
 });
 

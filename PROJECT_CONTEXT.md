@@ -988,6 +988,7 @@ permanent errors indefinitely. Use sanitized failure details.
 
 Pages/workspaces:
 
+- Homepage with a public example project (signed out)
 - Sign in (Google / GitHub)
 - Dashboard
 - Connect GitHub / repository picker

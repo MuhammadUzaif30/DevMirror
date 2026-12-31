@@ -1,0 +1,291 @@
+/* The homepage, and the pages around signing in: pitch black, like everything behind them. */
+.dh-page {
+  --blue: #8ea6e6;
+  --gold: #e0b567;
+  --coral: #f4896b;
+  --hub: #f5efe2;
+  --t-xs: 0.75rem;
+}
+
+html:has(.dh-page) {
+  color-scheme: dark;
+}
+
+.dh-page .constellation {
+  --glow: 0.28;
+}
+
+/*
+ * Nobody knows yet who it is. Who is signed in has the answer before this page can be seen; for
+ * everybody else it comes after a moment, also without any answer.
+ */
+.dh-page.is-asking {
+  animation: dh-come 0.25s 0.3s backwards;
+}
+
+@keyframes dh-come {
+  from {
+    opacity: 0;
+  }
+}
+
+.dh-page h1 {
+  max-width: 34em;
+  font-family: var(--display);
+  font-size: clamp(1.5rem, 2.6vw, 2.25rem);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+.dp-button.dh-go {
+  padding-inline: 1.1rem;
+  color: #000;
+  font-weight: 650;
+  background: var(--ink);
+}
+
+.dp-button.dh-go:hover {
+  color: #000;
+  background: #fff;
+}
+
+.dh-lead {
+  margin: 0.8rem 0 1.4rem;
+  color: var(--muted);
+  font-size: var(--t-lg);
+}
+
+/* A window in the page. The project page fills it, and not the screen. */
+.dh-example {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  height: clamp(36rem, 100vh - 4rem, 54rem);
+  scroll-margin: 1rem;
+  border: 1px solid #2d3657;
+  border-radius: 1.5rem;
+}
+
+.dh-page .dh-example:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.dh-example > .dm-project {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  border-radius: inherit;
+}
+
+.dh-wait {
+  margin: auto;
+  padding: 1rem;
+  color: var(--muted);
+}
+
+/* A finger that goes up or down moves the page, wherever it is. */
+.dh-example :is(.dp-stage, .dp-title, .df-stage[data-view], .df-step) {
+  touch-action: pan-y pinch-zoom;
+}
+
+/* Without a map it is a list: then it is as long as it is, and nothing in it scrolls alone. */
+@media (width < 1024px) {
+  .dh-example {
+    height: auto;
+    min-height: 36rem;
+    scroll-margin: 0.5rem;
+  }
+
+  /* Nothing sticks to a page that is hidden at its edge, but it does to one that is clipped. */
+  .dh-example > .dm-project {
+    overflow: clip;
+  }
+
+  .dh-example :is(.dp-phone, .df-welcome, .df-scroll, .df-story) {
+    overflow: visible;
+  }
+
+  .dh-example .dp-panel {
+    position: static;
+  }
+
+  .dh-example .dp-panel[data-behind] {
+    display: none;
+  }
+
+  /* Where to go on is in sight, also in the middle of a long request. */
+  .dh-example .df-controls {
+    position: sticky;
+    bottom: 0;
+    z-index: 4;
+    background: #000;
+    border-radius: 0 0 1.5rem 1.5rem;
+  }
+}
+
+.dh-more {
+  padding-top: 3.5rem;
+}
+
+.dh-more h2 {
+  font-family: var(--display);
+  font-size: var(--t-2xl);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.dh-more > p {
+  max-width: 44rem;
+  margin-top: 0.6rem;
+  color: var(--muted);
+  font-size: var(--t-lg);
+}
+
+.dh-questions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  gap: 1rem;
+  margin: 1.2rem 0 3rem;
+}
+
+.dh-questions li {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  align-items: flex-start;
+  padding: 1.3rem 1.4rem;
+  background: #0a0b12;
+  border: 1px solid var(--line);
+  border-radius: 1.25rem;
+}
+
+.dh-questions h3 {
+  font-size: var(--t-xl);
+  font-weight: 650;
+}
+
+.dh-questions p {
+  flex: 1;
+  color: var(--muted);
+  font-size: var(--t-lg);
+}
+
+/* ------------------------------------------------------------- Signing in */
+
+.dh-sign {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: clip;
+}
+
+.dh-page.dh-sign main {
+  position: relative;
+  display: grid;
+  flex: 1;
+  align-content: center;
+  padding-block: 1.5rem 3rem;
+}
+
+.dh-sign .constellation {
+  position: absolute;
+  top: 50%;
+  left: 46%;
+  width: 56vw;
+  height: 86vh;
+  translate: 0 -50%;
+}
+
+@media (width < 1024px) {
+  .dh-sign .constellation {
+    display: none;
+  }
+}
+
+.dh-sign section {
+  max-width: 27rem;
+}
+
+@media (width >= 1024px) {
+  .dh-sign section {
+    margin-left: 4vw;
+  }
+}
+
+.dh-sign section > p {
+  margin-top: 0.75rem;
+  color: var(--muted);
+  font-size: var(--t-lg);
+}
+
+.dh-sign section > p.dh-error {
+  padding: 0.75rem 1rem;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--danger);
+  border-radius: 0.9rem;
+}
+
+.dh-ways {
+  display: grid;
+  gap: 0.7rem;
+  margin-top: 1.6rem;
+}
+
+.dh-ways a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 3rem;
+  padding: 0 1.25rem;
+  font-size: var(--t-lg);
+  font-weight: 600;
+  background: #0a0b12;
+  border: 1px solid var(--line-strong);
+  border-radius: 99px;
+  transition:
+    color 0.2s,
+    background-color 0.2s;
+}
+
+.dh-ways a:hover {
+  color: var(--on-accent);
+  background: var(--accent);
+}
+
+.dh-ways svg {
+  width: 1rem;
+}
+
+.dh-facts {
+  display: grid;
+  gap: 0.9rem;
+  margin-top: 2rem;
+}
+
+.dh-facts dt {
+  font-weight: 650;
+}
+
+.dh-facts dd {
+  color: var(--muted);
+}
+
+.dh-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-top: 1.5rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dh-page.is-asking {
+    animation-duration: 1ms;
+  }
+
+  .dh-ways a {
+    transition: none;
+  }
+}
