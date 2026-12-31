@@ -31,13 +31,25 @@ async function loadExample(): Promise<Example> {
   };
 }
 
+/** So long, whoever is signed in sees and loads nothing of this page. The same as in home.css. */
+const ASK_MS = 1_000;
+
 /** For everybody who is not signed in: what DevMirror does, shown with a real project. */
 export function HomePage({ isAsking }: { isAsking: boolean }) {
   const [example, setExample] = useState<Example>({ kind: "loading" });
   const page = useRef<ProjectHandle>(null);
   const frame = useRef<HTMLElement>(null);
+  const [isWanted, setIsWanted] = useState(!isAsking);
+  if (!isAsking && !isWanted) setIsWanted(true);
 
   useEffect(() => {
+    if (isWanted) return;
+    const timer = setTimeout(() => setIsWanted(true), ASK_MS);
+    return () => clearTimeout(timer);
+  }, [isWanted]);
+
+  useEffect(() => {
+    if (!isWanted) return;
     let isOld = false;
     loadExample().then(
       (ready) => !isOld && setExample(ready),
@@ -46,7 +58,7 @@ export function HomePage({ isAsking }: { isAsking: boolean }) {
     return () => {
       isOld = true;
     };
-  }, []);
+  }, [isWanted]);
 
   /** The keyboard goes on in the example, too. */
   const goThere = () => {
@@ -68,7 +80,7 @@ export function HomePage({ isAsking }: { isAsking: boolean }) {
   const isReady = example.kind === "ready";
 
   return (
-    // Who is signed in gets an answer at once, and never sees this page.
+    // Who is signed in nearly always gets the answer before this page can be seen.
     <div className={`dl-page dh-page ${isAsking ? "is-asking" : ""}`}>
       <header className="dl-bar">
         <Brand />
@@ -108,8 +120,8 @@ export function HomePage({ isAsking }: { isAsking: boolean }) {
           <ul className="dh-questions">
             <Question title="What is this for?">
               <p>
-                Every page, route, file and kind of data says what it does and what it works
-                together with. Where an AI wrote the words, it says so.
+                Every page, route and kind of data, and the files behind them, say what they do and
+                what they work together with. Where an AI wrote the words, it says so.
               </p>
               <Show isReady={isReady} onClick={() => show(PAGE, "about")}>
                 Show me a page
@@ -127,7 +139,7 @@ export function HomePage({ isAsking }: { isAsking: boolean }) {
             </Question>
             <Question title="What breaks if I change it?">
               <p>
-                Choose a part, and everything that uses it turns red. That is what could break, as
+                Choose a part, and what uses it in a request turns red. That is what could break, as
                 far as the code shows.
               </p>
               <Show isReady={isReady} onClick={() => show(DATA, "breaks")}>

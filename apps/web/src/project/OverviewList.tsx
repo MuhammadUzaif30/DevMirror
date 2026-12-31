@@ -40,6 +40,11 @@ export function OverviewList({
     if (shown) root.current?.querySelector(".is-selected")?.scrollIntoView?.({ block: "center" });
   }, [shown]);
 
+  // What could break is listed in the card: it may stand below the end of the screen.
+  useEffect(() => {
+    if (hasCard) root.current?.querySelector(".dp-damage")?.scrollIntoView?.({ block: "nearest" });
+  }, [hasCard]);
+
   const could = (key: string) => {
     if (damage?.key === key) return "Broken";
     const distance = damage?.items.get(key);

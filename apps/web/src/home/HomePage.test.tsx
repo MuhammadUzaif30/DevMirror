@@ -78,6 +78,9 @@ describe("the homepage", () => {
     open(pages);
     const root = heading()?.closest(".dh-page");
     expect(root?.classList.contains("is-asking")).toBe(true);
+    // Nor is the example loaded for somebody who does not need it.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(screen.getByText("Loading the example...")).toBeTruthy();
     reply(
       new Response(JSON.stringify({ user: { id: "u1", displayName: "Test" }, csrfToken: "x" })),
     );
@@ -89,6 +92,17 @@ describe("the homepage", () => {
     open();
     await waitFor(() => expect(document.querySelector(".is-asking")).toBeNull());
     expect(heading()).not.toBeNull();
+  });
+
+  it("asks again for somebody who goes on to sign in after a failure", async () => {
+    let isBroken = true;
+    const fetch = open(() => answer(isBroken ? 500 : 401));
+    await ready();
+    isBroken = false;
+    click(screen.getByRole("link", { name: "Sign in" }));
+    expect(await screen.findByRole("link", { name: "Sign in with Google" })).toBeTruthy();
+    expect(screen.queryByText("DevMirror is unavailable")).toBeNull();
+    expect(fetch.mock.calls).toHaveLength(2);
   });
 
   it("goes to the login page, and back", async () => {

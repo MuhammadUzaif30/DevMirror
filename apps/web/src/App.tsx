@@ -25,6 +25,17 @@ export function App() {
   const [auth, setAuth] = useState<AuthState>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [signOutFailed, setSignOutFailed] = useState(false);
+  const [lastPath, setLastPath] = useState(pathname);
+
+  // The homepage says nothing about a failure. Whoever goes on to sign in gets a new answer, not
+  // the old one.
+  if (pathname !== lastPath) {
+    setLastPath(pathname);
+    if (auth.kind === "error" && lastPath === HOME_PATH) {
+      setAuth({ kind: "loading" });
+      setAttempt((value) => value + 1);
+    }
+  }
 
   useEffect(() => {
     const controller = new AbortController();

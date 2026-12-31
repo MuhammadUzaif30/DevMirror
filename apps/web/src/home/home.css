@@ -16,11 +16,11 @@ html:has(.dh-page) {
 }
 
 /*
- * Nobody knows yet who it is. Who is signed in has the answer before this page can be seen; for
- * everybody else it comes after a moment, also without any answer.
+ * Nobody knows yet who it is. Who is signed in nearly always has the answer before this page can
+ * be seen. For everybody else it comes with the answer, and after ASK_MS without one.
  */
 .dh-page.is-asking {
-  animation: dh-come 0.25s 0.3s backwards;
+  animation: dh-come 0.25s 1s backwards;
 }
 
 @keyframes dh-come {

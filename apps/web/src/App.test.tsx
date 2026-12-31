@@ -219,8 +219,13 @@ describe("the sign-in page", () => {
     await screen.findByRole("heading", { name: "Sign in to DevMirror" });
     const words = container.textContent;
     expect(words).toContain("only its owner can sign in");
-    expect(words).toContain("It gets no access to your repositories.");
-    expect(words).toContain("No password, and no key to your account.");
+    // Whole sentences: each of them has to be true for what the API does.
+    expect([...container.querySelectorAll("dd")].map((one) => one.textContent)).toEqual([
+      "DevMirror asks for your email address and the ID of your account. Nothing else.",
+      "DevMirror reads your name or user name, the ID of your account and, if GitHub gives it, your email address. Then it gives back the key it used for that. It gets no access to your repositories.",
+      "These details, to know you again. No password, and no key to your account. A cookie keeps you signed in, for 24 hours at most.",
+      "The files of public GitHub projects that you choose. It cannot change them. It keeps names, short texts and connections, not the files. If AI texts are turned on, parts of this public code go to an AI service.",
+    ]);
     const links = screen.getAllByRole("link").map((link) => link.getAttribute("href"));
     expect(links).toEqual(["/", "/api/v1/auth/google", "/api/v1/auth/github"]);
   });
