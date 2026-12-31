@@ -16,6 +16,12 @@ export interface Names {
   flow: (id: string) => string;
   /** What somebody does on a page, or what the page does by itself. */
   action: (flow: string, start: string) => string;
+  /** An AI wrote the name: that has to be said where the thing is opened. */
+  isByAi: {
+    page: (id: string) => boolean;
+    route: (id: string) => boolean;
+    action: (flow: string, start: string) => boolean;
+  };
 }
 
 /** What the names are made of. The requests in detail are not needed. */
@@ -320,15 +326,20 @@ const only = <T>(all: readonly T[]) => {
   return others.length === 0 ? first : undefined;
 };
 
-function namePages({ overview, pages }: Known): Map<string, string> {
+/** The names, and which of them an AI wrote. */
+function namePages({ overview, pages }: Known): { found: Map<string, string>; byAi: Set<string> } {
+  const byAi = new Set<string>();
   // One page can have many addresses.
   const groups = new Map<string, PageSummary[]>();
   for (const page of overview.pages) {
     const key = `${page.appId} ${page.place?.path ?? page.id} ${page.name}`;
     groups.set(key, [...(groups.get(key) ?? []), page]);
   }
-  const written = (all: readonly { id: string }[]) =>
-    pages.find(({ pageId }) => all.some(({ id }) => id === pageId))?.name;
+  const written = (all: readonly { id: string }[]) => {
+    const own = pages.find(({ pageId }) => all.some(({ id }) => id === pageId));
+    if (own?.writtenBy === "ai") for (const { id } of all) byAi.add(id);
+    return own?.name;
+  };
   const found = new Map<string, string>();
   for (const { id } of overview.apps) {
     const own = [...groups.values()].filter(([first]) => first?.appId === id);
@@ -352,28 +363,37 @@ function namePages({ overview, pages }: Known): Map<string, string> {
   }
   const parts: readonly SharedPart[] = overview.shared;
   for (const part of parts) found.set(part.id, written([part]) ?? partName(part.name));
-  return found;
+  return { found, byAi };
 }
 
 function build(data: Known): Names {
   const { actions, overview, routes: written } = data;
-  const pages = namePages(data);
+  const { found: pages, byAi: pagesByAi } = namePages(data);
   const labels = (flow: string) =>
     actions.flatMap(({ flowId, label }) => (flowId === flow && label !== null ? [label] : []));
+  const isLabelByAi = (flow: string, name: string) =>
+    actions.some(
+      ({ flowId, label, writtenBy }) => flowId === flow && label === name && writtenBy === "ai",
+    );
+  const routesByAi = new Set<string>();
   const flows = new Map(overview.flows.map((flow) => [flow.id, flow]));
 
   const people = overview.routes.flatMap(({ lock }) => lock.role?.toLowerCase() ?? []);
   // A route that one action uses is called like it.
   const plain = new Map(
     overview.routes.map((route) => {
-      const own = written.find(({ path }) => path === `${route.method} ${route.path}`)?.name;
+      const own = written.find(({ path }) => path === `${route.method} ${route.path}`);
       const [flow, ...others] = route.flowIds;
       const isAlone =
         flow !== undefined && others.length === 0 && flows.get(flow)?.routeIds.length === 1;
+      const label = isAlone ? only(labels(flow)) : undefined;
+      if (own ? own.writtenBy === "ai" : label !== undefined && isLabelByAi(flow ?? "", label)) {
+        routesByAi.add(route.id);
+      }
       return [
         route.id,
-        own ??
-          (isAlone ? only(labels(flow)) : undefined) ??
+        own?.name ??
+          label ??
           (route.purpose === "website"
             ? "Open the address of the server"
             : routeWords(route.method, route.path, { controller: route.controller?.name, people })),
@@ -425,15 +445,36 @@ function build(data: Known): Names {
   };
   const requests = new Map(overview.flows.map((flow) => [flow.id, flowName(flow)]));
 
+  const actionOf = (flow: string, begin: string) =>
+    actions.find((one) => one.flowId === flow && one.startId === begin && one.label !== null) ??
+    actions.find((one) => one.flowId === flow && one.startId === null && one.label !== null);
+  const isFlowByAi = (flow: string) => {
+    const all = flows.get(flow)?.routeIds ?? [];
+    const own = only(labels(flow));
+    // As in `flowName`: the route has the first word, if there is only one.
+    return all.length === 1 || own === undefined
+      ? all.some((id) => routesByAi.has(id))
+      : isLabelByAi(flow, own);
+  };
+
   return {
+    isByAi: {
+      page: (id) => pagesByAi.has(id),
+      route: (id) => routesByAi.has(id),
+      action: (flow, begin) => {
+        const own = actionOf(flow, begin);
+        const request = requests.get(flow) ?? "";
+        return own === undefined || request.startsWith(`${own.label} (`)
+          ? isFlowByAi(flow)
+          : own.writtenBy === "ai";
+      },
+    },
     page: (id) => pages.get(id) ?? "A page",
     route: (id) => routes.get(id) ?? "A route",
     asked: (address) => addresses.get(address) ?? "A request",
     flow: (id) => requests.get(id) ?? "A request",
     action: (flow, begin) => {
-      const label =
-        actions.find((one) => one.flowId === flow && one.startId === begin)?.label ??
-        actions.find((one) => one.flowId === flow && one.startId === null)?.label;
+      const label = actionOf(flow, begin)?.label;
       const request = requests.get(flow) ?? "A request";
       // Its route says which of several it is: "Cancel an appointment (admin)".
       return label == null || request.startsWith(`${label} (`) ? request : label;
@@ -451,6 +492,15 @@ export function either(names: readonly string[]): string | undefined {
   return rest.join(" ") === same.join(" ")
     ? `${verb} or ${other.toLowerCase()} ${rest.join(" ")}`
     : `${first} or ${second.charAt(0).toLowerCase()}${second.slice(1)}`;
+}
+
+const plain = new WeakMap<ProjectData["overview"], Names>();
+
+/** What everything is called without anybody's words: the search knows these names, too. */
+export function plainNamesOf({ overview }: Pick<ProjectData, "overview">): Names {
+  const names = plain.get(overview) ?? build({ overview, pages: [], actions: [], routes: [] });
+  plain.set(overview, names);
+  return names;
 }
 
 const known = new WeakMap<ProjectData["overview"], { from: Known; names: Names }>();

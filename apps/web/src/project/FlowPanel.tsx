@@ -1,7 +1,7 @@
 import { type CSSProperties, useEffect, useId, useRef } from "react";
 import { displayText } from "../analysis-text";
 import { CodeView } from "./CodeView";
-import { ByAi } from "./explanation";
+import { ByAi } from "./ByAi";
 import { endingsOf } from "./flow-choices";
 import { areaWords, placeWords, shortName, textFor } from "./flow-text";
 import { colorOf } from "./flow-look";
@@ -117,6 +117,7 @@ function StepBody({
         <p className="df-panel-text">
           {displayText(text?.text ?? step.sentence)} {text?.writtenBy === "ai" && <ByAi />}
         </p>
+        {text && <p className="df-traced">{displayText(step.sentence)}</p>}
         {step.sometimes && <p className="text-muted">This happens only sometimes.</p>}
         {step.gap && <p className="df-gap-text">{displayText(step.gap.sentence)}</p>}
       </header>

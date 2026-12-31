@@ -1,5 +1,6 @@
 import { useId, useMemo, useState } from "react";
 import { displayText } from "../analysis-text";
+import { ByAi } from "./ByAi";
 import { type Fact, type FactGroup, explain } from "./explain";
 import { Icon } from "./icons";
 import { type Item, LANDS, type LandKey, focusOn, flowsOf } from "./model";
@@ -21,11 +22,6 @@ import { lockWords } from "./words";
 const toMenu = (detail: number) => {
   if (detail === 0) document.querySelector<HTMLElement>(".dp-dots")?.focus();
 };
-
-/** Who says so. Without it, a guess would look like a fact. */
-export function ByAi() {
-  return <span className="dp-ai">Written by AI</span>;
-}
 
 /** What each kind of part is, for somebody who has never built a website. */
 const ABOUT: Record<LandKey, string> = {
@@ -171,6 +167,12 @@ export function Explanation({
           <h3>{displayText(item.name)}</h3>
           <p className="dp-explain-detail">
             <span>{displayText(item.detail)}</span>
+            {/* Somebody who looks into the code finds it under this name. */}
+            {item.land === "pages" && item.name !== item.code && (
+              <span>
+                <code>{displayText(item.code)}</code> in the code
+              </span>
+            )}
             {lock !== null && (
               <span className="dp-lock">
                 <Icon className="size-3.5" name="lock" />
@@ -179,11 +181,13 @@ export function Explanation({
             )}
           </p>
         </div>
-        {item.purpose && (
+        {item.purpose ? (
           <div aria-live="polite" className="dp-purpose">
             <p>{displayText(item.purpose.text)}</p>
-            {item.purpose.writtenBy === "ai" && <ByAi />}
+            {(item.purpose.writtenBy === "ai" || item.isNamedByAi) && <ByAi />}
           </div>
+        ) : (
+          item.isNamedByAi && <ByAi what="The name was" />
         )}
       </header>
 

@@ -14,8 +14,12 @@ const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 
 it("has the same samples as the contract", () => {
   const own = new Map(Object.entries(copies).map(([path, text]) => [nameOf(path), text]));
-  expect(Object.keys(contract)).toHaveLength(3);
-  for (const [path, text] of Object.entries(contract)) {
+  // The other two are answers of the API without a project of their own.
+  const shared = Object.entries(contract).filter(
+    ([path]) => !/^(explanations|projects)\./.test(nameOf(path)),
+  );
+  expect(shared).toHaveLength(3);
+  for (const [path, text] of shared) {
     const isSame = own.get(nameOf(path)) === text;
     expect(isSame, `Copy docs/contract/${nameOf(path)} to apps/web/samples.`).toBe(true);
   }

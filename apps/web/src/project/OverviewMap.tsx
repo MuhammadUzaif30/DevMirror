@@ -30,6 +30,7 @@ import { Guide } from "./Guide";
 import { TourCard } from "./TourCard";
 import { DamageCard } from "./DamageCard";
 import { shortOf } from "./explain";
+import { ByAi } from "./ByAi";
 import { Explanation, LandExplanation } from "./explanation";
 import { EDGE, cardWidth, inside } from "./card-place";
 import { type Item, type LandKey, focusOn, focusOnLand } from "./model";
@@ -38,6 +39,7 @@ import { Messages } from "./parts";
 import { HEX, itemColor, itemWho, landColor, landWho, personalOf, tint } from "./personal";
 import { type DotInput, type LandInput, type Lit, Stage, WAVE_MS } from "./stage";
 import type { OverviewState } from "./use-overview";
+import type { TextState } from "./use-texts";
 import { aloneWords, lockWords } from "./words";
 
 /** The height of a name in an open territory. More than fit are shown when asked for. */
@@ -125,10 +127,13 @@ function RowName({ name }: { name: string }) {
 export function OverviewMap({
   state,
   isNarrow = false,
+  texts,
 }: {
   state: OverviewState;
   /** Something stands beside it: then all of the map stays in sight. */
   isNarrow?: boolean;
+  /** How far the texts of the AI are. */
+  texts?: TextState;
 }) {
   const { visible, personal, open, selected, focus, damage, stop } = state;
   const [stage] = useState(() => new Stage());
@@ -768,7 +773,8 @@ export function OverviewMap({
       // What is chosen has its text beside the list already.
       !spoken || (spoken.key === selected && spoken.land === open)
         ? ""
-        : aloneWords(spoken) || shortOf(state.data, visible, spoken),
+        : aloneWords(spoken) ||
+          `${shortOf(state.data, visible, spoken)}${spoken.purpose?.writtenBy === "ai" ? " (Written by AI)" : ""}`,
     [open, selected, spoken, state.data, visible],
   );
   /** Rows turn red when the wave arrives. */
@@ -889,8 +895,11 @@ export function OverviewMap({
                                     </span>
                                   )}
                                   {(!isAddressed || !chosen) && (
-                                    <span className="dp-row-about">
-                                      {displayText(shorts.get(item.key) ?? "")}
+                                    <span className="dp-row-text">
+                                      <span className="dp-row-about">
+                                        {displayText(shorts.get(item.key) ?? "")}
+                                      </span>
+                                      {item.purpose?.writtenBy === "ai" && <ByAi />}
                                     </span>
                                   )}
                                 </span>
@@ -1036,7 +1045,7 @@ export function OverviewMap({
         )}
       </div>
       <Guide state={state} />
-      <Messages hasCard={broken !== undefined} hint={hint} state={state} />
+      <Messages hasCard={broken !== undefined} hint={hint} state={state} texts={texts} />
       {stop && <TourCard state={state} />}
     </>
   );

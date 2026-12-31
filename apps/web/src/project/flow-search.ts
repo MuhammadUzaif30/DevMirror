@@ -6,6 +6,8 @@
 
 export interface Searchable {
   key: string;
+  /** What else it is called, for example in the code. */
+  names?: readonly string[];
   texts: readonly { text: string; weight: number }[];
 }
 
@@ -62,6 +64,8 @@ function likeness(one: string, two: string): number {
 
 /** People describe in sentences: not every word of them has to be there, but most. */
 const MOST = 0.6;
+/** What a word of another name is worth. */
+const NAMED = 4;
 /** Less than this of the best one, and it was only met in passing. */
 const ENOUGH = 0.3;
 
@@ -70,7 +74,7 @@ function match(query: string, list: readonly Searchable[]): Found {
   const asked = all.filter((word) => !SMALL.has(word));
   if (asked.length === 0) return { keys: list.map(({ key }) => key), closest: [] };
 
-  const rated = list.map(({ key, texts }) => {
+  const rated = list.map(({ key, names = [], texts }) => {
     const fields = texts.map(({ text, weight }) => ({ weight, words: wordsOf(text) }));
     const best = asked.map((word) =>
       Math.max(
@@ -94,11 +98,13 @@ function match(query: string, list: readonly Searchable[]): Found {
       0,
     );
     const share = best.filter((one) => one > 0).length / asked.length;
-    return {
-      key,
-      near,
-      score: share < MOST ? 0 : share * best.reduce((sum, one) => sum + one, 0),
-    };
+    // Another name counts only as a whole: one word of it, and one of something else, is chance.
+    const isNamed = names.some((name) => {
+      const words = wordsOf(name);
+      return asked.every((word) => words.some((one) => one.startsWith(stem(word))));
+    });
+    const score = share < MOST ? 0 : share * best.reduce((sum, one) => sum + one, 0);
+    return { key, near, score: isNamed ? Math.max(score, asked.length * NAMED) : score };
   });
   const top = Math.max(...rated.map(({ score }) => score));
   if (top > 0) {

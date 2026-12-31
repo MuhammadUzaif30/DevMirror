@@ -467,6 +467,15 @@
   line-height: 1.6;
 }
 
+/* The words that somebody wrote come first. What the code says stands under them. */
+.df-about p.df-traced,
+.df-traced {
+  margin-top: 0.7rem;
+  color: var(--muted);
+  font-size: var(--t-md);
+  line-height: 1.5;
+}
+
 .df-facts {
   display: flex;
   flex-wrap: wrap;

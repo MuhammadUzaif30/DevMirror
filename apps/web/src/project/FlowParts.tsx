@@ -1,5 +1,5 @@
 import { displayText } from "../analysis-text";
-import { ByAi } from "./explanation";
+import { ByAi } from "./ByAi";
 import type { MessageText, NoteText, ScreenText } from "./flow-text";
 import { type Form, formOf } from "./flow-look";
 import type { StopKind } from "./journey";

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { displayText } from "../analysis-text";
-import { ByAi } from "./explanation";
+import { ByAi } from "./ByAi";
 import { Icon } from "./icons";
 import type { OverviewState } from "./use-overview";
 

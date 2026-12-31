@@ -195,7 +195,7 @@ describe("the tour", () => {
     expect(tour().getByText(/Stop 5 of 5/)).toBeTruthy();
     click(tour().getByRole("button", { name: "Show me" }));
     expect(screen.queryByRole("region", { name: "Tour" })).toBeNull();
-    expect(screen.getByRole("region", { name: /^About / })).toBeTruthy();
+    expect(screen.getByRole("region", { name: /^About (?!this project)/ })).toBeTruthy();
   });
 });
 

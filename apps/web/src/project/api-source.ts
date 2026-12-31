@@ -2,6 +2,7 @@ import type {
   AnalysisRun,
   AnalysisSourceResponse,
   ChangeCheckResponse,
+  ExplanationsResponse,
   FlowDetail,
   LooseEndsResponse,
   PersonalItem,
@@ -12,24 +13,29 @@ import type {
 } from "@devmirror/shared";
 import { apiFetch } from "../api";
 import { inOrder } from "./order";
-import { type ProjectSource, type SourceCode, SourceError } from "./source";
+import { NO_TEXTS, type ProjectSource, type SourceCode, SourceError } from "./source";
 
 export const REQUEST_TIMEOUT_MS = 15_000;
 /** A browser sends no more than 64 KB for a page that is gone. */
 const MAX_LAST_BYTES = 60_000;
 
-/** One request to the API. Whatever goes wrong is a SourceError. */
-export async function ask<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function answerOf(path: string, init: RequestInit): Promise<Response> {
   const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
-  let response: Response;
   try {
-    response = await apiFetch(path, {
+    return await apiFetch(path, {
       ...init,
       signal: init.signal ? AbortSignal.any([init.signal, timeout]) : timeout,
     });
   } catch {
     throw new SourceError({ isOffline: true });
   }
+}
+
+/** One request to the API. Whatever goes wrong is a SourceError. */
+export const ask = async <T>(path: string, init: RequestInit = {}): Promise<T> =>
+  bodyOf<T>(await answerOf(path, init));
+
+async function bodyOf<T>(response: Response): Promise<T> {
   const body = (await response.json().catch(() => null)) as {
     error?: { code?: unknown; retryAt?: unknown };
   } | null;
@@ -84,13 +90,30 @@ export function apiSource({
         looseEnds: looseEnds.looseEnds,
         looseEndsNote: looseEnds.note,
         startHere,
-        // Nobody has written anything about this project: the page shows the facts.
-        purposes: [],
-        pages: [],
-        actions: [],
-        routes: [],
-        steps: [],
+        // The facts first: the texts come later, or never.
+        ...NO_TEXTS,
       };
+    },
+    explanations: async (known, signal) => {
+      // The browser may not store these answers, so it does not compare them by itself.
+      const headers = known === undefined ? {} : { "If-None-Match": known };
+      const response = await answerOf(`${analysis}/explanations`, { headers, signal });
+      if (response.status === 304) return null;
+      const answer = await bodyOf<ExplanationsResponse>(response);
+      return { answer, version: response.headers.get("ETag") ?? undefined };
+    },
+    stopExplanations: async () => {
+      try {
+        await ask(`${analysis}/explanations/cancel`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: "{}",
+        });
+        return true;
+      } catch (error) {
+        if (error instanceof SourceError && error.code === "EXPLANATIONS_FINISHED") return false;
+        throw error;
+      }
     },
     flow: (flowId, signal) =>
       ask<FlowDetail>(`${analysis}/flows/${encodeURIComponent(flowId)}`, { signal }),

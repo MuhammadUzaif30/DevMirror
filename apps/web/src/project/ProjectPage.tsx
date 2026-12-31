@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { displayText } from "../analysis-text";
 import { useMedia } from "../map/media";
 import { navigate, useSearch } from "../navigation";
@@ -8,6 +8,7 @@ import { TABS, type Tab, flowAddress, flowSearch, tabOf } from "./address";
 import { isEnd } from "./closed";
 import { siteOf, siteOfRequest } from "./flow-choices";
 import { NoActions } from "./FlowStart";
+import { AboutProject, TextProgress } from "./AboutProject";
 import { FlowTab } from "./FlowTab";
 import { Glide } from "./Glide";
 import { Icon } from "./icons";
@@ -21,6 +22,7 @@ import { type Personal, toPersonal } from "./personal";
 import { type ProjectData, type ProjectSource, SourceError } from "./source";
 import { useFlows } from "./use-flows";
 import { useOverview } from "./use-overview";
+import { useTexts } from "./use-texts";
 import "./project.css";
 
 /** Six territories next to each other need this much. Below it, the list takes their place. */
@@ -203,7 +205,11 @@ function Project({
   if (kept[tab] !== search) setKept({ ...kept, [tab]: search });
   const [visited, setVisited] = useState<ReadonlySet<Tab>>(new Set([tab]));
   if (!visited.has(tab)) setVisited(new Set([...visited, tab]));
-  const { data, requests } = useFlows(source, base, flowAddress(kept.flow).flow);
+  const { data: traced, requests } = useFlows(source, base, flowAddress(kept.flow).flow);
+  /** What somebody has in front of them. While it is the same, no text of it changes. */
+  const [reading, setReading] = useState("");
+  const written = useTexts(source, base, reading);
+  const data = useMemo(() => ({ ...traced, ...written.texts }), [traced, written.texts]);
   /** "See what happens" of something that takes part in several requests. */
   const [about, setAbout] = useState<{ name: string; flows: ReadonlySet<string> } | null>(null);
 
@@ -239,6 +245,14 @@ function Project({
       onFlow: openFlow,
     },
   );
+  const { flow: openedFlow, start: openedStart } = flowAddress(kept.flow);
+  const inFront = JSON.stringify(
+    tab === "flow"
+      ? [tab, openedFlow, openedStart]
+      : [tab, state.map.site, state.open, state.selected, state.tourAt, state.damage?.key],
+  );
+  if (inFront !== reading) setReading(inFront);
+
   /** Open, and maybe at one file. */
   const [inventory, setInventory] = useState<{ path?: string | undefined } | null>(null);
   const closeInventory = () => {
@@ -365,6 +379,7 @@ function Project({
                 more={menu}
                 onInventory={() => setInventory({})}
                 state={state}
+                texts={written}
               />
             )}
           </Menu>
@@ -376,12 +391,21 @@ function Project({
       <main className="dp-panels" ref={row}>
         {visited.has("overview") && (
           <div {...panel("overview")}>
-            <LooseEnds state={state} />
+            {isWide ? (
+              <AboutProject data={data}>
+                <LooseEnds state={state} />
+              </AboutProject>
+            ) : (
+              <LooseEnds state={state} />
+            )}
             <div aria-label="Overview" className="dp-main" role="group">
               {isWide ? (
-                <OverviewMap isNarrow={inventory !== null} state={state} />
+                <OverviewMap isNarrow={inventory !== null} state={state} texts={written} />
               ) : (
-                <OverviewList state={state} />
+                <OverviewList state={state}>
+                  <AboutProject data={data} />
+                  <TextProgress texts={written} />
+                </OverviewList>
               )}
             </div>
           </div>

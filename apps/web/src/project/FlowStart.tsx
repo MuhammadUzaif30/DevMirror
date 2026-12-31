@@ -1,6 +1,6 @@
 import { type KeyboardEvent, useId, useLayoutEffect, useRef } from "react";
 import { count, displayText } from "../analysis-text";
-import { ByAi } from "./explanation";
+import { ByAi } from "./ByAi";
 import { type Entry, factsOf } from "./flow-start";
 import { FlowSketch } from "./FlowSketch";
 import { Icon } from "./icons";
@@ -249,8 +249,13 @@ export function Preview({
         </>
       )}
       <div className="df-about">
-        <p>{displayText(entry.about)}</p>
-        {entry.isByAi && <ByAi />}
+        {entry.about !== null && <p>{displayText(entry.about)}</p>}
+        {(entry.about !== null && entry.isByAi) || entry.isNamedByAi ? (
+          <ByAi what={entry.isByAi ? undefined : "The name was"} />
+        ) : null}
+        <p className={entry.about === null ? undefined : "df-traced"}>
+          {displayText(entry.sentence)}
+        </p>
       </div>
       <ul className="df-facts">
         <li data-is={facts.need}>

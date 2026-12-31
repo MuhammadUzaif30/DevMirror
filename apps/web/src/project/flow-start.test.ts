@@ -75,14 +75,15 @@ describe("the list of actions", () => {
   it("has a short name for every action, and says in a few sentences what it is for", () => {
     for (const { about, isByAi, label } of [...entriesOf(thumbify), ...entriesOf(medislot)]) {
       expect(label.split(" ").length, label).toBeLessThanOrEqual(6);
-      const sentences = about.split(/[.!?](?:\s|$)/).filter(Boolean).length;
-      expect(sentences, about).toBeGreaterThanOrEqual(2);
-      expect(sentences, about).toBeLessThanOrEqual(5);
+      const sentences = (about ?? "").split(/[.!?](?:\s|$)/).filter(Boolean).length;
+      expect(sentences, about ?? "").toBeGreaterThanOrEqual(1);
+      expect(sentences, about ?? "").toBeLessThanOrEqual(5);
       expect(isByAi).toBe(true);
     }
     // Without them: the sentences of the contract, and nobody is named as their writer.
     const [plain] = entriesOf({ ...thumbify, actions: [] });
-    expect(plain?.about).toContain(plain?.flow.sentence);
+    expect(plain?.about).toBeNull();
+    expect(plain?.sentence).toContain(plain?.flow.sentence);
     expect(plain?.isByAi).toBe(false);
   });
 

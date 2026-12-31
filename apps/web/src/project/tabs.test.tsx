@@ -125,12 +125,14 @@ describe("the tabs", () => {
     expect(within(bar).getByRole("button", { name: /^Other files/ })).toBeTruthy();
   });
 
-  it("stand next to the name of the project, without a sentence about it", async () => {
+  it("stand next to the name of the project, and the Overview says what it is", async () => {
     await open("medislot");
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("MediSlot");
     const chosen = () => screen.getByRole("tab", { selected: true }).textContent;
     expect(chosen()).toBe("Overview");
-    expect(document.body.textContent).not.toContain("A MERN project");
+    expect(screen.getByRole("region", { name: "About this project" }).textContent).toMatch(
+      /^A MERN project/,
+    );
     click(screen.getByRole("tab", { name: "Request flow" }));
     expect(chosen()).toBe("Request flow");
   });

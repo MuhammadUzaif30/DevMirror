@@ -1,65 +1,20 @@
 import type {
+  ActionText,
   ChangeCheckResponse,
-  CodeRole,
+  ExplanationsResponse,
   FlowDetail,
   LooseEnd,
+  PageName,
   PersonalItem,
+  ProjectAbout,
   ProjectOverview,
+  Purpose,
+  RouteName,
   StartHereResponse,
+  StepText,
 } from "@devmirror/shared";
 
-/**
- * What something is for, in one or two plain sentences. It is not in the contract yet: see
- * devmirror-ui-requests. Found like a personal change: by role and path, a route by
- * "METHOD /path". `name` tells apart what is in the same file.
- */
-export interface Purpose {
-  role: CodeRole;
-  path: string;
-  name: string | null;
-  text: string;
-  writtenBy: "ai" | "person";
-}
-
-/** What people call a page: "My thumbnails", not "MyGeneration". Not in the contract yet. */
-export interface PageName {
-  pageId: string;
-  name: string;
-  writtenBy: "ai" | "person";
-}
-
-/** What a route is called, if no action has a name for it. Not in the contract yet. */
-export interface RouteName {
-  /** "METHOD /path" */
-  path: string;
-  name: string;
-  writtenBy: "ai" | "person";
-}
-
-/** What somebody does to start a request: "sends the login form". Not in the contract yet. */
-export interface ActionText {
-  flowId: string;
-  /** Null: for every way to start it. */
-  startId: string | null;
-  text: string;
-  /** The same in a few words, for a list: "Log in". Null: the title of the request. */
-  label: string | null;
-  /** What it is for, in two to four sentences without technical words. */
-  about: string | null;
-  writtenBy: "ai" | "person";
-}
-
-/** What a step does and why, for somebody who has never written code. Not in the contract yet. */
-export interface StepText {
-  /** Where the step is written, as in the contract. `name` tells apart what is on one line. */
-  path: string;
-  line: number;
-  name: string;
-  /** Two or three words for the shape. */
-  label: string;
-  text: string;
-  writtenBy: "ai" | "person";
-}
+export type { ActionText, PageName, Purpose, RouteName, StepText };
 
 /** Everything the page shows about one project. */
 export interface ProjectData {
@@ -70,6 +25,8 @@ export interface ProjectData {
   /** What could not be checked for loose ends. */
   looseEndsNote: string | null;
   startHere: StartHereResponse | null;
+  /** What the whole project is for. Null: nobody has written it. */
+  about: ProjectAbout | null;
   /** Empty, or without some of them: then the page shows only the facts. */
   purposes: readonly Purpose[];
   /** The same: without them, the sentences of the contract are shown. */
@@ -77,6 +34,28 @@ export interface ProjectData {
   actions: readonly ActionText[];
   routes: readonly RouteName[];
   steps: readonly StepText[];
+}
+
+/** The written words of a project: extra, and any of them can be missing. */
+export type Texts = Pick<
+  ProjectData,
+  "about" | "purposes" | "pages" | "actions" | "routes" | "steps"
+>;
+
+export const NO_TEXTS: Texts = {
+  about: null,
+  purposes: [],
+  pages: [],
+  actions: [],
+  routes: [],
+  steps: [],
+};
+
+/** How far the texts are, with those that are there. */
+export interface Explained {
+  answer: ExplanationsResponse;
+  /** Another one as soon as anything in the answer is another one. */
+  version: string | undefined;
 }
 
 export type SavedItem = PersonalItem & { missing: boolean };
@@ -122,6 +101,13 @@ export interface ProjectSource {
   /** With the requests in detail, or without them: then `flow` has each of them. */
   load: () => Promise<ProjectData>;
   flow?: (id: string, signal: AbortSignal) => Promise<FlowDetail>;
+  /**
+   * The words that an AI writes, after everything else: nothing waits for them. Null: the
+   * same as `known`. Without it, there are only the texts that `load` gave.
+   */
+  explanations?: (known: string | undefined, signal: AbortSignal) => Promise<Explained | null>;
+  /** The user wants no more of them. False: they were finished already. */
+  stopExplanations?: () => Promise<boolean>;
   /** Null: there is no answer for this code. */
   changeCheck: (fileId: string, symbol: string | null) => Promise<ChangeCheckResponse | null>;
   /** Null: this source does not have the file. */
