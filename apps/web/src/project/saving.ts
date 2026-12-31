@@ -118,7 +118,6 @@ export class Saver {
   #keep(saved: SavedState): void {
     if (saved.version < this.#saved.version) return;
     this.#saved = saved;
-    this.#unsure = [];
   }
 
   /** False: what is saved is not what was sent. Then it has to be looked at again. */
@@ -132,6 +131,7 @@ export class Saver {
     if (!samePersonal(items, this.#saved.items)) {
       const { version: base } = this.#saved;
       this.#sending = { items, sent, version: base };
+      this.#last = undefined;
       const failure = await this.#source.savePersonal(base, sent, isLast).then(
         (version) => {
           this.#keep({ items, version });

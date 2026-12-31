@@ -40,6 +40,8 @@ export interface Question {
   lit: Focus;
   /** The thing that can be opened: its key, because the map is built again when texts arrive. */
   item: string;
+  /** What it is called in the question: on the map it can have a name by an AI. */
+  thing: string;
 }
 
 /** From 0 to 1, like Math.random. */
@@ -90,6 +92,12 @@ function tracedOf({ flows, overview }: ProjectData): Map<string, Traced> {
 }
 
 const SAVES = /\.(create|save|insert(One|Many)?)$/;
+/** "User not found." and "user not found" are the same for whoever reads them. */
+const bare = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}/:]+/gu, " ")
+    .trim();
 const modelOf = ({ name }: FlowStep) => name.slice(0, name.indexOf("."));
 /** A calculation can end with saving its result, so it is not one of them. */
 const ONLY_READS = /\.(find(One|ById)?|count\w*|estimated\w*|exists|distinct)$/;
@@ -153,7 +161,7 @@ export function questionsOf(data: ProjectData, map: ProjectMap, random: Random):
     right: Omit<Choice, "isRight">,
     wrong: readonly Omit<Choice, "isRight">[],
   ) => {
-    const label = (one: Omit<Choice, "isRight">) => `${one.text} ${one.detail ?? ""}`.toLowerCase();
+    const label = (one: Omit<Choice, "isRight">) => bare(`${one.text} ${one.detail ?? ""}`);
     const labels = new Set([label(right)]);
     // Two choices that read the same: one of them would be right and wrong.
     const others = shuffled(wrong, random)
@@ -203,6 +211,7 @@ export function questionsOf(data: ProjectData, map: ProjectMap, random: Random):
       about,
       why,
       item: item.key,
+      thing: item.land === "pages" ? nameOf(item) : item.code,
       lit: lightOf(threads, item),
     });
 
@@ -291,6 +300,7 @@ export function questionsOf(data: ProjectData, map: ProjectMap, random: Random):
 
     /* What can stop it? */
     const own = target.endings.flatMap(({ messages }) => messages);
+    const said = new Set(own.map(bare));
     const failures = target.endings.filter(
       ({ kind, messages, outcome }) =>
         outcome === "failure" &&
@@ -312,7 +322,12 @@ export function questionsOf(data: ProjectData, map: ProjectMap, random: Random):
         map.items.get(`services:${place}`);
       if (failure && words !== undefined && item && !isOff(item)) {
         ask(
-          question("stop", "What can stop this request?", failure.sentence, item),
+          question(
+            "stop",
+            "What can stop this request? One of these messages can come back.",
+            failure.sentence,
+            item,
+          ),
           { text: `“${words}”`, detail: null },
           [...traced.values()]
             .flatMap((one) => one.target.endings)
@@ -327,7 +342,7 @@ export function questionsOf(data: ProjectData, map: ProjectMap, random: Random):
                 !(ALIKE.has(status) && statuses.has(status)),
             )
             .flatMap(({ messages }) => messages)
-            .filter((one) => isWhole(one) && !own.includes(one))
+            .filter((one) => isWhole(one) && !said.has(bare(one)))
             .map((one) => ({ text: `“${one}”`, detail: null })),
         );
       }
@@ -342,7 +357,8 @@ export function questionsOf(data: ProjectData, map: ProjectMap, random: Random):
         const isOn = (page: Item) => [...page.threads].some((one) => threads.has(one));
         // On every page: then no page is surely safe.
         if (land("shared").some(isOn)) continue;
-        // Data that is not saved any more is missing somewhere else, too.
+        // The other choices send no request through it. Those where its data is missing, or where a
+        // login is needed, would be right in another way: nobody has to argue about them.
         const saves = new Set(through.flatMap(({ target }) => [...changes(target.steps)]));
         const reads = (page: Item) =>
           [...traced.values()].some(
@@ -360,15 +376,15 @@ export function questionsOf(data: ProjectData, map: ProjectMap, random: Random):
         ask(
           {
             kind: "affected",
-            text: "Which of these pages could be affected if this breaks?",
+            text: "If this breaks, which of these pages could lose a request?",
             about: { name, detail: item.path },
             why: `${nameOf(start.page)} starts “${start.action}”, and this request goes through “${name}”.`,
             lit: lightOf(threads, item),
             item: item.key,
+            thing: item.code,
           },
           aPage(start.page),
           clearPages
-            // Without a login that works, nobody gets to a page that needs one.
             .filter((page) => page.lock?.login === "not_required" && !isOn(page) && !reads(page))
             .map(aPage),
         );
@@ -376,20 +392,19 @@ export function questionsOf(data: ProjectData, map: ProjectMap, random: Random):
     }
   }
 
-  /* Do you need a login? */
-  const roles = [
-    ...new Set([...overview.pages, ...overview.routes].flatMap(({ lock }) => lock.role ?? [])),
-  ];
+  /* Who may open this page? */
+  // Only where the code names a role. "Open to everyone" can also mean that a check was not
+  // recognised, and "any account" that there is one more condition.
+  const rolesOf = (role: string) => role.split(" or ");
+  const roles = new Set(
+    [...overview.pages, ...overview.routes].flatMap(({ lock }) => rolesOf(lock.role ?? "")),
+  );
   for (const item of land("pages")) {
     const { lock } = item;
-    if (!lock || (lock.login !== "required" && lock.login !== "not_required")) continue;
-    // A website of its own can ask for a role at its door, and the page does not say so.
-    if (lock.login === "required" && lock.role === null && map.sites.length > 1) continue;
-    if (lock.role !== null && !roles.includes(lock.role)) continue;
-    const need = (role: string | null) =>
-      role === null ? "Yes, with any account" : `Yes, as ${role}`;
-    const isFree = lock.login === "not_required";
-    const right = isFree ? "No, everybody can open it" : need(lock.role);
+    // Two addresses of one page can ask for two roles.
+    if (item.addresses.length !== 1 || lock?.login !== "required" || lock.role === null) continue;
+    const own = rolesOf(lock.role);
+    const others = [...roles].filter((role) => role !== "" && !own.includes(role));
     ask(
       {
         kind: "login",
@@ -398,12 +413,14 @@ export function questionsOf(data: ProjectData, map: ProjectMap, random: Random):
         why: lock.sentence,
         lit: { items: new Map([[item.key, 0]]), links: new Map() },
         item: item.key,
+        thing: nameOf(item),
       },
-      { text: right, detail: null },
-      ["No, everybody can open it", need(null), ...(roles.length > 0 ? roles.map(need) : [])]
-        .filter((one) => one !== right)
-        .concat(roles.length === 0 ? ["Yes, as admin"] : [])
-        .map((text) => ({ text, detail: null })),
+      { text: `Yes, as ${lock.role}`, detail: null },
+      [
+        "No, everybody can open it",
+        "Yes, with any account",
+        ...others.map((one) => `Yes, as ${one}`),
+      ].map((text) => ({ text, detail: null })),
     );
   }
   return found;
@@ -419,8 +436,12 @@ export function quizOf(
   random: Random = Math.random,
 ): Question[] | null {
   const left = new Map<QuestionKind, Question[]>();
+  const asked = new Set<string>();
   for (const one of shuffled(questionsOf(data, map, random), random)) {
-    if (!shown.items.has(one.item)) continue;
+    // Two requests to one route can ask the same.
+    const key = `${one.kind} ${one.about.name} ${one.about.detail}`;
+    if (!shown.items.has(one.item) || asked.has(key)) continue;
+    asked.add(key);
     left.set(one.kind, [...(left.get(one.kind) ?? []), one]);
   }
   if (left.size < LEAST_KINDS) return null;

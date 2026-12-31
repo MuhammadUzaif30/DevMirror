@@ -169,7 +169,11 @@ export function useOverview(
     if (stop) return { lit: stop.lit, item: stop.item, row: stop.item };
     if (!quiz || isQuizAside) return undefined;
     if (!question || !isAnswered) return { lit: undefined, item: null, row: null };
-    return { lit: question.lit, item: null, row: visible.items.get(question.item) ?? null };
+    return {
+      lit: { ...question.lit, named: question.item },
+      item: null,
+      row: visible.items.get(question.item) ?? null,
+    };
   }, [isAnswered, isQuizAside, question, quiz, stop, visible]);
 
   const select = useCallback((item: Item | undefined) => {
@@ -246,11 +250,15 @@ export function useOverview(
     setSelected(undefined);
     setOpen(undefined);
   }, [heal]);
-  const startQuiz = useCallback(() => {
-    showQuiz();
+  /** Whatever is open stays open: the requests may have arrived a while after the button. */
+  const makeQuiz = useCallback(() => {
     // What is hidden still takes part in the answers, but nobody is asked about it.
     setQuiz({ questions: quizOf(data, map, visible), at: 0, picked: [] });
-  }, [data, map, showQuiz, visible]);
+  }, [data, map, visible]);
+  const startQuiz = useCallback(() => {
+    showQuiz();
+    makeQuiz();
+  }, [makeQuiz, showQuiz]);
   const answer = useCallback((choice: number) => {
     setQuiz((now) =>
       !now || now.picked[now.at] !== undefined ? now : { ...now, picked: [...now.picked, choice] },
@@ -303,6 +311,7 @@ export function useOverview(
     question,
     isQuizAside,
     startQuiz,
+    makeQuiz,
     showQuiz,
     answer,
     nextQuestion,

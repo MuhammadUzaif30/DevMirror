@@ -374,6 +374,40 @@ describe("saving", () => {
       expect(page.trouble).toBeNull();
     });
 
+    it("also if the answer to the last save is lost before the first one is there", async () => {
+      const { finish, last, page, save, show } = await hidden();
+      await save.arrive();
+      await last.arrive();
+      last.lose();
+      await vi.advanceTimersByTimeAsync(0);
+      show(first);
+      save.answer();
+      await finish();
+      expect(notes(page.shown.values())).toEqual({ "a.ts": "one" });
+      expect(notes(stored.items.values())).toEqual({ "a.ts": "one" });
+    });
+
+    it("an undo to what was sent before is sent when the page closes", async () => {
+      const { finish, last, own, requests, save, show } = await hidden();
+      await save.arrive();
+      await last.arrive();
+      save.answer();
+      last.answer();
+      await vi.advanceTimersByTimeAsync(0);
+      show(change(second, A, { note: "three" }));
+      await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS + 1);
+      await requests[2]?.arrive();
+      // The same object again, as Undo gives it back.
+      show(second);
+      void own.save(true);
+      await requests[3]?.arrive();
+      expect(notes(stored.items.values())).toEqual({ "a.ts": "one two" });
+      requests[2]?.answer();
+      requests[3]?.answer();
+      await finish();
+      expect(notes(stored.items.values())).toEqual({ "a.ts": "one two" });
+    });
+
     it("no trouble is left if only the answer to the first save was lost", async () => {
       const { finish, last, page, save } = await hidden();
       await save.arrive();

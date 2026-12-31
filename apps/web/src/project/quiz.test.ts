@@ -178,17 +178,38 @@ describe("the right answer is a fact, and no other choice can be right", () => {
     }
   });
 
-  it("about the login", () => {
+  it("about the login: only pages for which the code names a role", () => {
     for (const { data, map, question } of of("login")) {
       const pages = pagesOf(data, map, question.about.detail, question.about.name);
-      const locks = new Set(pages.map(({ lock: { login, role } }) => `${login} ${role}`));
-      expect(locks.size).toBe(1);
-      const answer = right(question);
-      expect([...locks]).toEqual([
-        answer.startsWith("No,")
-          ? "not_required null"
-          : `required ${answer.startsWith("Yes, as ") ? answer.slice(8) : "null"}`,
+      expect(pages.map(({ lock: { login, role } }) => `${login}: Yes, as ${role}`)).toEqual([
+        `required: ${right(question)}`,
       ]);
+    }
+  });
+
+  it("and no choice shares a role with the right one", () => {
+    const { data, map } = all.find(({ name }) => name.endsWith("admin")) as (typeof all)[number];
+    const [one] = questionsOf(data, map, seeded(1)).filter(({ kind }) => kind === "login");
+    const pages = data.overview.pages.map((page) =>
+      page.path === one?.about.detail
+        ? { ...page, lock: { ...page.lock, role: "admin or editor" } }
+        : page,
+    );
+    const changed = { ...data, overview: { ...data.overview, pages } };
+    const asked = [1, 2, 3, 4, 5, 6, 7, 8].flatMap((seed) =>
+      questionsOf(changed, buildMap(changed, map.site), seeded(seed)).filter(
+        ({ kind }) => kind === "login",
+      ),
+    );
+    expect(asked.map(right)).toContain("Yes, as admin or editor");
+    for (const question of asked) {
+      const roles = right(question).slice(9).split(" or ");
+      for (const { text } of wrong(question)) {
+        expect(
+          roles.some((role) => text.split(" ").includes(role)),
+          text,
+        ).toBe(false);
+      }
     }
   });
 });
@@ -221,8 +242,73 @@ describe("what is not certain", () => {
     ];
     for (const what of cases) {
       const data = change(what);
-      expect(new Set(ask(data).map(({ kind }) => kind))).toEqual(new Set(["login"]));
+      expect(ask(data)).toEqual([]);
       expect(quizOf(data, buildMap(data))).toBeNull();
+    }
+  });
+
+  it("does not call a page open to everybody: a check may not have been recognised", () => {
+    for (const { data, map } of all) {
+      for (const { kind, choices } of questionsOf(data, map, seeded(1))) {
+        if (kind !== "login") continue;
+        const open = choices.filter(({ text }) => /^No,|any account/.test(text));
+        expect(open.some(({ isRight }) => isRight)).toBe(false);
+      }
+    }
+  });
+
+  it("offers no message that differs only in its full stop", () => {
+    const { data } = thumbify();
+    const plain = (text: string) => text.toLowerCase().replace(/[^a-z ]/g, "");
+    const saidBy = ({ targets }: FlowDetail) =>
+      targets.flatMap(({ endings }) => endings.flatMap(({ messages }) => messages));
+    const about = ask(data).find(({ kind }) => kind === "stop")?.about.detail ?? "";
+    const [own] = requestsTo(data, about);
+    const last = own?.target.endings.findLast(({ messages }) => messages.length > 0);
+    if (!own || !last) throw new Error("No question about a message");
+    // Everything else can end with the same words, written a little differently.
+    const other = last.messages.map((text) => `${text.toUpperCase()}.`);
+    const changed = change((flow) =>
+      flow.id === own.flow.id
+        ? flow
+        : {
+            ...flow,
+            targets: flow.targets.map((target) => ({
+              ...target,
+              endings: target.endings.map((ending) =>
+                ending.kind === "answer" && ending.outcome === "failure"
+                  ? { ...ending, status: 418, messages: other, errorHandler: null }
+                  : ending,
+              ),
+            })),
+          },
+    );
+    const said = new Set(saidBy(own.flow).map(plain));
+    expect(said.has(plain(other[0] ?? ""))).toBe(true);
+    // And some other messages, so that there is something to choose from.
+    const flows = changed.flows.map((flow, at) => ({
+      ...flow,
+      targets: flow.targets.map((target) => ({
+        ...target,
+        endings:
+          flow.id === own.flow.id
+            ? target.endings
+            : target.endings.map((ending, n) =>
+                ending.status === 418 && n % 2 === 0
+                  ? { ...ending, messages: [`Something else ${at}`] }
+                  : ending,
+              ),
+      })),
+    }));
+    const again = { ...changed, flows };
+    const asked = Array.from({ length: 20 }, (_, seed) =>
+      questionsOf(again, buildMap(again), seeded(seed + 1)),
+    )
+      .flat()
+      .filter((one) => one.kind === "stop" && one.about.detail === about);
+    expect(asked.length).toBeGreaterThan(0);
+    for (const question of asked) {
+      for (const { text } of wrong(question)) expect(said).not.toContain(plain(text));
     }
   });
 
@@ -260,8 +346,38 @@ describe("a quiz", () => {
         const quiz = quizOf(data, map, map, seeded(seed)) ?? [];
         expect(quiz, name).toHaveLength(QUIZ_LENGTH);
         expect(new Set(quiz.map(({ kind }) => kind)).size).toBeGreaterThanOrEqual(3);
-        expect(new Set(quiz.map(({ about, kind }) => `${kind} ${about.detail}`)).size).toBe(5);
+        const asked = quiz.map(({ about, kind }) => `${kind} ${about.name} ${about.detail}`);
+        expect(new Set(asked).size).toBe(QUIZ_LENGTH);
       }
+    }
+  });
+
+  it("does not ask the same twice if two requests do the same", () => {
+    // A small project: one request to save something, sent from two places in the code.
+    const { data, map } = all.at(-1) as (typeof all)[number];
+    const { overview } = data;
+    const first = data.flows.find(({ paths }) => paths[0] === "/api/auth/register");
+    const summary = overview.flows.find(({ id }) => id === first?.id);
+    if (!first || !summary) throw new Error("No request");
+    const both = (ids: string[]) => (ids.includes(first.id) ? [first.id, "twin"] : []);
+    const small: ProjectData = {
+      ...data,
+      flows: [first, { ...first, id: "twin" }],
+      overview: {
+        ...overview,
+        flows: [summary, { ...summary, id: "twin" }],
+        pages: overview.pages.map((page) => ({ ...page, flowIds: both(page.flowIds) })),
+        shared: overview.shared.map((part) => ({ ...part, flowIds: both(part.flowIds) })),
+        routes: overview.routes.map((route) => ({ ...route, flowIds: both(route.flowIds) })),
+      },
+    };
+    const own = buildMap(small, map.site);
+    expect(questionsOf(small, own, seeded(1)).length).toBeGreaterThanOrEqual(QUIZ_LENGTH);
+    for (let seed = 1; seed < 20; seed += 1) {
+      const asked = (quizOf(small, own, own, seeded(seed)) ?? []).map(
+        ({ about, kind }) => `${kind} ${about.name} ${about.detail}`,
+      );
+      expect(new Set(asked).size).toBe(asked.length);
     }
   });
 
