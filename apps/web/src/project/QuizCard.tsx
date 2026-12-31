@@ -6,6 +6,8 @@ import type { OverviewState } from "./use-overview";
 
 /** Starts five questions about this project. */
 export function QuizButton({ state }: { state: OverviewState }) {
+  // The example on the homepage does not have all of its requests step by step.
+  if (state.source.example) return null;
   return (
     <button
       aria-pressed={state.quiz !== undefined}
