@@ -103,6 +103,12 @@ describe("words that only look like a forbidden topic", () => {
       "Matches the loan by email and sends an email to the reader.",
       "Sends a note to their email.",
       "The answer is sent to the email of the reader.",
+      // The nouns "link" and "match" find nobody.
+      "Sends a link by email.",
+      "Sends a new link to the reader by email.",
+      "Sends a link to every reader by email.",
+      "Notifies the reader of a match by email.",
+      "Sends a note to or from their email.",
     ]) {
       expect(problemsOf(text, steps("Reader.deleteOne"))).toEqual(["no_email_sent"]);
     }
@@ -116,6 +122,8 @@ describe("words that only look like a forbidden topic", () => {
       "Open for everyone.",
       "Available for anyone.",
       "Keeps the library fast, and open to everyone.",
+      "Opens the page fast for anyone with the address.",
+      "Opens every book, quick for everyone who knows the address.",
     ]) {
       expect(problemsOf(text, facts())).toEqual(["permission"]);
     }
@@ -131,20 +139,39 @@ describe("words that only look like a forbidden topic", () => {
       "Nobody else can use it after closing time.",
       "Only one person can order, and others cannot use it any more.",
       "Nobody can change it after the book is gone.",
+      "Nobody can open it after the reader makes it private.",
+      "Nobody can open it any longer without an invitation.",
+      "Closes the account, so nobody can use it any more.",
+      "Blocks the reader: nobody can use it after that.",
+      "Ends the link, so nobody can use it any longer.",
+      "Marks the code as used, so nobody can use it any more.",
+      "Closes the order page, so nobody can use it after the check except the library.",
+      "Closes the order page, so nobody can use it after the owner says so.",
     ]) {
       expect(problemsOf(text, facts())).toContain("permission");
     }
   });
 
   it("lets a traced check of something genuine be named, but promises nothing", () => {
-    const text = "Asks the publisher to check that the card is genuine.";
-    const checked = facts({ given: "step verifyCard (library)" });
+    const text = "Asks the publisher to check that the message is genuine.";
+    const checked = facts({ given: "step publisher.webhooks.constructEvent (library)" });
     expect(problemsOf(text, checked)).toEqual([]);
     expect(problemsOf(text, facts({ serverSteps: ["Card.find"] }))).toEqual(["security"]);
 
-    for (const claim of ["The card is genuine.", "Makes sure that every card is genuine."]) {
+    // A name that the project has chosen proves nothing.
+    const named = facts({ given: "Checks: verifyReader. Runs: verifyMessage. signature" });
+    expect(problemsOf(text, named)).toEqual(["security"]);
+
+    for (const claim of [
+      "The message is genuine.",
+      "Makes sure that every message is genuine.",
+      "Checks that the reader is genuine.",
+      "Checks that the person is genuine.",
+      "Checks if the order is genuine.",
+    ]) {
       expect(problemsOf(claim, checked)).toEqual(["security"]);
     }
+    expect(problemsOf("Checks that the payment is genuine.", checked)).toContain("security");
   });
 });
 

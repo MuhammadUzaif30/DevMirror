@@ -44,7 +44,7 @@ const LOGIN =
   /\b(?:(?:log|sign)(?:s|ed|ged|ing|ging)?[ -](?:(?:the |an? )?\w+ )?(?:back )?(?:in|out)|log(?:s|ged|ging)? on|log(?:ins?|outs?|ons?)|(?<!(?:checkout|billing|payment|portal|stripe) )sessions?|passwords?|credentials?|authenticat\w*|tokens?|jwts?|otps?|passcodes?|one-time|identity)\b/i;
 
 const PERMISSION =
-  /\b(?:permissions?|permitted|privileges?|(?:un)?authori[sz]\w*|unauthori[sz]ed|(?:gain|get|has|have|give|grant|block|restrict|limit|control)\w* access|access to|(?:not )?allowed to|restrict\w*|roles?|admin\w*|only (?:the |an? |for )?(?:\w+ )?(?:people|persons?|members?|visitors?|owners?|staff|creators?|accounts?)|(?:lets|allows|letting|allowing|open to|available to|(?<!\b(?:responsive|fast|quick|smooth) )for) (?:anyone|anybody|everyone|everybody)|(?:shared with|visible to|shown to|hidden from)|(?:anyone|anybody|everyone|everybody|nobody|no one|owners?|moderators?|managers?|staff|others|other \w+)(?: else)? (?:can|cannot|may)(?<!(?:nobody|no one) can(?= (?:use|open) (?:it|them) (?:after|any ?more|any longer)\b))|rights? to)\b/i;
+  /\b(?:permissions?|permitted|privileges?|(?:un)?authori[sz]\w*|unauthori[sz]ed|(?:gain|get|has|have|give|grant|block|restrict|limit|control)\w* access|access to|(?:not )?allowed to|restrict\w*|roles?|admin\w*|only (?:the |an? |for )?(?:\w+ )?(?:people|persons?|members?|visitors?|owners?|staff|creators?|accounts?)|(?:lets|allows|letting|allowing|open to|available to|for) (?:anyone|anybody|everyone|everybody)|(?:shared with|visible to|shown to|hidden from)|(?:anyone|anybody|everyone|everybody|nobody|no one|owners?|moderators?|managers?|staff|others|other \w+)(?: else)? (?:can|cannot|may)|rights? to)\b/i;
 
 const PAYMENT =
   /\b(?:(?:un)?paid(?! (?:plans?|tiers?|subscriptions?))|refund\w*|money|charg(?:e|es|ed|ing)|free of charge|(?:payment|checkout|purchase)s? (?:\w+ ){0,2}(?:succe\w*|complet\w*|confirm\w*|arriv\w*|receiv\w*|finish\w*|went through|goes through|fail\w*|accept\w*|approv\w*|declin\w*|done|made|is safe)|debit\w*|(?:successful|confirm|verif|finish|complet|receiv|record|process)\w* (?:\w+ ){0,3}(?:payment|purchase|checkout)s?)\b/i;
@@ -52,12 +52,26 @@ const PAYMENT =
 const SECURITY =
   /\b(?:safe(?:ly|ty|r)?|(?:in)?secur\w*|protect\w*|scrambl\w*|hash\w*|encrypt\w*|attack\w*|hack\w*|abus\w*|inject\w*|steal\w*|stolen|hijack\w*|fraud\w*|malicious|guess\w*|(?:nobody|no one|cannot|can't) (?:can |be )?read)\b/i;
 
+/**
+ * Words that look like a rule about people and are none. Each is one narrow way to say it:
+ * what is not exactly like this stays forbidden.
+ */
+const FAST_FOR_EVERYONE =
+  /\b(?:responsive|fast|quick|smooth) for (?:everyone|everybody)(?=[.!]|$)/gi;
+const CLOSED_PAGE =
+  /\b(?:expires?|closes?) (?:the |an? )?(?:\w+ )?page,? so (?:that )?(?:nobody|no one) can (?:use|open) it after (?!that\b|this\b)(?![^.]*\b(?:except|unless|without|but|only|private|owners?|accounts?|links?|codes?|invit\w*|block\w*)\b)/gi;
+const withoutLookalikes = (text: string) =>
+  text.replace(FAST_FOR_EVERYONE, "").replace(CLOSED_PAGE, "");
+
 const GENUINE = /\bgenuine\b/i;
-/** Says that something is checked, and not that it is so. */
+/** Says that a message is checked, and not that it is so. Never of a person or a payment. */
 const CHECKS_IF_GENUINE =
-  /\b(?:checks?|asks? (?:\w+ ){1,3}to check) (?:that|if|whether) (?:\w+ ){1,4}(?:is|are) genuine\b/gi;
-/** Names of functions that really check a signature or a token of somebody else. */
-const REAL_CHECK = /verif(?:y|ies)|constructEvent|signature/i;
+  /\b(?:checks?|asks? (?:\w+ ){1,3}to check) (?:that|if|whether) (?:the|an?|this) (?:confirmation|message|notice|proof) is genuine\b/gi;
+/**
+ * Functions of libraries that really check who a message is from. A name that the project
+ * itself has chosen, such as `verifyPayment`, proves nothing.
+ */
+const REAL_CHECK = /\b(?:verifyIdToken|constructEvent(?:Async)?)\b/;
 
 const NUMBERS: Record<string, string> = {
   three: "3",
@@ -84,7 +98,7 @@ const NEGATED = /\b(?:not|no|never|nothing|without|nobody|cannot|doesn't|isn't)\
  * is an address: neither says that the app sends an email.
  */
 const MAIL_AS_ADDRESS =
-  /\b(?:(?:find|match|link|identif|recogni[sz]|look)\w*(?: \w+){0,3} by (?:their |the |an? )?e-?mail|(?:to or from|from or to|to and from) (?:their|the|an?|this|that) e-?mail)\b(?! address)/gi;
+  /\b(?:(?:finds?|matches|links?|identifies|recogni[sz]es|looks? up) (?:it|them|(?:the |an? )?(?:existing )?(?:accounts?|users?|profiles?)) by (?:their |the |an? )?e-?mail|(?:messages?|notes?) (?:that (?:was|were) )?sent (?:to or from|from or to|to and from) (?:their|the|that) e-?mail)\b(?! address)/gi;
 const SENDS_MAIL =
   /\b(?:(?:sends?|sent|gets?|receives?|tells?|informs?|notif\w+)\b[^.]{0,40}\be-?mails?\b(?!,| (?:and|or|address))|e-?mails (?:the|a|an|all|every)|by e-?mail)/i;
 const DELETES = /(?<!-)\b(?:delet(?:es?|ing)|(?:is|are|gets?) deleted|eras(?:es?|ing))\b/i;
@@ -188,7 +202,7 @@ export function problemsOf(written: string, facts: TextFacts): TextProblem[] {
   const found: [TextProblem, boolean][] = [
     ["other_script", OTHER_SCRIPT.test(text)],
     ["login", LOGIN.test(text)],
-    ["permission", PERMISSION.test(text)],
+    ["permission", PERMISSION.test(withoutLookalikes(text))],
     ["payment", PAYMENT.test(text)],
     ["security", SECURITY.test(text) || claimsGenuine(text, facts)],
     ["unknown_number", hasUnknownNumber(text, facts)],
