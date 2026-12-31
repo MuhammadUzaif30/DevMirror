@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, configure, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, configure, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import ProjectPage from "./ProjectPage";
 import { previewSource } from "./sample";
@@ -121,6 +121,12 @@ it("waits for the requests, and then starts by itself", async () => {
     },
   });
   expect(screen.getByRole("heading", { name: "One moment" })).toBeTruthy();
+  // What was opened in the meantime stays open.
+  const pages = within(screen.getByRole("region", { name: "Pages" }));
+  fireEvent.click(pages.getByRole("button", { expanded: false }));
   go();
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(pages.queryByRole("button", { name: /^Login/ })).not.toBeNull();
+  fireEvent.click(button("Back to the quiz"));
   expect(await screen.findByRole("region", { name: "Question 1 of 5" })).toBeTruthy();
 });

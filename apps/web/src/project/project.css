@@ -1670,6 +1670,8 @@
 
 .dp-phone {
   display: grid;
+  /* A low window does not press the first row together: it scrolls. */
+  grid-auto-rows: max-content;
   flex: 1;
   align-content: start;
   gap: 0.6rem;

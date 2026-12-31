@@ -65,7 +65,7 @@ function Choices({
 
 /** One question at a time, below the map. After the answer, the map shows why. */
 export function QuizCard({ state }: { state: OverviewState }) {
-  const { answer, nextQuestion, question, quiz, requests, startQuiz } = state;
+  const { answer, makeQuiz, nextQuestion, question, quiz, requests, startQuiz } = state;
   const card = useRef<HTMLElement>(null);
   const next = useRef<HTMLButtonElement>(null);
   const isLoading = requests?.isLoading === true;
@@ -76,14 +76,14 @@ export function QuizCard({ state }: { state: OverviewState }) {
 
   // Asked for before all requests were there: it starts when they are.
   useEffect(() => {
-    if (quiz && wasLoading.current && !isLoading) startQuiz();
+    if (quiz && wasLoading.current && !isLoading) makeQuiz();
     wasLoading.current = quiz !== undefined && isLoading;
-  }, [isLoading, quiz, startQuiz]);
+  }, [isLoading, makeQuiz, quiz]);
 
   // Each question is read from its start.
   useEffect(() => {
     if (isShown) card.current?.focus({ preventScroll: true });
-  }, [at, isShown]);
+  }, [question, isShown]);
   useEffect(() => {
     if (isShown && picked !== undefined) next.current?.focus({ preventScroll: true });
   }, [isShown, picked]);
@@ -197,7 +197,7 @@ export function QuizCard({ state }: { state: OverviewState }) {
           <div className="dp-tour-buttons">
             {picked !== undefined && thing && (
               <button className="dp-button" onClick={() => state.select(thing)} type="button">
-                Open {displayText(thing.name)}
+                Open {displayText(question.thing)}
               </button>
             )}
             {picked !== undefined && (
