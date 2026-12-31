@@ -760,9 +760,12 @@ export function isShortByAi(data: Asked, item: Item): boolean {
         ({ controller, id }) => controller?.place?.path === item.path && isByAi.route(id),
       );
     case "api":
-      return data.overview.pages.some(
-        ({ flowIds, id }) => isByAi.page(id) && flowIds.some((one) => flows.has(one)),
-      );
+      // With routes, it is what the analysis says about each. Without, it is who asks.
+      return data.overview.routes.length > 0
+        ? false
+        : data.overview.pages.some(
+            ({ flowIds, id }) => isByAi.page(id) && flowIds.some((one) => flows.has(one)),
+          );
     case "pages":
     case "shared":
       return data.flows.some(
