@@ -168,6 +168,8 @@ describe("the example", () => {
     expect(example().getByText(/^server\/controllers\/ThumbnailController\.ts:\d+/)).toBeTruthy();
     expect(example().queryByRole("link")).toBeNull();
     expect(example().queryByText(/could not be loaded|not available/i)).toBeNull();
+    // Its questions need every request step by step.
+    expect(screen.queryByRole("button", { name: "Quiz me" })).toBeNull();
   });
 
   it("asks for nothing and keeps nothing, whatever somebody does", async () => {
