@@ -43,6 +43,7 @@ export function FlowScene({
   state,
   isStill,
   isLarge,
+  isInPage,
   onCamera,
   onMoved,
   page,
@@ -52,6 +53,8 @@ export function FlowScene({
   state: FlowState;
   isStill: boolean;
   isLarge: boolean;
+  /** The page around it scrolls. */
+  isInPage: boolean;
   onCamera: (camera: CameraState) => void;
   onMoved: (isMoved: boolean) => void;
   /** What the page is called on which it starts. */
@@ -115,6 +118,7 @@ export function FlowScene({
   }, [stage]);
 
   useLayoutEffect(() => stage.setStill(isStill), [stage, isStill]);
+  useLayoutEffect(() => stage.setInPage(isInPage), [stage, isInPage]);
 
   const route = `${way?.flow.id} ${way?.start.id} ${way?.target.id}`;
   useLayoutEffect(() => {
@@ -224,7 +228,7 @@ export function FlowScene({
                   <span className="df-step-text">
                     <b style={{ fontSize: fitting(words.name, room, view === "simple" ? 16 : 14) }}>
                       {displayText(words.name)}
-                    </b>
+                    </b>{" "}
                     {detail !== "" && <small>{displayText(detail)}</small>}
                   </span>
                 )}

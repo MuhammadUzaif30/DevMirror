@@ -253,29 +253,34 @@ export function Explanation({
           <Icon className="size-3.5" name="crack" />
           {isBroken ? "Repair" : "Break this"}
         </button>
-        {state.onFlows && flowsOf(item).size > 0 && (
+        {state.onFlows && [...flowsOf(item)].some(state.canWatch) && (
           <button className="dp-small" onClick={() => state.onFlows?.(item)} type="button">
             See what happens
           </button>
         )}
-        <Note key={item.key} onChange={(note) => save({ note })} value={own?.note ?? ""} />
-        <button
-          className="dp-small"
-          onClick={({ detail }) => {
-            save({ hidden: true });
-            toMenu(detail);
-          }}
-          type="button"
-        >
-          Hide
-        </button>
-        <span className="grow" />
-        <Swatches
-          label={`Color of ${displayText(item.name)}`}
-          onChoose={(color) => save({ color })}
-          start={landColor(personal, item.land)}
-          value={itemColor(personal, item)}
-        />
+        {/* What somebody makes their own. In the example, nobody would keep it. */}
+        {!state.source.example && (
+          <>
+            <Note key={item.key} onChange={(note) => save({ note })} value={own?.note ?? ""} />
+            <button
+              className="dp-small"
+              onClick={({ detail }) => {
+                save({ hidden: true });
+                toMenu(detail);
+              }}
+              type="button"
+            >
+              Hide
+            </button>
+            <span className="grow" />
+            <Swatches
+              label={`Color of ${displayText(item.name)}`}
+              onChoose={(color) => save({ color })}
+              start={landColor(personal, item.land)}
+              value={itemColor(personal, item)}
+            />
+          </>
+        )}
         {state.breakFailed && (
           <p className="basis-full" role="alert">
             This could not be checked. Try again.
@@ -298,30 +303,32 @@ export function LandExplanation({ state, land }: { state: OverviewState; land: L
           {land === "api" && visible.isAsked ? ABOUT_ASKED : ABOUT[land]}
         </p>
       </header>
-      <footer className="dp-actions">
-        <Note
-          onChange={(note) => edit(landWho(land), { note })}
-          value={personalOf(personal, landWho(land))?.note ?? ""}
-        />
-        <button
-          className="dp-small"
-          onClick={({ detail }) => {
-            state.close();
-            edit(landWho(land), { hidden: true });
-            toMenu(detail);
-          }}
-          type="button"
-        >
-          Hide all of {displayText(name)}
-        </button>
-        <span className="grow" />
-        <Swatches
-          label={`Color of ${name}`}
-          onChoose={(color) => edit(landWho(land), { color })}
-          start={STARTING[land]}
-          value={landColor(personal, land)}
-        />
-      </footer>
+      {!state.source.example && (
+        <footer className="dp-actions">
+          <Note
+            onChange={(note) => edit(landWho(land), { note })}
+            value={personalOf(personal, landWho(land))?.note ?? ""}
+          />
+          <button
+            className="dp-small"
+            onClick={({ detail }) => {
+              state.close();
+              edit(landWho(land), { hidden: true });
+              toMenu(detail);
+            }}
+            type="button"
+          >
+            Hide all of {displayText(name)}
+          </button>
+          <span className="grow" />
+          <Swatches
+            label={`Color of ${name}`}
+            onChoose={(color) => edit(landWho(land), { color })}
+            start={STARTING[land]}
+            value={landColor(personal, land)}
+          />
+        </footer>
+      )}
     </section>
   );
 }

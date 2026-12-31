@@ -154,6 +154,7 @@ export class FlowStage {
   readonly #halos = new Map<string, HTMLCanvasElement>();
   #tone: "way" | "good" | "bad" = "way";
   #isStill = false;
+  #isInPage = false;
   /** For a room full of people. */
   #isLarge = false;
   #request = 0;
@@ -184,6 +185,11 @@ export class FlowStage {
     this.#root = undefined;
     this.#canvas = undefined;
     this.#context = null;
+  }
+
+  /** The page around it scrolls: the wheel alone belongs to that. */
+  setInPage(isInPage: boolean): void {
+    this.#isInPage = isInPage;
   }
 
   setStill(isStill: boolean): void {
@@ -547,6 +553,7 @@ export class FlowStage {
 
   #onWheel(event: WheelEvent): void {
     if (!this.#canMove || !this.#root) return;
+    if (this.#isInPage && !event.ctrlKey) return;
     event.preventDefault();
     const { left, top } = this.#root.getBoundingClientRect();
     this.zoomBy(Math.exp(-event.deltaY * 0.0014), {

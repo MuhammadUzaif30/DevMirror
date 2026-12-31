@@ -78,6 +78,10 @@ function Text({ text, marked }: { text: string; marked: Lines | undefined }) {
   );
 }
 
+/** "server/app.ts:12–20" */
+const placeWords = ({ endLine, path, startLine }: CodePlace) =>
+  `${displayText(path)}:${startLine}${endLine > startLine ? `–${endLine}` : ""}`;
+
 type Loaded =
   { kind: "ok"; code: SourceCode } | { kind: "none" } | { kind: "failed"; problem: SourceProblem };
 
@@ -120,6 +124,9 @@ export function CodeView({
     };
   }, [source, fileId, path, own]);
 
+  // The example says where it is written. It does not have the code itself.
+  if (source.example) return <p className="dp-path">{placeWords(place)}</p>;
+
   const loaded = answer?.of === own ? answer.loaded : undefined;
   const link =
     source.repository === null
@@ -128,11 +135,7 @@ export function CodeView({
   return (
     <div className="df-source">
       <p className="df-source-head">
-        <span className="dp-path">
-          {displayText(path)}
-          {!isWhole && `:${place.startLine}`}
-          {!isWhole && place.endLine > place.startLine && `–${place.endLine}`}
-        </span>
+        <span className="dp-path">{isWhole ? displayText(path) : placeWords(place)}</span>
         {link !== undefined && (
           <a className="dp-small" href={link} rel="noreferrer" target="_blank">
             Open on GitHub
