@@ -30,7 +30,7 @@ import { Guide } from "./Guide";
 import { QuizCard } from "./QuizCard";
 import { TourCard } from "./TourCard";
 import { DamageCard } from "./DamageCard";
-import { shortOf } from "./explain";
+import { isShortByAi, shortOf } from "./explain";
 import { ListByAi, RowWords } from "./RowWords";
 import { Explanation, LandExplanation } from "./explanation";
 import { EDGE, cardWidth, inside } from "./card-place";
@@ -775,7 +775,7 @@ export function OverviewMap({
       !spoken || (spoken.key === selected && spoken.land === open)
         ? ""
         : aloneWords(spoken) ||
-          `${shortOf(state.data, visible, spoken)}${spoken.purpose?.writtenBy === "ai" ? " (Written by AI)" : ""}`,
+          `${shortOf(state.data, visible, spoken)}${spoken.purpose?.writtenBy === "ai" ? " (Written by AI)" : isShortByAi(state.data, spoken) ? " (Some of these names were written by AI)" : ""}`,
     [open, selected, spoken, state.data, visible],
   );
   /** Rows turn red when the wave arrives. */
