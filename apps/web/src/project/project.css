@@ -1672,6 +1672,8 @@
   display: grid;
   /* A low window does not press the first row together: it scrolls. */
   grid-auto-rows: max-content;
+  /* A long line does not make it wider than the screen, nor too low for all of its lines. */
+  grid-template-columns: minmax(0, 1fr);
   flex: 1;
   align-content: start;
   gap: 0.6rem;
