@@ -459,6 +459,34 @@ describe.skipIf(!shouldRun)("flows in the database", { timeout: 60_000 }, () => 
       }
     });
 
+    it("takes the last change of a page that did not wait for its save", async () => {
+      const { repositoryId } = await published(thumbify());
+      const save = (version: number, note: string, previous?: string) =>
+        personal.save(userId, repositoryId, {
+          version,
+          items: [item("a", note)],
+          ...(previous !== undefined && { previous: [item("a", previous)] }),
+        });
+      const note = async () => (await personal.load(userId, repositoryId))?.items[0]?.note;
+      // For the first save ever, and for a later one.
+      for (const version of [0, 2]) {
+        expect(await save(version, "one")).toBe(version + 1);
+        // Something else than that was saved in between: a change of somebody else.
+        expect(await save(version, "two", "other")).toBeUndefined();
+        expect(await save(version, "two")).toBeUndefined();
+        expect(await note()).toBe("one");
+        expect(await save(version, "two", "one")).toBe(version + 2);
+        // The same once more, or the first one late: too old.
+        expect(await save(version, "two", "one")).toBeUndefined();
+        expect(await save(version, "one")).toBeUndefined();
+        expect(await note()).toBe("two");
+      }
+      // It overtakes the first one.
+      expect(await save(4, "four", "three")).toBe(5);
+      expect(await save(4, "three")).toBeUndefined();
+      expect(await note()).toBe("four");
+    });
+
     it("holds the most that the API accepts", async () => {
       const { repositoryId } = await published(thumbify());
       const items = Array.from({ length: MAX_PERSONAL_ITEMS }, (_, at) =>

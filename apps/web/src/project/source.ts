@@ -117,11 +117,14 @@ export interface ProjectSource {
   loadPersonal: () => Promise<SavedPersonal>;
   /**
    * Replaces all of them, and gives the new version. PERSONALIZATION_CHANGED: `version` is not the
-   * latest one, and nothing was saved. `isLast`: the page is about to go away.
+   * latest one, and nothing was saved. `isLast`: the page is about to go away. `previous`: what
+   * was sent just before with the same version, if its answer is not here yet. It is no change of
+   * somebody else.
    */
   savePersonal: (
     version: number,
     items: readonly PersonalItem[],
     isLast?: boolean,
+    previous?: readonly PersonalItem[],
   ) => Promise<number>;
 }

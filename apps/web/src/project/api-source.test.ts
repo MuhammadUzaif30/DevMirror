@@ -192,6 +192,25 @@ describe("what a user changed", () => {
     expect((await source().loadPersonal()).items).toMatchObject([{ path: "", note: "hello" }]);
   });
 
+  it("says what was sent just before, if the page goes away without its answer", async () => {
+    answers[PERSONAL] = () => json({ version: 2, items: [] });
+    const newer = { ...item, note: "newer" };
+    await source().savePersonal(0, [newer], true, [item]);
+    const { init } = asked.at(-1) ?? {};
+    expect(init?.keepalive).toBe(true);
+    expect(JSON.parse(init?.body as string)).toEqual({
+      version: 0,
+      items: [newer],
+      previous: [item],
+    });
+    // Too long for both: the last change alone.
+    const long = { ...item, note: "x".repeat(1_900) };
+    const many = Array.from({ length: 20 }, (_, n) => ({ ...long, path: `${n}.ts` }));
+    await source().savePersonal(0, many, true, many);
+    expect(JSON.parse(asked.at(-1)?.init?.body as string)).not.toHaveProperty("previous");
+    expect(asked.at(-1)?.init?.keepalive).toBe(true);
+  });
+
   it("is not saved over the change of somebody else", async () => {
     answers[PERSONAL] = () => problem("PERSONALIZATION_CHANGED", 409);
     expect(await errorOf(source().savePersonal(3, [item]))).toMatchObject({

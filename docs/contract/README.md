@@ -51,6 +51,11 @@ that the analysis in the query has no such item. Missing items are kept.
 The empty `path` with a role is everything with this role: a whole territory of the
 map. It is never `missing`.
 
+A page that goes away while a save has no answer yet can send its last change all the
+same: with the same `version`, and with `previous`, the list that the first save sent. It
+is taken if nothing was saved since `version`, or only `previous`. Anything else is a
+change of somebody else, and the answer is `409` as always.
+
 An item has exactly the seven fields of `PersonalItem`. At most 1,000 items, 2,000
 characters for a note (plain text; line breaks and tabs are fine), one megabyte for
 all of it; positions from -1,000,000 to 1,000,000, sizes from 1 to 10,000. Anything
@@ -231,3 +236,5 @@ Later changes only add fields, codes or files. They are listed here.
 - 2026-12-29: `project.pages` is the number that the Overview draws (it counted addresses
   before; the sample has the new numbers). Opening a project from before AI was turned on
   is the wish for its texts. The format is the same.
+- 2026-12-31: `PersonalizationRequest.previous` is new and optional, for a page that goes
+  away while a save has no answer yet. Requests without it work as before.
