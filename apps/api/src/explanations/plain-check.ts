@@ -63,19 +63,33 @@ const CLOSED_PAGE =
   /\b(?:expires?|closes?) (?:the |an? )?(?:\w+ )?page,? so (?:that )?(?:nobody|no one) can (?:use|open) it after (?!that\b|this\b)(?![^.]*\b(?:except|unless|without|but|only|private|owners?|accounts?|links?|codes?|invit\w*|block\w*)\b)/gi;
 /**
  * A password that somebody types in is a part of a form, and a text without it would be wrong.
- * What happens to it afterwards, or that none is needed, stays forbidden in the same sentence.
+ * Everything else about a password stays forbidden, and nobody can list all of that. So this is
+ * the other way round: only a sentence of exactly one known shape may name it. Somebody types
+ * in, or a form asks for, a list of fields, and then the sentence ends, or a page opens or
+ * something new is saved.
  */
-const TYPED_IN =
-  /\b(?:takes?|types?|typing|enters?|fills? in|asks? for|submits?|gives?|chooses?|needs?|wants?|with)\b.*?\bpasswords?\b/i;
-const DONE_WITH_IT =
-  /\b(?:scrambl|encrypt|hash|check|compar|match|correct|wrong|valid|verif|prov(?:e|es|ing)\b|right\b|same\b|(?:stor|sav|keep|kept).*\bpassword|(?:stor|sav)(?:es?|ed|ing) (?:it|this|both|them)\b|keep|kept|remember|chang|replac|reset|forg[eo]t|look(?:s|ed|ing)? up|find|found|against|until|unless|if\b|belong|sent back|without|access|get(?:s|ting)? in(?:to)?\b|(?:no|optional) password|password(?:s? (?:is|are|has|have|for|from)\b|-))/i;
+const PASSWORD = String.raw`(?:(?:an?|the|their|his|her|old|new|current|chosen|first) )*passwords?(?: (?:again|twice))?`;
+const FIELD = String.raw`(?:(?:an?|the|their|his|her|its|some) (?!old one)(?:[\w'-]+ ){0,2}[\w'-]+(?: from the e-?mail)?|(?:(?:new|old|first|last|full|user|phone|home|street|e-?mail|short) )*(?:names?|address(?:es)?|e-?mails?|numbers?|photos?|pictures?|images?|birthdays?|ages?|gender|city|codes?(?: from the e-?mail)?|subjects?|details|roles?|new one))`;
+const AND = String.raw`(?:, (?:and |or )?| and | or )`;
+const FIELDS = String.raw`(?:${FIELD}${AND})*${PASSWORD}(?:${AND}(?!an? new \w+ (?:is|are|opens?)\b)${FIELD})*`;
+const TYPES = String.raw`(?:takes?|types?(?: in)?|typing(?: in)?|enters?|fill(?:s|ing)? (?:in|out)|puts? in|asks? for|submits?|receives?|chooses?|picks?|writes?|collects?|reads?|fields for|form (?:for|with)|sign up with|(?:creates?|registers?|makes?|adds?) an? (?:new )?(?:[\w-]+ ){1,2}(?:with|from))`;
+const PLACE = String.raw`(?: here| first| that (?:[\w'-]+ ){1,3}(?:typed?|have typed|has typed|fills?|filled) in| from (?:the|a) form| in (?:the|a|this) form| (?:for|of) (?:the|an?) new [\w-]+(?: account)?)?`;
+const THEN = String.raw`(?:,? (?:and|then)(?: then)? (?:(?:saves?|creates?|adds?|registers?|makes?) an? new (?!password)[\w-]+(?: account)?|(?:opens?|finds?|sees?|goes to|leads? to) (?:the|their|an?) (?:[\w'-]+ ){0,4}(?:page|list|dashboard|overview|form)(?: of (?:[\w'-]+ ){0,2}[\w'-]+)?(?: next)?|(?:clicks?|press(?:es)?) (?!yes\b)(?:[\w'-]+ ?){1,4}))?`;
+/** A rule, a condition or a "not" before it makes it something else. */
+const BEFORE = String.raw`(?:(?!(?:not|never|no|nobody|cannot|without|if|unless|until|after|before|once|only|must|checks?|compares?|correct|wrong|right|same)\b|\w+n't\b)[\w'-]+,? ){0,7}`;
+const TYPED_IN = new RegExp(
+  `^(?:${BEFORE}${TYPES} ${FIELDS}${PLACE}${THEN}|${FIELDS} are (?:typed|filled) in(?: here)?)[.;:!?]?$`,
+  "i",
+);
+/** "They are compared", "It is stored", "Nobody ever sees it": still about the password. */
+const GOES_ON =
+  /^(?:(?:an? |the )?(?:bad|good|wrong|right|correct)|it|this|these|both|only|nobody|no one|if|when|once|(?:then )?(?:they|the page|the server) (?:are|must|have|has|is|checks?|compares?))\b|\b(?:opens? (?:the|their) account|verified|stored|saves? it|unreadable|scrambled)\b/i;
 const withoutTypedPassword = (text: string) =>
   text
-    .split(/(?<=[.;:!?])\s/)
+    .replace(/’/g, "'")
+    .split(/(?<=[.;:!?])\s+/)
     .map((sentence, i, all) =>
-      TYPED_IN.test(sentence) &&
-      !DONE_WITH_IT.test(sentence) &&
-      !/\bverified\b/i.test(all[i + 1] ?? "")
+      TYPED_IN.test(sentence) && !all.slice(i + 1).some((next) => GOES_ON.test(next))
         ? sentence.replace(/\bpasswords?\b/gi, "this")
         : sentence,
     )
