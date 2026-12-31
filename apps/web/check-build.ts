@@ -9,7 +9,7 @@ export interface BuiltFile {
   modules: readonly string[];
 }
 
-const SAMPLE_MODULE = /\/samples\/|\/project\/(?:SamplePage|sample)\.tsx?$/;
+const SAMPLE_MODULE = /\/samples\/|\.sample\.json$|\/project\/(?:SamplePage|sample)\.tsx?$/;
 /** The example of the homepage. It has some texts of the samples, and stands in a file of its own. */
 const EXAMPLE_MODULE = /\/apps\/web\/src\/home\/example\.json$/;
 /**

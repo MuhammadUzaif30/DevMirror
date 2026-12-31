@@ -116,6 +116,17 @@ describe("apiFetch", () => {
     expect(sentInit(mock, 1).headers.has(CSRF_HEADER)).toBe(false);
   });
 
+  it("on 401 to the question who is signed in forgets the CSRF value, too, and stays", async () => {
+    setCsrfToken(TOKEN);
+    window.history.replaceState(null, "", "/");
+    stubFetch(jsonResponse(401, { error: { code: "UNAUTHENTICATED" } }));
+
+    await expect(fetchMe()).resolves.toEqual({ kind: "signed-out" });
+
+    expect(hasCsrfToken()).toBe(false);
+    expect(window.location.pathname).toBe("/");
+  });
+
   it("on 401 while on /sign-in keeps the address and its query", async () => {
     window.history.replaceState(null, "", "/sign-in?error=not_allowed");
     stubFetch(jsonResponse(401, { error: { code: "UNAUTHENTICATED" } }));

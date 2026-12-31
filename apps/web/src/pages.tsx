@@ -65,7 +65,7 @@ const FACTS = [
   },
   {
     name: "GitHub",
-    text: "DevMirror reads your name, the ID of your account and, if GitHub gives it, your email address. Then it gives its permission back. It gets no access to your repositories.",
+    text: "DevMirror reads your name or user name, the ID of your account and, if GitHub gives it, your email address. Then it gives back the key it used for that. It gets no access to your repositories.",
   },
   {
     name: "What it keeps",

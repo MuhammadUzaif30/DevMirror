@@ -41,11 +41,12 @@ describe("a production build without samples", () => {
   it("finds the modules of the sample pages", () => {
     const modules = [
       "/w/apps/web/samples/medislot.sample.json",
+      "/w/docs/contract/thumbify.sample.json",
       "/w/apps/web/src/project/SamplePage.tsx",
       "/w/apps/web/src/project/sample.ts",
       "/w/apps/web/src/project/api-source.ts",
     ];
-    expect(samplesIn([{ ...clean, modules }], [])).toHaveLength(3);
+    expect(samplesIn([{ ...clean, modules }], [])).toHaveLength(4);
   });
 
   it("finds the classes of the sample code in the styles", () => {
