@@ -121,6 +121,10 @@ describe("the overview", () => {
     ).toBeTruthy();
     expect(card.getByText("Written by AI")).toBeTruthy();
     expect(card.getByText("Who may open it")).toBeTruthy();
+    // A login check that was not recognised looks the same as none.
+    expect(
+      card.getByText("Everyone, as far as the code shows. No login check was found."),
+    ).toBeTruthy();
     for (const name of ["Break this", "Add a note", "Hide"]) {
       expect(card.getByRole("button", { name })).toBeTruthy();
     }
