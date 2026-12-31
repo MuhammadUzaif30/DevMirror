@@ -183,12 +183,12 @@ describe("what a user changed", () => {
     expect(JSON.parse(init?.body as string)).toEqual({ version: 3, items: [item] });
   });
 
-  it("sends a whole territory with a path that the API accepts", async () => {
+  it("knows a whole territory by its empty path, and by the way it was saved before", async () => {
     const land = { ...item, path: "" };
     answers[PERSONAL] = () => json({ version: 1, items: [{ ...land, path: "/", missing: true }] });
     await source().savePersonal(0, [land]);
     const { init } = asked.at(-1) ?? {};
-    expect(JSON.parse(init?.body as string)).toMatchObject({ items: [{ path: "/" }] });
+    expect(JSON.parse(init?.body as string)).toMatchObject({ items: [{ path: "" }] });
     expect((await source().loadPersonal()).items).toMatchObject([{ path: "", note: "hello" }]);
   });
 

@@ -96,9 +96,9 @@ export class Saver {
     );
   }
 
-  /** Two answers can come in any order: the later version counts. */
+  /** Two answers can come in any order: the later version counts. The samples have only one. */
   #keep(saved: SavedState): void {
-    if (saved.version > this.#saved.version) this.#saved = saved;
+    if (saved.version >= this.#saved.version) this.#saved = saved;
   }
 
   /** False: somebody else was faster. Then `#now` has both, and has to be sent again. */

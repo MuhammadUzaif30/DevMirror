@@ -222,7 +222,7 @@ describe("a finished analysis", () => {
     await waitFor(() => expect(sent().at(-1)?.version).toBe(7));
     expect(sent()[0]).toMatchObject({ csrf: "csrf-value", version: 2, items: [{ color: "pink" }] });
     expect(sent().at(-1)?.items).toMatchObject([
-      { path: "/", color: "green" },
+      { path: "", color: "green" },
       { role: "model", color: "pink" },
     ]);
   });
