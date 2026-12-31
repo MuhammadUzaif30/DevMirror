@@ -168,6 +168,15 @@ const IN_WORDS: Record<FlowStart["trigger"], string> = {
   other: "",
 };
 
+/**
+ * A page that hides itself in a way that was not recognised looks like an open one. Of a route,
+ * every check was followed, or it says that this is not known.
+ */
+const whoMayOpen = (lock: AccessLock) =>
+  lock.login === "not_required"
+    ? "Everyone, as far as the code shows. No login check was found."
+    : whoMay(lock);
+
 export function whoMay({ login, role, sentence }: AccessLock): string {
   if (role !== null) return `Only somebody who is logged in as ${role}.`;
   switch (login) {
@@ -377,12 +386,12 @@ function ofScreen(data: Asked, map: ProjectMap, item: Item): FactGroup[] {
           {
             title: "Who may open it",
             facts:
-              new Set(item.addresses.map(({ lock }) => whoMay(lock))).size > 1
+              new Set(item.addresses.map(({ lock }) => whoMayOpen(lock))).size > 1
                 ? item.addresses.map(({ path, lock }) => ({
                     name: urlOf(path),
-                    text: whoMay(lock),
+                    text: whoMayOpen(lock),
                   }))
-                : [{ text: whoMay(item.lock) }],
+                : [{ text: whoMayOpen(item.lock) }],
           },
         ]
       : []),
