@@ -114,6 +114,14 @@ export interface ProjectSource {
   code: (place: { fileId: string; path: string }) => Promise<SourceCode | null>;
   /** "owner/name" on GitHub, or null if it is not known. */
   repository: string | null;
+  /**
+   * The example on the homepage. It is a part of a longer page, which has to stay scrollable, and
+   * there is nothing behind it: no code, and nobody who keeps anything, not even this browser.
+   */
+  example?: {
+    /** The requests that can be watched: only these are known step by step. */
+    watched: ReadonlySet<string>;
+  };
   loadPersonal: () => Promise<SavedPersonal>;
   /**
    * Replaces all of them, and gives the new version. PERSONALIZATION_CHANGED: `version` is not the

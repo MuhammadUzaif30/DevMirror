@@ -23,6 +23,9 @@ import "./flow.css";
 
 const REDUCED = "(prefers-reduced-motion: reduce)";
 
+/** The example on the homepage, with what surrounds it. */
+const EXAMPLE = "[data-example]";
+
 const isTyping = (target: Element | null) =>
   target?.closest("input, textarea, select, [contenteditable]") != null;
 
@@ -95,6 +98,7 @@ export function FlowTab({
   requests: Requests;
 }) {
   const isStill = useMedia(REDUCED);
+  const isExample = source.example !== undefined;
   // A phone has no stage: nothing travels there.
   const state = useFlow(data, search, isShown, isStill || !isWide, requests);
   const choices = useChoices(data, site, state);
@@ -144,7 +148,7 @@ export function FlowTab({
   };
 
   // Before anything has the focus, the arrows already belong to the list.
-  const isBeginning = isShown && chosen === null;
+  const isBeginning = isShown && chosen === null && !isExample;
   useEffect(() => {
     if (!isBeginning) return;
     const onKey = (event: KeyboardEvent) => {
@@ -172,6 +176,8 @@ export function FlowTab({
     if (!isShown || journey === null) return;
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as Element | null;
+      // Next to the example, the keys move the homepage.
+      if (isExample && !target?.closest(EXAMPLE)) return;
       if (event.ctrlKey || event.metaKey || event.altKey || isTyping(target)) return;
       if (target?.closest(".dp-tabs, .dp-menu, .dp-inventory, .dp-popover, .df-drawer")) return;
       const last = (state.journey?.visits.length ?? 1) - 1;
@@ -308,6 +314,7 @@ export function FlowTab({
           <div className="df-middle">
             {isWide ? (
               <FlowScene
+                isInPage={isExample && !isPresenting}
                 isLarge={isPresenting}
                 isStill={isStill}
                 onCamera={setCamera}

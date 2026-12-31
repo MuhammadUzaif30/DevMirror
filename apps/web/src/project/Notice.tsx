@@ -4,10 +4,10 @@ import { projectName } from "../list/project-name";
 import type { SourceError } from "./source";
 
 /** Which project this is, as a person would write it. Its address is one rest of the mouse away. */
-export const Name = ({ name }: { name: string }) => (
-  <h1 className="dp-who" title={displayText(name)}>
+export const Name = ({ name, as: Heading = "h1" }: { name: string; as?: "h1" | "h2" }) => (
+  <Heading className="dp-who" title={displayText(name)}>
     {displayText(projectName(name).title)}
-  </h1>
+  </Heading>
 );
 
 /** Instead of the project: one thing to say, and what can be done about it. */

@@ -1,4 +1,14 @@
-import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  type Ref,
+  type RefObject,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { displayText } from "../analysis-text";
 import { useMedia } from "../map/media";
 import { navigate, useSearch } from "../navigation";
@@ -9,6 +19,7 @@ import { isEnd } from "./closed";
 import { siteOf, siteOfRequest } from "./flow-choices";
 import { NoActions } from "./FlowStart";
 import { AboutProject } from "./AboutProject";
+import type { Wanted } from "./FlowPanel";
 import { FlowTab } from "./FlowTab";
 import { Glide } from "./Glide";
 import { Icon } from "./icons";
@@ -29,6 +40,12 @@ import "./project.css";
 /** Six territories next to each other need this much. Below it, the list takes their place. */
 const ROOMY = "(min-width: 1024px)";
 
+/** For somebody outside of the page, who wants a part of it to be shown. */
+export interface ProjectHandle {
+  /** What it is for, or what could break with it. */
+  show: (of: Wanted, what: "about" | "breaks") => void;
+}
+
 type Loaded =
   | { kind: "loading" }
   | { kind: "failed"; error: SourceError }
@@ -39,8 +56,10 @@ export default function ProjectPage({
   source,
   folderMap,
   menu,
+  ref,
 }: {
   source: ProjectSource;
+  ref?: Ref<ProjectHandle>;
   /** What to show instead for a project that cannot be traced. */
   folderMap?: ReactNode;
   /** The ways to other pages. */
@@ -95,6 +114,7 @@ export default function ProjectPage({
             saved={loaded.saved}
             source={source}
             version={loaded.version}
+            ref={ref}
           />
         ))}
     </div>
@@ -187,8 +207,10 @@ function Project({
   menu,
   saved,
   version,
+  ref,
 }: {
   source: ProjectSource;
+  ref: Ref<ProjectHandle> | undefined;
   data: ProjectData;
   menu: ReactNode;
   saved: Personal;
@@ -214,6 +236,14 @@ function Project({
   /** "See what happens" of something that takes part in several requests. */
   const [about, setAbout] = useState<{ name: string; flows: ReadonlySet<string> } | null>(null);
 
+  const { example } = source;
+  /** The example has only some of the requests step by step. */
+  const watched = useMemo(
+    () =>
+      example ? { ...data, flows: data.flows.filter(({ id }) => example.watched.has(id)) } : data,
+    [data, example],
+  );
+
   const siteOfFlow = (id: string | undefined) =>
     siteOf(data, data.flows.find((flow) => flow.id === id)?.starts[0]) ?? siteOfRequest(data, id);
   const flowSite = siteOfFlow(flowAddress(kept.flow).flow);
@@ -229,6 +259,8 @@ function Project({
     goTo(flowSearch({ ...flowAddress(""), flow: id, start: start?.id }));
   };
 
+  const canWatch = (id: string) => !example || example.watched.has(id);
+
   const state = useOverview(
     source,
     data,
@@ -237,13 +269,14 @@ function Project({
       site: flowSite,
       requests,
       onFlows: (item) => {
-        const flows = flowsOf(item);
+        const flows = new Set([...flowsOf(item)].filter(canWatch));
         const [only, ...others] = flows;
         if (only !== undefined && others.length === 0) return openFlow(only);
         setAbout({ name: item.name, flows });
         goTo("?tab=flow");
       },
       onFlow: openFlow,
+      canWatch,
     },
   );
   const { flow: openedFlow, start: openedStart } = flowAddress(kept.flow);
@@ -333,6 +366,23 @@ function Project({
     state.select(item);
     goTo(kept.overview);
   };
+  useImperativeHandle(ref, () => ({
+    show: (of, what) => {
+      const item = itemFor(state.map, of);
+      if (!item) return;
+      setInventory(null);
+      showItem(item);
+      if (what === "about") return;
+      if (isWide) {
+        // The whole map shows best how far it goes.
+        state.select(undefined);
+        state.close();
+      }
+      void state.breakIt(item, null);
+    },
+  }));
+  // The homepage has its own.
+  const Main = example ? "div" : "main";
   const panel = (one: Tab) => ({
     "aria-labelledby": `tab-${one}`,
     className: "dp-panel",
@@ -344,7 +394,7 @@ function Project({
   return (
     <>
       <header className="dp-header">
-        <Name name={source.name} />
+        <Name as={example ? "h2" : "h1"} name={source.name} />
         <Tabs onChoose={choose} tab={tab} />
         <div className="dp-end">
           {/* It keeps its room next to a request, so that nothing else moves. */}
@@ -389,7 +439,7 @@ function Project({
       {reasons.length > 0 && (hasFlows || tab !== "flow") && (
         <p className="dp-reasons">{reasons.map(displayText).join(" ")}</p>
       )}
-      <main className="dp-panels" ref={row}>
+      <Main className="dp-panels" ref={row as RefObject<HTMLDivElement | null>}>
         {visited.has("overview") && (
           <div {...panel("overview")}>
             {isWide ? (
@@ -420,7 +470,7 @@ function Project({
             {hasFlows ? (
               <FlowTab
                 about={about}
-                data={data}
+                data={watched}
                 isShown={tab === "flow"}
                 isWide={isWide}
                 onForget={() => setAbout(null)}
@@ -459,7 +509,7 @@ function Project({
             state={state}
           />
         )}
-      </main>
+      </Main>
     </>
   );
 }

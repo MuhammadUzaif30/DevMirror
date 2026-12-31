@@ -58,6 +58,8 @@ export interface Links {
   site?: string | undefined;
   onFlows?: (item: Item) => void;
   onFlow?: (flow: string) => void;
+  /** Without it, all of them. */
+  canWatch?: (flow: string) => boolean;
   requests?: Requests;
 }
 
@@ -96,8 +98,12 @@ export function useOverview(
   const [quiz, setQuiz] = useState<Quiz | undefined>(undefined);
   /** Counts how often the map was put back: then it is shown from the start, too. */
   const [resets, setResets] = useState(0);
-  const [isNew, setIsNew] = useState(() => !wasSeen(looseEndsKey(data.overview.analysisId)));
-  const [isGuideOpen, setIsGuideOpen] = useState(() => !wasSeen(GUIDE_KEY));
+  // The example keeps nothing, so it does not begin with what would come again every time.
+  const isKept = source.example === undefined;
+  const [isNew, setIsNew] = useState(
+    () => isKept && !wasSeen(looseEndsKey(data.overview.analysisId)),
+  );
+  const [isGuideOpen, setIsGuideOpen] = useState(() => isKept && !wasSeen(GUIDE_KEY));
   const asked = useRef(0);
   const personal = history.now;
   // Somebody else saved in between: also what Undo goes back to has their changes.
@@ -269,20 +275,21 @@ export function useOverview(
   }, []);
 
   const seen = useCallback(() => {
-    keepSeen(looseEndsKey(data.overview.analysisId));
+    if (isKept) keepSeen(looseEndsKey(data.overview.analysisId));
     setIsNew(false);
-  }, [data]);
+  }, [data, isKept]);
 
   const closeGuide = useCallback(() => {
-    keepSeen(GUIDE_KEY);
+    if (isKept) keepSeen(GUIDE_KEY);
     setIsGuideOpen(false);
-  }, []);
+  }, [isKept]);
 
   return {
     source,
     data,
     onFlows: links.onFlows,
     onFlow: links.onFlow,
+    canWatch: links.canWatch ?? (() => true),
     requests: links.requests,
     map,
     visible,

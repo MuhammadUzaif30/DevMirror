@@ -131,8 +131,14 @@ export function DamageCard({
       </>
     );
     return (
-      <Line isFlow key={id} onPoint={state.point} shapes={shapes}>
-        {state.onFlow && shown.length > 0 ? (
+      <Line
+        color={state.canWatch(id) ? undefined : "var(--muted)"}
+        isFlow={state.canWatch(id)}
+        key={id}
+        onPoint={state.point}
+        shapes={shapes}
+      >
+        {state.onFlow && shown.length > 0 && state.canWatch(id) ? (
           <button
             onClick={() => {
               state.point(undefined);
@@ -314,7 +320,7 @@ function Line({
   children,
 }: {
   shapes: readonly string[];
-  color?: string;
+  color?: string | undefined;
   isFlow?: boolean;
   /** Only a name: several stand in one line. */
   isShort?: boolean;

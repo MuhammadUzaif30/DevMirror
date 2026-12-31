@@ -278,16 +278,19 @@ export function Toolbar({
   const { map } = state;
   return (
     <div aria-label="Tools" className="dp-toolbar" role="group">
-      <button
-        className="dp-button"
-        onClick={() => {
-          close();
-          onInventory();
-        }}
-        type="button"
-      >
-        Other files <span className="dp-count">{map.tests.length + map.others.length}</span>
-      </button>
+      {/* The example does not have them. */}
+      {!state.source.example && (
+        <button
+          className="dp-button"
+          onClick={() => {
+            close();
+            onInventory();
+          }}
+          type="button"
+        >
+          Other files <span className="dp-count">{map.tests.length + map.others.length}</span>
+        </button>
+      )}
       {isOverview && <MapTools close={close} state={state} />}
       {texts?.stop && <StopTexts close={close} stop={texts.stop} />}
       {more}

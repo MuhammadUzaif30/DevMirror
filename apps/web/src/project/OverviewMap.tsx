@@ -138,6 +138,7 @@ export function OverviewMap({
   texts?: TextState;
 }) {
   const { visible, personal, open, selected, focus, damage, guided } = state;
+  const isExample = state.source.example !== undefined;
   const [stage] = useState(() => new Stage());
   const [size, setSize] = useState({ width: 1200, height: 620 });
   const [pointed, setPointed] = useState<Pointed>({});
@@ -498,6 +499,8 @@ export function OverviewMap({
     if (!element || opened) return;
     const onWheel = (event: WheelEvent) => {
       if ((event.target as HTMLElement).closest(".dp-damage")) return;
+      // The homepage goes on scrolling. Two fingers, or Ctrl, still zoom.
+      if (isExample && !event.ctrlKey) return;
       event.preventDefault();
       const { left, top } = element.getBoundingClientRect();
       const unit = event.deltaMode === 1 ? 32 : 1;
@@ -511,7 +514,7 @@ export function OverviewMap({
     };
     element.addEventListener("wheel", onWheel, { passive: false });
     return () => element.removeEventListener("wheel", onWheel);
-  }, [opened, stage]);
+  }, [isExample, opened, stage]);
 
   const zoom = (factor: number) => stage.zoomAt(size.width / 2, size.height / 2, factor);
 
