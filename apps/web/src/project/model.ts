@@ -13,7 +13,7 @@ import type {
   RouteSummary,
 } from "@devmirror/shared";
 import { type Closed, closedOf, isEnd } from "./closed";
-import { askedIn, namesOf, readable } from "./naming";
+import { askedIn, namesOf, plainNamesOf, readable } from "./naming";
 import type { ProjectData, Purpose } from "./source";
 
 export { readable };
@@ -74,6 +74,8 @@ export interface Item {
   ids: readonly string[];
   /** What it is for. Null: nobody has written it yet. */
   purpose: Purpose | null;
+  /** An AI wrote its name. */
+  isNamedByAi: boolean;
   land: LandKey;
   /** What it is called on the whole page. */
   name: string;
@@ -215,10 +217,11 @@ function some(all: readonly string[]): string {
 /** Instead of a request: a route that no page is known to use. */
 const ALONE = "alone";
 
-type Plain = Omit<Item, "threads" | "functions" | "looseEnds" | "purpose">;
+type Plain = Omit<Item, "threads" | "functions" | "looseEnds" | "purpose" | "isNamedByAi">;
 
 interface Draft extends Plain {
   purpose: Purpose | null;
+  isNamedByAi: boolean;
   threads: Set<string>;
   functions: Map<string, Set<string>>;
   looseEnds: LooseEnd[];
@@ -268,6 +271,9 @@ export function buildMap(data: ProjectData, chosen?: string): ProjectMap {
   const paths = new Map<string, readonly string[]>();
 
   const names = namesOf(data);
+  const old = plainNamesOf(data);
+  const plain = ({ ids: [id = ""], land, name }: Plain) =>
+    land === "pages" || land === "shared" ? old.page(id) : land === "api" ? old.route(id) : name;
   const purposeOf = ({ personal: { path, role }, code }: Plain) =>
     data.purposes.find(
       (one) => one.role === role && one.path === path && (one.name === null || one.name === code),
@@ -278,6 +284,7 @@ export function buildMap(data: ProjectData, chosen?: string): ProjectMap {
     const draft: Draft = {
       ...one,
       purpose: purposeOf(one),
+      isNamedByAi: one.ids.some((id) => names.isByAi.page(id) || names.isByAi.route(id)),
       threads: new Set(),
       functions: new Map(),
       looseEnds: [],
@@ -566,7 +573,8 @@ export function buildMap(data: ProjectData, chosen?: string): ProjectMap {
       [...items.values()]
         .filter((item) => item.land === land)
         // Most connected first: these are the main ones.
-        .sort((a, b) => b.threads.size - a.threads.size || (a.name < b.name ? -1 : 1)),
+        // By the name from the code: a better name must not move a dot.
+        .sort((a, b) => b.threads.size - a.threads.size || (plain(a) < plain(b) ? -1 : 1)),
     ]),
   );
   const lists = { pages: "pages", routes: "api", models: "models" } as const;

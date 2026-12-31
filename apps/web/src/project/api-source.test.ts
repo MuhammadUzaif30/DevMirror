@@ -63,6 +63,7 @@ describe("a real analysis", () => {
       looseEnds: [{ id: "l1" }],
       looseEndsNote: "One was not read.",
       startHere: { files: [], rule: "By use." },
+      about: null,
       purposes: [],
       pages: [],
       actions: [],
@@ -70,6 +71,38 @@ describe("a real analysis", () => {
       steps: [],
     });
     expect(asked.map(({ path }) => path).sort()).toEqual(Object.keys(answers).sort());
+  });
+
+  it("asks for the texts with the version it has, and takes 304 as nothing new", async () => {
+    const TEXTS = `${BASE}/explanations`;
+    const { explanations } = source();
+    answers = {
+      [TEXTS]: () =>
+        new Response(JSON.stringify({ state: "running" }), { headers: { ETag: '"one"' } }),
+    };
+    const signal = new AbortController().signal;
+    expect(await explanations?.(undefined, signal)).toEqual({
+      answer: { state: "running" },
+      version: '"one"',
+    });
+    expect(new Headers(asked.at(-1)?.init?.headers).has("If-None-Match")).toBe(false);
+    answers[TEXTS] = () => new Response(null, { status: 304 });
+    expect(await explanations?.('"one"', signal)).toBeNull();
+    expect(new Headers(asked.at(-1)?.init?.headers).get("If-None-Match")).toBe('"one"');
+  });
+
+  it("stops the texts, and knows when there is nothing to stop", async () => {
+    const CANCEL = `${BASE}/explanations/cancel`;
+    setCsrfToken("csrf-value");
+    answers[CANCEL] = () => json({ id: "1" });
+    expect(await source().stopExplanations?.()).toBe(true);
+    const { init } = asked.at(-1) ?? {};
+    expect(init).toMatchObject({ method: "POST", body: "{}" });
+    expect(new Headers(init?.headers).get(CSRF_HEADER)).toBe("csrf-value");
+    answers[CANCEL] = () => problem("EXPLANATIONS_FINISHED", 409);
+    expect(await source().stopExplanations?.()).toBe(false);
+    answers[CANCEL] = () => problem("INTERNAL_ERROR", 500);
+    await expect(source().stopExplanations?.()).rejects.toThrow();
   });
 
   it("says which code the API gave", async () => {

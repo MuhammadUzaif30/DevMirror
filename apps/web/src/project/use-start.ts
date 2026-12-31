@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { type Found, findActions } from "./flow-search";
 import { type Entry, type EntryGroup, startOf } from "./flow-start";
 import { nameSites, sitesOf } from "./model";
@@ -34,15 +34,18 @@ export function useStart(
   }
 
   const asked = query.trim();
+  const answered = useRef("");
   useEffect(() => {
     if (asked === "") return;
     let isAsked = true;
-    const answered = (found: Found) => {
+    const onAnswer = (found: Found) => {
       if (!isAsked) return;
       setAnswer(found);
-      setSelected(undefined);
+      // The same words again, because more is known now: what was chosen stays.
+      if (answered.current !== asked) setSelected(undefined);
+      answered.current = asked;
     };
-    findActions(asked, all).then(answered, () => answered({ keys: [], closest: [] }));
+    findActions(asked, all).then(onAnswer, () => onAnswer({ keys: [], closest: [] }));
     return () => {
       isAsked = false;
     };
@@ -85,6 +88,7 @@ export function useStart(
     search: (next: string) => {
       setQuery(next);
       if (next.trim() === "") {
+        answered.current = "";
         setAnswer(null);
         setSelected(undefined);
       }

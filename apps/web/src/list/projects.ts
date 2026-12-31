@@ -43,14 +43,14 @@ export interface Figure {
 
 /**
  * At most three numbers that say something to a student, and never a zero: a project without a
- * readable server has no routes to count. The number of models is not in the list's answer.
+ * readable server has no routes to count.
  */
-export function figuresOf({ summary }: AnalysisRun): Figure[] {
+export function figuresOf({ project, summary }: AnalysisRun): Figure[] {
   if (!summary) return [];
-  const { flows } = summary;
   const known: Figure[] = [
-    { land: "pages", value: flows?.pages ?? 0, noun: "page" },
-    { land: "api", value: flows?.routes ?? 0, noun: "route" },
+    { land: "pages", value: project?.pages ?? 0, noun: "page" },
+    { land: "api", value: project?.routes ?? 0, noun: "route" },
+    { land: "models", value: project?.models ?? 0, noun: "model" },
   ];
   const own = known.filter(({ value }) => value > 0);
   return own.length > 0 ? own : [{ land: "files", value: summary.files, noun: "file" }];

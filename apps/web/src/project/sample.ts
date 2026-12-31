@@ -1,20 +1,25 @@
 import type {
   ChangeCheckResponse,
+  ExplanationState,
+  ExplanationsResponse,
+  ExplanationTexts,
   FlowDetail,
   LooseEndsResponse,
   PersonalizationResponse,
   PersonalItem,
+  ProjectAbout,
   ProjectOverview,
   StartHereResponse,
 } from "@devmirror/shared";
-import type {
-  ActionText,
-  PageName,
-  ProjectSource,
-  Purpose,
-  RouteName,
-  SavedItem,
-  StepText,
+import {
+  type ActionText,
+  NO_TEXTS,
+  type PageName,
+  type ProjectSource,
+  type Purpose,
+  type RouteName,
+  type SavedItem,
+  type StepText,
 } from "./source";
 
 /**
@@ -96,6 +101,7 @@ export function sampleSource(key: string): ProjectSource | undefined {
         looseEnds: looseEnds?.looseEnds ?? [],
         looseEndsNote: looseEnds?.note ?? null,
         startHere: startHere ?? null,
+        about: null,
         purposes: words?.purposes ?? [],
         pages: words?.pages ?? [],
         actions: words?.actions ?? [],
@@ -128,6 +134,90 @@ export function sampleSource(key: string): ProjectSource | undefined {
         ),
       );
       return version;
+    },
+  };
+}
+
+/* ------------------------------------------------ What the AI has written */
+
+type Head = Pick<ExplanationsResponse, "sentence" | "continuesAt" | "progress">;
+interface Written {
+  about: ProjectAbout;
+  states: Record<ExplanationState, Head>;
+  texts: ExplanationTexts;
+}
+
+export const PREVIEW_STATES: readonly ExplanationState[] = [
+  "ready",
+  "running",
+  "waiting",
+  "waiting_until_tomorrow",
+  "partial",
+  "cancelled",
+  "failed",
+  "none",
+  "off",
+];
+
+/** What each part brings, in the order in which the worker asks for them. */
+const partsOf = ({ about, texts }: Written, parts: number) => ({
+  about: parts > 0 ? about : null,
+  pages: parts > 0 ? texts.pages : [],
+  actions: parts > 0 ? texts.actions : [],
+  purposes: texts.purposes.filter(({ role }) => parts > (role === "page" ? 0 : 1)),
+  routes: parts > 1 ? texts.routes : [],
+  steps: parts > 2 ? texts.steps : [],
+});
+
+/**
+ * Thumbify with texts that an AI really wrote, in one of the states of the API. Those that are
+ * being written go on until all are there. Null: a DevMirror without AI.
+ */
+export function previewSource(state: ExplanationState | null): ProjectSource {
+  const own = sampleSource("thumbify") as ProjectSource;
+  const source: ProjectSource = {
+    ...own,
+    load: async () => ({ ...(await own.load()), ...NO_TEXTS }),
+  };
+  if (state === null) return source;
+  let now = state;
+  let done: number | undefined;
+  return {
+    ...source,
+    explanations: async (known) => {
+      const written = (await load("explanations")) as Written;
+      const { overview } = await own.load();
+      const head = written.states[now];
+      const total = 3;
+      if (now === "running") {
+        done = done === undefined ? 0 : Math.min(total, done + 1);
+        if (done === total) now = "ready";
+      }
+      const kept = now === "ready" ? total : (done ?? (head.progress === null ? 0 : 1));
+      const parts = now === "failed" ? 0 : now === "partial" ? 2 : kept;
+      const version = `${now} ${parts}`;
+      if (version === known) return null;
+      return {
+        version,
+        answer: {
+          analysisId: overview.analysisId,
+          commitSha: overview.commitSha,
+          state: now,
+          ...written.states[now],
+          ...(head.progress === null ? {} : { progress: { done: parts, total } }),
+          ...(now === "running"
+            ? {
+                sentence: `The texts for this project are being written: ${parts} of ${total} parts are done.`,
+              }
+            : {}),
+          ...partsOf(written, parts),
+        },
+      };
+    },
+    stopExplanations: async () => {
+      if (now === "ready") return false;
+      now = "cancelled";
+      return true;
     },
   };
 }

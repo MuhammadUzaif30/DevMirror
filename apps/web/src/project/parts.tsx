@@ -1,11 +1,13 @@
 import { type ReactNode, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { count, displayText } from "../analysis-text";
+import { TextProgress } from "./AboutProject";
 import { Glide } from "./Glide";
 import type { ProjectMap } from "./model";
 import { COLORS, type LandColor, type OwnColor, itemWho, landWho, tint } from "./personal";
 import type { SaveTrouble } from "./saving";
 import type { OverviewState } from "./use-overview";
+import type { TextState } from "./use-texts";
 
 /** A button with a list under it. It closes with Escape and with a click next to it. */
 export function Popover({
@@ -263,8 +265,10 @@ export function Toolbar({
   more,
   onInventory,
   close,
+  texts,
 }: {
   state: OverviewState;
+  texts?: TextState;
   isOverview: boolean;
   /** The ways to other pages. */
   more?: ReactNode;
@@ -285,8 +289,41 @@ export function Toolbar({
         Other files <span className="dp-count">{map.tests.length + map.others.length}</span>
       </button>
       {isOverview && <MapTools close={close} state={state} />}
+      {texts?.stop && <StopTexts close={close} stop={texts.stop} />}
       {more}
     </div>
+  );
+}
+
+/** The texts of the AI are extra: somebody may not want them. */
+function StopTexts({ stop, close: closeMenu }: { stop: () => Promise<void>; close: () => void }) {
+  return (
+    <Popover label="Stop the AI texts">
+      {(close) => (
+        <div className="dp-ask">
+          <p>
+            Write no more texts for this project? Those that are there stay. The rest is only
+            written after a new analysis.
+          </p>
+          <div className="flex gap-2">
+            <button
+              className="dp-button dp-strong"
+              onClick={() => {
+                close();
+                closeMenu();
+                void stop();
+              }}
+              type="button"
+            >
+              Stop writing
+            </button>
+            <button className="dp-button" onClick={close} type="button">
+              Go on
+            </button>
+          </div>
+        </div>
+      )}
+    </Popover>
   );
 }
 
@@ -402,8 +439,10 @@ export function Messages({
   state,
   hint,
   hasCard,
+  texts,
 }: {
   state: OverviewState;
+  texts?: TextState | undefined;
   hint: string;
   /** The card next to the broken shape is there: it says more. */
   hasCard: boolean;
@@ -424,9 +463,13 @@ export function Messages({
   return (
     <div className="dp-message">
       {/* On a tour, its card has the word. */}
-      <p className={`grow text-center ${state.stop || damage ? "invisible" : ""}`}>
+      <p
+        className={`${hint === "" ? "" : "grow"} text-center ${state.stop || damage ? "invisible" : ""}`}
+      >
         {displayText(hint)}
       </p>
+      {/* It has the line only while nothing else is said there. */}
+      {texts && hint === "" && !state.stop && <TextProgress texts={texts} />}
       {!state.requests?.isLoading && (state.requests?.missing.size ?? 0) > 0 && (
         <p role="status">
           {count(state.requests?.missing.size ?? 0, "request")} could not be loaded, so some lines

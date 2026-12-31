@@ -5,13 +5,14 @@ import {
   actionsOf,
   endingsOf,
   pagesOf,
+  placeId,
   siteOf,
 } from "./flow-choices";
 import type { Searchable } from "./flow-search";
 import type { AccessLock, FlowTarget } from "@devmirror/shared";
 import { byImportance, isOnPurpose } from "./importance";
 import { sitesOf } from "./model";
-import { readable } from "./naming";
+import { namesOf, plainNamesOf, readable } from "./naming";
 import type { ProjectData } from "./source";
 
 /** The start of "Request flow": everything that can be watched, in words that everybody reads. */
@@ -26,8 +27,12 @@ export interface Entry extends Action, Searchable {
   /** The same in a few words. */
   page: string;
   site: string | undefined;
-  about: string;
+  /** What it is for, in somebody's words. Null: nobody wrote it. */
+  about: string | null;
   isByAi: boolean;
+  isNamedByAi: boolean;
+  /** Traced from the code. */
+  sentence: string;
 }
 
 export interface EntryGroup {
@@ -56,12 +61,27 @@ function placesOf(data: ProjectData, pages: readonly PageChoice[]) {
   return [...found.values()];
 }
 
+/** An action is written as the rest of "Someone …". */
+const someone = (text: string) => `Someone ${text}${/[.!?…]$/.test(text) ? "" : "."}`;
+
 function entryOf(data: ProjectData, action: Action, page: string, component: string): Entry {
   const { flow, name: label, start, words } = action;
   const written = data.actions.find(
     (one) => one.flowId === flow.id && (one.startId === null || one.startId === start.id),
   );
-  const about = written?.about ?? `${flow.sentence} ${start.sentence}`;
+  // "Someone clicks Save." comes before what it is for.
+  const about = written ? [someone(written.text), written.about ?? ""].join(" ").trim() : null;
+  const sentence = `${flow.sentence} ${start.sentence}`;
+  const names = namesOf(data);
+  // What it is called without these words: also who knows the code finds it.
+  const plain = plainNamesOf(data);
+  const old = [
+    plain.action(flow.id, start.id),
+    plain.page(placeId(start)),
+    ...flow.targets.flatMap(({ routeId }) =>
+      routeId === null ? [] : [plain.route(routeId), names.route(routeId)],
+    ),
+  ];
   const endings = flow.targets.flatMap((target) => endingsOf(data.flows, target));
   const said = (isCommon: boolean) =>
     endings
@@ -77,11 +97,14 @@ function entryOf(data: ProjectData, action: Action, page: string, component: str
     page,
     site: siteOf(data, start),
     about,
-    isByAi: written?.about != null && written.writtenBy === "ai",
+    isByAi: written?.writtenBy === "ai",
+    isNamedByAi: names.isByAi.action(flow.id, start.id),
+    sentence,
+    names: old,
     texts: [
       { text: `${label} ${words} ${flow.title}`, weight: 6 },
       { text: `${page} ${readable(component)}`, weight: 3 },
-      { text: `${about} ${flow.sentence}`, weight: 2 },
+      { text: `${about ?? ""} ${sentence}`, weight: 2 },
       { text: `${flow.method} ${flow.paths.join(" ")}`, weight: 2 },
       { text: said(false), weight: 2 },
       // Nearly every action has these: they say little about this one.

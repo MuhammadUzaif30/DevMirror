@@ -330,6 +330,36 @@
   color: var(--muted);
 }
 
+/* What the project is for. Always two lines high: words that come later move nothing. */
+.dp-project {
+  display: flex;
+  flex: none;
+  gap: 0.4rem 2.5rem;
+  align-items: start;
+  justify-content: space-between;
+  min-height: 3.6rem;
+  padding: 0.35rem 1.5rem 0;
+}
+
+.dp-project-about {
+  max-width: 62rem;
+  font-size: var(--t-lg);
+  line-height: 1.5;
+}
+
+.dp-project-about p {
+  display: inline;
+  margin-right: 0.6rem;
+  overflow-wrap: anywhere;
+}
+
+.dp-progress {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  margin-inline: auto;
+}
+
 .dp-button {
   display: inline-flex;
   align-items: center;
@@ -666,8 +696,11 @@
   align-items: baseline;
 }
 
-.dp-open.is-list .dp-row-about {
+.dp-open.is-list .dp-row-text {
   order: 1;
+}
+
+.dp-open.is-list .dp-row-about {
   font-size: var(--t-sm);
 }
 
@@ -1062,6 +1095,18 @@
   font-size: var(--t-sm);
 }
 
+/* A long text is cut, but never who wrote it. */
+.dp-row-text {
+  display: flex;
+  gap: 0.6rem;
+  align-items: baseline;
+  min-width: 0;
+}
+
+.dp-row-text .dp-ai {
+  flex: none;
+}
+
 .dp-row-about,
 .dp-row-detail {
   display: block;
@@ -1257,11 +1302,9 @@
 }
 
 .dp-news {
-  position: absolute;
-  top: 0.2rem;
-  right: 1.5rem;
   z-index: 4;
   display: flex;
+  flex: none;
   align-items: center;
   gap: 0.5rem;
   padding: 0.4rem 0.4rem 0.4rem 1rem;
@@ -1273,7 +1316,7 @@
 
 /* An open territory has its close button there. It comes back with the map. */
 .dm-project:has(.has-open, .dp-damage) .dp-news {
-  display: none;
+  visibility: hidden;
 }
 
 /* Beside the map. It says what could be affected. */
@@ -1828,12 +1871,23 @@
   }
 
   .dp-news {
-    position: static;
     margin-inline: 1rem;
   }
 
   .dp-reasons {
     padding-inline: 1rem;
+  }
+
+  .dp-project {
+    flex-direction: column;
+    /* Not 0: the list would press it together. */
+    min-height: auto;
+    padding: 0.5rem 0.25rem 0.75rem;
+  }
+
+  .dp-progress {
+    padding: 0 0.25rem 0.75rem;
+    color: var(--muted);
   }
 
   /* Below its button: there is no room beside it. */

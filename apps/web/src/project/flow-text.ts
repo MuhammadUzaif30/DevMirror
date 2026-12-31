@@ -284,14 +284,15 @@ function boxLines(place: Place, texts: Texts): { lines: string[]; isByAi: boolea
           : undefined;
   if (group.kind === "checks") {
     const checks = steps.filter(({ kind }) => kind === "check");
-    const labels = checks.flatMap((step) => textFor(texts, step)?.label ?? []);
+    const own = checks.flatMap((step) => textFor(texts, step) ?? []);
+    const labels = own.map(({ label }) => label);
     if (checks.length > 0 && labels.length === checks.length) {
       return {
         lines: [
           `Before anything happens, the server asks: ${labels.join(" ")}`,
           "Each check can stop the request. That keeps bad requests away from the real work.",
         ],
-        isByAi: true,
+        isByAi: own.some(({ writtenBy }) => writtenBy === "ai"),
       };
     }
   }
@@ -469,6 +470,7 @@ export function spoken(journey: Journey, at: number, note: NoteText, screen: Scr
     ...(screen?.message ? [`“${screen.message}”`] : []),
     ...(screen?.lines ?? []),
     ...(screen?.gap ? [screen.gap] : []),
+    ...(note.isByAi ? ["Written by AI"] : []),
   ];
   return `Step ${at + 1} of ${journey.visits.length}${where}: ${said
     .map((one) => (/[.!?…”]$/.test(one) ? one : `${one}.`))

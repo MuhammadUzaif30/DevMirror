@@ -32,7 +32,6 @@ export function importantOf(
     const best = items
       .map((item) => ({
         key: item.key,
-        name: item.name,
         // The file of a route says where it is registered, not that it is the way in.
         isEntry:
           item.addresses.some(({ path }) => path === "/") ||
@@ -46,7 +45,8 @@ export function importantOf(
           Number(b.isEntry) - Number(a.isEntry) ||
           b.requests - a.requests ||
           b.parts - a.parts ||
-          (a.name < b.name ? -1 : 1),
+          // Not by the name: a better one must not change which dots have one.
+          (a.key < b.key ? -1 : 1),
       );
     // Shared UI stands beside the requests: one name is enough, and it comes last.
     const most = land === "shared" ? 1 : Math.min(MOST, Math.max(1, Math.floor(items.length / 2)));

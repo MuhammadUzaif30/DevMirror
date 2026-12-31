@@ -12,6 +12,7 @@ import {
 import { Link } from "../Link";
 import { mapPath } from "../map/address";
 import { projectPath } from "../project/address";
+import { ByAi } from "../project/ByAi";
 import { CardMenu } from "./CardMenu";
 import { Details } from "./Details";
 import { Files } from "./Files";
@@ -125,6 +126,12 @@ export function ProjectCard({
 
         {isDone ? (
           <>
+            {run.project && (
+              <p className="dl-about">
+                {displayText(run.project.about?.text ?? run.project.sentence)}{" "}
+                {run.project.about?.writtenBy === "ai" && <ByAi />}
+              </p>
+            )}
             <ul className="dl-figures">
               {figuresOf(run).map(({ land, noun, value }) => (
                 <li data-land={land} key={land}>

@@ -399,25 +399,37 @@ describe("the list of projects", () => {
   });
 
   it("shows a readable name, its owner and at most three numbers", async () => {
-    const flows = { state: "ready", flows: 9, limited: false } as const;
     const one = completed(40);
+    const project = { about: null, sentence: "A MERN project." };
     runs = [
-      { ...one, summary: { ...one.summary!, flows: { ...flows, pages: 10, routes: 1 } } },
+      { ...one, project: { ...project, pages: 10, routes: 1, models: 2 } },
       {
         ...one,
         id: REPOSITORY,
         name: "octo/apex-gym",
-        summary: { ...one.summary!, flows: { ...flows, state: "partial", pages: 43, routes: 0 } },
+        project: {
+          ...project,
+          about: { text: "People book classes at a gym.", writtenBy: "ai" },
+          pages: 43,
+          routes: 0,
+          models: 0,
+        },
       },
     ];
     render(<Projects />);
     const card = async (name: string) => within(await screen.findByRole("article", { name }));
     const figures = async (name: string) =>
       (await card(name)).getAllByRole("listitem").map((item) => item.textContent);
-    expect(await figures("Hello")).toEqual(["10 pages", "1 route"]);
+    expect(await figures("Hello")).toEqual(["10 pages", "1 route", "2 models"]);
     expect((await card("Hello")).getByText("octo")).toBeTruthy();
     // No zero for what could not be read.
     expect(await figures("Apex Gym")).toEqual(["43 pages"]);
+    // What it is for: the words of the AI, or else what the code says.
+    expect((await card("Hello")).getByText("A MERN project.")).toBeTruthy();
+    expect((await card("Hello")).queryByText("Written by AI")).toBeNull();
+    expect((await card("Apex Gym")).getByText("People book classes at a gym.")).toBeTruthy();
+    expect((await card("Apex Gym")).getByText("Written by AI")).toBeTruthy();
+    expect(calls.some(({ path }) => path.includes("explanations"))).toBe(false);
   });
 
   it("keeps the exact numbers behind Details", async () => {

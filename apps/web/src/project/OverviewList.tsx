@@ -1,9 +1,10 @@
 import { displayText } from "../analysis-text";
-import { useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { DamageCard } from "./DamageCard";
 import { Guide } from "./Guide";
 import { TourCard } from "./TourCard";
 import { shortOf } from "./explain";
+import { ByAi } from "./ByAi";
 import { Explanation, LandExplanation } from "./explanation";
 import { Icon } from "./icons";
 import { Messages } from "./parts";
@@ -12,7 +13,14 @@ import type { OverviewState } from "./use-overview";
 import { lockWords } from "./words";
 
 /** The same as on the map, for a small screen: one territory after the other. */
-export function OverviewList({ state }: { state: OverviewState }) {
+export function OverviewList({
+  state,
+  children,
+}: {
+  state: OverviewState;
+  /** Above the first group. */
+  children?: ReactNode;
+}) {
   const { damage, personal, stop, visible } = state;
   const shown = stop?.item;
   const open = stop ? shown?.land : state.open;
@@ -38,6 +46,7 @@ export function OverviewList({ state }: { state: OverviewState }) {
   return (
     <>
       <div className="dp-phone" ref={root}>
+        {children}
         <Guide isList state={state} />
         {state.lands.map((land) => {
           const items = visible.byLand.get(land) ?? [];
@@ -96,12 +105,17 @@ export function OverviewList({ state }: { state: OverviewState }) {
                             />
                             <span className="min-w-0 grow">
                               <span className="dp-row-name">{displayText(item.name)}</span>
-                              <span className="dp-row-detail">
-                                {displayText(
-                                  land === "pages" || land === "api"
-                                    ? item.detail
-                                    : shortOf(state.data, visible, item),
-                                )}
+                              <span className="dp-row-text">
+                                <span className="dp-row-detail">
+                                  {displayText(
+                                    land === "pages" || land === "api"
+                                      ? item.detail
+                                      : shortOf(state.data, visible, item),
+                                  )}
+                                </span>
+                                {land !== "pages" &&
+                                  land !== "api" &&
+                                  item.purpose?.writtenBy === "ai" && <ByAi />}
                               </span>
                               {danger && <span className="block text-xs">{danger}</span>}
                               {item.looseEnds.length > 0 && (
