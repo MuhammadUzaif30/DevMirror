@@ -4,6 +4,7 @@
  *
  * 1. Topics where a small mistake does harm: login, permissions and roles,
  *    whether a payment succeeded, and security. The facts say these better.
+ *    That people type in a password may be said, and nothing else about it.
  * 2. Things that the traced facts contradict: a number that is nowhere, an
  *    email that nothing sends, a deletion that does not happen, a page that
  *    sends nothing, a role that the route does not ask for.
@@ -60,6 +61,26 @@ const FAST_FOR_EVERYONE =
   /\b(?:responsive|fast|quick|smooth) for (?:everyone|everybody)(?=[.!]|$)/gi;
 const CLOSED_PAGE =
   /\b(?:expires?|closes?) (?:the |an? )?(?:\w+ )?page,? so (?:that )?(?:nobody|no one) can (?:use|open) it after (?!that\b|this\b)(?![^.]*\b(?:except|unless|without|but|only|private|owners?|accounts?|links?|codes?|invit\w*|block\w*)\b)/gi;
+/**
+ * A password that somebody types in is a part of a form, and a text without it would be wrong.
+ * What happens to it afterwards, or that none is needed, stays forbidden in the same sentence.
+ */
+const TYPED_IN =
+  /\b(?:takes?|types?|typing|enters?|fills? in|asks? for|submits?|gives?|chooses?|needs?|wants?|with)\b.*?\bpasswords?\b/i;
+const DONE_WITH_IT =
+  /\b(?:scrambl|encrypt|hash|check|compar|match|correct|wrong|valid|verif|prov(?:e|es|ing)\b|right\b|same\b|(?:stor|sav|keep|kept).*\bpassword|(?:stor|sav)(?:es?|ed|ing) (?:it|this|both|them)\b|keep|kept|remember|chang|replac|reset|forg[eo]t|look(?:s|ed|ing)? up|find|found|against|until|unless|if\b|belong|sent back|without|access|get(?:s|ting)? in(?:to)?\b|(?:no|optional) password|password(?:s? (?:is|are|has|have|for|from)\b|-))/i;
+const withoutTypedPassword = (text: string) =>
+  text
+    .split(/(?<=[.;:!?])\s/)
+    .map((sentence, i, all) =>
+      TYPED_IN.test(sentence) &&
+      !DONE_WITH_IT.test(sentence) &&
+      !/\bverified\b/i.test(all[i + 1] ?? "")
+        ? sentence.replace(/\bpasswords?\b/gi, "this")
+        : sentence,
+    )
+    .join(" ");
+
 const withoutLookalikes = (text: string) =>
   text.replace(FAST_FOR_EVERYONE, "").replace(CLOSED_PAGE, "");
 
@@ -201,7 +222,7 @@ export function problemsOf(written: string, facts: TextFacts): TextProblem[] {
   const negated = NEGATED.test(text);
   const found: [TextProblem, boolean][] = [
     ["other_script", OTHER_SCRIPT.test(text)],
-    ["login", LOGIN.test(text)],
+    ["login", LOGIN.test(withoutTypedPassword(text))],
     ["permission", PERMISSION.test(withoutLookalikes(text))],
     ["payment", PAYMENT.test(text)],
     ["security", SECURITY.test(text) || claimsGenuine(text, facts)],

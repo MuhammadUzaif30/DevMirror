@@ -78,6 +78,58 @@ describe("topics that the AI must not write about", () => {
     expect(problemsOf("It doesn\u2019t send an email.", steps)).toEqual([]);
   });
 
+  it.each([
+    "New readers fill in their name, birthday and a password here.",
+    "Takes the email address and password of a reader and opens the list of loans.",
+    "types an email address and a password",
+    "Asks for the code from the email and a new password.",
+    "A form with fields for name, address and password.",
+    "The reader enters the old password and a new password.",
+    "Takes a name, an email address and a password, and saves a new reader.",
+  ])("lets a password be typed in: %s", (text) => {
+    expect(problemsOf(text, facts())).toEqual([]);
+  });
+
+  it.each([
+    "Compares the email address and password with the saved ones.",
+    "Takes the email address and password and checks them.",
+    "Takes the email address and password and compares them with the saved ones.",
+    "Takes an email address and a password, and finds the matching reader.",
+    "Takes a password and stores it.",
+    "Takes a password and saves it.",
+    "Asks for a password and keeps it for next time.",
+    "Continues with the right password.",
+    "Goes on if the reader enters the correct password.",
+    "The password is saved with the account.",
+    "Changes the password of the reader.",
+    "Resets the password.",
+    "Creates a new password for the reader.",
+    "Sends the password by post.",
+    "Passwords have at least 6 letters.",
+    "Takes a name and a password. The password never leaves the server.",
+    "Takes the email address and password, and logs the reader in.",
+    "Takes the email address and password and starts a session.",
+    "Takes the email address and password and gives back a token.",
+    "Enters without a password.",
+    "Creates a reader with the name from the card, with no password.",
+    "Saves a new reader with a name and a password.",
+    "Types an email address and a password to get into the library.",
+    "Types an email address and a password. They see their loans once verified.",
+    "Needs a password-like word.",
+  ])("and nothing else about it: %s", (text) => {
+    expect(problemsOf(text, facts())).toContain("login");
+  });
+
+  it("does not hide another forbidden topic behind it", () => {
+    for (const [text, problem] of [
+      ["Takes an email address and a password and hashes it.", "security"],
+      ["Takes the password of an admin.", "permission"],
+      ["Takes a card number and a password, and the payment succeeds.", "payment"],
+    ] as const) {
+      expect(problemsOf(text, facts())).toContain(problem);
+    }
+  });
+
   it("lets a name say what a thing is called, but claim nothing", () => {
     expect(problemsOfName("Log in", facts())).toEqual([]);
     expect(problemsOfName("Secure login", facts())).toEqual(["security"]);
