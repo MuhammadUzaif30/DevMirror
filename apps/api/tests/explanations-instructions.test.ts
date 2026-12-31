@@ -17,6 +17,8 @@ const folder = new URL("../src/explanations/instructions/", import.meta.url);
 const KNOWN: Record<string, string> = {
   "v4.project.txt": "8709609f762a9714bedfd52857db6260d092ff36703d62996d7daaad976863f9",
   "v4.txt": "6c295c62d4b4fc591a3e6bfb4ecf981a8f6f954fd345d75824eee64d37c1e20d",
+  "v5.project.txt": "36ee3ba842742eeace5a3ebca3d756e803cc8accbf55759d092e81858c1a0ed9",
+  "v5.txt": "492c17c7357dd58b7e481211bd33c74ded52338ee613f78a36d21eb92fe89b5e",
 };
 
 describe("the instructions for the AI", () => {
