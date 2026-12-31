@@ -60,7 +60,7 @@ const IN_LIST = [
  * answered before one can go on.
  */
 export function Guide({ state, isList = false }: { state: OverviewState; isList?: boolean }) {
-  if (!state.isGuideOpen || state.stop) return null;
+  if (!state.isGuideOpen || state.guided) return null;
   const way = wayOf(state.visible);
   return (
     <section aria-label="How to read this" className="dp-guide">

@@ -1024,6 +1024,95 @@
   gap: 0.4rem;
 }
 
+.dp-project-end {
+  display: flex;
+  flex: none;
+  gap: 0.5rem;
+  align-items: start;
+}
+
+/* The card stays where it is while the answer comes: its line has its room before. */
+.dp-quiz {
+  width: min(66rem, calc(100% - 3rem));
+}
+
+.dp-quiz:focus {
+  outline: none;
+}
+
+.dp-quiz-choices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.45rem;
+  margin: 0.45rem 0 0.35rem;
+}
+
+.dp-quiz-choices button {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.4rem 0.9rem;
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 0.8rem;
+  transition:
+    border-color 0.2s,
+    opacity 0.2s;
+}
+
+.dp-quiz-choices button:not([aria-disabled="true"]):hover {
+  border-color: var(--line-strong);
+}
+
+.dp-quiz-choices .is-right {
+  border-color: #fff;
+}
+
+.dp-quiz-choices .is-aside {
+  opacity: 0.72;
+}
+
+.dp-quiz-choices [aria-disabled="true"] {
+  cursor: default;
+}
+
+.dp-quiz-name {
+  margin-right: 0.6rem;
+}
+
+.dp-quiz-detail,
+.dp-quiz-mark {
+  font-size: 0.86rem;
+  color: var(--muted);
+}
+
+.dp-quiz-mark {
+  flex: none;
+}
+
+.dp-quiz-end {
+  display: flex;
+  gap: 0.5rem 1.5rem;
+  align-items: end;
+  justify-content: space-between;
+}
+
+.dp-quiz-why {
+  align-self: start;
+  min-height: 3em;
+}
+
+.dp-quiz-back {
+  position: absolute;
+  bottom: 0.9rem;
+  left: 50%;
+  z-index: 4;
+  transform: translateX(-50%);
+}
+
 .is-tour .dp-view {
   display: none;
 }
@@ -1955,6 +2044,26 @@
     gap: 0.75rem;
     width: calc(100% - 1.5rem);
     margin: 0 auto 0.75rem;
+    transform: none;
+  }
+
+  .dp-quiz-choices {
+    grid-template-columns: 1fr;
+  }
+
+  .dp-quiz-end {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .dp-quiz .dp-tour-buttons {
+    flex-wrap: wrap;
+  }
+
+  .dp-quiz-back {
+    position: static;
+    margin: 0.4rem 0.75rem;
+    text-align: right;
     transform: none;
   }
 

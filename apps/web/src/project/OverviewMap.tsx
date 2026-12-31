@@ -27,6 +27,7 @@ import {
 } from "./layout";
 import { importantOf } from "./labels";
 import { Guide } from "./Guide";
+import { QuizCard } from "./QuizCard";
 import { TourCard } from "./TourCard";
 import { DamageCard } from "./DamageCard";
 import { shortOf } from "./explain";
@@ -66,6 +67,7 @@ interface CardAt {
 }
 /** What the card of the tour covers. */
 const TOUR_CARD = 165;
+const QUIZ_CARD = 250;
 
 interface Pointed {
   land?: LandKey;
@@ -135,7 +137,7 @@ export function OverviewMap({
   /** How far the texts of the AI are. */
   texts?: TextState;
 }) {
-  const { visible, personal, open, selected, focus, damage, stop } = state;
+  const { visible, personal, open, selected, focus, damage, guided } = state;
   const [stage] = useState(() => new Stage());
   const [size, setSize] = useState({ width: 1200, height: 620 });
   const [pointed, setPointed] = useState<Pointed>({});
@@ -161,8 +163,8 @@ export function OverviewMap({
 
   /** What decides which shapes are named outside the open territory. */
   const near = useMemo<ReadonlyMap<string, number> | undefined>(
-    () => (damage ? new Map([[damage.key, 0], ...damage.items]) : (stop?.lit ?? focus)?.items),
-    [damage, focus, stop],
+    () => (damage ? new Map([[damage.key, 0], ...damage.items]) : (guided?.lit ?? focus)?.items),
+    [damage, focus, guided],
   );
 
   const lookAt = state.pointed;
@@ -214,7 +216,7 @@ export function OverviewMap({
         const isWhole =
           // It has the same name as the one thing in it.
           (land === "server" && !isOpen) ||
-          (stop !== undefined && !stop.item) ||
+          (guided !== undefined && !guided.item) ||
           (damage !== undefined && !opened);
         const most = isWhole
           ? 0
@@ -238,7 +240,7 @@ export function OverviewMap({
           isLit: items.length > 0 && (!near || damage !== undefined || lit.length > 0),
         };
       }),
-    [all, damage, lookAt, named, near, open, opened, selected, state.lands, stop, visible],
+    [all, damage, lookAt, named, near, open, opened, selected, state.lands, guided, visible],
   );
 
   /** What each one of the open territory is for. */
@@ -433,17 +435,21 @@ export function OverviewMap({
 
   useLayoutEffect(() => {
     if (opened) stage.show({ x: 0, y: 0, z: 1 }, true);
-    else if (stop) {
-      const land = stop.item?.land;
+    else if (guided) {
+      const land = guided.item?.land;
       const own = land === undefined ? undefined : places.get(land);
       const part = boundsOf(own ? [own] : places.values());
-      const into = { ...frame, top: frame.top + 14, bottom: frame.bottom - TOUR_CARD };
+      const into = {
+        ...frame,
+        top: frame.top + 14,
+        bottom: frame.bottom - (state.stop ? TOUR_CARD : QUIZ_CARD),
+      };
       if (part) stage.show(stage.viewOf(part, into, own ? 1.45 : 1), false);
     } else if (damage || isNarrow) {
       const all = boundsOf(places.values());
       if (all) stage.show(stage.viewOf(all, frame, 1), false);
     } else stage.giveBack();
-  }, [damage, frame, isNarrow, opened, places, stage, stop]);
+  }, [damage, frame, guided, isNarrow, opened, places, stage, state.stop]);
 
   const putCard = useCallback(
     (x: number, y: number) => {
@@ -512,7 +518,7 @@ export function OverviewMap({
   /** With the keyboard, one can get to a territory that is out of sight. */
   const reveal = (land: LandKey) => {
     const box = places.get(land);
-    if (!box || opened || stop) return;
+    if (!box || opened || guided) return;
     const [from, to] = [stage.toMap(0, 0), stage.toMap(size.width, size.height)];
     const isSeen = box.x > from.x && box.x < to.x && box.y > from.y && box.y < to.y;
     const z = stage.zoom;
@@ -528,14 +534,14 @@ export function OverviewMap({
         pointed: lookAt,
       };
     }
-    if (isDragging && pointed.dot === undefined) return stop?.lit ?? focus;
+    if (isDragging && pointed.dot === undefined) return guided?.lit ?? focus;
     if (pointed.dot !== undefined) return { ...focusOn(visible, pointed.dot), named: pointed.dot };
-    if (stop) return stop.lit;
+    if (guided) return guided.lit;
     if (focus) return focus;
     return pointed.land && pointed.land !== open
       ? { ...focusOnLand(visible, pointed.land), strength: 0.4 }
       : undefined;
-  }, [damage, focus, isDragging, lookAt, open, pointed, stop, visible]);
+  }, [damage, focus, isDragging, lookAt, open, pointed, guided, visible]);
 
   useLayoutEffect(() => stage.light(lit), [lit, stage]);
 
@@ -793,7 +799,7 @@ export function OverviewMap({
   return (
     <>
       <div
-        className={`dp-stage ${opened ? "has-open" : ""} ${stop ? "is-tour" : ""} ${isDragging ? "is-dragging" : ""} ${pointed.dot !== undefined || pointed.land ? "is-over" : ""}`}
+        className={`dp-stage ${opened ? "has-open" : ""} ${guided ? "is-tour" : ""} ${isDragging ? "is-dragging" : ""} ${pointed.dot !== undefined || pointed.land ? "is-over" : ""}`}
         onClick={onClick as never}
         onPointerCancel={onPointerEnd}
         onPointerDown={onPointerDown}
@@ -1046,7 +1052,8 @@ export function OverviewMap({
       </div>
       <Guide state={state} />
       <Messages hasCard={broken !== undefined} hint={hint} state={state} texts={texts} />
-      {stop && <TourCard state={state} />}
+      {state.stop && <TourCard state={state} />}
+      <QuizCard state={state} />
     </>
   );
 }

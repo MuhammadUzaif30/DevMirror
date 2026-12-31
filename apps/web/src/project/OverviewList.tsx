@@ -2,6 +2,7 @@ import { displayText } from "../analysis-text";
 import { type ReactNode, useEffect, useRef } from "react";
 import { DamageCard } from "./DamageCard";
 import { Guide } from "./Guide";
+import { QuizCard } from "./QuizCard";
 import { TourCard } from "./TourCard";
 import { shortOf } from "./explain";
 import { ByAi } from "./ByAi";
@@ -25,16 +26,16 @@ export function OverviewList({
   /** Above the first group. */
   children?: ReactNode;
 }) {
-  const { damage, personal, stop, visible } = state;
-  const shown = stop?.item;
-  const open = stop ? shown?.land : state.open;
-  const selected = stop ? shown?.key : state.selected;
+  const { damage, guided, personal, visible } = state;
+  const shown = guided?.row;
+  const open = guided ? shown?.land : state.open;
+  const selected = guided ? shown?.key : state.selected;
   const root = useRef<HTMLDivElement>(null);
   /** The card stands below its row, if that is there. */
   const broken = damage ? visible.items.get(damage.key) : undefined;
-  const hasCard = broken !== undefined && !stop && open === broken.land;
+  const hasCard = broken !== undefined && !guided && open === broken.land;
 
-  // The tour goes to each stop.
+  // The tour goes to each stop, and the quiz to what the answer is about.
   useEffect(() => {
     if (shown) root.current?.querySelector(".is-selected")?.scrollIntoView?.({ block: "center" });
   }, [shown]);
@@ -142,7 +143,7 @@ export function OverviewList({
                               state={state}
                             />
                           )}
-                          {isSelected && !stop && <Explanation item={item} state={state} />}
+                          {isSelected && !guided && <Explanation item={item} state={state} />}
                         </li>
                       );
                     })}
@@ -162,7 +163,7 @@ export function OverviewList({
           );
         })}
       </div>
-      {!stop && (
+      {!guided && (
         <Messages
           hasCard={hasCard}
           hint={texts?.news ? "" : "Tap a part of the project to open it."}
@@ -170,7 +171,8 @@ export function OverviewList({
           texts={texts}
         />
       )}
-      {stop && <TourCard state={state} />}
+      {state.stop && <TourCard state={state} />}
+      <QuizCard state={state} />
     </>
   );
 }
