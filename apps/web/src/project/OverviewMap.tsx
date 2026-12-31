@@ -334,6 +334,11 @@ export function OverviewMap({
     const own = (body.querySelector(".dp-open, .dp-near") ?? body).getBoundingClientRect();
     // The map may be seen from further away.
     const scale = own.width / body.offsetWidth || 1;
+    // Above and below the list its rows are hidden, but the map would still draw their shapes.
+    // The list itself is still small while the territory grows. What is around it is not.
+    const list = body.querySelector(".is-list .dp-list")?.getBoundingClientRect();
+    const from = list ? (list.top - own.top) / scale : 0;
+    const foot = body.querySelector<HTMLElement>(".is-list .dp-actions")?.offsetHeight ?? 0;
     for (const mark of body.querySelectorAll<HTMLElement>("[data-dot]")) {
       const { left, top, width, height } = mark.getBoundingClientRect();
       const y = (top + height / 2 - own.top) / scale;
@@ -341,7 +346,7 @@ export function OverviewMap({
       places.set(mark.dataset.dot ?? "", {
         x: (left + width / 2 - own.left - own.width / 2) / scale,
         y,
-        isGone: y < 14 || y > limit - 14,
+        isGone: y < Math.max(14, from + 6) || y > limit - 14 - foot,
       });
     }
     return places;
