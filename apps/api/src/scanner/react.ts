@@ -49,9 +49,11 @@ import {
 const MAX_DEPTH = 60;
 const MAX_PARTS = 4_000;
 const MAX_SAME = 2;
-/** What an input or a button has, or how something looks: no words for the user. */
+/** What an input or a button has: no words for the user. */
 const OF_INPUTS =
-  /^(value|checked|disabled|loading|isLoading|isDisabled|pending|default\w*|class(Name|Names)?|style|sx|key|id|name|type|to|href|src|animate|initial|exit|transition|variants)$/;
+  /^(value|checked|disabled|loading|isLoading|isDisabled|pending|default\w*|key|id|name|type|to|href|src|initial|exit|transition|variants)$/;
+/** An element of HTML can hide words, and show them: `className={error ? "block" : "hidden"}`. */
+const SHOWS = /^(class(Name)?|style|hidden|open|placeholder|title)$/;
 const MAX_SAME_HANDLERS = 6;
 
 /** The way to one page: which route was taken in every list of routes. */
@@ -124,7 +126,10 @@ export interface Rendering {
   isSending: boolean;
   /** A part of it comes from somewhere that nobody can look into. */
   hasUnknown: boolean;
-  /** What such parts are given: `<Snackbar open={isOpen} message={error} />`. By their place. */
+  /**
+   * What such parts are given: `<Snackbar open={isOpen} message={error} />`, and what makes an
+   * element visible. By place.
+   */
   given: Map<string, Val[]>;
 }
 
@@ -1008,12 +1013,17 @@ export class React implements Host {
         continue;
       }
 
-      if (isOwn) continue;
-      if (value.k !== "fn" && !OF_INPUTS.test(key)) {
+      const isGiven = isOwn
+        ? SHOWS.test(key) || (key === "value" && props.props.has("readOnly"))
+        : value.k !== "fn" && !OF_INPUTS.test(key);
+      if (isGiven && this.rendering) {
         const at = `${elem.place.join(":")}>${key}`;
-        const { given } = this.rendering ?? {};
-        given?.set(at, [...(given.get(at) ?? []), snapshot(value)]);
+        const { given } = this.rendering;
+        const known = given.get(at);
+        if (known) known.push(snapshot(value));
+        else given.set(at, [snapshot(value)]);
       }
+      if (isOwn) continue;
       // Parts of the page that a package shows: `icon={<Star />}`, `renderItem={…}`
       if (isCallback && /^(render|component|children|item|header|footer|cell)/i.test(key)) {
         this.#render(this.#calls(value, [unk({ truthy: true }), unk()], elem, around), around);
