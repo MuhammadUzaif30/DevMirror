@@ -147,7 +147,9 @@ export function lockSentence(lock: LockFact, partly = 0): string {
     case "required":
       return lock.role === null ? "Needs a login." : `Needs a login as ${lock.role}.`;
     case "unknown":
-      return "DevMirror could not see whether this needs a login.";
+      return lock.place === null
+        ? "DevMirror could not see whether this needs a login."
+        : "Some requests get through without a login.";
     case "not_required":
       return partly > 0
         ? `Opens without a login, but ${counted(partly, "of its requests needs", "of its requests need")} one.`

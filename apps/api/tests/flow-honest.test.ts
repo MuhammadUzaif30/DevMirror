@@ -137,11 +137,15 @@ app.get("/x", (req, res) => { res.json({}); });`)[0]?.lock.login;
     expect(route(`if (!req.session.user) return res.status(401).end(); res.json({});`)).toBe(
       "required",
     );
-    expect(
-      route(
-        `const token = req.headers.authorization; if (!token) return res.status(401).end(); res.json({});`,
-      ),
-    ).toBe("required");
+    // Nobody looks at the token: any text will do.
+    const token = `const { authorization } = req.headers; if (!authorization) return res.status(401).end();`;
+    expect(route(`${token} res.json({});`)).toBe("unknown");
+    const looked = lockOf(`import { sessions } from "./unknown.js";
+app.get("/x", (req, res) => { ${token}
+  if (!sessions.get(authorization)) return res.status(401).end();
+  res.json({});
+});`);
+    expect(looked?.login).toBe("required");
     // Only for some of the entries.
     expect(
       route(

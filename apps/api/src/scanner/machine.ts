@@ -29,7 +29,10 @@ import {
   asText,
   bool,
   cut,
+  holdsNobody,
   isCallable,
+  isCredential,
+  isNobody,
   isNullish,
   isNum,
   isStr,
@@ -1095,17 +1098,25 @@ export class Machine {
   /** Set by builtins.ts: `Object`, `JSON`, `Promise`… */
   global: (name: string) => Val = (name) => lib("", [name]);
 
+  /** The request that is followed comes from somebody who is not logged in. */
+  isVisitor = false;
+
   #partOf(notes: Notes | undefined, name: string): Notes {
     const isSent =
       notes?.about === "" ||
       notes?.part === "body" ||
       notes?.part === "query" ||
       notes?.part === "params";
+    const isLogin =
+      /^(authorization|token|x-auth-token|accessToken|access_token|jwt|userId)$/i.test(name);
     return {
       steps: notes?.steps,
-      auth:
-        notes?.auth ||
-        /^(authorization|token|x-auth-token|accessToken|access_token|jwt|userId)$/i.test(name) ||
+      // Nothing is in nothing.
+      truthy: (this.isVisitor && notes?.truthy === false ? false : undefined) as false | undefined,
+      auth: notes?.auth || isLogin || undefined,
+      nobody:
+        (this.isVisitor &&
+          (notes?.nobody || (isSent && (isLogin || (notes?.auth && isCredential(name)))))) ||
         undefined,
       part: notes?.part === "event" || notes?.part === "answer" ? notes.part : undefined,
       told: notes?.told,
@@ -1293,14 +1304,31 @@ export class Machine {
         );
       }
       case "unk":
-        return this.unknownCall(args, callee, site);
+        return this.#found(this.unknownCall(args, callee, site), args);
       default:
         return UNDEF;
     }
   }
 
+  /** `header.match(/Bearer (.+)/)` of a wrong token is a wrong one, too. */
+  #wrongAs(result: Val, sources: readonly Val[]): Val {
+    const isText = result.k === "unk" && result.type !== "boolean" && result.type !== "number";
+    return isText && sources.some(isNobody) ? { ...result, auth: true, nobody: true } : result;
+  }
+
+  /** `sessions.get(token)`: whatever it is, it finds nothing for a wrong token. */
+  #found(result: Val, args: readonly Val[]): Val {
+    return this.isVisitor &&
+      result.k === "unk" &&
+      !result.nobody &&
+      args.some((one) => holdsNobody(one))
+      ? { ...result, auth: true, nobody: true, truthy: false }
+      : result;
+  }
+
   /** `decode(answer.token)` still depends on the answer. */
   #madeFrom(result: Val, sources: readonly Val[]): Val {
+    if (this.isVisitor) return this.#wrongAs(result, sources);
     if (!this.goal || (result.k !== "unk" && result.k !== "any")) return result;
     const told = sources.map((one) => noteOf(one, "told")).find((one) => one !== undefined);
     if (told === undefined) return result;
@@ -1323,6 +1351,7 @@ export class Machine {
     return unk({
       steps: steps.length > 0 ? steps : undefined,
       auth: noteOf(callee, "auth"),
+      nobody: noteOf(callee, "nobody"),
       told: noteOf(callee, "told"),
     });
   }
@@ -2587,6 +2616,19 @@ export class Machine {
   }
 
   compare(operator: "===" | "==", left: Val, right: Val): Val {
+    // A wrong token is not the right one. That it starts with "Bearer" is possible.
+    const against = isNobody(left) ? right : isNobody(right) ? left : undefined;
+    if (
+      against &&
+      !isNobody(against) &&
+      optionsOf(against).every((one) =>
+        isStr(one)
+          ? !/^(|bearer|basic|token|jwt|undefined|null)\s*$/i.test(one.v)
+          : one.k !== "prim",
+      )
+    ) {
+      return bool(false);
+    }
     const answers = optionsOf(left).flatMap((a) =>
       optionsOf(right).map((b) => sameValue(a, b, operator === "==")),
     );

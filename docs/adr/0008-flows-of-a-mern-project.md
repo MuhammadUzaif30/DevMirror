@@ -105,7 +105,8 @@ text only.
   of the database, and is read only together with its run. Every ID is a foreign key
   together with the run, so nothing can lead into another run.
 - Written in the transaction that publishes the run, deleted by the worker in steps.
-- Engine version `scan-4`. Older results stay readable; for flows they answer
+- Engine version `scan-5` (`scan-4` until 2027-01-01; only the locks are different). Results
+  from before `scan-4` have no flows. Older results stay readable; for flows they answer
   `409 FLOWS_NOT_SUPPORTED`.
 - Sentences are made by the API from templates (`flows/words.ts`). No AI, and
   nothing of them is stored.

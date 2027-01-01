@@ -38,6 +38,8 @@ export interface Notes {
   about?: string | undefined;
   /** It says who is logged in: a session, a token, a header. */
   auth?: boolean | undefined;
+  /** A token or cookie of somebody who is not logged in: there is none, or it is a wrong one. */
+  nobody?: boolean | undefined;
   /** An entry of this model. */
   model?: string | undefined;
   /** It comes from the answer to the request with this number. */
@@ -404,6 +406,7 @@ const joinUnk = (a: Unk, b: Unk): Unk => ({
   isNot: a.cmp === undefined ? b.isNot : a.isNot,
   about: a.about === b.about ? a.about : undefined,
   auth: a.auth || b.auth || undefined,
+  nobody: (a.nobody && b.nobody) || undefined,
   model: a.model === b.model ? a.model : undefined,
   told: a.told ?? b.told,
   from: a.from ?? b.from,
@@ -572,6 +575,34 @@ export function narrow(value: Val, truthy: boolean): Val | undefined {
   }
   return value;
 }
+
+/** A header that says who is asking. Other headers say nothing about that. */
+export const isCredential = (name: string) =>
+  /auth|token|cookie|secret|signature|session|jwt|key|password/i.test(name);
+
+/** Every way it can be is a wrong token, or nothing at all. */
+export const isNobody = (value: Val): boolean => {
+  const all = optionsOf(value);
+  return (
+    all.some((one) => one.k === "unk" && one.nobody) &&
+    all.every((one) =>
+      one.k === "unk" ? one.nobody : isNullish(one) || (isStr(one) && one.v === ""),
+    )
+  );
+};
+
+/** A wrong token is in it somewhere: `{ headers: { authorization: token } }`, or the request. */
+export const holdsNobody = (value: Val, depth = 0): boolean =>
+  optionsOf(value).some((one) => {
+    if (one.k === "unk") return one.nobody === true;
+    if (depth > 3) return false;
+    if (one.k === "arr") return itemsOf(one).items.some((item) => holdsNobody(item, depth + 1));
+    return (
+      one.k === "obj" &&
+      (one.notes?.nobody === true ||
+        [...one.props.values()].some((item) => holdsNobody(item, depth + 1)))
+    );
+  });
 
 /** Both say the same. */
 export function sameValue(a: Val, b: Val, depth = 0, deepest = false): boolean {
