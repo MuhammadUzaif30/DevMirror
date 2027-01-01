@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { navigate } from "../navigation";
 import { type FlowAddress, flowAddress, flowSearch } from "./address";
 import { endingsOf, pagesOf, placeId, usualEnding } from "./flow-choices";
+import { useReports } from "./reports";
 import { messageAt, noteAt, readingTime, screenText, spoken, textsOf } from "./flow-text";
 import type { FlowDetail, FlowStep } from "@devmirror/shared";
 import { type View, type Way, journeyOf, lastShared, sameStop } from "./journey";
@@ -46,6 +47,8 @@ export function useFlow(
   const chosen = useMemo(() => choose(data, address), [data, address]);
   const way = chosen?.way ?? null;
   const texts = useMemo(() => textsOf(data), [data]);
+  const full = useReports()?.full;
+  const all = useMemo(() => (full ? textsOf(full) : texts), [full, texts]);
   // The step changes many times, the way does not.
   const wayKey = JSON.stringify([
     address.flow,
@@ -74,8 +77,8 @@ export function useFlow(
   const landed = isMoving ? at - 1 : at;
 
   const note = useMemo(
-    () => (own && journey ? noteAt(own, journey, landed, texts) : null),
-    [own, journey, landed, texts],
+    () => (own && journey ? noteAt(own, journey, landed, texts, all) : null),
+    [own, journey, landed, texts, all],
   );
   const message = useMemo(
     () => (own && journey ? messageAt(own, journey, landed) : null),

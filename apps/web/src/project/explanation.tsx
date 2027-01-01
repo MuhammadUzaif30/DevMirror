@@ -18,6 +18,8 @@ import {
 import type { ProjectData } from "./source";
 import type { OverviewState } from "./use-overview";
 import { lockWords } from "./words";
+import { Wrong } from "./Wrong";
+import { itemTexts } from "./reports";
 
 /** What was hidden with the keyboard takes its button with it. The menu can bring it back. */
 const toMenu = (detail: number) => {
@@ -203,6 +205,7 @@ export function Explanation({
         {item.purpose?.writtenBy !== "ai" &&
           !item.isNamedByAi &&
           hasNamesByAi(state.data, item) && <ByAi what="Some of these names were" />}
+        <Wrong data={data} key={item.key} of={(all) => itemTexts(all, item)} />
       </header>
 
       <div className="dp-facts" key={item.key} tabIndex={0}>

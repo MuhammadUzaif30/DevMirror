@@ -3,7 +3,7 @@ import { displayText } from "../analysis-text";
 import { CodeView } from "./CodeView";
 import { ByAi } from "./ByAi";
 import { endingsOf } from "./flow-choices";
-import { areaWords, placeWords, shortName, textFor } from "./flow-text";
+import { areaWords, byAiOnly, placeWords, shortName, textFor, textsOf } from "./flow-text";
 import { colorOf } from "./flow-look";
 import { StepIcon } from "./FlowParts";
 import type { CodePlace, FlowStep } from "@devmirror/shared";
@@ -12,6 +12,7 @@ import { Icon } from "./icons";
 import type { Place } from "./journey";
 import type { ProjectSource } from "./source";
 import type { FlowState } from "./use-flow";
+import { Wrong } from "./Wrong";
 
 /** What the Overview is asked to show. */
 export interface Wanted {
@@ -117,6 +118,7 @@ function StepBody({
         <p className="df-panel-text">
           {displayText(text?.text ?? step.sentence)} {text?.writtenBy === "ai" && <ByAi />}
         </p>
+        <Wrong data={state.data} of={(all) => byAiOnly([textFor(textsOf(all), step)])} />
         {text && <p className="df-traced">{displayText(step.sentence)}</p>}
         {step.sometimes && <p className="text-muted">This happens only sometimes.</p>}
         {step.gap && <p className="df-gap-text">{displayText(step.gap.sentence)}</p>}

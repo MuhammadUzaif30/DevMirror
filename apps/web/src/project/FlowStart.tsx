@@ -4,9 +4,12 @@ import { ByAi } from "./ByAi";
 import { type Entry, factsOf } from "./flow-start";
 import { FlowSketch } from "./FlowSketch";
 import { Icon } from "./icons";
+import type { ProjectData } from "./source";
 import type { FlowState } from "./use-flow";
 import type { Requests } from "./use-flows";
 import type { About, StartState } from "./use-start";
+import { Wrong } from "./Wrong";
+import { entryTexts } from "./reports";
 
 const HEADS = {
   found: "Found",
@@ -21,6 +24,7 @@ export function ActionList({
   about,
   opened,
   absence,
+  data,
   isWide,
   onForget,
   onOpen,
@@ -31,6 +35,7 @@ export function ActionList({
   /** The one that is on the stage now. */
   opened: string | undefined;
   absence: FlowState["absence"];
+  data: ProjectData;
   isWide: boolean;
   onForget: () => void;
   onOpen: (entry: Entry) => void;
@@ -185,7 +190,7 @@ export function ActionList({
                       </small>
                     </button>
                     {!isWide && isCurrent && (
-                      <Preview entry={entry} isWide={false} onOpen={onOpen} />
+                      <Preview data={data} entry={entry} isWide={false} onOpen={onOpen} />
                     )}
                   </li>
                 );
@@ -230,10 +235,12 @@ export function NoActions({ why, onOverview }: { why: string; onOverview: () => 
 
 /** What somebody wants to know before watching it. */
 export function Preview({
+  data,
   entry,
   isWide,
   onOpen,
 }: {
+  data: ProjectData;
   entry: Entry;
   isWide: boolean;
   onOpen: (entry: Entry) => void;
@@ -253,6 +260,7 @@ export function Preview({
         {(entry.about !== null && entry.isByAi) || entry.isNamedByAi ? (
           <ByAi what={entry.isByAi ? undefined : "The name was"} />
         ) : null}
+        <Wrong data={data} key={entry.key} of={(all) => entryTexts(all, entry)} />
         <p className={entry.about === null ? undefined : "df-traced"}>
           {displayText(entry.sentence)}
         </p>

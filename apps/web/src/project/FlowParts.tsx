@@ -1,8 +1,10 @@
 import { displayText } from "../analysis-text";
 import { ByAi } from "./ByAi";
-import type { MessageText, NoteText, ScreenText } from "./flow-text";
+import { byAiOnly, type MessageText, type NoteText, type ScreenText } from "./flow-text";
 import { type Form, formOf } from "./flow-look";
 import type { StopKind } from "./journey";
+import type { FlowState } from "./use-flow";
+import { Wrong } from "./Wrong";
 
 const round = (x: number, y: number, w: number, h: number, r: number) =>
   `M${x + r} ${y}h${w - 2 * r}a${r} ${r} 0 0 1 ${r} ${r}v${h - 2 * r}a${r} ${r} 0 0 1 ${-r} ${r}h${-(w - 2 * r)}a${r} ${r} 0 0 1 ${-r} ${-r}v${-(h - 2 * r)}a${r} ${r} 0 0 1 ${r} ${-r}z`;
@@ -143,9 +145,11 @@ function Screen({ screen, page }: { screen: ScreenText; page: string }) {
 export function NoteBody({
   note,
   screen,
+  state,
   page,
 }: {
   note: NoteText;
+  state: FlowState;
   screen: ScreenText | null;
   page: string;
 }) {
@@ -165,6 +169,12 @@ export function NoteBody({
       ))}
       {screen && <Screen page={page} screen={screen} />}
       {note.isByAi && <ByAi />}
+      <Wrong
+        key={note.texts.map(({ line, name, path }) => `${path}:${line} ${name}`).join()}
+        data={state.data}
+        of={(_, isShown) => (isShown && !note.isByAi ? [] : byAiOnly(note.texts))}
+        onUse={state.pause}
+      />
     </>
   );
 }

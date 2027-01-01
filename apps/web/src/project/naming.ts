@@ -25,7 +25,7 @@ export interface Names {
 }
 
 /** What the names are made of. The requests in detail are not needed. */
-type Known = Pick<ProjectData, "overview" | "pages" | "actions" | "routes">;
+type Known = Pick<ProjectData, "overview" | "pages" | "actions" | "routes" | "unnamed">;
 
 const split = (name: string) =>
   name
@@ -367,10 +367,12 @@ function namePages({ overview, pages }: Known): { found: Map<string, string>; by
 }
 
 function build(data: Known): Names {
-  const { actions, overview, routes: written } = data;
+  const { actions, overview, routes: written, unnamed } = data;
   const { found: pages, byAi: pagesByAi } = namePages(data);
   const labels = (flow: string) =>
-    actions.flatMap(({ flowId, label }) => (flowId === flow && label !== null ? [label] : []));
+    unnamed?.has(flow)
+      ? []
+      : actions.flatMap(({ flowId, label }) => (flowId === flow && label !== null ? [label] : []));
   const isLabelByAi = (flow: string, name: string) =>
     actions.some(
       ({ flowId, label, writtenBy }) => flowId === flow && label === name && writtenBy === "ai",

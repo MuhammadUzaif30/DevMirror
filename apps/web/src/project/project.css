@@ -800,6 +800,58 @@
   font-size: var(--t-xs);
 }
 
+/* Quiet: it stands at a text, and is no part of it. */
+.dp-wrong {
+  display: inline-flex;
+  max-width: 100%;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.9rem;
+  align-items: center;
+  color: var(--muted);
+  font-size: var(--t-xs);
+  line-height: 1.45;
+  vertical-align: baseline;
+}
+
+.dp-wrong .dp-link {
+  font-weight: 450;
+}
+
+.dp-ai + .dp-wrong {
+  margin-left: 0.7rem;
+}
+
+.dp-wrong:has(.dp-field) {
+  display: flex;
+}
+
+.dp-wrong-own:has(.dp-field) {
+  flex: 1;
+}
+
+.dp-wrong-own {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.7rem;
+  align-items: center;
+}
+
+.dp-wrong .dp-field {
+  width: min(24rem, 100%);
+  /* The balloon ends where its text ends. */
+  outline-offset: -2px;
+  color: var(--ink);
+  font-size: var(--t-md);
+}
+
+/* A finger needs more room than the words do. */
+@media (pointer: coarse) {
+  .dp-wrong :is(.dp-link, .dp-small) {
+    min-height: 2.75rem;
+  }
+}
+
 .dp-facts {
   /* It ends softly where there is more to read. */
   padding-bottom: 1rem;

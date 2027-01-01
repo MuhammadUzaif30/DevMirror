@@ -35,6 +35,7 @@ import { type ProjectData, type ProjectSource, SourceError } from "./source";
 import { useFlows } from "./use-flows";
 import { useOverview } from "./use-overview";
 import { useTexts } from "./use-texts";
+import { ReportsContext, useOwnReports, withoutHidden } from "./reports";
 import "./project.css";
 
 /** Six territories next to each other need this much. Below it, the list takes their place. */
@@ -232,7 +233,13 @@ function Project({
   /** What somebody has in front of them. While it is the same, no text of it changes. */
   const [reading, setReading] = useState("");
   const written = useTexts(source, base, reading);
-  const data = useMemo(() => ({ ...traced, ...written.texts }), [traced, written.texts]);
+  const { canReport, ...own } = useOwnReports(source, written.reports);
+  const texts = useMemo(
+    () => withoutHidden(written.texts, own.hidden),
+    [written.texts, own.hidden],
+  );
+  const data = useMemo(() => ({ ...traced, ...texts }), [traced, texts]);
+  const full = useMemo(() => ({ ...traced, ...written.texts }), [traced, written.texts]);
   /** "See what happens" of something that takes part in several requests. */
   const [about, setAbout] = useState<{ name: string; flows: ReadonlySet<string> } | null>(null);
 
@@ -392,7 +399,7 @@ function Project({
   });
 
   return (
-    <>
+    <ReportsContext value={canReport ? { ...own, full } : null}>
       <header className="dp-header">
         <Name as={example ? "h2" : "h1"} name={source.name} />
         <Tabs onChoose={choose} tab={tab} />
@@ -510,6 +517,6 @@ function Project({
           />
         )}
       </Main>
-    </>
+    </ReportsContext>
   );
 }

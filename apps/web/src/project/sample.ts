@@ -10,6 +10,7 @@ import type {
   ProjectAbout,
   ProjectOverview,
   StartHereResponse,
+  TextReport,
 } from "@devmirror/shared";
 import {
   type ActionText,
@@ -182,8 +183,23 @@ export function previewSource(state: ExplanationState | null): ProjectSource {
   if (state === null) return source;
   let now = state;
   let done: number | undefined;
+  const reports = new Map<string, TextReport>();
   return {
     ...source,
+    // Kept as long as the page is open.
+    reports: {
+      add: async (texts) => {
+        const id = `report-${reports.size + 1}`;
+        const report = { id, note: null, texts: [...texts] };
+        reports.set(id, report);
+        return report;
+      },
+      note: async (id, note) => {
+        const report = reports.get(id);
+        if (report) reports.set(id, { ...report, note });
+      },
+      remove: async (id) => void reports.delete(id),
+    },
     explanations: async (known) => {
       const written = (await load("explanations")) as Written;
       const { overview } = await own.load();
@@ -211,6 +227,7 @@ export function previewSource(state: ExplanationState | null): ProjectSource {
               }
             : {}),
           ...partsOf(written, parts),
+          reports: [...reports.values()],
         },
       };
     },

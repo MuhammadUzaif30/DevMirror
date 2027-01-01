@@ -3,6 +3,8 @@ import { displayText } from "../analysis-text";
 import { ByAi } from "./ByAi";
 import { Icon } from "./icons";
 import type { OverviewState } from "./use-overview";
+import { Wrong } from "./Wrong";
+import { stopTexts } from "./reports";
 
 /** What the tour says at a stop. The map shows it at the same time. */
 export function TourCard({ state }: { state: OverviewState }) {
@@ -44,6 +46,7 @@ export function TourCard({ state }: { state: OverviewState }) {
         <div className="dp-purpose">
           <p>{displayText(stop.text)}</p>
           {stop.isByAi ? <ByAi /> : stop.isNamedByAi && <ByAi what="The name was" />}
+          <Wrong data={state.data} of={(all) => stopTexts(all, stop)} />
         </div>
         <p>
           <strong>Why now:</strong> {displayText(stop.why)}

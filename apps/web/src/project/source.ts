@@ -12,6 +12,8 @@ import type {
   RouteName,
   StartHereResponse,
   StepText,
+  TextReport,
+  WrittenText,
 } from "@devmirror/shared";
 
 export type { ActionText, PageName, Purpose, RouteName, StepText };
@@ -34,12 +36,17 @@ export interface ProjectData {
   actions: readonly ActionText[];
   routes: readonly RouteName[];
   steps: readonly StepText[];
+  /**
+   * Requests with an action whose name this user has hidden. The names of their other actions are
+   * not a name for all of the request.
+   */
+  unnamed?: ReadonlySet<string>;
 }
 
 /** The written words of a project: extra, and any of them can be missing. */
 export type Texts = Pick<
   ProjectData,
-  "about" | "purposes" | "pages" | "actions" | "routes" | "steps"
+  "about" | "purposes" | "pages" | "actions" | "routes" | "steps" | "unnamed"
 >;
 
 export const NO_TEXTS: Texts = {
@@ -108,6 +115,15 @@ export interface ProjectSource {
   explanations?: (known: string | undefined, signal: AbortSignal) => Promise<Explained | null>;
   /** The user wants no more of them. False: they were finished already. */
   stopExplanations?: () => Promise<boolean>;
+  /**
+   * "This is wrong": texts that this user does not want to see. Only where somebody keeps it: the
+   * example has no such thing. The requests may outlive the page.
+   */
+  reports?: {
+    add: (texts: readonly WrittenText[]) => Promise<TextReport>;
+    note: (id: string, note: string | null) => Promise<void>;
+    remove: (id: string) => Promise<void>;
+  };
   /** Null: there is no answer for this code. */
   changeCheck: (fileId: string, symbol: string | null) => Promise<ChangeCheckResponse | null>;
   /** Null: this source does not have the file. */
