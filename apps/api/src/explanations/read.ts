@@ -1,8 +1,14 @@
 import { createHash } from "node:crypto";
-import type { ExplanationState, ExplanationsResponse, ExplanationTexts } from "@devmirror/shared";
+import type {
+  ExplanationState,
+  ExplanationsResponse,
+  ExplanationTexts,
+  TextReport,
+} from "@devmirror/shared";
 import type { Pool } from "pg";
 import { ENGINE_VERSION } from "../analysis/config.js";
-import { WITH_TEXTS } from "./store.js";
+import { createReportStore, reportsAbout, writtenTexts } from "./reports.js";
+import { SHOWN_FIRST, WITH_TEXTS } from "./store.js";
 
 const TRACED = "Everything here was traced from the code.";
 const SENTENCES: Record<Exclude<ExplanationState, "running">, string> = {
@@ -38,6 +44,8 @@ interface Row {
   isOpened: boolean;
   /** When it can go on tomorrow, if a limit of the day holds it back. */
   tomorrow: Date | null;
+  /** Another one as soon as the user reports a text, or changes a report. Null: no reports. */
+  reported: string | null;
 }
 
 function stateOf({
@@ -90,14 +98,6 @@ export function sentenceOf(
   return groups === null ? `${start}.` : `${start}: ${saved} of ${groups} parts are done.`;
 }
 
-/**
- * How to ask for the explanation of a source, for $1 = the user. The newest finished one
- * is shown until a newer one, with other instructions or another model, is finished.
- */
-export const SHOWN_FIRST = `e.status = 'COMPLETED' DESC, e.status = 'PARTIAL' DESC,
-  EXISTS (SELECT 1 FROM explanation_groups g WHERE g.explanation_id = e.id) DESC,
-  e.created_at DESC, e.id`;
-
 export interface ReadExplanations {
   /** Another one as soon as anything in the answer is another one. */
   version: string;
@@ -140,7 +140,10 @@ export async function readExplanations(
                  WHEN e.status = 'WAITING' THEN
                    (SELECT max(other.continues_at) FROM explanations other
                     WHERE other.status = 'WAITING' AND other.waits_for = 'day_limit'
-                      AND other.continues_at > now()) END AS tomorrow
+                      AND other.continues_at > now()) END AS tomorrow,
+            (SELECT md5(json_agg(json_build_array(t.id, t.note) ORDER BY t.id)::text)
+             FROM text_reports t
+             WHERE t.user_id = run.user_id AND t.repository_id = run.repository_id) AS reported
      FROM analysis_runs run
      JOIN repositories r ON r.id = run.repository_id AND r.owner_user_id = run.user_id
        AND r.delete_requested_at IS NULL
@@ -195,7 +198,7 @@ export async function readExplanations(
   };
   // Saved texts never change, so their number says which ones there are.
   const version = createHash("sha256")
-    .update(JSON.stringify([head, row.id, row.saved]))
+    .update(JSON.stringify([head, row.id, row.saved, row.reported]))
     .digest("base64url")
     .slice(0, 22);
 
@@ -223,7 +226,21 @@ export async function readExplanations(
     }
   }
 
-  return { version, answer: { ...head, ...texts } };
+  const saved =
+    row.reported === null
+      ? []
+      : (
+          await pool.query<TextReport>(
+            `SELECT t.id, t.texts, t.note FROM text_reports t
+             JOIN analysis_runs run ON run.repository_id = t.repository_id
+               AND run.user_id = t.user_id
+             WHERE t.user_id = $1 AND run.id = $2
+             ORDER BY t.created_at, t.id`,
+            [userId, analysisId],
+          )
+        ).rows;
+  const reports = reportsAbout(saved, writtenTexts(texts, row.about));
+  return { version, answer: { ...head, ...texts, reports } };
 }
 
 /**
@@ -255,6 +272,7 @@ export const createExplanationService = (pool: Pool) => ({
   read: (userId: string, analysisId: string, knows?: (version: string) => boolean) =>
     readExplanations(pool, userId, analysisId, knows),
   cancel: (userId: string, analysisId: string) => cancelExplanations(pool, userId, analysisId),
+  reports: createReportStore(pool),
 });
 
 export type ExplanationService = ReturnType<typeof createExplanationService>;

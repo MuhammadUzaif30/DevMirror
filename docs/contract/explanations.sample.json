@@ -498,7 +498,8 @@
         "text": "Looks for an existing account with the same email. Stops sign-up if one already exists, since every account needs a unique email.",
         "writtenBy": "ai"
       }
-    ]
+    ],
+    "reports": []
   },
   "states": {
     "off": {
@@ -513,7 +514,8 @@
       "pages": [],
       "routes": [],
       "actions": [],
-      "steps": []
+      "steps": [],
+      "reports": []
     },
     "none": {
       "analysisId": "4a50ce27-9b26-44e3-8684-f17fbd1bf2dd",
@@ -527,7 +529,8 @@
       "pages": [],
       "routes": [],
       "actions": [],
-      "steps": []
+      "steps": [],
+      "reports": []
     },
     "waiting": {
       "analysisId": "4a50ce27-9b26-44e3-8684-f17fbd1bf2dd",
@@ -541,7 +544,8 @@
       "pages": [],
       "routes": [],
       "actions": [],
-      "steps": []
+      "steps": [],
+      "reports": []
     },
     "waiting_until_tomorrow": {
       "analysisId": "4a50ce27-9b26-44e3-8684-f17fbd1bf2dd",
@@ -604,7 +608,8 @@
           "writtenBy": "ai"
         }
       ],
-      "steps": []
+      "steps": [],
+      "reports": []
     },
     "running": {
       "analysisId": "4a50ce27-9b26-44e3-8684-f17fbd1bf2dd",
@@ -667,7 +672,8 @@
           "writtenBy": "ai"
         }
       ],
-      "steps": []
+      "steps": [],
+      "reports": []
     },
     "ready": {
       "analysisId": "4a50ce27-9b26-44e3-8684-f17fbd1bf2dd",
@@ -730,7 +736,8 @@
           "writtenBy": "ai"
         }
       ],
-      "steps": []
+      "steps": [],
+      "reports": []
     },
     "partial": {
       "analysisId": "4a50ce27-9b26-44e3-8684-f17fbd1bf2dd",
@@ -793,7 +800,8 @@
           "writtenBy": "ai"
         }
       ],
-      "steps": []
+      "steps": [],
+      "reports": []
     },
     "failed": {
       "analysisId": "4a50ce27-9b26-44e3-8684-f17fbd1bf2dd",
@@ -810,7 +818,8 @@
       "pages": [],
       "routes": [],
       "actions": [],
-      "steps": []
+      "steps": [],
+      "reports": []
     },
     "cancelled": {
       "analysisId": "4a50ce27-9b26-44e3-8684-f17fbd1bf2dd",
@@ -873,7 +882,8 @@
           "writtenBy": "ai"
         }
       ],
-      "steps": []
+      "steps": [],
+      "reports": []
     }
   }
 }

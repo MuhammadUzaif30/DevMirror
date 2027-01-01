@@ -15,6 +15,8 @@ import { createAiLimits, withLimits } from "../src/explanations/limits.js";
 import { planOf } from "../src/explanations/plan.js";
 import { AiError, type AiProvider, type AiRequest } from "../src/explanations/provider.js";
 import { cancelExplanations, readExplanations } from "../src/explanations/read.js";
+import { reportsOfOwner } from "../src/explanations/reports-cli.js";
+import { createReportStore, MAX_REPORTS, writtenTexts } from "../src/explanations/reports.js";
 import { createExplainer, GROUP_TRIES, sleepFor } from "../src/explanations/run.js";
 import { createExplanationStore, type ExplanationStore } from "../src/explanations/store.js";
 import { createFlowService } from "../src/flows/service.js";
@@ -273,6 +275,192 @@ describe.skipIf(!shouldRun)("writing the texts", { timeout: 60_000 }, () => {
       { type: "explanation", count: 1 },
       { type: "github_request", count },
     ]);
+  });
+
+  describe("this is wrong", () => {
+    const reports = () => createReportStore(api);
+    const written = async () => {
+      const mine = await analyzed();
+      await start([mine]).work();
+      const texts = (await read(mine))!;
+      return { mine, texts, all: writtenTexts(texts, texts.about?.text ?? null) };
+    };
+    const rows = async ({ userId }: Analyzed) =>
+      (await admin.query("SELECT * FROM text_reports WHERE user_id = $1", [userId])).rows as {
+        note: string | null;
+        instructions_version: string;
+        model: string;
+        commit_sha: string;
+      }[];
+    const added = async (project: Analyzed, texts: Awaited<ReturnType<typeof written>>["all"]) => {
+      const report = await reports().add(project.userId, project.runId, texts);
+      if (typeof report !== "object") throw new Error(`Not added: ${report}`);
+      return report;
+    };
+
+    it("stays with the account until Undo, in the page and in the list", async () => {
+      const { all, mine } = await written();
+      const service = createAnalysisService(api);
+      const listed = async () => (await service.list(mine.userId))[0]!.project!.about;
+      const version = async () => (await readExplanations(api, mine.userId, mine.runId))!.version;
+      const about = all.find(({ kind }) => kind === "about")!;
+      const step = all.find(({ kind }) => kind === "step")!;
+      const first = await version();
+
+      const { id } = await added(mine, [about]);
+      const second = await version();
+      expect(second).not.toBe(first);
+      expect((await read(mine))!.reports).toEqual([{ id, texts: [about], note: null }]);
+      // The text itself is still there, for the page to bring it back.
+      expect((await read(mine))!.about).not.toBeNull();
+      expect(await listed()).toBeNull();
+      expect((await rows(mine))[0]).toMatchObject({
+        instructions_version: "v-test",
+        model: "fake-model",
+        commit_sha: SHA,
+      });
+
+      expect(await reports().note(mine.userId, mine.runId, id, "'; DROP TABLE users; --")).toBe(
+        true,
+      );
+      expect(await version()).not.toBe(second);
+      expect((await read(mine))!.reports[0]?.note).toBe("'; DROP TABLE users; --");
+      // Two tabs, or two clicks: one report, and its note stays.
+      const twice = await Promise.all([1, 2, 3].map(() => added(mine, [about])));
+      expect(new Set(twice.map((one) => one.id))).toEqual(new Set([id]));
+      expect(twice[0]!.note).toBe("'; DROP TABLE users; --");
+      // Another line is no other text.
+      const moved = { ...step, line: 9_999 } as typeof step;
+      expect((await added(mine, [moved])).texts).toEqual([step]);
+
+      expect(await reports().remove(mine.userId, mine.runId, id)).toBe(true);
+      expect(await reports().remove(mine.userId, mine.runId, id)).toBe(false);
+      expect((await read(mine))!.reports.map((one) => one.texts)).toEqual([[step]]);
+      expect(await listed()).not.toBeNull();
+    });
+
+    it("keeps only what the AI wrote here, and not more than it can hold", async () => {
+      const { all, mine } = await written();
+      const [text] = all;
+      for (const other of [
+        [{ kind: "about", text: "My own words.", writtenBy: "ai" } as const],
+        [text!, { ...text!, text: "My own words." } as typeof text & object],
+      ]) {
+        expect(await reports().add(mine.userId, mine.runId, other)).toBe("unknown_text");
+      }
+      expect(await rows(mine)).toEqual([]);
+      await admin.query(
+        `INSERT INTO text_reports (user_id, repository_id, commit_sha, instructions_version, model,
+                                   texts, fingerprint)
+         SELECT $1, $2, $3, 'v1', 'fake-model', '[{}]', lpad(to_hex(n), 64, '0')
+         FROM generate_series(1, $4) n`,
+        [mine.userId, mine.repositoryId, SHA, MAX_REPORTS],
+      );
+      expect(await reports().add(mine.userId, mine.runId, [text!])).toBe("full");
+    });
+
+    it("is shown again as soon as another text has taken its place", async () => {
+      const { all, mine } = await written();
+      const about = all.find(({ kind }) => kind === "about")!;
+      await added(mine, [about]);
+      await admin.query("UPDATE explanations SET about = 'Something else.' WHERE user_id = $1", [
+        mine.userId,
+      ]);
+      expect((await read(mine))!.reports).toEqual([]);
+      const service = createAnalysisService(api);
+      expect((await service.list(mine.userId))[0]!.project!.about?.text).toBe("Something else.");
+      // The report itself stays for the list in the terminal.
+      expect(await rows(mine)).toHaveLength(1);
+    });
+
+    it("nobody else sees, changes, removes or causes it", async () => {
+      const { all, mine } = await written();
+      const other = await written();
+      const about = all.find(({ kind }) => kind === "about")!;
+      const { id } = await added(mine, [about]);
+      const store = reports();
+
+      // The same project and the same words, but another account.
+      expect((await read(other.mine))!.reports).toEqual([]);
+      for (const [user, run] of [
+        [other.mine.userId, mine.runId],
+        [other.mine.userId, other.mine.runId],
+        [mine.userId, other.mine.runId],
+      ] as const) {
+        expect(await store.note(user, run, id, "theirs")).toBe(false);
+        expect(await store.remove(user, run, id)).toBe(false);
+      }
+      expect(await store.add(other.mine.userId, mine.runId, [about])).toBeUndefined();
+      expect(await rows(other.mine)).toEqual([]);
+      expect(await rows(mine)).toMatchObject([{ note: null }]);
+      // Also not in SQL: a report belongs to the owner of the repository.
+      await expect(
+        api.query(
+          `INSERT INTO text_reports (user_id, repository_id, commit_sha, instructions_version,
+                                     model, texts, fingerprint)
+           VALUES ($1, $2, $3, 'v1', 'fake-model', '[{}]', repeat('a', 64))`,
+          [other.mine.userId, mine.repositoryId, SHA],
+        ),
+      ).rejects.toMatchObject({ code: "23503" });
+    });
+
+    it("goes with the repository: at once for everybody, and then from the database", async () => {
+      const { all, mine } = await written();
+      const other = await written();
+      const { id } = await added(mine, [all[0]!]);
+      await added(other.mine, [other.all[0]!]);
+      const service = createAnalysisService(api);
+      expect(await service.deleteRepository(mine.userId, mine.repositoryId)).toBe("deleting");
+      expect(await read(mine)).toBeUndefined();
+      expect(await reports().add(mine.userId, mine.runId, [all[1]!])).toBeUndefined();
+      expect(await reports().note(mine.userId, mine.runId, id, "late")).toBe(false);
+      expect(await reports().remove(mine.userId, mine.runId, id)).toBe(false);
+
+      for (let left = await analyses.nextDeletion(); left; left = await analyses.nextDeletion()) {
+        while (await analyses.deleteStep(left));
+      }
+      expect(await rows(mine)).toEqual([]);
+      expect(await rows(other.mine)).toHaveLength(1);
+    });
+
+    it("the owner's command reads only what the owner has reported", async () => {
+      const { all, mine } = await written();
+      const other = await written();
+      const gitHubId = String(randomInt(1, 2 ** 40));
+      await admin.query(
+        `INSERT INTO auth_identities (user_id, provider, provider_user_id)
+         VALUES ($1, 'github', $2)`,
+        [mine.userId, gitHubId],
+      );
+      await added(other.mine, [other.all[0]!]);
+      const { id } = await added(mine, [all[0]!]);
+      await reports().note(mine.userId, mine.runId, id, "No.");
+      const listed = () => reportsOfOwner(admin, { githubId: gitHubId });
+
+      // Without a place on the allowlist nobody is the owner.
+      expect(await listed()).toEqual([]);
+      await admin.query(
+        `INSERT INTO access_allowlist (identifier_type, identifier, added_by)
+         VALUES ('github_id', $1, 'test')`,
+        [gitHubId],
+      );
+      try {
+        expect(await listed()).toMatchObject([
+          {
+            project: "Fake/Repository",
+            texts: [all[0]],
+            note: "No.",
+            instructions: "v-test",
+            model: "fake-model",
+          },
+        ]);
+        expect(await reportsOfOwner(admin, {})).toEqual([]);
+        await createAnalysisService(api).deleteRepository(mine.userId, mine.repositoryId);
+        expect(await listed()).toEqual([]);
+      } finally {
+        await admin.query("DELETE FROM access_allowlist WHERE identifier = $1", [gitHubId]);
+      }
+    });
   });
 
   it("stops in the middle of a project at the limit of the day, and goes on in order", async () => {

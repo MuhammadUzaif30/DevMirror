@@ -1,6 +1,6 @@
 import type { AnalysisFile, AnalysisRun, AnalysisSymbol } from "@devmirror/shared";
 import type { Pool, PoolClient } from "pg";
-import { SHOWN_FIRST } from "../explanations/read.js";
+import { SHOWN_FIRST } from "../explanations/store.js";
 import { projectSentence } from "../flows/words.js";
 import type { FlowFacts, ProjectFact } from "../scanner/facts.js";
 import { ENGINE_VERSION } from "./config.js";
@@ -63,7 +63,13 @@ const withProjects = (runs: string) => `
     WHERE item.analysis_id = insight.analysis_id AND item.kind = 'page'
   ) AS shapes ON true
   LEFT JOIN LATERAL (
-    SELECT e.about FROM explanations AS e
+    -- What the user called wrong is not shown in a list either.
+    SELECT CASE WHEN EXISTS (
+      SELECT 1 FROM text_reports AS report
+      WHERE report.user_id = run.user_id AND report.repository_id = run.repository_id
+        AND report.texts @> jsonb_build_array(jsonb_build_object('kind', 'about', 'text', e.about))
+    ) THEN NULL ELSE e.about END AS about
+    FROM explanations AS e
     WHERE e.user_id = run.user_id AND e.repository_id = run.repository_id
       AND e.commit_sha = run.commit_sha AND e.engine_version = run.engine_version
     ORDER BY ${SHOWN_FIRST} LIMIT 1

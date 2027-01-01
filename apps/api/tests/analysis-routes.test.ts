@@ -35,6 +35,8 @@ const run = {
   summary: { relations: {}, flows: {} } as object,
 };
 const FLOW = "f0123456789ab";
+const ABOUT = { kind: "about", text: "People book <b>rooms</b>.", writtenBy: "ai" };
+const REPORTS = `/api/v1/analysis/${ID}/explanations/reports`;
 const item = {
   path: "src/a.ts",
   role: "page",
@@ -64,6 +66,9 @@ const ROUTES = [
   ["get", `/api/v1/analysis/${ID}/flows/${FLOW}`, undefined],
   ["get", `/api/v1/analysis/${ID}/explanations`, undefined],
   ["post", `/api/v1/analysis/${ID}/explanations/cancel`, {}],
+  ["post", REPORTS, { texts: [ABOUT] }],
+  ["put", `${REPORTS}/${FILE_ID}`, { note: "It is a shop." }],
+  ["delete", `${REPORTS}/${FILE_ID}`, {}],
   ["get", `/api/v1/analysis/${ID}/loose-ends`, undefined],
   ["get", `/api/v1/analysis/${ID}/start-here`, undefined],
   ["get", `/api/v1/analysis/${ID}/change-check?file=${FILE_ID}`, undefined],
@@ -121,6 +126,12 @@ async function setup({ probeRedis = async () => undefined, configured = true } =
     ),
     cancel: vi.fn(async () => true),
   };
+  const report = { id: FILE_ID, texts: [ABOUT], note: null };
+  const reports = {
+    add: vi.fn(async () => report as typeof report | "unknown_text" | "full" | undefined),
+    note: vi.fn(async () => true),
+    remove: vi.fn(async () => true),
+  };
   const methods = {
     ...service,
     ...graph,
@@ -128,6 +139,9 @@ async function setup({ probeRedis = async () => undefined, configured = true } =
     ...personal,
     readTexts: explanations.read,
     cancelTexts: explanations.cancel,
+    addReport: reports.add,
+    noteReport: reports.note,
+    removeReport: reports.remove,
   };
   const source = vi.fn<(request: SourceRequest, signal: AbortSignal) => Promise<SourceResult>>(
     async () => ({ kind: "ok", bytes: Buffer.from("ü <script>\n"), matches: true }),
@@ -141,7 +155,7 @@ async function setup({ probeRedis = async () => undefined, configured = true } =
       graph: graph as unknown as GraphService,
       flows: flows as unknown as FlowService,
       personal: personal as unknown as PersonalService,
-      explanations: explanations as unknown as ExplanationService,
+      explanations: { ...explanations, reports } as unknown as ExplanationService,
       source,
     },
   });
@@ -167,7 +181,18 @@ async function setup({ probeRedis = async () => undefined, configured = true } =
   const untouched = () =>
     [...Object.values(methods), source].every((method) => method.mock.calls.length === 0);
 
-  return { send, service, graph, flows, personal, explanations, source, methods, untouched };
+  return {
+    send,
+    service,
+    graph,
+    flows,
+    personal,
+    explanations,
+    reports,
+    source,
+    methods,
+    untouched,
+  };
 }
 
 describe("every analysis route is behind the whole guard chain", () => {
@@ -291,6 +316,9 @@ describe("IDs, pages and conflicts", () => {
     t.service.again.mockResolvedValue({ kind: "missing" } as never);
     t.explanations.read.mockResolvedValue(undefined);
     t.explanations.cancel.mockResolvedValue(false);
+    t.reports.add.mockResolvedValue(undefined);
+    t.reports.note.mockResolvedValue(false);
+    t.reports.remove.mockResolvedValue(false);
 
     for (const [method, path, body] of ROUTES.filter(([, path]) => path.includes(ID))) {
       for (const id of [ID, "x", ID.toUpperCase(), ID + "0", "%27--"]) {
@@ -682,6 +710,108 @@ describe("the texts by an AI", () => {
     expect([late.status, late.body]).toEqual([409, { error: { code: "EXPLANATIONS_FINISHED" } }]);
     // The analysis itself is not touched.
     expect(t.service.cancel).not.toHaveBeenCalled();
+  });
+});
+
+describe("this is wrong", () => {
+  const purpose = {
+    kind: "purpose",
+    role: "page",
+    path: "src/A.jsx",
+    name: null,
+    text: "Shows\n\tall rooms.",
+    writtenBy: "ai",
+  };
+
+  it("hides, keeps a note and takes it back, for the user of the session", async () => {
+    const t = await setup();
+    const added = await t.send(["post", REPORTS, { texts: [ABOUT, purpose] }]);
+    expect([added.status, added.body]).toEqual([201, { id: FILE_ID, texts: [ABOUT], note: null }]);
+    expect(t.reports.add).toHaveBeenCalledWith(OWNER_USER_ID, ID, [ABOUT, purpose]);
+
+    for (const [note, kept] of [
+      [" Not a <script>alert(1)</script> \n\tshop ", "Not a <script>alert(1)</script> \n\tshop"],
+      ["x".repeat(500), "x".repeat(500)],
+      [" \n ", null],
+      [null, null],
+    ]) {
+      const noted = await t.send(["put", `${REPORTS}/${FILE_ID}`, { note }]);
+      expect([noted.status, noted.body]).toEqual([200, { id: FILE_ID }]);
+      expect(t.reports.note).toHaveBeenLastCalledWith(OWNER_USER_ID, ID, FILE_ID, kept);
+    }
+
+    const undone = await t.send(["delete", `${REPORTS}/${FILE_ID}`, {}]);
+    expect([undone.status, undone.body]).toEqual([200, { id: FILE_ID }]);
+    expect(t.reports.remove).toHaveBeenCalledWith(OWNER_USER_ID, ID, FILE_ID);
+  });
+
+  it.each([
+    ["nothing", {}],
+    ["a list", []],
+    ["no texts", { texts: [] }],
+    ["something else with it", { texts: [ABOUT], user: OWNER_USER_ID }],
+    ["too many", { texts: Array(51).fill(ABOUT) }],
+    ["no object", { texts: ["about"] }],
+    ["null", { texts: [null] }],
+    ["an unknown kind", { texts: [{ ...ABOUT, kind: "note" }] }],
+    ["a kind of every object", { texts: [{ ...ABOUT, kind: "toString" }] }],
+    ["a text of a person", { texts: [{ ...ABOUT, writtenBy: "person" }] }],
+    ["a field too many", { texts: [{ ...ABOUT, path: "a" }] }],
+    ["a field too few", { texts: [{ kind: "purpose", text: "a", writtenBy: "ai" }] }],
+    ["a number as a text", { texts: [{ ...ABOUT, text: 1 }] }],
+    ["a control character", { texts: [{ ...ABOUT, text: "a\u001b[2J" }] }],
+    ["half a character", { texts: [{ ...ABOUT, text: "\ud800" }] }],
+    ["a long text", { texts: [{ ...ABOUT, text: "a".repeat(2_001) }] }],
+  ])("400 for %s", async (_what, body) => {
+    const t = await setup();
+    const { status, body: answer } = await t.send(["post", REPORTS, body]);
+    expect([status, answer]).toEqual([400, { error: { code: "INVALID_REPORT" } }]);
+    expect(t.untouched()).toBe(true);
+  });
+
+  it.each([
+    ["nothing", {}],
+    ["a number", { note: 1 }],
+    ["an object", { note: { $ne: null } }],
+    ["something else with it", { note: "a", texts: [] }],
+    ["a control character", { note: "a\u001b]0;x\u0007" }],
+    ["a zero", { note: "a\u0000" }],
+    ["half a character", { note: "\udc00" }],
+    ["too much", { note: "a".repeat(501) }],
+  ])("400 for a note with %s", async (_what, body) => {
+    const t = await setup();
+    const { status, body: answer } = await t.send(["put", `${REPORTS}/${FILE_ID}`, body]);
+    expect([status, answer]).toEqual([400, { error: { code: "INVALID_REPORT" } }]);
+    expect(t.untouched()).toBe(true);
+  });
+
+  it("says why a text cannot be hidden, and reads no body without an end", async () => {
+    const t = await setup();
+    for (const [result, code] of [
+      ["unknown_text", "TEXT_UNKNOWN"],
+      ["full", "REPORTS_FULL"],
+    ] as const) {
+      t.reports.add.mockResolvedValue(result);
+      const { status, body } = await t.send(["post", REPORTS, { texts: [ABOUT] }]);
+      expect([status, body]).toEqual([409, { error: { code } }]);
+    }
+    t.reports.add.mockClear();
+    const { status, body } = await t.send(["post", REPORTS, { texts: ["a".repeat(33_000)] }]);
+    expect([status, body.error.code]).toEqual([400, "INVALID_JSON"]);
+    expect(t.reports.add).not.toHaveBeenCalled();
+  });
+
+  it("404 for the ID of a report that cannot be one", async () => {
+    const t = await setup();
+    for (const id of ["x", FILE_ID.toUpperCase(), `${FILE_ID}0`, "%27--"]) {
+      for (const [method, body] of [
+        ["put", { note: null }],
+        ["delete", {}],
+      ] as const) {
+        expect((await t.send([method, `${REPORTS}/${id}`, body])).status).toBe(404);
+      }
+    }
+    expect(t.untouched()).toBe(true);
   });
 });
 
