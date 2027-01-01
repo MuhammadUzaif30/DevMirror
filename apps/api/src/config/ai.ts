@@ -25,8 +25,8 @@ export type AiConfig =
     };
 
 export const DEFAULT_AI_MODEL = "gemini-helium";
-/** The instructions of the final test (explanations/instructions). */
-export const DEFAULT_AI_INSTRUCTIONS = "v4";
+/** The best instructions so far (ADR 0009). No version has met the goal: v6 just missed it. */
+export const DEFAULT_AI_INSTRUCTIONS = "v6";
 /** The free tier of Google allows 20 a day for this model; refused ones count there, too. */
 export const DEFAULT_AI_REQUESTS_PER_DAY = 18;
 export const DEFAULT_AI_REQUESTS_PER_MINUTE = 5;
