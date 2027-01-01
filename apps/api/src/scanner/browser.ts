@@ -3,6 +3,7 @@ import type { EffectFact, EndingFact, Spot, StartFact } from "./facts.js";
 import { type Frame, Machine } from "./machine.js";
 import { textAllowed } from "./texts.js";
 import {
+  type Control,
   type Elem,
   type Fn,
   type Lib,
@@ -86,11 +87,23 @@ export interface Sent {
   start: Start;
   /** From the outside to the inside. */
   chain: StepNode[];
+  /** Nothing that is not known decides whether it leaves. */
+  isSure: boolean;
+  /** A library keeps the answer under this name, and does not ask a second time. */
+  cache: string | null;
 }
 
 export type Reply =
   /** An ending of a route. */
   { kind: "ending"; ending: EndingFact; body: Val } | { kind: "offline" };
+
+/** Names in a condition about who somebody is: `isLoggedIn`, `user`, `authToken`. */
+const WHO = /user|token|auth|log(ged)?_?in|session|account|^me$/i;
+
+export const isAboutWho = ({ auth, names }: Control) =>
+  auth || [...names].some((one) => WHO.test(one));
+
+const isAboutLogin = (one: Control) => one.caught === null && isAboutWho(one);
 
 /** State that outlives a call: `useState`, the cache of a library, a store. */
 export interface Cell {
@@ -384,6 +397,9 @@ export class Browser {
 
   /* ------------------------------------------------------------ Requests */
 
+  /** What a library that asks now keeps the answer under. */
+  cache: string | null = null;
+
   /** `kind`: how a refusal of the server is told. */
   send(
     {
@@ -464,6 +480,8 @@ export class Browser {
         more: parts.some((part) => isUnclear(part)),
         start,
         chain,
+        isSure: machine.conditions?.every(isAboutLogin) ?? false,
+        cache: this.cache,
       });
     }
 
@@ -918,8 +936,13 @@ export class Browser {
               ? [one]
               : [],
         );
+        // `navigator.geolocation.getCurrentPosition(save)` after a click is still that click.
+        const { start } = this;
+        const isOnce = start && (start.trigger !== "load" || chain[0] === "navigator");
         for (const fn of inner.slice(0, 6)) {
-          this.later("other", fn, [unk({ truthy: true }), unk()], site);
+          const values = [unk({ truthy: true }), unk()];
+          if (isOnce) this.later(start.trigger, fn, values, { ...site, place: start.place });
+          else this.later("other", fn, values, site);
         }
         return unk();
       }

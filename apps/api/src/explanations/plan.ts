@@ -206,7 +206,7 @@ function draftsOf({ overview, flows, imports }: ExplainedProject): Draft[] {
 
   for (const flow of flows) {
     for (const start of flow.starts) {
-      const [target] = flow.targets;
+      const target = certainOf(flow);
       const where =
         overview.pages.find(({ id }) => id === start.pageId) ??
         overview.shared.find(({ id }) => id === start.sharedId);
@@ -224,11 +224,15 @@ function draftsOf({ overview, flows, imports }: ExplainedProject): Draft[] {
           ` It sends ${flow.method} ${flow.paths.join(" or ")}` +
           `${flow.fields.length === 0 ? "" : ` with ${flow.fields.join(", ")}`}.` +
           ` ${lockText(target?.lock ?? null)}` +
-          ` On the server: ${(target?.steps ?? []).map(({ name }) => name).join(" > ") || "not traced"}.` +
-          ` What can happen: ${results.join("; ").slice(0, 1_500)}.`,
+          ` On the server: ${
+            target === undefined && flow.targets.length > 0
+              ? "not certain which route answers, so say nothing about it"
+              : (target?.steps ?? []).map(({ name }) => name).join(" > ") || "not traced"
+          }.` +
+          ` What can happen: ${results.join("; ").slice(0, 1_500) || "not known"}.`,
         known: {
           ...nothingKnown,
-          serverSteps: flow.targets.length === 1 ? tracedSteps(target) : null,
+          serverSteps: target ? tracedSteps(target) : null,
         },
         needs: unique(
           named([
@@ -286,7 +290,9 @@ function draftsOf({ overview, flows, imports }: ExplainedProject): Draft[] {
         (route.purpose === "api"
           ? route.flowIds.length > 0
             ? ""
-            : " No page calls it."
+            : route.possibleFlowIds.length > 0
+              ? " A page possibly calls it, but that is not certain."
+              : " No page calls it."
           : ` Kind: ${route.purpose}.`),
       known: {
         ...nothingKnown,
@@ -347,7 +353,7 @@ function draftsOf({ overview, flows, imports }: ExplainedProject): Draft[] {
   const steps = new Map<string, Draft & { uses: string[] }>();
 
   for (const flow of importantFlows(flows)) {
-    const all = [...(flow.starts[0]?.steps ?? []), flow.request, ...(flow.targets[0]?.steps ?? [])];
+    const all = [...(flow.starts[0]?.steps ?? []), flow.request, ...(certainOf(flow)?.steps ?? [])];
 
     for (const step of all) {
       if (step.place === null) {
@@ -401,15 +407,19 @@ function draftsOf({ overview, flows, imports }: ExplainedProject): Draft[] {
   return drafts;
 }
 
+/** Where a request surely goes. What only is possible is no fact for a text. */
+const certainOf = ({ targets }: FlowDetail): FlowTarget | undefined =>
+  targets.length === 1 && targets[0]?.certainty === "certain" ? targets[0] : undefined;
+
 /** The longest requests, each to another route: there is the most to explain. */
 export function importantFlows(flows: readonly FlowDetail[]): FlowDetail[] {
-  const size = ({ starts, targets }: FlowDetail) =>
-    (starts[0]?.steps.length ?? 0) +
-    (targets[0]?.steps.length ?? 0) +
-    (targets[0]?.endings.length ?? 0);
+  const size = (flow: FlowDetail) =>
+    (flow.starts[0]?.steps.length ?? 0) +
+    (certainOf(flow)?.steps.length ?? 0) +
+    (certainOf(flow)?.endings.length ?? 0);
   const seen = new Set<string>();
   return flows
-    .filter(({ starts, targets }) => starts.length > 0 && (targets[0]?.routeId ?? null) !== null)
+    .filter((flow) => flow.starts.length > 0 && (certainOf(flow)?.routeId ?? null) !== null)
     .sort((a, b) => size(b) - size(a))
     .filter(({ targets }) => {
       const route = targets[0]?.routeId as string;

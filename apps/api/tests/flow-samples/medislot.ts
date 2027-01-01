@@ -1243,6 +1243,7 @@ function siteFlows(trace: Trace): void {
         page: "/doctors/:id",
         trigger: "load",
         place: `${booking}:32`,
+        sometimes: true,
         steps: [bookingPanel, get("29")],
       },
     ],
@@ -1362,6 +1363,7 @@ function siteFlows(trace: Trace): void {
         shared: "Navbar",
         trigger: "load",
         place: `${menu}:20`,
+        sometimes: true,
         steps: [
           component("AccountMenu", `${menu}:19-100`, `${S}/components/layout/Navbar.jsx:114`),
           get("35"),
@@ -1549,6 +1551,7 @@ function panelFlows(trace: Trace): void {
     page,
     trigger: "load" as const,
     place: `${layout}:104`,
+    sometimes: true,
     steps: [component("UserMenu", `${layout}:102-137`, `${layout}:172`), get("26")],
   });
   trace.flow(

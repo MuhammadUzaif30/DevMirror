@@ -25,6 +25,8 @@ export interface Fact {
   item?: string;
   /** The name is a function of this shape, which can be broken alone. */
   isFunction?: boolean;
+  /** It can be so, but the code does not say for sure. Always shown with this word. */
+  isPossible?: boolean;
 }
 
 export interface FactGroup {
@@ -219,13 +221,13 @@ function spreadOf(flows: readonly FlowDetail[]) {
 }
 
 function failuresOf(
-  ends: readonly { target: FlowTarget; name: string; isSeen: boolean }[],
+  ends: readonly { target: FlowTarget; name: string; isSeen: boolean; isPossible?: boolean }[],
   flows: readonly FlowDetail[],
 ): FactGroup | undefined {
   const { routes, total } = spreadOf(flows);
   const found = new Map<string, Failure>();
 
-  for (const { target, name, isSeen } of ends) {
+  for (const { target, name, isSeen, isPossible = false } of ends) {
     const kinds = new Map(target.steps.map(({ id, kind }) => [id, kind]));
     for (const ending of target.endings) {
       if (ending.outcome !== "failure") continue;
@@ -233,6 +235,8 @@ function failuresOf(
       const key = failureKey(ending);
       const before = found.get(key);
       if (before) {
+        // One request that surely can end like this is enough.
+        if (!isPossible) delete before.isPossible;
         if (name !== "" && before.name && !before.name.split(", ").includes(name)) {
           before.name += `, ${name}`;
         }
@@ -259,6 +263,7 @@ function failuresOf(
             : seen != null && !messages.includes(seen)
               ? { more: `The user sees ${stopped(`“${seen}”`)}` }
               : {}),
+        ...(isPossible ? { isPossible } : {}),
         spread,
         isCheck,
         isCommon:
@@ -289,6 +294,9 @@ function failuresOf(
 
 /* ------------------------------------------------------------ Kind by kind */
 
+/** More messages of one check are too much to read. */
+const MOST_STOPS = 3;
+
 const routeKey = ({ method, path }: Pick<RouteSummary, "method" | "path">) =>
   `api:${method} ${path}`;
 
@@ -311,7 +319,7 @@ function ofScreen(data: Asked, map: ProjectMap, item: Item): FactGroup[] {
     start !== undefined && ids.has(start.pageId ?? start.sharedId ?? "");
   const opens: Fact[] = [];
   const does: Fact[] = [];
-  const ends: { target: FlowTarget; name: string; isSeen: boolean }[] = [];
+  const ends: { target: FlowTarget; name: string; isSeen: boolean; isPossible: boolean }[] = [];
   let isEnding = false;
 
   for (const flow of flows) {
@@ -340,12 +348,22 @@ function ofScreen(data: Asked, map: ProjectMap, item: Item): FactGroup[] {
         givesBack(target.endings) ||
         target.gap?.sentence ||
         flow.sentence;
+      // Without a route, the sentence itself says what is not known.
+      const isPossible = route !== undefined && target.certainty === "possible";
       const isLoad = triggers.every((one) => one === "load" || one === "timer");
       const more = [
+        isLoad && starts.every(({ sometimes, trigger }) => sometimes || trigger !== "load")
+          ? "Only in some cases."
+          : "",
         ...triggers.map((one) =>
           isLoad && one === "timer" ? IN_WORDS.timer : isLoad ? "" : IN_WORDS[one],
         ),
-        isSeen && success ? follows(success) : "",
+        isPossible
+          ? flow.targets.length > 1
+            ? "It goes to one of several routes, and the code does not say which."
+            : "It is not certain that this route answers."
+          : "",
+        isSeen && success && !isPossible ? follows(success) : "",
       ]
         .filter((one) => one !== "")
         .join(" ");
@@ -355,11 +373,13 @@ function ofScreen(data: Asked, map: ProjectMap, item: Item): FactGroup[] {
         ...(more === "" ? {} : { more }),
         ...(route && map.items.has(routeKey(route)) ? { item: routeKey(route) } : {}),
         ...(asked ? { item: asked.key } : {}),
+        ...(isPossible ? { isPossible } : {}),
       });
-      ends.push({ target, name, isSeen });
+      ends.push({ target, name, isSeen, isPossible });
     }
   }
 
+  for (const facts of [opens, does]) facts.sort(sureFirst);
   const failures = failuresOf(ends, flows);
   return [
     {
@@ -407,12 +427,22 @@ function ofScreen(data: Asked, map: ProjectMap, item: Item): FactGroup[] {
   ];
 }
 
+const sureFirst = (a: Fact, b: Fact) =>
+  Number(a.isPossible ?? false) - Number(b.isPossible ?? false);
+
 /** The pages and the parts of pages that start one of these requests. */
-function callersOf(data: Asked, map: ProjectMap, ids: readonly string[]): Fact[] {
+function callersOf(
+  data: Asked,
+  map: ProjectMap,
+  ids: readonly string[],
+  /** Requests that only possibly go there. */
+  possible: readonly string[] = [],
+): Fact[] {
   const { overview } = data;
   const callers = new Map<string, Fact>();
   for (const part of [...overview.pages, ...overview.shared]) {
-    if (!part.flowIds.some((id) => ids.includes(id))) continue;
+    const isSure = part.flowIds.some((id) => ids.includes(id));
+    if (!isSure && !part.flowIds.some((id) => possible.includes(id))) continue;
     const found = [...map.items.values()].find(({ ids }) => ids.includes(part.id));
     const where = map.sites.length > 1 ? map.siteNames.get(part.appId) : undefined;
     callers.set(`${part.name} ${part.appId}`, {
@@ -420,9 +450,12 @@ function callersOf(data: Asked, map: ProjectMap, ids: readonly string[]): Fact[]
       text:
         "path" in part ? (where ? `A page of the ${where}.` : "A page.") : "It is on every page.",
       ...(found ? { item: found.key } : {}),
+      ...(isSure
+        ? {}
+        : { isPossible: true, more: "The code does not say for sure that its request goes here." }),
     });
   }
-  return [...callers.values()];
+  return [...callers.values()].sort(sureFirst);
 }
 
 /** What a page asks for, where nothing is known about who answers. */
@@ -503,10 +536,11 @@ function ofRoute(data: Asked, map: ProjectMap, item: Item): FactGroup[] {
   const route = overview.routes.find(({ id }) => id === item.ids[0]);
   if (!route) return ofAsked(data, map, item);
   const own = flows.filter(({ id }) => route.flowIds.includes(id));
-  const targets = own.flatMap(({ targets: all }) =>
+  // What the route does is the same, whoever calls it.
+  const targets = flows.flatMap(({ targets: all }) =>
     all.filter(({ routeId }) => routeId === route.id),
   );
-  const callers = callersOf(data, map, route.flowIds);
+  const callers = callersOf(data, map, route.flowIds, route.possibleFlowIds);
   const inUrl = [...route.path.matchAll(/:(\w+)/g)].map(([, name]) => words(name ?? ""));
   const sent = unique(own.flatMap(({ fields }) => fields).map(words));
   const others = own.some(({ otherFields }) => otherFields) ? " There can be more." : "";
@@ -621,8 +655,12 @@ function ofFile(data: Asked, map: ProjectMap, item: Item): FactGroup[] {
         if (step.kind === "controller") answers.push(...target.endings);
         const caller = target.steps.slice(0, at).findLast(({ depth }) => depth < step.depth);
         if (caller) callers.add(caller.name);
+        // Also what fails in the work that it has done: `jwt.verify` in a `try`.
+        const ends = new Set(
+          [step, ...below(target.steps, at)].flatMap(({ ifItFails }) => ifItFails?.endingIds ?? []),
+        );
         for (const { id, outcome, messages } of target.endings) {
-          if (outcome === "failure" && step.ifItFails?.endingIds.includes(id)) {
+          if (outcome === "failure" && ends.has(id)) {
             for (const message of messages) stops.add(message);
           }
         }
@@ -636,7 +674,7 @@ function ofFile(data: Asked, map: ProjectMap, item: Item): FactGroup[] {
     const work = doing(steps, 3);
     const stop =
       stops.size > 0 && (isCheck || work === "")
-        ? `Can stop a request with ${stopped(quoted([...stops].slice(0, 2)))}`
+        ? `Can stop a request with ${stopped(quoted([...stops].slice(0, MOST_STOPS)))}${stops.size > MOST_STOPS ? " There are more." : ""}`
         : "";
     const text =
       [work, stop].filter((one) => one !== "").join(" ") ||
@@ -716,7 +754,8 @@ function ofModel({ overview, flows }: Asked, map: ProjectMap, item: Item): FactG
   }
   // Without a page that starts it, only the route says which data is used.
   const others = overview.routes.flatMap((route) => {
-    if (route.flowIds.length > 0 || !route.models.includes(model.name)) return [];
+    const isCalled = route.flowIds.length + route.possibleFlowIds.length > 0;
+    if (isCalled || !route.models.includes(model.name)) return [];
     const file = byPath(route.controller?.place?.path);
     return file && route.controller ? [{ key: file.key, name: route.controller.name }] : [];
   });

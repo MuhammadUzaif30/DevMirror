@@ -17,7 +17,7 @@ import type {
 import { appKey, flowKey } from "./keys.js";
 import { type FileLinks, filesUsedBy, readLinks, usesOf } from "./links.js";
 import { Machine, type Resolved } from "./machine.js";
-import { type Knowledge, targetsOf } from "./match.js";
+import { beginningOf, type Knowledge, targetsOf } from "./match.js";
 import { createModuleResolver } from "./modules.js";
 import {
   type Technologies,
@@ -371,8 +371,12 @@ class Assembly {
     installBuiltins(machine);
     react.start(machine);
     if (machine.attempt(LOAD_STEPS, () => machine.load(path)).isOver) this.#cut.add("code");
+    let beginning = "";
     const website = new Walk(browser, react, key, {
-      targets: (method, urls) => targetsOf(knowledge, method, urls),
+      learn: (sent) => {
+        beginning = beginningOf(knowledge, sent);
+      },
+      targets: (method, urls) => targetsOf({ ...knowledge, beginning }, method, urls),
       body: (ending) => servers.host.bodies.get(ending) ?? UNDEF,
     }).run();
     if (website.isCut) this.#cut.add("code");

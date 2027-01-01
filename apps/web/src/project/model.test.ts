@@ -272,7 +272,10 @@ describe("what could break", () => {
     expect(await source.changeCheck(item.fileId as string, "bookAppointment")).toBeNull();
     if (!answer) throw new Error("The sample has no answer.");
     const damage = damageOf(map, item, answer);
-    expect(damage.sentence).toBe("Could affect 1 page and 3 flows");
+    expect(damage.sentence).toBe("Could affect 1 page and 2 flows");
+    // This one goes to one of two routes, and nobody knows which: it is named, but not counted.
+    expect(damage.possible).toHaveLength(1);
+    expect(answer.possibleFlows).toHaveLength(1);
     expect(damage.flows.map(({ id }) => id)).toEqual(answer.flows.map(({ flowId }) => flowId));
     expect(damage.flows.every(({ shapes }) => shapes.length > 0)).toBe(true);
     expect(damage.items.get("controllers:backend/src/controllers/admin.js")).toBe(2);

@@ -137,6 +137,8 @@ export interface StartFact {
   shared: string | null;
   trigger: (typeof TRIGGERS)[number];
   place: Spot | null;
+  /** Of a request that leaves when the page opens: only if something else is so. */
+  sometimes: boolean;
   steps: StepFact[];
 }
 

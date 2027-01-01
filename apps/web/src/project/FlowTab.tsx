@@ -4,7 +4,7 @@ import { useMedia } from "../map/media";
 import { placeId } from "./flow-choices";
 import { ChoiceRow, TargetList } from "./FlowChoices";
 import type { CameraState, Point } from "./flow-stage";
-import { placeWords } from "./flow-text";
+import { ONLY_POSSIBLE, placeWords } from "./flow-text";
 import { FlowPanel, type Wanted } from "./FlowPanel";
 import { FlowScene, type SceneHandle } from "./FlowScene";
 import { ActionList, Preview } from "./FlowStart";
@@ -268,7 +268,12 @@ export function FlowTab({
       ) : (
         <div className="df-top">
           <ChoiceRow choices={choices} data={data} state={state} />
-          <p className="df-basis">Read from the code. Nothing was run.</p>
+          <p className="df-basis">
+            {way?.target.routeId != null && way.target.certainty === "possible"
+              ? `${ONLY_POSSIBLE} `
+              : ""}
+            Read from the code. Nothing was run.
+          </p>
           {isReady && !isPresenting && (
             <div className="df-camera" data-keep="">
               {isMoved && (

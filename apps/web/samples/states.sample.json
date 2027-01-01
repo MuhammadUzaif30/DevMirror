@@ -15,6 +15,7 @@
           "sharedId": null,
           "trigger": "click",
           "sentence": "The Generate page (/generate) starts this request when the user clicks.",
+          "sometimes": false,
           "place": {
             "fileId": "0287b76d-293b-45ba-8d10-e91bc9f5eb10",
             "path": "client/src/components/PreviewPanel.tsx",
@@ -121,6 +122,7 @@
           "sharedId": null,
           "trigger": "click",
           "sentence": "The Generate page (/generate/:id) starts this request when the user clicks.",
+          "sometimes": false,
           "place": {
             "fileId": "0287b76d-293b-45ba-8d10-e91bc9f5eb10",
             "path": "client/src/components/PreviewPanel.tsx",
@@ -227,6 +229,7 @@
           "sharedId": null,
           "trigger": "click",
           "sentence": "The MyGeneration page (/my-generation) starts this request when the user clicks.",
+          "sometimes": false,
           "place": {
             "fileId": "455117de-709b-41aa-8bf1-9bb4411e69aa",
             "path": "client/src/pages/MyGeneration.tsx",
@@ -536,6 +539,7 @@
           "pageIds": ["p37f030f06613"],
           "sharedIds": [],
           "routeIds": [],
+          "possibleRouteIds": [],
           "gap": {
             "code": "unsupported_backend",
             "sentence": "Java backend, not supported yet. The trace stops at the server.",
@@ -585,6 +589,7 @@
             "sharedId": null,
             "trigger": "submit",
             "sentence": "The LoginPage page (/login) starts this request when the user sends the form.",
+            "sometimes": false,
             "place": {
               "fileId": "7fee862e-2665-4288-8499-a92a4626297e",
               "path": "frontend/src/pages/LoginPage.jsx",
@@ -1067,6 +1072,7 @@
           },
           "models": ["User"],
           "flowIds": ["f18aa4fc31619"],
+          "possibleFlowIds": [],
           "gap": null
         },
         {
@@ -1130,6 +1136,7 @@
           },
           "models": ["User"],
           "flowIds": ["f595c6da06b61"],
+          "possibleFlowIds": [],
           "gap": null
         }
       ],
@@ -1150,6 +1157,7 @@
           "pageIds": [],
           "sharedIds": [],
           "routeIds": ["re25eebf38869"],
+          "possibleRouteIds": [],
           "gap": null
         },
         {
@@ -1168,6 +1176,7 @@
           "pageIds": [],
           "sharedIds": [],
           "routeIds": ["r3f52bf22a29e"],
+          "possibleRouteIds": [],
           "gap": null
         }
       ],

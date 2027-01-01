@@ -71,6 +71,8 @@ const TOKENS = new Set(["jsonwebtoken", "jose", "firebase-admin", "google-auth-l
 const ROUTE_STEPS = 400_000;
 const MAX_ROUTES = 2_000;
 const MAX_MESSAGES = 10;
+/** Names in one `populate()`. */
+const MAX_POPULATED = 20;
 const MAX_FIELDS = 40;
 /** An address where somebody logs in: "/login?next=…", "https://example.com/auth/sign-in". */
 const LOGIN_ADDRESS = /(^|[/_-])(log[-_]?in|sign[-_]?in|auth|authenticate)([/_.?#-]|$)/i;
@@ -155,6 +157,8 @@ export class Backend implements Host {
   #via: Answer["via"] = null;
   #next: (() => void) | null = null;
   #res: Val | null = null;
+  /** The answer of the request that is followed now, also of somebody without a login. */
+  #reply: Obj | null = null;
   #req: Val | null = null;
 
   constructor(
@@ -791,7 +795,11 @@ export class Backend implements Host {
     if (own?.k === "fn") return { ...own, self: model };
     if (name === "modelName" || name === "name") return prim(info.name);
     if (name === "schema") return info.schema ?? unk();
-    if (name === "populate") return nat(name, ([value = UNDEF]) => prom(value));
+    if (name === "populate")
+      return nat(name, ([value = UNDEF, what], site) => {
+        this.#populate(info, what, site, machine);
+        return prom(value);
+      });
     return unk({ truthy: true });
   }
 
@@ -839,7 +847,52 @@ export class Backend implements Host {
       machine.tell(callback, value, errors, site);
       return UNDEF;
     }
-    return { ...prom(value, errors), query: { node } };
+    const more = (args: readonly Val[], at: Site) => this.#populate(info, args[0], at, machine);
+    return { ...prom(value, errors), query: { node, more } };
+  }
+
+  /**
+   * `Order.find().populate("user")` also reads the users: the schema says what an id belongs to.
+   * Without any id there is nothing to read, so it only happens sometimes.
+   */
+  #populate(info: ModelInfo, what: Val | undefined, site: Site, machine: Machine, depth = 0): void {
+    if (!machine.watching || !what || depth > 3) return;
+    const all = what.k === "arr" ? itemsOf(what).items : optionsOf(what);
+    for (const one of all.slice(0, MAX_POPULATED)) {
+      machine.tick();
+      const path = one.k === "obj" ? one.props.get("path") : one;
+      if (!path || !isStr(path) || path.v.includes(HOLE)) continue;
+      for (const own of path.v.split(/\s+/).filter(Boolean).slice(0, MAX_POPULATED)) {
+        const model = this.#meant(info, own, one.k === "obj" ? one.props.get("model") : undefined);
+        if (!model) continue;
+        machine.step("database", `${model.name}.find`, site.place, null).sometimes = true;
+        if (one.k === "obj")
+          this.#populate(model, one.props.get("populate"), site, machine, depth + 1);
+      }
+    }
+  }
+
+  /** The model that the ids at this place belong to: `{ type: ObjectId, ref: "User" }`. */
+  #meant({ schema }: ModelInfo, path: string, named: Val | undefined): ModelInfo | undefined {
+    const inside = (value: Val | undefined): Val | undefined => {
+      const one = value?.k === "arr" ? itemsOf(value).items[0] : value;
+      if (one?.k !== "obj") return undefined;
+      const type = one.props.get("type");
+      return !one.props.has("ref") && (type?.k === "arr" || type?.k === "obj") ? inside(type) : one;
+    };
+    const [first = "", ...rest] = path.split(".");
+    let field = inside((schema?.data.fields as Map<string, Val> | undefined)?.get(first));
+    for (const name of rest) {
+      if (field?.k !== "obj") return undefined;
+      const own: Val | undefined =
+        field.tag === "schema"
+          ? (field.data.fields as Map<string, Val>).get(name)
+          : field.props.get(name);
+      field = inside(own);
+    }
+    const ref = named ?? (field?.k === "obj" ? field.props.get("ref") : undefined);
+    if (ref?.k === "obj" && ref.tag === "model") return ref.data as ModelInfo;
+    return ref && isStr(ref) ? this.models.get(ref.v) : undefined;
   }
 
   /** It looks for somebody with a token that nobody has. */
@@ -978,6 +1031,10 @@ export class Backend implements Host {
       case "updateOne":
         return nat(name, (args, site) => this.#operation(info, name, args, site, machine));
       case "populate":
+        return nat(name, ([what], site) => {
+          this.#populate(info, what, site, machine);
+          return prom(doc);
+        });
       case "execPopulate":
       case "validate":
         return nat(name, () => prom(doc));
@@ -1195,12 +1252,17 @@ export class Backend implements Host {
     this.#answers.push(own);
   }
 
+  status(): Val | undefined {
+    return this.#reply?.props.get("statusCode");
+  }
+
   #response(): Obj {
     const machine = this.#machine;
     const res = obj(
       { statusCode: prim(200), headersSent: FALSE, locals: obj({}, { open: true }) },
       { tag: "res" },
     );
+    this.#reply = res;
     const send = (body: Val | null, status?: Val, instead?: Val, to?: Val): Val => {
       if (truth(res.props.get("headersSent") as Val) !== true) {
         const own = status ?? (res.props.get("statusCode") as Val);
@@ -1311,6 +1373,8 @@ export class Backend implements Host {
         url: text,
         file: unk({ about: "" }),
         files: unk({ about: "" }),
+        // Of a form with files: `express-formidable`.
+        fields: unk({ part: "body", truthy: true }),
         isAuthenticated: nat("isAuthenticated", () =>
           isVisitor ? FALSE : unk({ type: "boolean", auth: true }),
         ),
@@ -1439,11 +1503,14 @@ export class Backend implements Host {
   #unseen(node: StepNode, req: Val | undefined, run: () => Val): Val {
     this.#open.add(node);
     if (this.#machine.isVisitor) this.#isUnseen = true;
-    // It leaves nothing for somebody who is not logged in.
-    if (req?.k === "obj" && !this.#machine.isVisitor) {
+    if (req?.k === "obj") {
       for (const name of ["user", "auth", "userId", "account", "role"]) {
-        this.#machine.write(req.props, name, unk({ auth: true }));
+        // It leaves nothing for somebody who is not logged in.
+        if (!this.#machine.isVisitor) this.#machine.write(req.props, name, unk({ auth: true }));
+        else if (!req.props.has(name)) this.#machine.write(req.props, name, UNDEF);
       }
+      // Anything else can be there as well, such as the `req.fields` of a form.
+      this.#machine.write(req.props, HOLE, unk());
     }
     return run();
   }
@@ -1769,7 +1836,9 @@ export class Backend implements Host {
             return isNum(own) ? [own] : [];
           }),
         );
-        this.#answer(isNum(status) ? status : prim(500), null, machine.where());
+        const before = res.props.get("statusCode") as Val;
+        const isSet = isNum(before) && before.v >= 400 && before.v < 600;
+        this.#answer(isNum(status) ? status : isSet ? before : prim(500), null, machine.where());
         return;
       }
 
@@ -1788,7 +1857,7 @@ export class Backend implements Host {
     };
     machine.aside(() => {
       machine.write(res.props, "headersSent", FALSE);
-      machine.write(res.props, "statusCode", prim(200));
+      machine.write(res.props, "statusCode", thrown.status ?? prim(200));
       return run(0);
     });
     machine.watching = true;
@@ -1885,7 +1954,7 @@ export class Backend implements Host {
 
     const endings = new Map<string, EndingFact>();
     const bodies = new Map<string, Val>();
-    const locks: { control: Control[]; status: number | null; node: StepNode | null }[] = [];
+    const locks: Refusal[] = [];
 
     for (const { status, body, instead, where, via } of this.#answers) {
       const own = via
@@ -1948,6 +2017,7 @@ export class Backend implements Host {
         if (node && this.#signsIn.has(node)) continue;
         locks.push({
           control: (from ?? []).flatMap(({ control }) => [...control]),
+          reason: node === null ? [] : reasonsOf(from ?? []),
           status: code,
           node,
         });
@@ -2191,8 +2261,26 @@ const isGood = (answer: Answer): boolean =>
 const isPreparing = ({ pkg, chain }: Lib): boolean =>
   isSetup(pkg) || (pkg === "passport" && /^(initialize|session)$/.test(chain[0] ?? ""));
 
+interface Refusal {
+  control: readonly Control[];
+  /** The same, and what led to an error that was caught before: an own `asyncHandler`. */
+  reason: readonly Control[];
+  status: number | null;
+  /** The check that answered. Null: it was the work itself. */
+  node: StepNode | null;
+}
+
+/** What decided, also if it was an error that somebody caught and made an answer of. */
+function reasonsOf(where: Where, depth = 0): Control[] {
+  const control = where.flatMap((level) => [...level.control]);
+  const before = control.flatMap(({ caught }) =>
+    caught?.where && depth < 4 ? reasonsOf(caught.where, depth + 1) : [],
+  );
+  return [...before, ...control];
+}
+
 function lockOf(
-  answers: readonly { control: Control[]; status: number | null; node: StepNode | null }[],
+  answers: readonly Refusal[],
   fact: RouteFact,
   position: ReadonlyMap<StepNode, number>,
   /** Every check could be followed to its end. */
@@ -2204,7 +2292,7 @@ function lockOf(
   /** Something can turn a request away, but not for certain because of a login. */
   let isOpen = !isComplete;
 
-  for (const { control, status, node } of answers) {
+  for (const { control, reason, status, node } of answers) {
     if (!node) {
       // The controller looks itself: nothing but the login may decide about it.
       if (status !== 401 && status !== 403) continue;
@@ -2216,12 +2304,13 @@ function lockOf(
     }
     const step = fact.steps[position.get(node) ?? -1];
     if (!step) continue;
-    const isAuth = control.some((one) => one.auth);
+    const isAuth = reason.some((one) => one.auth);
+    const isNo = status !== null && status >= 400 && status !== 429;
 
     if (status === 401 || (isAuth && status !== null && status !== 429)) place ??= step.place;
-    const last = control.filter(({ caught }) => caught === null).at(0);
+    const last = reason.filter(({ caught }) => caught === null).at(0);
 
-    if ((isAuth || status === 403) && last?.holds === (last?.isNot === true)) {
+    if ((isAuth || isNo) && last?.holds === (last?.isNot === true)) {
       // A compared text is a role only if the field it is compared with holds one.
       const known =
         last?.cmp !== undefined && isRoleField(last.cmpOf)

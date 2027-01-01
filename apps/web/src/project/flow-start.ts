@@ -9,7 +9,7 @@ import {
   siteOf,
 } from "./flow-choices";
 import type { Searchable } from "./flow-search";
-import type { AccessLock, FlowTarget } from "@devmirror/shared";
+import type { AccessLock, FlowDetail, FlowTarget } from "@devmirror/shared";
 import { byImportance, isOnPurpose } from "./importance";
 import { sitesOf } from "./model";
 import { namesOf, plainNamesOf, readable } from "./naming";
@@ -123,8 +123,12 @@ function groupsIn(data: ProjectData, site: string | undefined): EntryGroup[] {
     for (const id of ids) {
       for (const action of actionsOf(data, id)) {
         const entry = entryOf(data, action, name, codes.get(id) ?? "");
-        const known = own.get(`${entry.flow.id} ${entry.label}`);
-        if (!known) own.set(`${entry.flow.id} ${entry.label}`, entry);
+        // Two that had names of their own stay two when both names are hidden.
+        const hidden = data.unnamed?.get(entry.flow.id);
+        const old = hidden?.get(entry.start.id) ?? hidden?.get(null) ?? "";
+        const key = JSON.stringify([entry.flow.id, entry.label, old]);
+        const known = own.get(key);
+        if (!known) own.set(key, entry);
         else {
           known.keys.push(entry.key);
           if (!known.pages.includes(name)) known.pages.push(name);
@@ -199,6 +203,10 @@ function endsOf({ endings, gap }: FlowTarget): { good: string; bad: string } {
 
 const joined = (all: readonly string[]) => [...new Set(all)].join(", or ");
 
+/** One route fits, and it is not certain that it is the one. */
+export const isPossible = ({ targets: [target, ...others] }: FlowDetail) =>
+  others.length === 0 && target?.routeId != null && target.certainty === "possible";
+
 /** What somebody wants to know before watching it. */
 export function factsOf({ flow }: Action) {
   const logins = flow.targets.map(({ lock }) => loginOf(lock));
@@ -212,6 +220,8 @@ export function factsOf({ flow }: Action) {
     isGoodKnown: flow.targets.some(({ endings }) =>
       endings.some(({ outcome }) => outcome === "success"),
     ),
+    /** The only route that fits, but the code does not say for sure that it answers. */
+    isPossible: isPossible(flow),
     /** Two servers could be meant: somebody has to choose first. */
     targets: flow.targets.length,
   };

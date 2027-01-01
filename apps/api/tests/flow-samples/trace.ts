@@ -141,6 +141,7 @@ interface Start {
   shared?: string;
   trigger: StartFact["trigger"];
   place: string;
+  sometimes?: boolean;
   /** After the page itself. */
   steps?: Step[];
 }
@@ -266,7 +267,10 @@ export class Trace {
     });
   }
 
-  #start(app: string, { page, shared, trigger, place, steps = [] }: Start): StartFact {
+  #start(
+    app: string,
+    { page, shared, trigger, place, sometimes = false, steps = [] }: Start,
+  ): StartFact {
     const own = this.pages.find((fact) => fact.app === app && fact.path === page);
     const part = this.shared.find((fact) => fact.app === app && fact.name === shared);
     const first = own ?? part;
@@ -280,6 +284,7 @@ export class Trace {
       shared: own === undefined ? (part?.key ?? null) : null,
       trigger,
       place: spot(place),
+      sometimes,
       steps: [
         {
           kind: own === undefined ? "shared_part" : "page",

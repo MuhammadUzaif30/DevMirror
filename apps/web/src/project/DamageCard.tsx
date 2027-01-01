@@ -11,7 +11,7 @@ import {
   useState,
 } from "react";
 import { count, displayText } from "../analysis-text";
-import type { Affected, Damage } from "./breaking";
+import type { Affected, AffectedStory, Damage } from "./breaking";
 import { startOf } from "./flow-start";
 import { Icon } from "./icons";
 import { byImportance } from "./importance";
@@ -86,18 +86,21 @@ export function DamageCard({
   useLayoutEffect(() => float?.keep(), [isAll, isBrief, float]);
 
   /** What it is called in "Request flow", the most important first. */
-  const stories = useMemo(() => {
-    const named = damage.flows.map((one) => {
+  const [stories, possible] = useMemo(() => {
+    const named = (all: readonly AffectedStory[]) =>
+      all.map(nameOf).sort((a, b) => {
+        const [first, second] = [a.shown[0], b.shown[0]];
+        if (!first || !second) return Number(!first) - Number(!second);
+        return Number(b.isHere) - Number(a.isHere) || byImportance(first, second);
+      });
+    return [named(damage.flows), named(damage.possible)];
+
+    function nameOf(one: AffectedStory) {
       const own = entries.filter((entry) => entry.flow.id === one.id);
       const here = own.filter(({ site }) => site === map.site);
       const shown = (here.length > 0 ? here : own).sort(byImportance);
       return { ...one, shown, isHere: here.length > 0 };
-    });
-    return named.sort((a, b) => {
-      const [first, second] = [a.shown[0], b.shown[0]];
-      if (!first || !second) return Number(!first) - Number(!second);
-      return Number(b.isHere) - Number(a.isHere) || byImportance(first, second);
-    });
+    }
   }, [damage, entries, map]);
 
   const part = (one: Affected) => (
@@ -156,6 +159,7 @@ export function DamageCard({
   };
 
   const { parts, tests } = damage;
+  const more = possible.length - Math.min(FEW, possible.length);
   const total = parts.length + stories.length + (tests?.length ?? 0);
   const noticed = isAll ? stories : stories.slice(0, FEW);
   const inCode = isAll ? parts : parts.slice(0, Math.max(0, FEW - noticed.length));
@@ -241,6 +245,16 @@ export function DamageCard({
               {isEmptyDot && <p>An empty dot: it is not on this map.</p>}
             </Part>
           )}
+          {possible.length > 0 && (
+            <Part title="Possible, but not certain">
+              <p>
+                The code does not say for sure that{" "}
+                {possible.length === 1 ? "this request goes" : "these requests go"} there, so{" "}
+                {possible.length === 1 ? "it is" : "they are"} not counted.
+              </p>
+              <ul>{(isAll ? possible : possible.slice(0, FEW)).map(flow)}</ul>
+            </Part>
+          )}
           {isAll && tests !== null && (
             <Part title="Tests to run">
               {tests.length > 0 ? (
@@ -286,14 +300,14 @@ export function DamageCard({
         >
           Repair
         </button>
-        {!isBrief && (isAll || total > noticed.length + inCode.length) && (
+        {!isBrief && (isAll || more > 0 || total > noticed.length + inCode.length) && (
           <button
             aria-expanded={isAll}
             className="dp-button"
             onClick={() => setIsAll(!isAll)}
             type="button"
           >
-            {isAll ? "Show fewer" : `Show all ${total}`}
+            {isAll ? "Show fewer" : `Show all ${total + possible.length}`}
           </button>
         )}
       </footer>

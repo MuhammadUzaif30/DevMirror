@@ -146,7 +146,10 @@ export interface RouteSummary {
   controller: { name: string; place: CodePlace | null } | null;
   /** Names of the models it uses. */
   models: string[];
+  /** Requests that surely go here. */
   flowIds: string[];
+  /** Requests that go here or somewhere else. Never show or count them like the others. */
+  possibleFlowIds: string[];
   gap: FlowGap | null;
 }
 
@@ -170,7 +173,10 @@ export interface FlowSummary {
   place: CodePlace;
   pageIds: string[];
   sharedIds: string[];
+  /** The route that surely answers: one or none. */
   routeIds: string[];
+  /** Routes that can answer, if it is not certain which one does. */
+  possibleRouteIds: string[];
   /** Null if at least one route was found and followed. */
   gap: FlowGap | null;
 }
@@ -262,6 +268,8 @@ export interface FlowStart {
   sharedId: string | null;
   trigger: FlowTrigger;
   sentence: string;
+  /** Only when a page opens: the request is not sent every time. */
+  sometimes: boolean;
   /** Where the button, form or effect is. */
   place: CodePlace | null;
   /** From the page to the function that sends the request. */
@@ -431,6 +439,8 @@ export interface ChangeCheckResponse {
   /** Nearest first. */
   affected: AffectedCode[];
   flows: AffectedFlow[];
+  /** Requests that only possibly run the code. They are in no number. */
+  possibleFlows: AffectedFlow[];
   /** Tests that reach the code. */
   tests: AffectedCode[];
   unaffected: {

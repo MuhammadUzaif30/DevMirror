@@ -436,8 +436,10 @@ export function installBuiltins(machine: Machine): void {
       default:
         // `.sort()`, `.populate()`, `.lean()`: still the same query, which ends here.
         return value.query
-          ? nat(name, ([callback], site) => {
+          ? nat(name, (args, site) => {
+              const [callback] = args;
               const [path, , end] = site.place;
+              if (name === "populate") value.query?.more?.(args, site);
               const node = value.query?.node;
               if (node && node.place[0] === path && node.place[2] < end) {
                 node.place = [path, node.place[1], end];

@@ -1,6 +1,6 @@
 import type { AffectedCode, AffectedFlow, ChangeCheckResponse } from "@devmirror/shared";
 import type { FlowFact, RoleFact, RouteFact, Spot, UseFact } from "../scanner/facts.js";
-import { flowTitle, type FileIds, type Identity } from "./present.js";
+import { flowTitle, type FileIds, type Identity, isSure } from "./present.js";
 import { counted, readable } from "./words.js";
 
 /** What could be affected by changing a file or one function in it. */
@@ -12,8 +12,11 @@ const MAX_EXAMPLES = 5;
 export interface FlowCode {
   key: string;
   title: string;
-  code: readonly (readonly [path: string, symbol: string])[];
+  /** `1`: only if the request goes to a route that is not certain. */
+  code: readonly CodePart[];
 }
+
+export type CodePart = readonly [path: string, symbol: string, possible?: 1];
 
 const FUNCTIONS: ReadonlySet<string> = new Set([
   "page",
@@ -31,10 +34,12 @@ export function codeOfFlow(
   routes: ReadonlyMap<string, Pick<RouteFact, "steps" | "endings" | "place">>,
   models: ReadonlyMap<string, Spot>,
 ): FlowCode {
-  const seen = new Map<string, readonly [string, string]>();
+  const seen = new Map<string, CodePart>();
+  let isPossible = false;
   const add = (path: string | undefined, symbol: string) => {
-    if (path !== undefined) {
-      seen.set(`${path}\0${symbol}`, [path, symbol]);
+    const key = `${path}\0${symbol}`;
+    if (path !== undefined && !seen.has(key)) {
+      seen.set(key, isPossible ? [path, symbol, 1] : [path, symbol]);
     }
   };
   add(flow.place[0], flow.name);
@@ -42,6 +47,9 @@ export function codeOfFlow(
   for (const step of flow.starts.flatMap(({ steps }) => steps)) {
     add(step.place?.[0], step.name);
   }
+
+  // What the browser does is certain in any case.
+  isPossible = !isSure(flow);
 
   for (const { route: key } of flow.targets) {
     const route = key === null ? undefined : routes.get(key);
@@ -186,10 +194,11 @@ export function presentChange(
   }
 
   const run = reach(facts, path, symbol, false);
-  const flows = facts.flows.flatMap((flow): AffectedFlow[] => {
+  const runBy = (flow: FlowCode, isPossible: boolean): AffectedFlow[] => {
     let nearest: { name: string; distance: number } | undefined;
 
-    for (const [file, name] of flow.code) {
+    for (const [file, name, possible] of flow.code) {
+      if ((possible === 1) !== isPossible) continue;
       const distance = file === path && symbol === null ? 0 : run.get(keyOf(file, name))?.distance;
 
       // A file as a whole only counts if it is the changed file itself.
@@ -209,21 +218,29 @@ export function presentChange(
             flowId: flow.key,
             title: flow.title,
             distance: nearest.distance,
-            sentence:
-              nearest.distance === 0
+            sentence: isPossible
+              ? `Possibly: it is not certain that this request runs ${nearest.distance === 0 ? "the changed code" : nearest.name}.`
+              : nearest.distance === 0
                 ? "The changed code is a part of it."
                 : `It runs ${nearest.name}, which could be affected.`,
           },
         ];
-  });
-  flows.sort((a, b) => a.distance - b.distance || (a.title < b.title ? -1 : 1));
+  };
+  const inOrder = (all: AffectedFlow[]) =>
+    all.sort((a, b) => a.distance - b.distance || (a.title < b.title ? -1 : 1));
+  const flows = inOrder(facts.flows.flatMap((flow) => runBy(flow, false)));
+  const sure = new Set(flows.map(({ flowId }) => flowId));
+  // Not counted: only what is certain is a number.
+  const possibleFlows = inOrder(
+    facts.flows.filter(({ key }) => !sure.has(key)).flatMap((flow) => runBy(flow, true)),
+  );
 
   const files = new Set(affected.map((code) => code.path));
   const safe = facts.roles.filter((role) => !reachedFiles.has(role.path));
   const important = safe.filter(({ role }) =>
     ["page", "controller", "service", "model"].includes(role),
   );
-  const safeFlows = facts.flows.length - flows.length;
+  const safeFlows = facts.flows.length - flows.length - possibleFlows.length;
   const what = symbol === null ? fileName(path) : readable(symbol) && symbol;
   const extra = tests.length === 0 ? "" : ` ${counted(tests.length, "test")} could notice it.`;
 
@@ -236,6 +253,7 @@ export function presentChange(
         : `Changing ${what} could affect ${counted(files.size, "file")} and ${counted(flows.length, "flow")}.${extra}`,
     affected: affected.slice(0, MAX_AFFECTED),
     flows: flows.slice(0, MAX_AFFECTED),
+    possibleFlows: possibleFlows.slice(0, MAX_AFFECTED),
     tests: tests.slice(0, MAX_AFFECTED),
     unaffected: {
       sentence: `DevMirror found no way from here to ${counted(safe.length, "other file")} and ${counted(safeFlows, "other flow")}.`,
@@ -252,6 +270,6 @@ export function presentChange(
           ? "Code that is only found by a name made up while the app runs would not be listed here."
           : `${counted(facts.untraced, "place")} in the code could not be followed, so more could be affected.`,
     },
-    truncated: [affected, flows, tests].some(({ length }) => length > MAX_AFFECTED),
+    truncated: [affected, flows, possibleFlows, tests].some(({ length }) => length > MAX_AFFECTED),
   };
 }

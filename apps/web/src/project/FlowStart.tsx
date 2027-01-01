@@ -2,6 +2,7 @@ import { type KeyboardEvent, useId, useLayoutEffect, useRef } from "react";
 import { count, displayText } from "../analysis-text";
 import { ByAi } from "./ByAi";
 import { type Entry, factsOf } from "./flow-start";
+import { ONLY_POSSIBLE } from "./flow-text";
 import { FlowSketch } from "./FlowSketch";
 import { Icon } from "./icons";
 import type { ProjectData } from "./source";
@@ -278,6 +279,7 @@ export function Preview({
           <Icon name="play" />
           Watch it happen
         </button>
+        {facts.isPossible && <p className="text-muted">{ONLY_POSSIBLE}</p>}
         {facts.targets > 1 && (
           <p className="text-muted">There are {facts.targets} versions. You choose one next.</p>
         )}

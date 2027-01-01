@@ -5,6 +5,7 @@ import {
   type Reply,
   type Sent,
   addressOf,
+  isAboutWho,
   isSentence,
   isTold,
 } from "./browser.js";
@@ -71,6 +72,8 @@ export interface Target {
 
 export interface Server {
   targets(method: string, urls: readonly string[]): Target[];
+  /** All requests of the website, before the first one is compared with the routes. */
+  learn(sent: readonly { method: string; urls: readonly string[] }[]): void;
   body(ending: EndingFact): Val;
 }
 
@@ -106,8 +109,6 @@ const ORDER: readonly StartFact["trigger"][] = [
   "timer",
   "other",
 ];
-/** Names in a condition about who somebody is: `isLoggedIn`, `user`, `authToken`. */
-const WHO = /user|token|auth|log(ged)?_?in|session|account|^me$/i;
 const LOGIN_PATH = /(^|[/_-])(log-?in|sign-?in|auth|authenticate)([/_-]|$)/i;
 
 export class Walk {
@@ -175,9 +176,11 @@ export class Walk {
         parts.set(Machine.placeOf(fn).join(":"), Machine.placeOf(fn));
     }
 
+    const starting = new Set(flows.flatMap(({ starts }) => starts.map((start) => start.shared)));
     return {
       pages: [...new Map(mounted.map(({ fact }) => [fact.key, fact])).values()],
-      shared: [...shared.values()],
+      // `App` around all pages is the whole website, and no part of it, unless it asks for something.
+      shared: [...shared.values()].filter(({ key, name }) => !APP.test(name) || starting.has(key)),
       flows,
       forms: this.#forms(mounted, found),
       list: mounted.find(({ page }) => page.place)?.page.place ?? null,
@@ -401,6 +404,7 @@ export class Walk {
   #flows(found: readonly Found[], shared: ReadonlyMap<unknown, SharedFact>): FlowFact[] {
     const groups = new Map<string, { method: string; targets: Target[]; found: Found[] }>();
 
+    this.server.learn(found.map(({ sent }) => sent));
     for (const one of found) {
       const { sent } = one;
       const targets = this.server.targets(sent.method, sent.urls);
@@ -413,10 +417,21 @@ export class Walk {
     return [...groups.values()].map(({ method, targets, found: all }): FlowFact => {
       const [{ sent }] = all as [Found];
       const starts = new Map<string, { fact: StartFact; from: Found }>();
+      const cached = new Map<string, StartFact>();
       for (const one of all) {
         const fact = this.#startFact(one, shared);
-        const key = JSON.stringify(fact);
-        if (!starts.has(key)) starts.set(key, { fact, from: one });
+        // Two parts of a page ask the same question: the library sends it once.
+        const question = `${fact.page} ${fact.shared} ${one.sent.cache}`;
+        const asked = one.sent.cache !== null ? cached.get(question) : undefined;
+        if (asked) {
+          asked.sometimes &&= fact.sometimes;
+          continue;
+        }
+        cached.set(question, fact);
+        const key = JSON.stringify({ ...fact, sometimes: null });
+        const known = starts.get(key)?.fact;
+        if (known) known.sometimes &&= fact.sometimes;
+        else starts.set(key, { fact, from: one });
       }
       const sorted = [...starts.values()].sort(
         ({ fact: a }, { fact: b }) =>
@@ -444,7 +459,10 @@ export class Walk {
     });
   }
 
-  #startFact({ sent, mounted }: Found, shared: ReadonlyMap<unknown, SharedFact>): StartFact {
+  #startFact(
+    { sent, mounted, trigger }: Found,
+    shared: ReadonlyMap<unknown, SharedFact>,
+  ): StartFact {
     const { start } = sent;
     let part: SharedFact | undefined;
     let page: Instance | null = null;
@@ -502,6 +520,9 @@ export class Walk {
       shared: part?.key ?? null,
       trigger: start.trigger,
       place: start.place,
+      // A click nearly always depends on what was typed. Nobody would expect that here.
+      sometimes:
+        start.trigger === "load" && (trigger.open > (page?.open ?? top?.open ?? 0) || !sent.isSure),
       steps,
     };
   }
@@ -767,6 +788,8 @@ export class Walk {
   }
 }
 
+/** What everybody calls the component around everything. */
+const APP = /^(App|Application|Root)$/;
 const ROLE = /^(?!.*(log|sign|auth|true|false|null|undefined))[a-z][a-z _-]{1,30}$/i;
 
 /** `user.role === "admin"`, `user.isAdmin` */
@@ -779,9 +802,8 @@ function roleIn({ cmp, cmpOf, names, holds, isNot }: Control): string | undefine
 
 /** `if (!token)`, or an address that nobody knows. `if (token)` is for who has a login. */
 function mayAskForLogin(to: Val, control: readonly Control[]): boolean {
-  const isAbout = ({ auth, names }: Control) => auth || [...names].some((one) => WHO.test(one));
   const isMissing = ({ holds, isNot }: Control) => holds === (isNot === true);
-  const own = control.filter((one) => one.caught === null && isAbout(one));
+  const own = control.filter((one) => one.caught === null && isAboutWho(one));
   if (own.length > 0) return own.some(isMissing);
   return optionsOf(to).some((one) => one.k === "unk");
 }

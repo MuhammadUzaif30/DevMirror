@@ -155,7 +155,16 @@ export function kits(browser: Browser, react: React): Kit {
     if (!isOff) {
       const fetch = nat("query", () => {
         outcome(
-          work,
+          () => {
+            const before = browser.cache;
+            // With a value that is not known, two questions can be different ones.
+            browser.cache = key.includes(HOLE) ? null : key;
+            try {
+              return work();
+            } finally {
+              browser.cache = before;
+            }
+          },
           (value) => {
             browser.machine.write(own.data.store, "value", value);
             browser.machine.write(own.error.store, "value", NULL);

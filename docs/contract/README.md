@@ -85,10 +85,13 @@ starts[0].steps → request → targets[0].steps → targets[0].endings[n] → i
 
 - **`starts`**: the pages or shared parts, what the user does (`trigger`), and the
   functions up to the request. A flow without starts has the gap `start_unknown`.
+  `sometimes` says that a page does not send it every time it opens.
 - **`targets`**: usually one, with `certainty: "certain"`. If the address depends on
   a value, every possible route is listed as `possible`. A single target can be
   `possible`, too: the address does not surely lead there. Never show the first one
-  as if it were the answer. A target without a route has a `gap`.
+  as if it were the answer, and never count or draw it without the word "possible".
+  In the overview, `routeIds` and `flowIds` hold only what is certain;
+  `possibleRouteIds` and `possibleFlowIds` hold the rest. A target without a route has a `gap`.
 - **`steps`**: in the order in which they run. `depth` says how deep a call is
   nested, `sometimes` that it only runs in some cases.
 - **`endings`**: every answer the server can give, and at the end always one of the
@@ -128,7 +131,8 @@ All texts from the repository are plain text. Never put them into the page as HT
 - Start here names at most five files. `rule` explains how they were picked.
 - The change check says what _could_ be affected, nearest first. `distance` 1 uses
   the changed code directly. For a flow, 0 means that the changed code is a part of
-  it. `untraced` always comes with a sentence; show it below the lists.
+  it. `untraced` always comes with a sentence; show it below the lists. `possibleFlows`
+  are requests that only possibly go there: they are in no number.
 
 ## The list of projects
 
@@ -255,3 +259,9 @@ Later changes only add fields, codes or files. They are listed here.
   away while a save has no answer yet. Requests without it work as before.
 - 2027-01-01: new in `ExplanationsResponse`: `reports`, and the three requests for "This is
   wrong". `about` in the list of analyses is null if the user called it wrong.
+- 2027-01-01 (engine version `scan-7`): new are `possibleRouteIds`, `possibleFlowIds`,
+  `possibleFlows` and `sometimes` of a start. `routeIds` and `flowIds` no longer hold
+  routes that are only `possible`. A value that is a whole part of an address belongs to
+  the route with a parameter there, and not to the fixed names beside it. In the MediSlot
+  sample, two requests go to one of two routes: they are in no number any more, so the
+  change check counts two flows instead of three.

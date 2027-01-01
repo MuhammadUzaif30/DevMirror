@@ -31,9 +31,14 @@ export function withoutHidden(texts: Texts, hidden: ReadonlySet<string>): Texts 
     return shown.length === all.length ? all : shown;
   };
   const actions = left("action", texts.actions);
-  const gone = texts.actions.filter((one) => one.label !== null && !actions.includes(one));
+  const unnamed = new Map<string, Map<string | null, string>>();
+  for (const one of texts.actions) {
+    if (one.label === null || actions.includes(one)) continue;
+    const own = unnamed.get(one.flowId) ?? new Map<string | null, string>();
+    unnamed.set(one.flowId, own.set(one.startId, one.label));
+  }
   return {
-    unnamed: new Set(gone.map(({ flowId }) => flowId)),
+    unnamed,
     about: left("about", texts.about === null ? [] : [texts.about])[0] ?? null,
     purposes: left("purpose", texts.purposes),
     pages: left("page", texts.pages),
@@ -108,7 +113,8 @@ export function entryTexts(data: ProjectData, { flow, start }: Entry): WrittenTe
   const isByAi = names.isByAi.action(flow.id, start.id);
   const isOwn = own.some(({ label }) => label === name);
   // The name can be the one of its route, or come back from there.
-  const routeIds = data.overview.flows.find(({ id }) => id === flow.id)?.routeIds ?? [];
+  const summary = data.overview.flows.find(({ id }) => id === flow.id);
+  const routeIds = [...(summary?.routeIds ?? []), ...(summary?.possibleRouteIds ?? [])];
   const paths = new Set(
     data.overview.routes
       .filter(({ id }) => routeIds.includes(id))
@@ -133,6 +139,8 @@ export interface OwnReport {
   key: string;
   texts: readonly WrittenText[];
   note: string | null;
+  /** What was written and could not be saved: nobody has to write it again. */
+  draft?: string;
 }
 
 export interface Reports {
@@ -147,6 +155,8 @@ export interface Reports {
   /** What could not be saved, and the texts that it was about. */
   trouble: { about: ReadonlySet<string>; sentence: string } | null;
 }
+
+const draftKey = ({ texts }: Pick<OwnReport, "texts">) => texts.map(keyOf).sort().join();
 
 /** Null: nobody can report anything here, as in the example. */
 export const ReportsContext = createContext<Reports | null>(null);
@@ -168,6 +178,8 @@ export function useOwnReports(
   /** A later answer can be older than an Undo. */
   const [undone, setUndone] = useState<ReadonlySet<string>>(new Set());
   const [notes, setNotes] = useState<ReadonlyMap<string, string | null>>(new Map());
+  /** By the texts that they are about: a report can go away and come again. */
+  const [drafts, setDrafts] = useState<ReadonlyMap<string, string>>(new Map());
   const [trouble, setTrouble] = useState<Reports["trouble"]>(null);
   const last = useRef<Promise<unknown>>(Promise.resolve());
   /** The IDs of the API for what was reported on this page. */
@@ -179,8 +191,12 @@ export function useOwnReports(
     all: [],
   });
   if (known.last !== saved) {
-    const before = known.all.filter(({ id }) => !saved.some((one) => one.id === id));
-    setKnown({ last: saved, all: [...before, ...saved] });
+    const before = new Map(known.all.map((one) => [one.id, one]));
+    for (const one of saved) {
+      const texts = [...(before.get(one.id)?.texts ?? []), ...one.texts];
+      before.set(one.id, { ...one, texts: [...new Map(texts.map((t) => [keyOf(t), t])).values()] });
+    }
+    setKnown({ last: saved, all: [...before.values()] });
   }
 
   const all = useMemo(() => {
@@ -193,8 +209,12 @@ export function useOwnReports(
       ...own,
     ]
       .filter(({ key }) => !undone.has(key))
-      .map((one) => (notes.has(one.key) ? { ...one, note: notes.get(one.key) ?? null } : one));
-  }, [known, notes, own, undone]);
+      .map((one) => (notes.has(one.key) ? { ...one, note: notes.get(one.key) ?? null } : one))
+      .map((one) => {
+        const draft = drafts.get(draftKey(one));
+        return draft === undefined ? one : { ...one, draft };
+      });
+  }, [drafts, known, notes, own, undone]);
   const hidden = useMemo(() => new Set(all.flatMap(({ texts }) => texts.map(keyOf))), [all]);
 
   const send = useCallback(
@@ -276,13 +296,27 @@ export function useOwnReports(
       if (!api || !report) return;
       const words = text.replace(NOTE_CONTROL, "").trim().slice(0, MAX_REPORT_NOTE) || null;
       setNotes((before) => new Map(before).set(key, words));
+      const about = draftKey(report);
+      const isSaved = (isIt: boolean) =>
+        setDrafts((before) => {
+          const next = new Map(before);
+          if (isIt || words === null) next.delete(about);
+          else next.set(about, words);
+          return next;
+        });
       send(
         report.texts,
         async () => {
           const id = ids.current.get(key) ?? (key.startsWith("own ") ? undefined : key);
-          if (id !== undefined) await api.note(id, words);
+          // The report itself was not saved. That is said already.
+          if (id === undefined) return isSaved(false);
+          await api.note(id, words);
+          isSaved(true);
         },
-        () => setNotes((before) => new Map(before).set(key, report.note)),
+        () => {
+          setNotes((before) => new Map(before).set(key, report.note));
+          isSaved(false);
+        },
       );
     },
     [all, api, send],

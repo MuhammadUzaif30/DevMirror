@@ -82,6 +82,8 @@ const MAX_CALLEES = 6;
 
 type Writes = Map<Store, Map<string, Val | undefined>>;
 interface Exit {
+  /** What decided that it ends here. */
+  control: readonly Control[];
   value: Val;
   writes: Writes;
   length: number;
@@ -104,6 +106,8 @@ export interface Frame {
   control: Control[];
   /** An earlier way out was a success: the rest only runs sometimes. */
   maybe: boolean;
+  /** One of them was not a `return`, so nobody can say what decided it. */
+  isUntold?: boolean | undefined;
   /** One of them was about a login. */
   asked?: boolean | undefined;
   /** Where the code is now. */
@@ -140,6 +144,8 @@ export interface Host {
   /** Something was waited for that no model knows: a step, or nothing. */
   settle(value: Lib, machine: Machine): Val;
   jsx(elem: Elem, machine: Machine): Val;
+  /** On a server: the status that the answer has now. */
+  status?(): Val | undefined;
 }
 
 export interface Files {
@@ -456,6 +462,8 @@ export class Machine {
     const results: ReturnType<Machine["fork"]>[] = [];
     const alive: Writes[] = [];
     const outcomes: { from: number; to: number; failed: boolean; left: boolean }[] = [];
+    const before = frame.returns.length;
+    let left = 0;
     this.open += 1;
 
     try {
@@ -473,6 +481,7 @@ export class Machine {
 
         const failed = result.stopped && seen.bad > bad && seen.good === good;
         outcomes.push({ from, to: seen.nodes.length, failed, left: result.stopped });
+        if (result.stopped) left += 1;
         if (!result.stopped) {
           alive.push(result.writes);
           results.push(result.value);
@@ -490,6 +499,7 @@ export class Machine {
     }
 
     if (outcomes.some(({ left, failed }) => left && !failed)) frame.maybe = true;
+    if (left > frame.returns.length - before) frame.isUntold = true;
     if (alive.length === 0) throw STOP;
     this.#merge(alive);
     return join(...results);
@@ -543,6 +553,32 @@ export class Machine {
     }
     const back = (one: Thrown) => ({ ...one, undo: [...undo, ...(one.undo ?? [])] });
     return { value, errors: undo.length === 0 ? [...errors] : errors.map(back) };
+  }
+
+  /**
+   * The errors of an async function that is over. What its good way has changed since `mark` is
+   * there now: whoever catches such an error gets what was there when it happened instead. An
+   * answer that only the good way has sent does not keep `.catch()` from sending one.
+   */
+  #asTheyWere(errors: Catcher["thrown"], mark: number): readonly Thrown[] {
+    const before = new Map<Store, Map<string, Val | undefined>>();
+    for (const [store, name, old] of this.#journal.slice(mark)) {
+      const names = before.get(store) ?? new Map<string, Val | undefined>();
+      if (!names.has(name)) names.set(name, old);
+      before.set(store, names);
+    }
+    return errors.map((thrown) => {
+      const undo: [Store, string, Val | undefined][] = [];
+      for (const [store, names] of thrown.writes) {
+        for (const [name, value] of names) undo.push([store, name, value]);
+      }
+      for (const [store, names] of before) {
+        for (const [name, old] of names) {
+          if (!thrown.writes.get(store)?.has(name)) undo.push([store, name, old]);
+        }
+      }
+      return { ...thrown, undo };
+    });
   }
 
   /** Back to how it was when the error happened. */
@@ -621,6 +657,19 @@ export class Machine {
     return this.open <= (this.goal?.base ?? 0) && !this.frames.some(({ maybe }) => maybe);
   }
 
+  /** What is not known, and has to be so that the code comes here. Null: nobody can say what it is. */
+  get conditions(): Control[] | null {
+    if (this.frames.some(({ isUntold }) => isUntold)) return null;
+    const open = (all: readonly Control[]) => all.filter((one) => one.open);
+    const around = this.frames.flatMap(({ control }) => open(control));
+    // A way without a condition: a callback that may never be called, a list that may be empty.
+    if (this.open > around.length) return null;
+    return [
+      ...around,
+      ...this.frames.flatMap(({ returns }) => returns.flatMap(({ control }) => open(control))),
+    ];
+  }
+
   /** Runs `run` as if only `node` had led to it. */
   apart<T>(node: StepNode | null, run: () => T): T {
     this.frames.push({ ...this.#rootFrame(), node, place: this.frame.place });
@@ -697,7 +746,8 @@ export class Machine {
       }
       const mark = this.#journal.length;
       this.goBack(thrown);
-      catcher.thrown.push({ ...thrown, value, writes: this.#changes(catcher.mark) });
+      const status = thrown.status ?? this.host.status?.();
+      catcher.thrown.push({ ...thrown, value, status, writes: this.#changes(catcher.mark) });
       this.#rollback(mark);
     }
   }
@@ -1504,7 +1554,7 @@ export class Machine {
       errors.map(({ writes }) => writes),
     );
     if ((flags & F.Generator) !== 0) return arr([], true);
-    if (isAsync) return flat(value, errors);
+    if (isAsync) return flat(value, this.#asTheyWere(errors, frame.mark));
     if (value === null) throw STOP;
     return value;
   }
@@ -1523,6 +1573,7 @@ export class Machine {
   #return(value: Val): never {
     const { frame } = this;
     frame.returns.push({
+      control: [...frame.control],
       value,
       writes: this.#changes(frame.mark),
       length: this.#journal.length,
@@ -1808,7 +1859,7 @@ export class Machine {
     const again = this.frames
       .flatMap(({ control }) => control)
       .findLast(({ caught }) => caught !== null && caught.value === value);
-    if (again?.caught) this.fail(again.caught);
+    if (again?.caught) this.fail({ ...again.caught, status: undefined });
     if (this.frame.node) this.frame.node.keep = true;
     this.fail({ value, where: this.where(place), steps: [] });
   }

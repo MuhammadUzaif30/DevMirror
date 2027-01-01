@@ -127,7 +127,7 @@ const controllerOf = (route: Pick<RouteFact, "steps"> | undefined) =>
 
 export function flowTitle(
   flow: Pick<FlowFact, "name" | "method"> & {
-    targets: readonly Pick<TargetFact, "route" | "path">[];
+    targets: readonly Pick<TargetFact, "route" | "path" | "certain">[];
   },
   routes: ReadonlyMap<string, Pick<RouteFact, "steps">>,
 ): string {
@@ -136,8 +136,9 @@ export function flowTitle(
       route === null ? "" : (controllerOf(routes.get(route))?.name ?? ""),
     ),
   );
-  // Several controllers: the function of the browser says what it is about.
-  const name = names.length === 1 && names[0] !== "" ? (names[0] as string) : flow.name;
+  // Several controllers, or one that is not certain: the function of the browser says what it is about.
+  const isKnown = isSure(flow) || flow.targets.length > 1;
+  const name = isKnown && names.length === 1 && names[0] !== "" ? (names[0] as string) : flow.name;
   return words.readable(name) || `${flow.method} ${pathsOf(flow)[0] ?? "request"}`;
 }
 
@@ -151,6 +152,10 @@ const modelsOf = (route: Pick<RouteFact, "steps">) =>
       .map(({ name }) => name.slice(0, Math.max(name.lastIndexOf("."), 0)))
       .filter((name) => name !== ""),
   );
+
+/** One route, and it surely answers. Of several, none is more than possible. */
+export const isSure = ({ targets }: { targets: readonly Pick<TargetFact, "certain">[] }) =>
+  targets.length === 1 && targets[0]?.certain === true;
 
 const requestSentence = (flow: FlowOutline) =>
   words.requestSentence(flow.method, pathsOf(flow), flow.fields, flow.more);
@@ -168,8 +173,16 @@ export function presentOverview(
   const routeKeys = new Set(routeByKey.keys());
   const flowsOf = (has: (flow: FlowOutline) => boolean) => flows.filter(has).map(({ key }) => key);
 
-  const asks = (flow: FlowOutline, login: LockFact["login"]) =>
-    flow.targets.some(({ route }) => route !== null && routeByKey.get(route)?.lock.login === login);
+  const loginsOf = (flow: FlowOutline) =>
+    flow.targets.map(({ route }) =>
+      route === null ? undefined : routeByKey.get(route)?.lock.login,
+    );
+  // Wherever it goes, it needs a login: that is certain, even if the route is not.
+  const needsLogin = (flow: FlowOutline) =>
+    flow.targets.length > 0 && loginsOf(flow).every((login) => login === "required");
+  const mayNeedLogin = (flow: FlowOutline) =>
+    !needsLogin(flow) &&
+    loginsOf(flow).some((login) => login === "required" || login === "unknown");
 
   const pages = facts.pages.map((page): PageSummary => {
     const own = flows.filter(({ starts }) => starts.some((start) => start.page === page.key));
@@ -182,8 +195,8 @@ export function presentOverview(
       lock: lockOf(
         page.lock,
         place,
-        own.filter((flow) => asks(flow, "required")).length,
-        own.filter((flow) => asks(flow, "unknown")).length,
+        own.filter(needsLogin).length,
+        own.filter(mayNeedLogin).length,
       ),
       sentence:
         own.length === 0
@@ -213,7 +226,10 @@ export function presentOverview(
       controller:
         controller === undefined ? null : { name: controller.name, place: place(controller.place) },
       models: modelsOf(route),
-      flowIds: flowsOf(({ targets }) => targets.some((target) => target.route === route.key)),
+      flowIds: flowsOf((flow) => isSure(flow) && flow.targets[0]?.route === route.key),
+      possibleFlowIds: flowsOf(
+        (flow) => !isSure(flow) && flow.targets.some((target) => target.route === route.key),
+      ),
       gap: gapOf(route.gap, route.place, place, project),
     };
   });
@@ -234,10 +250,8 @@ export function presentOverview(
       flow.starts.map(({ shared }) => shared),
       sharedKeys,
     ),
-    routeIds: known(
-      flow.targets.map(({ route }) => route),
-      routeKeys,
-    ),
+    routeIds: known(isSure(flow) ? flow.targets.map(({ route }) => route) : [], routeKeys),
+    possibleRouteIds: known(isSure(flow) ? [] : flow.targets.map(({ route }) => route), routeKeys),
     gap: flow.targets.some(({ gap, route }) => gap === null && route !== null)
       ? null
       : gapOf(flow.targets[0]?.gap ?? "path_unknown", flow.place, place, project),
@@ -577,7 +591,11 @@ export function presentFlow(identity: Identity, parts: FlowParts, fileId: FileId
       pageId: page?.key ?? null,
       sharedId: part?.key ?? null,
       trigger: start.trigger,
-      sentence: words.startSentence(start.trigger, page, part),
+      sentence:
+        words.startSentence(start.trigger, page, part) +
+        (start.sometimes ? " Only in some cases." : ""),
+      // Results from before this was known do not have it.
+      sometimes: start.sometimes ?? false,
       place: place(start.place),
       steps: start.steps.map((step, at): FlowStep => ({
         id: `a${index + 1}.s${at + 1}`,
@@ -619,7 +637,7 @@ export function presentFlow(identity: Identity, parts: FlowParts, fileId: FileId
       target,
       index,
       target.route === null ? undefined : routes.get(target.route),
-      flow.targets.length === 1 && (target.certain || target.route === null),
+      isSure(flow) || (flow.targets.length === 1 && target.route === null),
       first?.steps.map(({ id }) => id) ?? [],
       first?.sentence ?? words.gapSentence("start_unknown"),
       request,
@@ -811,7 +829,7 @@ export function startHere(
   const reached = facts.flows.map((flow) => ({
     flow,
     routes: known(
-      flow.targets.filter(({ certain }) => certain).map(({ route }) => route),
+      isSure(flow) ? flow.targets.map(({ route }) => route) : [],
       new Set(routes.keys()),
     ).map((key) => routes.get(key) as RouteOutline),
   }));

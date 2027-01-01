@@ -73,7 +73,20 @@ text only.
    machine, for one of several addresses, for a method that is not known, if two
    servers of the repository have the route, and if the beginning is unknown and a
    longer route ends the same way. An unknown beginning before a complete path
-   (`${import.meta.env.VITE_API}/admin/login`) counts as this server. **Known limit:**
+   (`${import.meta.env.VITE_API}/admin/login`) counts as this server.
+   **A value that is a whole part of an address belongs to the route with a parameter there.**
+   `/products/${id}` is `/products/:id`, and `/products/top` beside it is not listed: it would
+   be a claim that nobody can find in the code. The order of Express stays: what an earlier
+   route answers never reaches a later one. If the code says which word it is (a constant, or a
+   choice between two texts), the routes with these words are taken. If only fixed routes fit,
+   all of them are `possible`.
+   What a setting at the beginning already contains (`VITE_API` = `https://…/api`) is learned
+   from all requests of a website, if one beginning explains at least two addresses and no
+   other one explains as many.
+   **Only what is certain is a fact.** `routeIds` and `flowIds` hold what is certain;
+   `possibleRouteIds`, `possibleFlowIds` and `possibleFlows` the rest. A possible route is no
+   line of the map, is in no number, in no question of the quiz and in no fact for the AI, and
+   has the word "possible" wherever it is shown. **Known limit:**
    nearly always this is a setting, but the analysis does not tell a setting from
    another unknown value there, so `${id}/login` is certain for `/login`, too. The
    port of an address is not compared either: a route that only one of several servers
@@ -110,7 +123,25 @@ text only.
    that asks for the login inside of another `if` and then sends everybody else away, and work
    that answers with the login page itself, or with a 200 that says no, instead of sending
    people away.
-6. **Knowledge of packages is a list** (`packages.ts`, `kits.ts`, `builtins.ts`):
+   **Errors of a check or a controller that leave through a wrapper of the project**
+   (`asyncHandler`, `catchAsync`) are followed to what the wrapper answers. A status that was
+   set before the error counts if Express or an error handler answers. So a login that is
+   refused with 500 is still a login, and the role admin is found with any status.
+6. **When a page opens.** A request has `sometimes` if something decides whether it leaves that
+   has nothing to do with who is logged in (`if (!order.isPaid)`, a part that is only there
+   after something has loaded). Two parts of a page that ask a library the same question count
+   once, because the library sends it once. What a click starts stays a click, also in the
+   callback of the browser (`navigator.geolocation`).
+   **Known limits.** Not listed: that a list is loaded again after something was changed
+   (`refetch()`, tags of RTK Query), a request that leaves again because a filter was ticked,
+   and a button without `type` that also sends its form. Listed, although it cannot happen: an
+   answer of a controller for a field that `express-validator` has refused before. A request
+   that gets no answer at all is not pointed out. A page for guests only says "Open to
+   everyone". Names like `user` or `token` in a condition count as the question who is logged
+   in, also if they mean something else.
+7. **`populate()` reads the other model**, the one that the schema names with `ref`. It is
+   shown as "only sometimes", because without any ID nothing is read.
+8. **Knowledge of packages is a list** (`packages.ts`, `kits.ts`, `builtins.ts`):
    Express, Mongoose, React, React Router, axios, React Query and some others.
    There is no rule for a single repository.
 
@@ -133,7 +164,9 @@ text only.
   of the database, and is read only together with its run. Every ID is a foreign key
   together with the run, so nothing can lead into another run.
 - Written in the transaction that publishes the run, deleted by the worker in steps.
-- Engine version `scan-6` (`scan-4` until 2027-01-01; only the locks are different). Results
+- Engine version `scan-7`. New since `scan-6`: the rule for values in an address, errors
+  through a wrapper, `sometimes` of a start, `populate()`, and `App` is no shared part unless
+  it sends a request itself. "Analyze again" gives the new results. Results
   from before `scan-4` have no flows. Older results stay readable; for flows they answer
   `409 FLOWS_NOT_SUPPORTED`.
 - Sentences are made by the API from templates (`flows/words.ts`). No AI, and

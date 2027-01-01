@@ -167,8 +167,8 @@ export function useOverview(
     // Worked out again with the map: a name that has come since then is the same everywhere.
     return broken.answer
       ? damageOf(map, item, broken.answer)
-      : damageFrom(map, item, broken.symbol);
-  }, [broken, map, visible]);
+      : damageFrom(map, item, broken.symbol, data.overview.flows);
+  }, [broken, data, map, visible]);
 
   /** Something is open: the quiz waits, and keeps its place. */
   const isQuizAside = open !== undefined || current !== undefined || damage !== undefined;

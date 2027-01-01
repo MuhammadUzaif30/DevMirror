@@ -162,7 +162,13 @@ export interface Prom {
   value: Val | null;
   errors: readonly Thrown[];
   /** A query that is not sent yet can still be refined: `.sort()`. */
-  query?: { node: StepNode | null } | undefined;
+  query?:
+    | {
+        node: StepNode | null;
+        /** `.populate("user")`: it reads from another model as well. */
+        more?: (args: readonly Val[], site: Site) => void;
+      }
+    | undefined;
   /** What `.unwrap()` gives, for a promise of Redux. */
   inner?: Prom | undefined;
 }
@@ -244,6 +250,8 @@ export interface Thrown {
   steps: readonly number[];
   /** What was changed on the good way since: `ask().then(good).catch(bad)`. */
   undo?: readonly (readonly [Store, string, Val | undefined])[] | undefined;
+  /** What the answer had as its status then: `res.status(401); throw new Error("No token.");`. */
+  status?: Val | undefined;
 }
 
 export const prim = (v: Prim["v"]): Prim => ({ k: "prim", v });

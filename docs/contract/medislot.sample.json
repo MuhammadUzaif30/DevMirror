@@ -708,6 +708,7 @@
         },
         "models": ["Appointment"],
         "flowIds": [],
+        "possibleFlowIds": [],
         "gap": null
       },
       {
@@ -751,6 +752,7 @@
         },
         "models": [],
         "flowIds": [],
+        "possibleFlowIds": [],
         "gap": null
       },
       {
@@ -794,6 +796,7 @@
         },
         "models": ["Doctor", "Appointment"],
         "flowIds": ["fdaa1e09e7523"],
+        "possibleFlowIds": [],
         "gap": null
       },
       {
@@ -847,6 +850,7 @@
         },
         "models": ["User"],
         "flowIds": ["f103b5f79dbb4"],
+        "possibleFlowIds": [],
         "gap": null
       },
       {
@@ -910,6 +914,7 @@
         },
         "models": ["User"],
         "flowIds": ["f93e1e710cd47"],
+        "possibleFlowIds": [],
         "gap": null
       },
       {
@@ -968,6 +973,7 @@
         },
         "models": ["User"],
         "flowIds": ["f99ba79d1fe05"],
+        "possibleFlowIds": [],
         "gap": null
       },
       {
@@ -1066,6 +1072,7 @@
         },
         "models": ["User"],
         "flowIds": ["f80d3c1cd98e5"],
+        "possibleFlowIds": [],
         "gap": null
       },
       {
@@ -1119,6 +1126,7 @@
         },
         "models": ["Doctor"],
         "flowIds": ["f022f2ccbecf9"],
+        "possibleFlowIds": [],
         "gap": null
       },
       {
@@ -1172,6 +1180,7 @@
         },
         "models": ["Doctor"],
         "flowIds": ["fea67c0510da7"],
+        "possibleFlowIds": [],
         "gap": null
       },
       {
@@ -1225,6 +1234,7 @@
         },
         "models": ["Doctor", "Appointment"],
         "flowIds": ["f3d0ee33c8fa5"],
+        "possibleFlowIds": [],
         "gap": null
       },
       {
@@ -1293,6 +1303,7 @@
         },
         "models": ["User", "Doctor", "Appointment"],
         "flowIds": ["fb17f0a92121b"],
+        "possibleFlowIds": [],
         "gap": null
       },
       {
@@ -1351,6 +1362,7 @@
         },
         "models": ["User", "Appointment"],
         "flowIds": ["fc8d9d2a37e42"],
+        "possibleFlowIds": [],
         "gap": null
       },
       {
@@ -1419,6 +1431,7 @@
         },
         "models": ["User", "Appointment"],
         "flowIds": ["f8743271f4daa"],
+        "possibleFlowIds": [],
         "gap": null
       },
       {
@@ -1487,6 +1500,7 @@
         },
         "models": ["User", "Appointment"],
         "flowIds": ["fba93c52c57d1"],
+        "possibleFlowIds": [],
         "gap": null
       },
       {
@@ -1555,6 +1569,7 @@
         },
         "models": ["User", "Appointment"],
         "flowIds": ["f3a376fcb7597"],
+        "possibleFlowIds": [],
         "gap": null
       },
       {
@@ -1617,7 +1632,8 @@
           }
         },
         "models": ["Doctor"],
-        "flowIds": ["f96f237e5f97c"],
+        "flowIds": [],
+        "possibleFlowIds": ["f96f237e5f97c"],
         "gap": null
       },
       {
@@ -1676,6 +1692,7 @@
         },
         "models": ["Doctor", "Appointment"],
         "flowIds": ["f250e6d046e04"],
+        "possibleFlowIds": [],
         "gap": null
       },
       {
@@ -1743,7 +1760,8 @@
           }
         },
         "models": ["Doctor", "Appointment"],
-        "flowIds": ["f077e73ae525e"],
+        "flowIds": [],
+        "possibleFlowIds": ["f077e73ae525e"],
         "gap": null
       },
       {
@@ -1811,7 +1829,8 @@
           }
         },
         "models": ["Doctor", "Appointment"],
-        "flowIds": ["f077e73ae525e"],
+        "flowIds": [],
+        "possibleFlowIds": ["f077e73ae525e"],
         "gap": null
       },
       {
@@ -1870,6 +1889,7 @@
         },
         "models": ["Doctor", "Appointment"],
         "flowIds": ["f21092449e945"],
+        "possibleFlowIds": [],
         "gap": null
       },
       {
@@ -1928,6 +1948,7 @@
         },
         "models": ["Doctor"],
         "flowIds": ["f19c9ac7ee5e9"],
+        "possibleFlowIds": [],
         "gap": null
       },
       {
@@ -1996,6 +2017,7 @@
         },
         "models": ["Doctor"],
         "flowIds": ["fd97e6b8a7f42", "f8564874461a5"],
+        "possibleFlowIds": [],
         "gap": null
       },
       {
@@ -2058,7 +2080,8 @@
           }
         },
         "models": [],
-        "flowIds": ["f96f237e5f97c"],
+        "flowIds": [],
+        "possibleFlowIds": ["f96f237e5f97c"],
         "gap": null
       },
       {
@@ -2157,6 +2180,7 @@
         },
         "models": ["Doctor"],
         "flowIds": ["f118f8873468b"],
+        "possibleFlowIds": [],
         "gap": null
       },
       {
@@ -2215,6 +2239,7 @@
         },
         "models": ["Doctor"],
         "flowIds": ["f942393cc95a5"],
+        "possibleFlowIds": [],
         "gap": null
       },
       {
@@ -2283,6 +2308,7 @@
         },
         "models": ["Doctor"],
         "flowIds": ["fcbeb92e4d256"],
+        "possibleFlowIds": [],
         "gap": null
       },
       {
@@ -2341,6 +2367,7 @@
         },
         "models": ["Appointment"],
         "flowIds": ["f7c9e63d8987e"],
+        "possibleFlowIds": [],
         "gap": null
       },
       {
@@ -2409,6 +2436,7 @@
         },
         "models": ["Appointment"],
         "flowIds": ["f335b9068bdc6"],
+        "possibleFlowIds": [],
         "gap": null
       },
       {
@@ -2467,6 +2495,7 @@
         },
         "models": ["Doctor", "User", "Appointment"],
         "flowIds": ["f7cf83b8be578"],
+        "possibleFlowIds": [],
         "gap": null
       }
     ],
@@ -2487,6 +2516,7 @@
         "pageIds": ["p50b763cb1679", "p9b986b6a136b", "pf7b6af1a75fa"],
         "sharedIds": [],
         "routeIds": ["ra3159d146dd6"],
+        "possibleRouteIds": [],
         "gap": null
       },
       {
@@ -2505,6 +2535,7 @@
         "pageIds": ["p50b763cb1679"],
         "sharedIds": [],
         "routeIds": ["rf75cc28c8b5d"],
+        "possibleRouteIds": [],
         "gap": null
       },
       {
@@ -2523,6 +2554,7 @@
         "pageIds": ["pf7b6af1a75fa"],
         "sharedIds": ["s830a5454f167"],
         "routeIds": ["r673112a27494"],
+        "possibleRouteIds": [],
         "gap": null
       },
       {
@@ -2541,6 +2573,7 @@
         "pageIds": ["pf7b6af1a75fa"],
         "sharedIds": [],
         "routeIds": ["rebdee343f626"],
+        "possibleRouteIds": [],
         "gap": null
       },
       {
@@ -2559,6 +2592,7 @@
         "pageIds": ["pf7b6af1a75fa"],
         "sharedIds": [],
         "routeIds": ["r92f1452c7026"],
+        "possibleRouteIds": [],
         "gap": null
       },
       {
@@ -2577,6 +2611,7 @@
         "pageIds": ["p88d00f5ee1ff"],
         "sharedIds": [],
         "routeIds": ["r57de96a08f46"],
+        "possibleRouteIds": [],
         "gap": null
       },
       {
@@ -2595,6 +2630,7 @@
         "pageIds": ["p07e341fceb80"],
         "sharedIds": [],
         "routeIds": ["rf349cb0a093a"],
+        "possibleRouteIds": [],
         "gap": null
       },
       {
@@ -2613,6 +2649,7 @@
         "pageIds": ["p469eceff3498"],
         "sharedIds": ["s99c2338f64c7"],
         "routeIds": ["r865c621bece1"],
+        "possibleRouteIds": [],
         "gap": null
       },
       {
@@ -2631,6 +2668,7 @@
         "pageIds": ["p0c12888cc2c9"],
         "sharedIds": [],
         "routeIds": ["r3807a5b6bbc5"],
+        "possibleRouteIds": [],
         "gap": null
       },
       {
@@ -2649,6 +2687,7 @@
         "pageIds": ["p0c12888cc2c9"],
         "sharedIds": [],
         "routeIds": ["r71aed462c1e0"],
+        "possibleRouteIds": [],
         "gap": null
       },
       {
@@ -2667,6 +2706,7 @@
         "pageIds": ["p0c12888cc2c9"],
         "sharedIds": [],
         "routeIds": ["rb6b0c4f1dfd3"],
+        "possibleRouteIds": [],
         "gap": null
       },
       {
@@ -2685,6 +2725,7 @@
         "pageIds": ["p0c12888cc2c9"],
         "sharedIds": [],
         "routeIds": ["rf53857dfcd5e"],
+        "possibleRouteIds": [],
         "gap": null
       },
       {
@@ -2703,6 +2744,7 @@
         "pageIds": ["p469eceff3498"],
         "sharedIds": [],
         "routeIds": ["rc4e7bec9c202"],
+        "possibleRouteIds": [],
         "gap": null
       },
       {
@@ -2720,7 +2762,8 @@
         },
         "pageIds": ["p859942e8d231"],
         "sharedIds": [],
-        "routeIds": ["r369d145ff134", "r8cad4c4a27a7"],
+        "routeIds": [],
+        "possibleRouteIds": ["r369d145ff134", "r8cad4c4a27a7"],
         "gap": null
       },
       {
@@ -2739,6 +2782,7 @@
         "pageIds": ["p3748f70992d5"],
         "sharedIds": [],
         "routeIds": ["r631509de0636"],
+        "possibleRouteIds": [],
         "gap": null
       },
       {
@@ -2757,6 +2801,7 @@
         "pageIds": ["pc6e5269dcab3"],
         "sharedIds": [],
         "routeIds": ["rc493fc63663c"],
+        "possibleRouteIds": [],
         "gap": null
       },
       {
@@ -2775,6 +2820,7 @@
         "pageIds": ["p3d6b51b3e96c"],
         "sharedIds": [],
         "routeIds": ["r1674ff6dd869"],
+        "possibleRouteIds": [],
         "gap": null
       },
       {
@@ -2793,6 +2839,7 @@
         "pageIds": ["pfa654b2320ce"],
         "sharedIds": [],
         "routeIds": ["ra936c632e85d"],
+        "possibleRouteIds": [],
         "gap": null
       },
       {
@@ -2811,6 +2858,7 @@
         "pageIds": ["p0d37810613a2"],
         "sharedIds": [],
         "routeIds": ["rb1c932e567e2"],
+        "possibleRouteIds": [],
         "gap": null
       },
       {
@@ -2829,6 +2877,7 @@
         "pageIds": ["pc6e5269dcab3", "pfa654b2320ce", "p876b34338d27", "pa6ba8c95141c"],
         "sharedIds": [],
         "routeIds": ["r9c411985f9d7"],
+        "possibleRouteIds": [],
         "gap": null
       },
       {
@@ -2847,6 +2896,7 @@
         "pageIds": ["p3d6b51b3e96c"],
         "sharedIds": [],
         "routeIds": ["r51b2007c8617"],
+        "possibleRouteIds": [],
         "gap": null
       },
       {
@@ -2864,7 +2914,8 @@
         },
         "pageIds": ["pfa654b2320ce"],
         "sharedIds": [],
-        "routeIds": ["rd16578176042", "rcf4a55faac16"],
+        "routeIds": [],
+        "possibleRouteIds": ["rd16578176042", "rcf4a55faac16"],
         "gap": null
       },
       {
@@ -2883,6 +2934,7 @@
         "pageIds": ["p0d37810613a2"],
         "sharedIds": [],
         "routeIds": ["r7c7aeea979bf"],
+        "possibleRouteIds": [],
         "gap": null
       },
       {
@@ -2901,6 +2953,7 @@
         "pageIds": ["p876b34338d27"],
         "sharedIds": [],
         "routeIds": ["r20e767ddfaee"],
+        "possibleRouteIds": [],
         "gap": null
       },
       {
@@ -2919,6 +2972,7 @@
         "pageIds": ["p876b34338d27"],
         "sharedIds": [],
         "routeIds": ["r20e767ddfaee"],
+        "possibleRouteIds": [],
         "gap": null
       },
       {
@@ -2937,6 +2991,7 @@
         "pageIds": ["p53e75aba8464"],
         "sharedIds": [],
         "routeIds": ["r4e154d763667"],
+        "possibleRouteIds": [],
         "gap": null
       }
     ],
@@ -4635,6 +4690,7 @@
           "sharedId": null,
           "trigger": "load",
           "sentence": "The Landing page (/) starts this request when it opens.",
+          "sometimes": false,
           "place": {
             "fileId": "5d8aa02c-ee3c-4180-8892-7c7d46bf3296",
             "path": "frontend/src/components/landing/Specialities.jsx",
@@ -4717,6 +4773,7 @@
           "sharedId": null,
           "trigger": "load",
           "sentence": "The Landing page (/) starts this request when it opens.",
+          "sometimes": false,
           "place": {
             "fileId": "1d3f6908-f3ab-4db4-8c51-6fb6db545089",
             "path": "frontend/src/components/landing/TopDoctors.jsx",
@@ -4799,6 +4856,7 @@
           "sharedId": null,
           "trigger": "load",
           "sentence": "The Doctors page (/doctors) starts this request when it opens.",
+          "sometimes": false,
           "place": {
             "fileId": "6229bdcc-3f69-449b-822f-14dae5aeeb66",
             "path": "frontend/src/pages/Doctors.jsx",
@@ -4857,6 +4915,7 @@
           "sharedId": null,
           "trigger": "load",
           "sentence": "The DoctorDetail page (/doctors/:id) starts this request when it opens.",
+          "sometimes": false,
           "place": {
             "fileId": "c9e0ad21-e93b-47ab-8d3b-37672a2898a7",
             "path": "frontend/src/pages/DoctorDetail.jsx",
@@ -5320,6 +5379,7 @@
           "sharedId": null,
           "trigger": "load",
           "sentence": "The Landing page (/) starts this request when it opens.",
+          "sometimes": false,
           "place": {
             "fileId": "9f553db1-84ae-4fb5-86da-7bd45f820184",
             "path": "frontend/src/components/landing/Stats.jsx",
@@ -5774,6 +5834,7 @@
           "sharedId": null,
           "trigger": "load",
           "sentence": "The DoctorDetail page (/doctors/:id) starts this request when it opens.",
+          "sometimes": false,
           "place": {
             "fileId": "c9e0ad21-e93b-47ab-8d3b-37672a2898a7",
             "path": "frontend/src/pages/DoctorDetail.jsx",
@@ -5832,6 +5893,7 @@
           "sharedId": "s830a5454f167",
           "trigger": "load",
           "sentence": "PageTitle, which is on every page, starts this request when it opens.",
+          "sometimes": false,
           "place": {
             "fileId": "69ca92c0-ce61-4734-8486-1eb02496124d",
             "path": "frontend/src/components/layout/PageTitle.jsx",
@@ -6364,7 +6426,8 @@
           "pageId": "pf7b6af1a75fa",
           "sharedId": null,
           "trigger": "load",
-          "sentence": "The DoctorDetail page (/doctors/:id) starts this request when it opens.",
+          "sentence": "The DoctorDetail page (/doctors/:id) starts this request when it opens. Only in some cases.",
+          "sometimes": true,
           "place": {
             "fileId": "bd55cd14-935f-476c-89e9-cb25976de1bf",
             "path": "frontend/src/components/booking/BookingPanel.jsx",
@@ -6976,7 +7039,7 @@
             {
               "kind": "page",
               "title": "Page",
-              "sentence": "The DoctorDetail page (/doctors/:id) starts this request when it opens.",
+              "sentence": "The DoctorDetail page (/doctors/:id) starts this request when it opens. Only in some cases.",
               "stepIds": ["a1.s1", "a1.s2", "a1.s3"],
               "endingIds": []
             },
@@ -7042,6 +7105,7 @@
           "sharedId": null,
           "trigger": "click",
           "sentence": "The DoctorDetail page (/doctors/:id) starts this request when the user clicks.",
+          "sometimes": false,
           "place": {
             "fileId": "bd55cd14-935f-476c-89e9-cb25976de1bf",
             "path": "frontend/src/components/booking/BookingPanel.jsx",
@@ -8425,6 +8489,7 @@
           "sharedId": null,
           "trigger": "submit",
           "sentence": "The Login page (/login) starts this request when the user sends the form.",
+          "sometimes": false,
           "place": {
             "fileId": "31734856-7cad-440e-8e71-61c6e9080a01",
             "path": "frontend/src/pages/Login.jsx",
@@ -9180,6 +9245,7 @@
           "sharedId": null,
           "trigger": "submit",
           "sentence": "The Register page (/register) starts this request when the user sends the form.",
+          "sometimes": false,
           "place": {
             "fileId": "9788163c-a877-4e32-8e5f-c9dee768e0a0",
             "path": "frontend/src/pages/Register.jsx",
@@ -9894,6 +9960,7 @@
           "sharedId": null,
           "trigger": "load",
           "sentence": "The Profile page (/profile) starts this request when it opens.",
+          "sometimes": false,
           "place": {
             "fileId": "33c8967c-771f-40c8-8c1a-9d1ecbd39768",
             "path": "frontend/src/pages/Profile.jsx",
@@ -9951,7 +10018,8 @@
           "pageId": null,
           "sharedId": "s99c2338f64c7",
           "trigger": "load",
-          "sentence": "Navbar, which is on every page, starts this request when it opens.",
+          "sentence": "Navbar, which is on every page, starts this request when it opens. Only in some cases.",
+          "sometimes": true,
           "place": {
             "fileId": "e08af222-d9ac-433f-8af5-db4976b28bad",
             "path": "frontend/src/components/layout/AccountMenu.jsx",
@@ -10652,6 +10720,7 @@
           "sharedId": null,
           "trigger": "load",
           "sentence": "The Appointments page (/appointments) starts this request when it opens.",
+          "sometimes": false,
           "place": {
             "fileId": "df6baa79-ccfc-4b7a-88f3-c05fa5c6cf4e",
             "path": "frontend/src/pages/Appointments.jsx",
@@ -11358,6 +11427,7 @@
           "sharedId": null,
           "trigger": "click",
           "sentence": "The Appointments page (/appointments) starts this request when the user clicks.",
+          "sometimes": false,
           "place": {
             "fileId": "df6baa79-ccfc-4b7a-88f3-c05fa5c6cf4e",
             "path": "frontend/src/pages/Appointments.jsx",
@@ -12695,6 +12765,7 @@
           "sharedId": null,
           "trigger": "click",
           "sentence": "The Appointments page (/appointments) starts this request when the user clicks.",
+          "sometimes": false,
           "place": {
             "fileId": "df6baa79-ccfc-4b7a-88f3-c05fa5c6cf4e",
             "path": "frontend/src/pages/Appointments.jsx",
@@ -14438,6 +14509,7 @@
           "sharedId": null,
           "trigger": "load",
           "sentence": "The Appointments page (/appointments) starts this request when it opens.",
+          "sometimes": false,
           "place": {
             "fileId": "2cd5ce04-fe7c-4106-895f-c8eff89bc817",
             "path": "frontend/src/components/appointments/PaymentNotice.jsx",
@@ -15595,6 +15667,7 @@
           "sharedId": null,
           "trigger": "submit",
           "sentence": "The Profile page (/profile) starts this request when the user sends the form.",
+          "sometimes": false,
           "place": {
             "fileId": "d3f73739-529a-4430-803b-096a8c924020",
             "path": "frontend/src/components/profile/ProfileForm.jsx",
@@ -17001,6 +17074,7 @@
           "sharedId": null,
           "trigger": "submit",
           "sentence": "The Login page (/login) starts this request when the user sends the form.",
+          "sometimes": false,
           "place": {
             "fileId": "f2f4ccc7-e559-4333-893c-2a2013561ead",
             "path": "admin/src/pages/Login.jsx",
@@ -18216,6 +18290,7 @@
           "sharedId": null,
           "trigger": "load",
           "sentence": "The Dashboard page (/admin) starts this request when it opens.",
+          "sometimes": false,
           "place": {
             "fileId": "267ca9e2-9738-4b5a-8256-7be7586b4fb2",
             "path": "admin/src/pages/Dashboard.jsx",
@@ -18993,6 +19068,7 @@
           "sharedId": null,
           "trigger": "load",
           "sentence": "The Dashboard page (/doctor) starts this request when it opens.",
+          "sometimes": false,
           "place": {
             "fileId": "267ca9e2-9738-4b5a-8256-7be7586b4fb2",
             "path": "admin/src/pages/Dashboard.jsx",
@@ -19801,6 +19877,7 @@
           "sharedId": null,
           "trigger": "load",
           "sentence": "The Appointments page (/admin/appointments) starts this request when it opens.",
+          "sometimes": false,
           "place": {
             "fileId": "d3419803-73f4-4bc4-8831-642c915fd713",
             "path": "admin/src/pages/Appointments.jsx",
@@ -20429,6 +20506,7 @@
           "sharedId": null,
           "trigger": "load",
           "sentence": "The Appointments page (/doctor/appointments) starts this request when it opens.",
+          "sometimes": false,
           "place": {
             "fileId": "d3419803-73f4-4bc4-8831-642c915fd713",
             "path": "admin/src/pages/Appointments.jsx",
@@ -21135,6 +21213,7 @@
           "sharedId": null,
           "trigger": "load",
           "sentence": "The Doctors page (/admin/doctors) starts this request when it opens.",
+          "sometimes": false,
           "place": {
             "fileId": "3a1b3532-289e-4e66-84a4-b3c0c026c6ca",
             "path": "admin/src/pages/Doctors.jsx",
@@ -21762,7 +21841,8 @@
           "pageId": "pc6e5269dcab3",
           "sharedId": null,
           "trigger": "load",
-          "sentence": "The Dashboard page (/doctor) starts this request when it opens.",
+          "sentence": "The Dashboard page (/doctor) starts this request when it opens. Only in some cases.",
+          "sometimes": true,
           "place": {
             "fileId": "661bebf6-2210-445d-8508-6b9df315934d",
             "path": "admin/src/components/PanelLayout.jsx",
@@ -21844,7 +21924,8 @@
           "pageId": "pfa654b2320ce",
           "sharedId": null,
           "trigger": "load",
-          "sentence": "The Appointments page (/doctor/appointments) starts this request when it opens.",
+          "sentence": "The Appointments page (/doctor/appointments) starts this request when it opens. Only in some cases.",
+          "sometimes": true,
           "place": {
             "fileId": "661bebf6-2210-445d-8508-6b9df315934d",
             "path": "admin/src/components/PanelLayout.jsx",
@@ -21927,6 +22008,7 @@
           "sharedId": null,
           "trigger": "load",
           "sentence": "The Profile page (/doctor/profile) starts this request when it opens.",
+          "sometimes": false,
           "place": {
             "fileId": "4749f288-82d6-4468-8840-e397c2aae819",
             "path": "admin/src/pages/Profile.jsx",
@@ -21984,7 +22066,8 @@
           "pageId": "p876b34338d27",
           "sharedId": null,
           "trigger": "load",
-          "sentence": "The Profile page (/doctor/profile) starts this request when it opens.",
+          "sentence": "The Profile page (/doctor/profile) starts this request when it opens. Only in some cases.",
+          "sometimes": true,
           "place": {
             "fileId": "661bebf6-2210-445d-8508-6b9df315934d",
             "path": "admin/src/components/PanelLayout.jsx",
@@ -22066,7 +22149,8 @@
           "pageId": "pa6ba8c95141c",
           "sharedId": null,
           "trigger": "load",
-          "sentence": "The NotFound page (/doctor/*) starts this request when it opens.",
+          "sentence": "The NotFound page (/doctor/*) starts this request when it opens. Only in some cases.",
+          "sometimes": true,
           "place": {
             "fileId": "661bebf6-2210-445d-8508-6b9df315934d",
             "path": "admin/src/components/PanelLayout.jsx",
@@ -22649,7 +22733,7 @@
             {
               "kind": "page",
               "title": "Page",
-              "sentence": "The Dashboard page (/doctor) starts this request when it opens.",
+              "sentence": "The Dashboard page (/doctor) starts this request when it opens. Only in some cases.",
               "stepIds": ["a1.s1", "a1.s2", "a1.s3"],
               "endingIds": []
             },
@@ -22708,6 +22792,7 @@
           "sharedId": null,
           "trigger": "click",
           "sentence": "The Appointments page (/admin/appointments) starts this request when the user clicks.",
+          "sometimes": false,
           "place": {
             "fileId": "d3419803-73f4-4bc4-8831-642c915fd713",
             "path": "admin/src/pages/Appointments.jsx",
@@ -23869,6 +23954,7 @@
           "sharedId": null,
           "trigger": "click",
           "sentence": "The Appointments page (/doctor/appointments) starts this request when the user clicks.",
+          "sometimes": false,
           "place": {
             "fileId": "d3419803-73f4-4bc4-8831-642c915fd713",
             "path": "admin/src/pages/Appointments.jsx",
@@ -26471,6 +26557,7 @@
           "sharedId": null,
           "trigger": "click",
           "sentence": "The Doctors page (/admin/doctors) starts this request when the user clicks.",
+          "sometimes": false,
           "place": {
             "fileId": "3a1b3532-289e-4e66-84a4-b3c0c026c6ca",
             "path": "admin/src/pages/Doctors.jsx",
@@ -26505,6 +26592,7 @@
           "sharedId": null,
           "trigger": "click",
           "sentence": "The Doctors page (/admin/doctors) starts this request when the user clicks.",
+          "sometimes": false,
           "place": {
             "fileId": "3a1b3532-289e-4e66-84a4-b3c0c026c6ca",
             "path": "admin/src/pages/Doctors.jsx",
@@ -27503,6 +27591,7 @@
           "sharedId": null,
           "trigger": "click",
           "sentence": "The Profile page (/doctor/profile) starts this request when the user clicks.",
+          "sometimes": false,
           "place": {
             "fileId": "4749f288-82d6-4468-8840-e397c2aae819",
             "path": "admin/src/pages/Profile.jsx",
@@ -28510,6 +28599,7 @@
           "sharedId": null,
           "trigger": "submit",
           "sentence": "The Profile page (/doctor/profile) starts this request when the user sends the form.",
+          "sometimes": false,
           "place": {
             "fileId": "4749f288-82d6-4468-8840-e397c2aae819",
             "path": "admin/src/pages/Profile.jsx",
@@ -29361,6 +29451,7 @@
           "sharedId": null,
           "trigger": "submit",
           "sentence": "The AddDoctor page (/admin/doctors/new) starts this request when the user sends the form.",
+          "sometimes": false,
           "place": {
             "fileId": "27851262-1907-48ca-81c8-4fbedc1b7193",
             "path": "admin/src/pages/AddDoctor.jsx",
@@ -30873,7 +30964,7 @@
       "path": "backend/src/services/appointments.js",
       "symbol": "closeAppointment"
     },
-    "sentence": "Changing closeAppointment could affect 9 files and 3 flows.",
+    "sentence": "Changing closeAppointment could affect 9 files and 2 flows.",
     "affected": [
       {
         "fileId": "4d1aab05-6dcd-4310-8f76-b0eddb19249c",
@@ -30966,12 +31057,6 @@
     ],
     "flows": [
       {
-        "flowId": "f077e73ae525e",
-        "title": "Appointments",
-        "distance": 0,
-        "sentence": "The changed code is a part of it."
-      },
-      {
         "flowId": "f335b9068bdc6",
         "title": "Cancel",
         "distance": 0,
@@ -30982,6 +31067,14 @@
         "title": "Cancel mine",
         "distance": 0,
         "sentence": "The changed code is a part of it."
+      }
+    ],
+    "possibleFlows": [
+      {
+        "flowId": "f077e73ae525e",
+        "title": "Appointments",
+        "distance": 0,
+        "sentence": "Possibly: it is not certain that this request runs the changed code."
       }
     ],
     "tests": [],
