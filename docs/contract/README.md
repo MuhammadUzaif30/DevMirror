@@ -98,6 +98,9 @@ starts[0].steps → request → targets[0].steps → targets[0].endings[n] → i
   kind `no_answer` for a server that cannot be reached. `stepIds` says which steps
   can lead there, `screen` what the user then sees. `screen` describes the page of
   the first start.
+- **`otherScreens`**: the other starts (`startIds`) whose page does something else with the
+  answer. `screens` has one entry for each of `endings`, in the same order. A start that is not
+  in any entry does the same as the first one. Show the screen of the page that is open.
 - **`groups`**: the Simple view. The same steps in at most seven boxes, in order.
   The Detailed view is `starts[n].steps`, `request`, `steps` and `endings`.
 
@@ -265,3 +268,6 @@ Later changes only add fields, codes or files. They are listed here.
   the route with a parameter there, and not to the fixed names beside it. In the MediSlot
   sample, two requests go to one of two routes: they are in no number any more, so the
   change check counts two flows instead of three.
+- 2027-01-01 (engine version `scan-8`): new is `otherScreens` of a target. An uncertain message
+  now reads "The user could see “…”" and no longer "… or another message", because it can also be
+  that nothing appears. Show a message without "could" only if its effect is `certain`.

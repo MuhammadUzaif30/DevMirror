@@ -9,7 +9,8 @@ function* piecesOf(code: readonly Code[]): Generator<Code> {
   const queue = [...code];
   for (let piece = queue.pop(); piece; piece = queue.pop()) {
     yield piece;
-    queue.push(...childrenOf(piece));
+    // One by one: a list with 200,000 entries is too long for a single call.
+    for (const child of childrenOf(piece)) queue.push(child);
   }
 }
 
@@ -31,6 +32,19 @@ function isId(value: Code): boolean {
   );
 }
 
+function usesTokens(code: readonly Code[]): boolean {
+  for (const one of piecesOf(code)) {
+    if (one[0] === K.ImportFrom && one[1] === "jsonwebtoken") return true;
+    if (
+      one[0] === K.Call &&
+      isNamed(one[3] as Code, "require") &&
+      (one[4] as Code[])[0]?.[1] === "jsonwebtoken"
+    )
+      return true;
+  }
+  return false;
+}
+
 /**
  * The IDs that are in every token the project signs: `jwt.sign({ id: user._id }, …)`. A token
  * that was verified has them, so `if (!req.user.id)` after the login check is never true. Nothing
@@ -41,15 +55,8 @@ export function claimsOf(
 ): readonly string[] {
   let claims: string[] | undefined;
   for (const [, code] of files) {
+    if (!usesTokens(code)) continue;
     const pieces = [...piecesOf(code)];
-    const usesIt = pieces.some(
-      (one) =>
-        (one[0] === K.ImportFrom && one[1] === "jsonwebtoken") ||
-        (one[0] === K.Call &&
-          isNamed(one[3] as Code, "require") &&
-          (one[4] as Code[])[0]?.[1] === "jsonwebtoken"),
-    );
-    if (!usesIt) continue;
     const given = (name: string) =>
       pieces.flatMap((one) =>
         one[0] === K.Var
