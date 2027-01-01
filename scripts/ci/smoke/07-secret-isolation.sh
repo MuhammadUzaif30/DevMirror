@@ -90,8 +90,8 @@ for service in postgres redis api worker scanner frontend; do
     exit 1
   fi
 done
-if ! grep -qF "DevMirror worker: AI is off (no key)." <<< "$worker_startup_log"; then
-  echo "::error::The worker did not log that AI is off (CI configures no key)." >&2
+if ! grep -qF "DevMirror worker: AI is off (DEVMIRROR_AI is not on)." <<< "$worker_startup_log"; then
+  echo "::error::The worker did not log that AI is off (CI turns it on nowhere)." >&2
   exit 1
 fi
 echo "AI: no key; ai_provider_key absent from all six containers; the worker logged that AI is off."
