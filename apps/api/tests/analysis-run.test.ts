@@ -106,7 +106,7 @@ describe("one analysis", () => {
     expect(t.store.confirmRepository).toHaveBeenCalledWith(
       t.run,
       { gitHubId: 7, fullName: "real/name", defaultBranch: "main", commitSha: SHA },
-      "scan-5",
+      "scan-6",
     );
     expect(t.scan).toHaveBeenCalledWith(
       expect.objectContaining({ source: "body", commitSha: SHA, timeoutMs: 200_000 }),
@@ -127,7 +127,7 @@ describe("one analysis", () => {
     expect(t.store.confirmRepository).toHaveBeenCalledWith(
       t.run,
       expect.objectContaining({ commitSha: earlier }),
-      "scan-5",
+      "scan-6",
     );
     expect(t.scan).toHaveBeenCalledWith(expect.objectContaining({ commitSha: earlier }));
     expect(t.store.publish).toHaveBeenCalledTimes(1);

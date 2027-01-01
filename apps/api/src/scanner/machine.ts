@@ -35,6 +35,7 @@ import {
   holdsNobody,
   isCallable,
   isCredential,
+  isKeyed,
   isNobody,
   isNullish,
   isNum,
@@ -1137,6 +1138,7 @@ export class Machine {
           ((notes?.nobody && !isMadeUp) ||
             (isSent && !isForWork && (isSecret || (notes?.auth && isCredential(name)))))) ||
         undefined,
+      keyed: notes?.keyed,
       part: notes?.part === "event" || notes?.part === "answer" ? notes.part : undefined,
       told: notes?.told,
       // What somebody sends says nothing about who they are: `req.body.type !== "invoice"`.
@@ -1401,6 +1403,7 @@ export class Machine {
       steps: steps.length > 0 ? steps : undefined,
       auth: noteOf(callee, "auth"),
       nobody: noteOf(callee, "nobody"),
+      keyed: noteOf(callee, "keyed"),
       told: noteOf(callee, "told"),
     });
   }
@@ -2687,6 +2690,8 @@ export class Machine {
     ) {
       return bool(false);
     }
+    // A signature that somebody made up is not the one that the server makes with its key.
+    if (isNobody(left) && isNobody(right) && isKeyed(left) !== isKeyed(right)) return bool(false);
     const answers = optionsOf(left).flatMap((a) =>
       optionsOf(right).map((b) => sameValue(a, b, operator === "==")),
     );

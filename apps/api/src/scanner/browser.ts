@@ -369,6 +369,9 @@ export class Browser {
     return texts.size === 1 ? only : null;
   }
 
+  /** The code left the page with `window.location`. Set by react.ts. */
+  moved: ((to: Val | undefined, place: Spot) => void) | null = null;
+
   goTo(target: Val | undefined, place: Spot, isCertain = true): void {
     const options = target ? optionsOf(target) : [];
     const known = new Set(options.flatMap((one) => addressOf(one) ?? []));
@@ -751,6 +754,7 @@ export class Browser {
       if (name === "assign" || name === "replace") {
         return nat(name, ([to], site) => {
           this.goTo(to, site.place);
+          this.moved?.(to, site.place);
           return UNDEF;
         });
       }
@@ -798,6 +802,7 @@ export class Browser {
     const last = value.chain.at(-1);
     if ((last === "location" && name === "href") || (last === "window" && name === "location")) {
       this.goTo(to, site.place);
+      this.moved?.(to, site.place);
     }
     return true;
   }

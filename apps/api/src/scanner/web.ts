@@ -106,6 +106,8 @@ const ORDER: readonly StartFact["trigger"][] = [
   "timer",
   "other",
 ];
+/** Names in a condition about who somebody is: `isLoggedIn`, `user`, `authToken`. */
+const WHO = /user|token|auth|log(ged)?_?in|session|account|^me$/i;
 const LOGIN_PATH = /(^|[/_-])(log-?in|sign-?in|auth|authenticate)([/_-]|$)/i;
 
 export class Walk {
@@ -354,7 +356,8 @@ export class Walk {
     const away: { to: Val; place: Spot; control: readonly Control[] }[] = [];
     if (LOGIN_PATH.test(fact.path)) return fact.lock;
 
-    for (const { to, instance, place, control, isCertain } of rendering.redirects) {
+    for (const one of [...rendering.redirects, ...rendering.moves]) {
+      const { to, instance, place, control, isCertain } = one;
       // A page that always goes on to another one has nothing to protect.
       if (isCertain) continue;
       away.push({ to, place: instance ? Machine.placeOf(instance.fn) : place, control });
@@ -382,7 +385,11 @@ export class Walk {
         : [{ role, place }];
     });
     const [first] = roles;
-    if (!login && !first) return fact.lock;
+    if (!login && !first) {
+      // It sends people away who may not have a login, or nobody knows where to.
+      const isOpen = !away.some(({ to, control }) => mayAskForLogin(to, control));
+      return isOpen ? fact.lock : { login: "unknown", role: null, place: null };
+    }
     // A page for visitors sends everyone else away, to a page that is not the login page.
     if (!login)
       return { login: "required", role: first?.role ?? null, place: first?.place ?? null };
@@ -768,6 +775,15 @@ function roleIn({ cmp, cmpOf, names, holds, isNot }: Control): string | undefine
   if (holds !== (isNot === true)) return undefined;
   if (cmp !== undefined && ROLE.test(cmp) && isRoleName(cmp) && isRoleField(cmpOf)) return cmp;
   return [...names].map(roleOfFlag).find(Boolean);
+}
+
+/** `if (!token)`, or an address that nobody knows. `if (token)` is for who has a login. */
+function mayAskForLogin(to: Val, control: readonly Control[]): boolean {
+  const isAbout = ({ auth, names }: Control) => auth || [...names].some((one) => WHO.test(one));
+  const isMissing = ({ holds, isNot }: Control) => holds === (isNot === true);
+  const own = control.filter((one) => one.caught === null && isAbout(one));
+  if (own.length > 0) return own.some(isMissing);
+  return optionsOf(to).some((one) => one.k === "unk");
 }
 
 /** What a value looks like, without what is in it. */

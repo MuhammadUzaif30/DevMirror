@@ -72,6 +72,10 @@ const ROUTE_STEPS = 400_000;
 const MAX_ROUTES = 2_000;
 const MAX_MESSAGES = 10;
 const MAX_FIELDS = 40;
+/** An address where somebody logs in: "/login?next=…", "https://example.com/auth/sign-in". */
+const LOGIN_ADDRESS = /(^|[/_-])(log[-_]?in|sign[-_]?in|auth|authenticate)([/_.?#-]|$)/i;
+/** What a session says about who it belongs to. A cart or a language says nothing about that. */
+const WHO = /user|log|auth|admin|account|member|token|uid|passport|role|mail|name|customer|^id$/i;
 
 interface Registration {
   kind: "use" | "route";
@@ -102,6 +106,8 @@ interface Answer {
   body: Val | null;
   /** What the website gets if the code gives no body. */
   instead: Val;
+  /** Where it sends the browser; null if it stays. */
+  to: Val | null;
   where: Where;
   via: { thrown: Thrown; handler: Spot | null } | null;
 }
@@ -184,12 +190,16 @@ export class Backend implements Host {
           : // Every visitor has a session. It says nothing about who they are.
             name === "id" || name === "cookie"
             ? unk({ auth: true, truthy: true, nobody: machine.isVisitor || undefined })
-            : machine.isVisitor
-              ? UNDEF
-              : unk({ auth: true });
+            : this.#ofSession(name, machine);
       default:
         return undefined;
     }
+  }
+
+  #ofSession(name: string, machine: Machine): Val {
+    if (!machine.isVisitor) return unk({ auth: true });
+    if (!WHO.test(name)) this.#asksOther = true;
+    return UNDEF;
   }
 
   set(value: Lib | Obj): boolean {
@@ -267,10 +277,20 @@ export class Backend implements Host {
     // Somebody who is not logged in has no valid token, unless the server has just made it.
     const isMade = TOKENS.has(pkg) && (last === "sign" || (args[0] && noteOf(args[0], "issued")));
     const isToken = TOKENS.has(pkg) && /verif/i.test(last);
-    if (machine.isVisitor && pkg === "crypto" && last === "createHash") {
-      return unk({ auth: true, nobody: true });
+    // What somebody types in to log in is no login that they already have.
+    const isTyped = this.#isTyping && !args.some((one) => holdsNobody(one));
+    if (machine.isVisitor && pkg === "crypto" && /^createH(ash|mac)$/.test(last)) {
+      // Only who knows the key can make the second one.
+      const wrong = unk({ auth: true, nobody: true, keyed: last === "createHmac" || undefined });
+      const update = nat("update", ([text]) => (text && holdsNobody(text) ? wrong : unk()));
+      return isTyped ? obj({ update }, { open: true }) : wrong;
     }
-    if (machine.isVisitor && !isMade && (isToken || args.some((one) => holdsNobody(one)))) {
+    if (pkg === "crypto" && /^createDecipher(iv)?$/.test(last)) return this.#decipher(machine);
+    if (
+      machine.isVisitor &&
+      !isMade &&
+      ((isToken && !isTyped) || args.some((one) => holdsNobody(one)))
+    ) {
       return this.#refused(pkg, last, args, site, machine);
     }
 
@@ -303,6 +323,16 @@ export class Backend implements Host {
     }
 
     return lib(pkg, chain, { pending: { name, place: site.place }, data: value.data });
+  }
+
+  /** A token that the project opens by itself. Nobody knows what it does with a wrong one. */
+  #decipher(machine: Machine): Val {
+    const update = nat("update", ([text]) => {
+      const isCheck = machine.where().some(({ node }) => node?.kind === "check");
+      if (isCheck || (text && noteOf(text, "auth"))) this.#isByHand = true;
+      return unk();
+    });
+    return obj({ update }, { open: true });
   }
 
   /** What a package makes of a token that is missing or wrong. */
@@ -1111,13 +1141,22 @@ export class Backend implements Host {
 
   /* ------------------------------------------------------------ One route */
 
-  #answer(status: Val, body: Val | null, where: Where, instead: Val = PAGE): void {
+  #answer(
+    status: Val,
+    body: Val | null,
+    where: Where,
+    instead: Val = PAGE,
+    address: Val | null = null,
+  ): void {
     const { seen } = this.#machine;
     const codes = optionsOf(status).filter(isNum);
+    const isMoved = codes.some(({ v }) => v >= 300 && v < 400 && v !== 304);
+    const to = address ?? (isMoved ? unk() : null);
     if (codes.length > 0 && codes.every(({ v }) => v >= 400)) seen.bad += 1;
     else if (saysNo(body)) seen.bad += 1;
     else seen.good += 1;
-    this.#answers.push({ status, body: body && snapshot(body), instead, where, via: this.#via });
+    const own = { status, body: body && snapshot(body), instead, to, where, via: this.#via };
+    this.#answers.push(own);
   }
 
   #response(): Obj {
@@ -1126,10 +1165,10 @@ export class Backend implements Host {
       { statusCode: prim(200), headersSent: FALSE, locals: obj({}, { open: true }) },
       { tag: "res" },
     );
-    const send = (body: Val | null, status?: Val, instead?: Val): Val => {
+    const send = (body: Val | null, status?: Val, instead?: Val, to?: Val): Val => {
       if (truth(res.props.get("headersSent") as Val) !== true) {
         const own = status ?? (res.props.get("statusCode") as Val);
-        this.#answer(own, body, machine.where(), instead);
+        this.#answer(own, body, machine.where(), instead, to);
         machine.write(res.props, "headersSent", TRUE);
       }
       return res;
@@ -1137,6 +1176,10 @@ export class Backend implements Host {
     const add = (name: string, run: Nat["call"]) => res.props.set(name, nat(name, run));
 
     add("status", ([status = unk()]) => {
+      machine.write(res.props, "statusCode", status);
+      return res;
+    });
+    add("writeHead", ([status = unk()]) => {
       machine.write(res.props, "statusCode", status);
       return res;
     });
@@ -1167,7 +1210,9 @@ export class Backend implements Host {
     );
     add(
       "redirect",
-      at(([first, second]) => send(null, second && first ? first : prim(302), unk())),
+      at(([first, second]) =>
+        send(null, second && first ? first : prim(302), unk(), second ?? first ?? unk()),
+      ),
     );
     for (const name of ["render", "sendFile", "download", "sendfile"])
       add(
@@ -1325,6 +1370,17 @@ export class Backend implements Host {
   #isUnseen = false;
   /** A check has already answered, and the request still went on. */
   #wentOn = false;
+  /** The checks let nobody without a login through. */
+  #isStopped = false;
+  /** Something in the session decides that says nothing about a login. */
+  #asksOther = false;
+  /** The work itself is compared: only what was sent along with the request can be a login. */
+  #isTyping = false;
+  #isComparing = false;
+  /** The second look took too long. */
+  #isCut = false;
+  /** The project opens a token by itself. */
+  #isByHand = false;
 
   /** Such a check can stop the request, or leave something in it: `req.user`. */
   #unseen(node: StepNode, req: Val | undefined, run: () => Val): Val {
@@ -1371,6 +1427,7 @@ export class Backend implements Host {
     this.#via = null;
     this.#lost.clear();
     this.#open.clear();
+    this.#isByHand = false;
     machine.seen = { nodes: [], good: 0, bad: 0 };
     let reached = false;
 
@@ -1386,9 +1443,12 @@ export class Backend implements Host {
       this.#req = req;
       const next = nat("next", ([error], site) => this.#pass(error, site));
       const args = [req, res, next];
-      const checks = [...found.before, ...found.handlers.slice(0, -1)].filter(
-        ({ value }) => !(value.k === "lib" && isPreparing(value)),
-      );
+      const all = [...found.before, ...found.handlers.slice(0, -1)];
+      const checks = all.filter(({ value }) => !(value.k === "lib" && isPreparing(value)));
+      // `passport.session()` leaves the user in the request, if there is one.
+      if (all.some(({ value }) => value.k === "lib" && isPassportSession(value))) {
+        machine.write(req.props, "user", unk({ auth: true }));
+      }
 
       for (const handler of checks) {
         const from = machine.seen.nodes.length;
@@ -1435,8 +1495,63 @@ export class Backend implements Host {
       // With a place, the check is known and does not stop everybody. Without, nobody knows.
       if (isIn !== false)
         fact.lock = { login: "unknown", role: null, place: isIn ? fact.lock.place : null };
+    } else if (fact.lock.login === "not_required") {
+      fact.lock = this.#isReallyOpen(found, fact, reached);
     }
     return fact;
+  }
+
+  /**
+   * Nothing said so far that this route needs a login. If it sends somebody away, or the project
+   * reads a token by itself, that is only believed after a second look.
+   */
+  #isReallyOpen(found: FoundRoute, { lock, steps, place }: RouteFact, reached: boolean): LockFact {
+    const unseen: LockFact = { login: "unknown", role: null, place: null };
+    const required = (at: Spot): LockFact => ({ login: "required", role: null, place: at });
+    const otherwise = this.#isByHand ? unseen : lock;
+    const first = this.#answers;
+    if (!first.some((one) => one.to !== null || sendsAway(one) !== null)) return otherwise;
+
+    this.#isComparing = true;
+    this.#letsVisitorsIn(found);
+    this.#isComparing = false;
+    const second = this.#answers;
+    if (this.#isCut) return unseen;
+
+    if (this.#isStopped) {
+      const sent = second.filter((one) => one.to !== null || sendsAway(one) !== null);
+      if (sent.length === 0) return otherwise;
+      const check = sent.map(checkOf).find((one) => one !== null) ?? { place };
+      const isMoved = sent.some(({ to }) => to !== null);
+      if (sent.some((one) => one.to !== null && sendsAway(one) === "login"))
+        return required(check.place);
+      // With a login it goes on, without one it does not.
+      return isMoved && reached && !this.#asksOther ? required(check.place) : unseen;
+    }
+
+    const isLogin = LOGIN_ADDRESS.test(found.path);
+    const work = first.filter((one) => checkOf(one) === null);
+    const known = new Set(second.map(keyOf));
+    /** What only somebody with a login gets. */
+    const missing = work.filter((one) => isGood(one) && !known.has(keyOf(one)));
+    const why = new Map(work.map((one) => [keyOf(one), sendsAway(one)]));
+    const reasons = second.map((one) => sendsAway(one) ?? why.get(keyOf(one)) ?? null);
+    const isLost = missing.some(({ to }) => to === null);
+    const isMoved = second.length > 0 && second.every(({ to }) => to !== null);
+
+    if (missing.length > 0 && (reasons.some((one) => one !== null) || (isMoved && isLost))) {
+      const isAlways = second.every(
+        (one, at) => reasons[at] !== null || one.to !== null || isBroken(one),
+      );
+      const isSure = reasons.includes("login") || (isLost && !this.#asksOther);
+      if (isAlways && isSure && !this.#isUnseen) {
+        return required(steps.find(({ kind }) => kind === "controller")?.place ?? place);
+      }
+      if (!isLogin || !second.some(isGood)) return unseen;
+    }
+    // A check sends some people to a login, and nobody knows whom.
+    const isAsked = first.some((one) => checkOf(one) !== null && sendsAway(one) !== null);
+    return isAsked && !isLogin ? unseen : otherwise;
   }
 
   /**
@@ -1452,6 +1567,8 @@ export class Backend implements Host {
     this.#via = null;
     this.#isUnseen = false;
     this.#wentOn = false;
+    this.#isStopped = false;
+    this.#asksOther = false;
     machine.seen = { nodes: [], good: 0, bad: 0 };
     machine.isVisitor = true;
 
@@ -1464,13 +1581,15 @@ export class Backend implements Host {
           });
         }),
       );
+      this.#isCut = isOver;
       return isOver ? undefined : isIn;
     } finally {
       machine.isVisitor = false;
+      this.#isTyping = false;
     }
   }
 
-  #visit({ path, method, before, handlers }: FoundRoute): boolean | undefined {
+  #visit({ path, method, before, handlers, errors }: FoundRoute): boolean | undefined {
     const machine = this.#machine;
     const last = handlers.at(-1);
     machine.watching = true;
@@ -1482,6 +1601,11 @@ export class Backend implements Host {
     });
     const args = [req, res, next];
     const text = unk({ type: "string", truthy: true });
+    // What the error handlers answer is only for the comparison with the first look.
+    const fail = (): void => {
+      if (!this.#isComparing) return;
+      for (const one of this.#thrown.slice(0, 60)) this.#fails(one, errors, req, res);
+    };
 
     for (const handler of [...before, ...handlers.slice(0, -1)]) {
       const { value, prefix } = handler;
@@ -1491,7 +1615,11 @@ export class Backend implements Host {
       for (const name of ["path", "url"]) {
         machine.write(req.props, name, known === undefined ? text : prim(known));
       }
-      if (!this.#handle(handler, "check", args)) return false;
+      if (!this.#handle(handler, "check", args)) {
+        this.#isStopped = true;
+        fail();
+        return false;
+      }
       // `res.status(401).json(…)` without `return`: the work is done all the same.
       if (this.#wentOn) return true;
     }
@@ -1499,12 +1627,15 @@ export class Backend implements Host {
     const passes = this.#isUnseen ? undefined : true;
 
     // The checks let it through. Now only the work itself can still refuse it.
+    this.#isTyping = this.#isComparing;
     this.#answers = [];
     this.#thrown = [];
     this.#lost.clear();
     if (!last) return passes;
     this.#handle(last, "controller", args);
-    const kinds = this.#answers.map(({ status, body }) => {
+    const answers = [...this.#answers];
+    fail();
+    const kinds = answers.map(({ status, body }) => {
       const codes = optionsOf(status);
       if (codes.length > 0 && codes.every((one) => isNum(one) && [401, 403].includes(one.v)))
         return "refused";
@@ -1907,6 +2038,58 @@ function read(body: Val | null): Pick<EndingFact, "messages" | "more" | "fields"
     fields: [...fields].slice(0, MAX_FIELDS),
   };
 }
+
+const isPassportSession = ({ pkg, chain }: Lib) => pkg === "passport" && chain[0] === "session";
+
+const fromOf = ({ via, where }: Answer): Where => (via ? via.thrown.where : where) ?? [];
+
+/** The check that gave this answer. */
+const checkOf = (answer: Answer): StepNode | null =>
+  fromOf(answer)
+    .map(({ node }) => node)
+    .find((node) => node?.kind === "check") ?? null;
+
+const isBroken = ({ status }: Answer) =>
+  optionsOf(status).every((one) => isNum(one) && one.v >= 500);
+
+const addressesOf = (to: Val) => optionsOf(to).map((one) => (isStr(one) ? one.v : HOLE));
+
+/** The same answer, found by another way through the code. */
+const keyOf = ({ status, to, where }: Answer): string =>
+  JSON.stringify([
+    where[0]?.place,
+    optionsOf(status).map((one) => (isNum(one) ? one.v : null)),
+    to && addressesOf(to),
+  ]);
+
+/**
+ * Whether an answer turns somebody away because of a login. "login": it says so. "maybe": it
+ * depends on who is asking, or a check sends to an address that nobody knows.
+ */
+function sendsAway(answer: Answer): "login" | "maybe" | null {
+  const { status, to } = answer;
+  const control = fromOf(answer).flatMap((level) => [...level.control]);
+  const thrown = [answer.via?.thrown, ...control.map(({ caught }) => caught)];
+  const isCheck = checkOf(answer) !== null;
+  if (optionsOf(status).some((one) => isNum(one) && (one.v === 401 || one.v === 403)))
+    return "login";
+  if (
+    (to !== null || isCheck) &&
+    thrown.some((one) => one?.value.k === "obj" && TOKENS.has(one.value.data?.pkg as string))
+  )
+    return "login";
+  if (to === null) return null;
+  const addresses = addressesOf(to);
+  if (addresses.some((one) => LOGIN_ADDRESS.test(one))) return "login";
+  if (control.some(({ auth }) => auth)) return "maybe";
+  return isCheck && addresses.includes(HOLE) ? "maybe" : null;
+}
+
+/** An answer that gives what was asked for. */
+const isGood = (answer: Answer): boolean =>
+  !saysNo(answer.body) &&
+  sendsAway(answer) !== "login" &&
+  optionsOf(answer.status).some((one) => isNum(one) && one.v < 400);
 
 /** Middleware that lets everybody through: `passport.initialize()` is one as well. */
 const isPreparing = ({ pkg, chain }: Lib): boolean =>

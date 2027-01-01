@@ -465,3 +465,206 @@ app.listen(4000);`,
     expect(pageLock("")?.login).toBe("not_required");
   });
 });
+
+const NONE = `const check = (req, res, next) => next();`;
+const OPEN = { login: "not_required", role: null, place: null };
+const UNSEEN = { login: "unknown", role: null, place: null };
+
+describe("a check that sends people to another page", () => {
+  const REQUIRED: Record<string, string> = {
+    "no session": `const check = (req, res, next) => { if (!req.session.user) return res.redirect("/login"); next(); };`,
+    "whoever has a login goes on first": `const check = (req, res, next) => {
+  if (req.isAuthenticated()) return next();
+  res.redirect("/login");
+};`,
+    "whoever has a login goes on first, the others go home": `const check = (req, res, next) => {
+  if (req.isAuthenticated()) return next();
+  res.redirect("/");
+};`,
+    "a wrong token": `const check = (req, res, next) => {
+  try { req.user = jwt.verify(req.cookies.token, process.env.SECRET); next(); } catch { res.redirect("/"); }
+};`,
+    "no user in the request": `const check = (req, res, next) => { if (!req.user) return res.redirect("/login"); next(); };`,
+    "an address from the settings": `const check = (req, res, next) => {
+  if (req.isAuthenticated()) return next();
+  res.redirect(process.env.LOGIN_URL);
+};`,
+    "an address in a header": `const check = (req, res, next) => {
+  if (req.isAuthenticated()) return next();
+  res.writeHead(302, { Location: "/login" });
+  res.end();
+};`,
+    "a signature made by hand": `const check = (req, res, next) => {
+  const [text, signature] = (req.cookies.token || "").split(".");
+  const right = crypto.createHmac("sha256", process.env.SECRET).update(text).digest("hex");
+  if (signature !== right) return res.redirect("/login");
+  next();
+};`,
+  };
+  const SOMETIMES: Record<string, string> = {
+    "some go on without a login": `const check = (req, res, next) => {
+  if (req.isAuthenticated()) return next();
+  if (req.query.shared) return next();
+  res.redirect("/login");
+};`,
+    "no token is fine, a wrong one is not": `const check = (req, res, next) => {
+  if (!req.cookies.token) return next();
+  try { req.user = jwt.verify(req.cookies.token, process.env.SECRET); next(); } catch { res.redirect("/"); }
+};`,
+    "something else in the session": `const check = (req, res, next) => {
+  if (req.session.cart) return next();
+  res.redirect("/cart");
+};`,
+    "nobody knows where to, and for whom": `const check = (req, res, next) => {
+  if (req.query.a) return res.redirect(process.env.OTHER);
+  next();
+};`,
+    "a token that the project opens by itself": `const check = (req, res, next) => {
+  try {
+    const key = crypto.createDecipheriv("aes-256-gcm", process.env.KEY, "iv");
+    req.user = JSON.parse(key.update(req.cookies.token, "hex", "utf8") + key.final("utf8"));
+    next();
+  } catch { res.redirect("/login"); }
+};`,
+    "a package that does it": `import { ensureLoggedIn } from "connect-ensure-login"; const check = ensureLoggedIn("/login");`,
+  };
+  const STAYS: Record<string, string> = {
+    "another name of the website": `const check = (req, res, next) => {
+  if (req.query.old) return res.redirect("https://www.example.com/orders");
+  next();
+};`,
+    "a pause": `const check = (req, res, next) => { if (process.env.DOWN) return res.redirect("/down"); next(); };`,
+  };
+
+  it.each(Object.entries(REQUIRED))("needs a login if nobody else gets through: %s", (_, check) => {
+    const lock = lockOf(check);
+    expect(lock.login).toBe("required");
+    expect(lock.place).not.toBeNull();
+  });
+
+  it.each(Object.entries(SOMETIMES))(
+    "is never called open if that is not certain: %s",
+    (_, check) => {
+      expect(lockOf(check)).toEqual(UNSEEN);
+    },
+  );
+
+  it.each(Object.entries(STAYS))("is open if it has nothing to do with a login: %s", (_, check) => {
+    expect(lockOf(check)).toEqual(OPEN);
+  });
+
+  it("is followed through an error handler", () => {
+    const check = `const check = (req, res, next) => {
+  if (req.isAuthenticated()) return next();
+  next(new Error("login"));
+};`;
+    const route = `app.get("/api/orders", check, show);
+app.use((error, req, res, next) => res.redirect("/login"));`;
+    expect(lockOf(check, { route }).login).toBe("required");
+  });
+});
+
+describe("work that sends people away by itself", () => {
+  const login = (work: string, route?: string, check = NONE) =>
+    lockOf(check, route === undefined ? { work } : { work, route }).login;
+
+  it.each([
+    `if (!req.session.user) return res.redirect("/login"); res.json({ ok: 1 });`,
+    `if (req.isAuthenticated()) return res.render("orders"); res.redirect("/");`,
+    `if (req.isAuthenticated()) return res.json({ ok: 1 }); throw Object.assign(new Error("No."), { status: 401 });`,
+    `try { res.json(jwt.verify(req.cookies.token, process.env.SECRET)); } catch { res.redirect("/login"); }`,
+    `const session = await Session.findOne({ token: crypto.createHash("sha256").update(req.cookies.sid).digest("hex") });
+  if (!session) return res.redirect("/login"); res.json({ ok: 1 });`,
+  ])("needs a login: %s", (work) => {
+    expect(login(work)).toBe("required");
+  });
+
+  it("needs a login if only the work looks at a signature that the check read", () => {
+    const check = `const sign = (text) => crypto.createHmac("sha256", process.env.SECRET).update(text).digest("hex");
+const check = (req, res, next) => {
+  const [text, signature] = (req.cookies.token || "").split(".");
+  if (signature === sign(text)) req.user = JSON.parse(Buffer.from(text, "base64").toString());
+  next();
+};`;
+    const work = `if (!req.user) return res.status(401).json({ message: "No." }); res.json({ ok: 1 });`;
+    expect(login(work, undefined, check)).toBe("required");
+  });
+
+  it("needs a login if a session of passport has nobody", () => {
+    const check = `app.use(passport.session()); ${NONE}`;
+    for (const answer of [`redirect("/login")`, `status(401).json({ message: "No." })`])
+      expect(
+        login(`if (!req.user) return res.${answer}; res.json({ ok: 1 });`, undefined, check),
+      ).toBe("required");
+  });
+
+  it.each([
+    `if (req.isAuthenticated()) return res.render("orders");
+  if (req.query.shared) return res.json({ ok: 1 });
+  res.redirect("/login");`,
+    `if (!req.session.cart) return res.redirect("/cart"); res.render("checkout");`,
+    `try {
+    const key = crypto.createDecipheriv("aes-256-cbc", process.env.KEY, "iv");
+    res.json(JSON.parse(key.update(req.cookies.token, "hex", "utf8") + key.final("utf8")));
+  } catch { res.status(401).json({ message: "No." }); }`,
+  ])("is never called open if that is not certain: %s", (work) => {
+    expect(login(work)).toBe("unknown");
+  });
+
+  it.each([
+    `const user = await User.findOne({ name: req.body.name }); if (!user) return res.redirect("/login");
+  req.session.user = user; res.redirect("/home");`,
+    `const hash = crypto.createHash("sha256").update(req.body.password).digest("hex");
+  const user = await User.findOne({ hash }); if (!user) return res.redirect("/login"); res.redirect("/home");`,
+    `try { req.session.user = jwt.verify(req.body.credential, "key"); res.json({ ok: 1 }); }
+  catch { res.status(401).json({ message: "No." }); }`,
+    `if (req.isAuthenticated()) return res.redirect("/home"); res.render("login");`,
+    `await User.create(req.body); res.redirect("/login");`,
+    `req.session.destroy(() => res.redirect("/login"));`,
+    `const order = await Order.findById(req.params.id); if (!order) return res.status(404).end(); res.redirect(order.url);`,
+  ])("stays open where people log in, leave or are sent on: %s", (work) => {
+    expect(login(work)).toBe("not_required");
+  });
+
+  it("stays open if the route of the login only checks what was typed in", () => {
+    const check = `const check = (req, res, next) => { if (!req.body.email) return res.redirect("/login"); next(); };`;
+    expect(
+      login(`res.json({ ok: 1 });`, `app.post("/api/orders/login", check, show);`, check),
+    ).toBe("not_required");
+  });
+});
+
+describe("a page that sends people away", () => {
+  const page = (guard: string) =>
+    traceApp(
+      `import { useEffect } from "react";
+import { BrowserRouter, Navigate, Route, Routes, useNavigate } from "react-router-dom";
+function Guard({ children }) { const go = useNavigate(); const token = localStorage.getItem("token"); ${guard} }
+export default function App() {
+  return <BrowserRouter><Routes><Route path="/orders" element={<Guard><p>Orders</p></Guard>} /></Routes></BrowserRouter>;
+}`,
+    ).pages.find(({ path }) => path === "/orders")?.lock;
+
+  it.each([
+    `if (!token) { window.location.href = "/login"; return null; } return children;`,
+    `useEffect(() => { if (!token) window.location.replace("/login"); }, []); return children;`,
+  ])("needs a login: %s", (guard) => {
+    expect(page(guard)?.login).toBe("required");
+  });
+
+  it.each([
+    `return token ? children : <Navigate to="/" />;`,
+    `if (!token) return <Navigate to={import.meta.env.VITE_LOGIN} />; return children;`,
+    `useEffect(() => { if (!token) go("/"); }, []); return children;`,
+  ])("is never called open if nobody knows whether that is a login: %s", (guard) => {
+    expect(page(guard)).toEqual(UNSEEN);
+  });
+
+  it.each([
+    `if (token) return <Navigate to="/home" />; return children;`,
+    `useEffect(() => { if (token) go("/home"); }, []); return children;`,
+    `return <button onClick={() => { if (!token) go("/login"); }}>{children}</button>;`,
+  ])("is open if only people with a login, or nobody by itself, go away: %s", (guard) => {
+    expect(page(guard)).toEqual(OPEN);
+  });
+});
