@@ -350,9 +350,14 @@ app.get("/api/users", (req, res) => res.status(500).json({ message: "Broken" }))
   });
 
   it("can be a value that is no text: then the package shows nothing", () => {
-    const run = (value: string) => `${post()}; toast.error(${value});`;
-    expect(first(page(run('localStorage.getItem("a") || items[0]')))).toBe(`${SURE}screen_unknown`);
-    expect(first(page(run('String(localStorage.getItem("a"))')))).toBe(`${SURE}message`);
+    const from = (value: string) =>
+      seen(
+        page(`const res = ${post()}; const data = await res.json(); toast.error(${value});`),
+        `const { look } = require("some-package");
+app.post("/api/x", (req, res) => res.status(400).json({ error: look(req.body) }));`,
+      )[0];
+    expect(from("data.error")).toBe("400  +: screen_unknown");
+    expect(from("String(data.error)")).toBe("400  +: message");
   });
 
   it("does not say that nobody is told if the page may break", () => {
