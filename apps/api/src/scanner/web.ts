@@ -5,6 +5,7 @@ import {
   type Reply,
   type Sent,
   addressOf,
+  isAboutLogin,
   isAboutWho,
   isSentence,
   isShortError,
@@ -119,6 +120,9 @@ export class Walk {
   #screens = 0;
   /** State that the page shows as a message. */
   #told = new Set<Cell>();
+  #mounted: readonly Mounted[] = [];
+  /** With this answer, showing the page ends with an error. */
+  #isBroken = false;
 
   constructor(
     readonly browser: Browser,
@@ -169,6 +173,7 @@ export class Walk {
       if (!changed) break;
     }
 
+    this.#mounted = mounted;
     const shared = this.#shared(mounted);
     for (const one of mounted) one.fact.lock = this.#lock(one);
     const flows = this.#flows(found, shared);
@@ -391,6 +396,17 @@ export class Walk {
     });
     const [first] = roles;
     if (!login && !first) {
+      // `token ? <Orders /> : <LoggedOut />`: nobody is sent away, but the page is not shown.
+      const page = rendering.instances.find(({ isPage }) => isPage);
+      const asked = (page?.elem.control ?? []).filter(
+        (one) => one.open && one.caught === null && one.holds !== (one.isNot === true),
+      );
+      if (page && asked.some(isAboutLogin) && !LOGIN_PATH.test(fact.path)) {
+        return { login: "required", role: null, place: page.elem.place };
+      }
+      // It breaks without something that the browser keeps, for example after a login.
+      const [need] = rendering.needs;
+      if (need) return { login: "unknown", role: null, place: null };
       // It sends people away who may not have a login, or nobody knows where to.
       const isOpen = !away.some(({ to, control }) => mayAskForLogin(to, control));
       return isOpen ? fact.lock : { login: "unknown", role: null, place: null };
@@ -581,6 +597,10 @@ export class Walk {
   /** Follows the start again, up to one answer, and looks at what the page does with it. */
   #screen({ sent, mounted, trigger }: Found, reply: Reply): ScreenFact {
     const { browser } = this;
+    // Nobody knows whether it is a success: both can do something else on the page.
+    if (reply.kind === "ending" && reply.ending.status === null && reply.ending.ok) {
+      return { effects: [], gap: "screen_unknown" };
+    }
     const machine = this.#machine;
     this.#screens += 1;
     if (this.#screens > MAX_SCREENS) return { effects: [], gap: "limit_reached" };
@@ -588,6 +608,8 @@ export class Walk {
     browser.goal = { sign: sent.sign, url: null, reply };
     browser.effects = [];
     browser.changes = [];
+    browser.toasters = toastersOf(mounted);
+    browser.unseen = [];
     this.#told = new Set();
 
     try {
@@ -601,6 +623,9 @@ export class Walk {
           machine.goal = null;
           browser.isDone = false;
           this.#look(root, mounted, trigger, sent.start.instance);
+          this.#seenLater();
+          // The page breaks with this answer. What is there then cannot be said.
+          if (this.#isBroken) return { effects: [], gap: "screen_unknown" };
           return { effects: this.#effects(), gap: null };
         }),
       );
@@ -615,8 +640,31 @@ export class Walk {
     }
   }
 
+  /** A message that this page has no place for waits for the next page, if that one has one. */
+  #seenLater(): void {
+    const { browser } = this;
+    const ways = browser.effects.filter(({ kind }) => kind === "go_to");
+    if (ways.length === 0 || browser.unseen.length === 0) return;
+    for (const { pkg, text, certain, place } of browser.unseen) {
+      const has = this.#mounted.filter(({ rendering }) => rendering.toasters.has(pkg));
+      const pages = ways.flatMap((way) =>
+        way.text === null ? has : this.#mounted.filter(({ fact }) => leadsTo(way.text, fact.path)),
+      );
+      if (!pages.some((one) => has.includes(one))) continue;
+      const isSure = ways.every((way) => way.certain) && pages.every((one) => has.includes(one));
+      browser.effects.push({
+        kind: "message",
+        text,
+        names: [],
+        place,
+        certain: certain && isSure,
+      });
+    }
+  }
+
   /** Shows the page again with everything that the answer has changed. */
   #look(root: Val, { page, rendering }: Mounted, trigger: Trigger, from: Instance): void {
+    this.#isBroken = false;
     const { browser, react } = this;
     const machine = this.#machine;
     const sure: [Store, string, Val][] = [];
@@ -669,6 +717,9 @@ export class Walk {
       if (writes.length === 0) continue;
       for (const [store, name, value] of writes) machine.write(store, name, value);
       const after = react.render(root, page);
+      const wasBroken = new Set(rendering.broken.map(({ id }) => id));
+      this.#isBroken ||=
+        isSure && after.broken.some(({ id, isCertain }) => isCertain && !wasBroken.has(id));
 
       for (const { to, place, isCertain, control } of after.redirects) {
         const isTold = control.some(({ told }) => told);
@@ -728,7 +779,13 @@ export class Walk {
         continue;
       const from = browser.effects.length;
       const changes = [...browser.changes];
-      this.#machine.explore(() => browser.begin(trigger.start, trigger.run));
+      this.#machine.explore(() => {
+        const { value, errors } = this.#machine.guard(() =>
+          browser.begin(trigger.start, trigger.run),
+        );
+        // `useEffect(() => setCount(orders.filter(…).length), [orders])` with an answer that is no list
+        this.#isBroken ||= isSure && value === null && errors.length > 0;
+      });
       browser.changes = changes;
       browser.effects = browser.effects.filter(
         ({ kind }, at) => at < from || kind === "go_to" || kind === "message",
@@ -852,6 +909,21 @@ function mayAskForLogin(to: Val, control: readonly Control[]): boolean {
   const own = control.filter((one) => one.caught === null && isAboutWho(one));
   if (own.length > 0) return own.some(isMissing);
   return optionsOf(to).some((one) => one.k === "unk");
+}
+
+/** Null: a part of the page could not be followed, so nobody knows. */
+const toastersOf = ({ rendering }: Mounted): ReadonlySet<string> | null =>
+  rendering.isCut || rendering.hasUnknown ? null : rendering.toasters;
+
+/** `/users/7` is the page `/users/:id`. */
+function leadsTo(to: string | null, path: string): boolean {
+  const [a, b] = [to ?? "", path].map((one) => one.replace(/\/+$/, "").split("/"));
+  return (
+    a !== undefined &&
+    b !== undefined &&
+    a.length === b.length &&
+    b.every((part, at) => part.startsWith(":") || part === a[at] || a[at] === "…")
+  );
 }
 
 /** What a value looks like, without what is in it. */

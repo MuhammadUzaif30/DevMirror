@@ -159,6 +159,10 @@ export interface Host {
   readonly isAway?: boolean;
   /** On a server: the status that the answer has now. */
   status?(): Val | undefined;
+  /** In a browser: something is read from what the browser may not have kept. */
+  onNothing?(name: string, place: Spot): void;
+  /** On a server: names that are used and made nowhere. */
+  isUnmade?(path: string, name: string): boolean;
 }
 
 export interface Files {
@@ -208,6 +212,26 @@ export function namesIn(code: Code): ReadonlySet<string> {
   };
   visit(code);
   namesCache.set(code, names);
+  return names;
+}
+
+const OWN_NAMES = new WeakMap<readonly Code[], ReadonlySet<string>>();
+
+/** What `let` and `const` make directly in a block. */
+function ownNames(block: readonly Code[]): ReadonlySet<string> {
+  let names = OWN_NAMES.get(block);
+  if (!names) {
+    names = new Set(
+      block.flatMap((one) =>
+        one[0] === K.Var && one[2] === 1
+          ? (one[1] as [Code][]).flatMap(([pattern]) =>
+              pattern[0] === K.Id ? [pattern[1] as string] : [],
+            )
+          : [],
+      ),
+    );
+    OWN_NAMES.set(block, names);
+  }
   return names;
 }
 
@@ -573,6 +597,38 @@ export class Machine {
       this.#put(this.#time, "early", bool(isEarly));
   }
 
+  /** After the answer, the code has waited for another one: what comes now can be because of it. */
+  get isOther(): boolean {
+    const other = this.#time.get("other");
+    return other !== undefined && truth(other) !== false;
+  }
+
+  /** A promise that was made while nobody had waited for the answer yet, and did not either. */
+  get isAside(): boolean {
+    return this.goal?.reached === true && this.isEarly;
+  }
+
+  #waitFor({ isAside, isOther }: Prom): void {
+    if (!isAside) this.early(false);
+    if (isOther) this.#put(this.#time, "other", TRUE);
+  }
+
+  /** Runs what comes once the promise is done. */
+  afterwards<T>(promise: Prom, run: () => T): T {
+    const { frame } = this;
+    const wasLate = frame.late;
+    return this.unwaited(() => {
+      this.#waitFor(promise);
+      if (promise.isOther && this.goal?.reached) frame.late = true;
+      try {
+        return run();
+      } finally {
+        if (wasLate === undefined) delete frame.late;
+        else frame.late = wasLate;
+      }
+    });
+  }
+
   /** Runs what only happens if all went well: errors from before go back to before it. */
   onGoodWay<T>(errors: readonly Thrown[], run: () => T): { value: T; errors: Thrown[] } {
     const mark = this.#journal.length;
@@ -680,8 +736,10 @@ export class Machine {
     const { goal } = this;
     if (!goal) return run();
     const wasEarly = !goal.reached || this.isEarly;
+    const wasOther = this.isOther;
     const value = run();
     this.early(wasEarly);
+    if (!wasOther && this.isOther) this.#put(this.#time, "other", FALSE);
     return value;
   }
 
@@ -847,7 +905,9 @@ export class Machine {
 
     if (value.k === "lib" && value.pending) return this.settle(this.host.settle(value, this));
     if (value.k !== "prom") return value;
-    this.early(false);
+    this.#waitFor(value);
+    // What is done with the answer of another request is told where that one is shown.
+    if (value.isOther && this.goal?.reached) this.frame.late = true;
     for (const error of value.errors) this.mayFail(error);
     if (value.proofs) this.learn(value.proofs);
 
@@ -1005,6 +1065,21 @@ export class Machine {
 
   /* ------------------------------------------------------------- Names */
 
+  /** `date.now()` without a `date` anywhere is an error, each time. */
+  #unmade(scope: Scope, name: string): Val {
+    let isHidden = false;
+    for (let one: Scope | null = scope; one && !isHidden; one = one.parent) {
+      isHidden = one.hidden?.has(name) === true;
+    }
+    let at: Scope | null = scope;
+    while (at && at.path === undefined) at = at.parent;
+    const isUnmade = at?.path !== undefined && this.host.isUnmade?.(at.path, name) === true;
+    if (this.watching && (isHidden || isUnmade)) {
+      this.fail({ value: this.error("ReferenceError"), where: this.where(), steps: [] });
+    }
+    return this.global(name);
+  }
+
   #lookup(scope: Scope, name: string): Val | undefined {
     for (let at: Scope | null = scope; at !== null; at = at.parent) {
       const value = at.vars.get(name);
@@ -1124,6 +1199,9 @@ export class Machine {
         const real = value.options.filter((one) => !isNullish(one));
         const found = real.map((one) => this.get(one, name));
         const missing = value.options.find(isNullish);
+        if (!isOptional && missing?.stored !== undefined && this.open === 0) {
+          this.host.onNothing?.(missing.stored, this.frame.place);
+        }
         return isOptional && missing
           ? join(...found, missing.told === undefined ? UNDEF : { ...UNDEF, told: missing.told })
           : found.length === 0
@@ -1191,7 +1269,7 @@ export class Machine {
       case "prim":
         if (isNullish(value)) {
           // The page read a part of an answer that never came.
-          if (value.told && !isOptional) {
+          if ((value.told || value.isMissing) && !isOptional) {
             this.fail({ value: this.error("TypeError"), where: this.where(), steps: [] });
           }
           return value.told === undefined ? UNDEF : { ...UNDEF, told: value.told };
@@ -1227,7 +1305,12 @@ export class Machine {
     return {
       steps: notes?.steps,
       // Nothing is in nothing.
-      truthy: (this.isVisitor && notes?.truthy === false ? false : undefined) as false | undefined,
+      truthy:
+        this.isVisitor && notes?.truthy === false
+          ? false
+          : !this.isVisitor && notes?.claims?.includes(name)
+            ? true
+            : undefined,
       auth: notes?.auth || isLogin || undefined,
       nobody:
         (this.isVisitor &&
@@ -1253,9 +1336,10 @@ export class Machine {
       case "array":
       case "mapped":
       case "formatWith":
-        return nat(name, () => unk({ truthy: true, outcome }));
+        // A list of objects, or an object. It is no text that a page could show.
+        return nat(name, () => unk({ truthy: true, type: "object", outcome }));
       case "errors":
-        return unk({ truthy: true, outcome });
+        return unk({ truthy: true, type: "object", outcome });
       case "length":
         return unk({ type: "number", proves: { yes: [], no: outcome } });
       case "throw":
@@ -1486,6 +1570,12 @@ export class Machine {
       }
       case "unk":
         return this.#found(this.unknownCall(args, callee, site), args, site.name);
+      case "prim":
+        // `orders.map(…)`, but the answer was no list: there is no such function.
+        if (isNullish(callee) && callee.told !== undefined) {
+          this.fail({ value: this.error("TypeError"), where: this.where(), steps: [] });
+        }
+        return UNDEF;
       default:
         return UNDEF;
     }
@@ -1549,9 +1639,15 @@ export class Machine {
     self: Val | undefined,
     kind: StepNode["kind"] | null = null,
   ): Val {
-    return ((fn.code[6] as number) & F.Async) !== 0
-      ? this.unwaited(() => this.#invoke(fn, args, site, self, kind))
-      : this.#invoke(fn, args, site, self, kind);
+    if (((fn.code[6] as number) & F.Async) === 0) return this.#invoke(fn, args, site, self, kind);
+    const wasAside = this.isAside;
+    return this.unwaited(() => {
+      const value = this.#invoke(fn, args, site, self, kind);
+      const isOther = this.isOther || undefined;
+      // `loadOrders(); loadUsers();`: the second one waits for its own request only.
+      const isAside = (wasAside && this.isAside) || undefined;
+      return value.k === "prom" && (isOther || isAside) ? { ...value, isOther, isAside } : value;
+    });
   }
 
   #invoke(
@@ -1761,7 +1857,10 @@ export class Machine {
     } else if (parent?.k === "lib" && parent.pkg === "" && /Error$/.test(parent.chain[0] ?? "")) {
       this.write(self.props, "message", asText(args[0]));
       if (!self.props.has("name")) this.write(self.props, "name", prim("Error"));
-      self.data = { name: "Error" };
+      self.data = {
+        name: "Error",
+        hasMessage: args[0] !== undefined && !isNullish(args[0]),
+      };
     } else if (parent) {
       self.open = true;
     }
@@ -2148,6 +2247,13 @@ export class Machine {
     const from = this.seen.nodes.length;
     this.#catchers.push(catcher);
     const ways: Writes[] = [];
+    // `try { let done = false; … } catch { if (done) … }`: `done` is not there any more.
+    const outside: Scope = {
+      vars: new Names(),
+      parent: scope,
+      path: scope.path as string,
+      hidden: ownNames(block),
+    };
 
     try {
       const result = this.#isolate(() => this.#block(block, scope));
@@ -2179,7 +2285,7 @@ export class Machine {
             caught: thrown,
           },
           () => {
-            const inner: Scope = { vars: new Names(), parent: scope, path: scope.path as string };
+            const inner: Scope = { vars: new Names(), parent: outside, path: scope.path as string };
             if (parameter !== 0) this.bind(parameter, thrown.value, inner);
             return this.#block(handler, inner);
           },
@@ -2206,7 +2312,7 @@ export class Machine {
       for (const exit of frame.returns.slice(firstReturn)) {
         const { writes } = this.#isolate(() => {
           this.#apply(exit.writes);
-          return this.#block(finalizer, scope);
+          return this.#block(finalizer, outside);
         });
         exit.writes = writes;
         exit.length = -1;
@@ -2214,12 +2320,12 @@ export class Machine {
     }
 
     if (ways.length === 0) {
-      if (finalizer !== 0) this.#isolate(() => this.#block(finalizer, scope));
+      if (finalizer !== 0) this.#isolate(() => this.#block(finalizer, outside));
       throw STOP;
     }
 
     this.#merge(ways);
-    if (finalizer !== 0) this.#block(finalizer, scope);
+    if (finalizer !== 0) this.#block(finalizer, outside);
   }
 
   /** `more`: true, false, or undefined if it is not known. */
@@ -2441,7 +2547,7 @@ export class Machine {
 
     switch (node[0]) {
       case K.Id:
-        return this.#lookup(scope, node[1] as string) ?? this.global(node[1] as string);
+        return this.#lookup(scope, node[1] as string) ?? this.#unmade(scope, node[1] as string);
       case K.Str:
         return prim(node[1] as string);
       case K.AnyStr:
@@ -2540,7 +2646,7 @@ export class Machine {
         return this.#assignment(node, scope);
       case K.Await: {
         const value = this.evaluate(node[1] as Code, scope);
-        this.early(false);
+        if (value.k !== "prom") this.early(false);
         return this.settle(value);
       }
       case K.Seq: {

@@ -8,6 +8,7 @@ import {
   isHandlerName,
   isSentence,
   isShortError,
+  isToaster,
   isTold,
   triggerOf,
 } from "./browser.js";
@@ -104,6 +105,17 @@ export interface Rendering {
   /** The routes that were found but not chosen. */
   found: Page[];
   isCut: boolean;
+  /** Packages whose messages are shown somewhere on it: `<ToastContainer />`. */
+  toasters: Set<string>;
+  /**
+   * Parts that end with an error while they are shown. Without a page that catches it, React
+   * takes everything away.
+   */
+  broken: { id: string; isCertain: boolean }[];
+  /** It reads something that the browser has only kept if somebody was here before. */
+  needs: Spot[];
+  /** A part of it comes from somewhere that nobody can look into. */
+  hasUnknown: boolean;
 }
 
 interface Outlet {
@@ -226,7 +238,12 @@ export class React implements Host {
     return unk();
   }
 
-  /** `<Navigate>` remembers the conditions around it. */
+  onNothing(_name: string, place: Spot): void {
+    // Only what happens while the page is shown breaks it, not what a click does.
+    if (this.rendering && !this.browser.start && this.#open === 0) this.rendering.needs.push(place);
+  }
+
+  /** `<Navigate>` remembers the conditions around it, and so does every part of the project. */
   jsx(elem: Elem): Val {
     const { type } = elem;
     if (
@@ -236,6 +253,8 @@ export class React implements Host {
       isRouterPart(type, "Navigate")
     ) {
       elem.props.data = { control: this.#machine.frames.flatMap(({ control }) => [...control]) };
+    } else if (type !== null && typeof type !== "string") {
+      elem.control = this.#machine.frames.flatMap(({ control }) => [...control]);
     }
     return elem;
   }
@@ -562,6 +581,10 @@ export class React implements Host {
       listers: [],
       found: [],
       isCut: false,
+      toasters: new Set(),
+      broken: [],
+      needs: [],
+      hasUnknown: false,
     };
     const before = this.rendering;
     this.rendering = rendering;
@@ -755,6 +778,7 @@ export class React implements Host {
         this.#plain(elem, "", around);
         return;
       default:
+        if (type.k === "unk" && this.rendering) this.rendering.hasUnknown = true;
         this.#plain(elem, "", around);
     }
   }
@@ -830,7 +854,11 @@ export class React implements Host {
       const node = instance.node as StepNode;
       const site: Site = { place: elem.place, name: node.name, code: [0] };
       const args = [elem.props, elem.props.props.get("ref") ?? UNDEF];
-      result = this.#quietly(() => machine.component(fn, args, site, node));
+      const { value, errors } = machine.guard(() => machine.component(fn, args, site, node));
+      if (value === null && errors.length > 0) {
+        this.rendering?.broken.push({ id: instance.id, isCertain: this.#open === 0 });
+      }
+      result = value ?? NULL;
       // A component of the server, or one that waits.
       if (result.k === "prom") result = result.value ?? NULL;
     } finally {
@@ -1012,6 +1040,7 @@ export class React implements Host {
     const { pkg, chain } = type;
     const { props } = elem;
     const last = chain.at(-1) ?? "";
+    if (isToaster(pkg, last)) this.rendering?.toasters.add(pkg);
 
     if (pkg === "react") {
       // The page itself, not what is shown while it loads.

@@ -147,13 +147,13 @@ function follows({ screen }: FlowEnding): string {
   const said = screen.effects.flatMap(({ kind, text, certain }) => {
     switch (kind) {
       case "message":
-        return text === null ? "The user sees a message." : `The user sees ${stopped(`“${text}”`)}`;
+        return `${certain ? "The user sees" : "The user could see"} ${text === null ? "a message." : stopped(`“${text}”`)}`;
       case "go_to":
         return text === null
-          ? "Another page opens."
+          ? `Another page ${certain ? "opens" : "can open"}.`
           : `The app ${certain ? "goes" : "can go"} to ${text}.`;
       case "reload":
-        return "The page loads fresh data.";
+        return `The page ${certain ? "loads" : "can load"} fresh data.`;
       default:
         return [];
     }
@@ -251,7 +251,7 @@ function failuresOf(
             ? sentence
             : `${quoted(messages)}${otherMessages ? " or another message" : ""}`;
       const told = screen.effects.filter((one) => one.kind === "message");
-      const seen = told.find((one) => one.text !== null)?.text;
+      const seen = told.find((one) => one.text !== null);
       const isSilent = told.length === 0 && screen.effects.some((one) => one.kind === "nothing");
       found.set(key, {
         ...(name === "" ? {} : { name }),
@@ -260,8 +260,10 @@ function failuresOf(
           ? {}
           : isSilent
             ? { more: "The user is not told." }
-            : seen != null && !messages.includes(seen)
-              ? { more: `The user sees ${stopped(`“${seen}”`)}` }
+            : seen?.text != null && !messages.includes(seen.text)
+              ? {
+                  more: `The user ${seen.certain ? "sees" : "could see"} ${stopped(`“${seen.text}”`)}`,
+                }
               : {}),
         ...(isPossible ? { isPossible } : {}),
         spread,

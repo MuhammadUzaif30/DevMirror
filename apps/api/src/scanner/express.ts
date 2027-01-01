@@ -8,6 +8,7 @@ import type {
   Spot,
   StepFact,
 } from "./facts.js";
+import { asJson } from "./json.js";
 import { modelKey, routeKey } from "./keys.js";
 import { type Host, type Machine, Machine as Tracer, sourceName } from "./machine.js";
 import {
@@ -22,6 +23,7 @@ import {
 import {
   type Rules,
   type Shape,
+  canBeFalse,
   nextRule,
   nextShape,
   passes,
@@ -30,6 +32,7 @@ import {
   provesTest,
   rulesFor,
 } from "./rules.js";
+import { statusCall, statusConstant } from "./status.js";
 import { isRoleField, isRoleName, roleOfFlag, textAllowed } from "./texts.js";
 import {
   type Control,
@@ -38,10 +41,12 @@ import {
   type List,
   type Nat,
   type Obj,
+  type Prim,
   type Proof,
   type Site,
   type StepNode,
   type Thrown,
+  type Unk,
   type Val,
   type Where,
   FALSE,
@@ -90,6 +95,8 @@ const MAX_FIELDS = 40;
 /** An address where somebody logs in: "/login?next=…", "https://example.com/auth/sign-in". */
 const LOGIN_ADDRESS = /(^|[/_-])(log[-_]?in|sign[-_]?in|auth|authenticate)([/_.?#-]|$)/i;
 /** The pages for people who have no login yet. `/events/:id/register` is not one. */
+/** A token in there proves who got a mail, or is only looked at: nobody has to be logged in. */
+const LINK_ADDRESS = /verif|reset|confirm|activat|refresh|invit|forgot|check-?auth|check-?token/i;
 const ENTRY_ADDRESS = /^[^:]*\/(log[-_]?in|sign[-_]?(in|up)|register)\/?$/i;
 /** `/auth/google/callback`, but not `/auth/profile`. */
 const PROVIDER_ADDRESS =
@@ -203,6 +210,11 @@ export class Backend implements Host {
     if (value.k === "lib") return this.#libGet(value, name, machine);
 
     switch (value.tag) {
+      case "req":
+        // No check of the project puts it there, and none that nobody knows has run.
+        return value.props.has(HOLE) || this.isPutInRequest(name)
+          ? undefined
+          : { ...UNDEF, isMissing: true };
       case "router":
         return this.#routerGet(value, name);
       case "model":
@@ -265,6 +277,8 @@ export class Backend implements Host {
       return machine.builtin(settled.k === "prom" ? settled : prom(settled), name);
     }
 
+    const status = statusConstant(value.pkg, value.chain, name);
+    if (status) return status;
     if (value.pkg === "mongoose" && root === "models") return UNDEF;
     if (value.pkg === "mongoose" && name === "readyState") return unk({ type: "number" });
     return undefined;
@@ -276,6 +290,8 @@ export class Backend implements Host {
     const { pkg, chain } = value;
     const last = chain.at(-1) ?? "";
 
+    const status = statusCall(pkg, last, args);
+    if (status) return status;
     switch (pkg) {
       case "":
         return this.#globalCall(value, args, site, machine);
@@ -354,6 +370,13 @@ export class Backend implements Host {
       return this.#callback(kind, { ...site, name }, callback, machine, pkg);
     }
 
+    if (pkg === "jsonwebtoken" && last === "verify" && args[0]) {
+      const field = noteOf(args[0], "field");
+      this.#opensToken ||=
+        field === undefined
+          ? noteOf(args[0], "auth") === true
+          : /^body\..*(token|jwt)$/i.test(field);
+    }
     if (isDirectStep(pkg, name)) {
       const { result, errors } = this.#step(
         last === "constructEvent" ? "library" : kind,
@@ -478,7 +501,14 @@ export class Backend implements Host {
     const steps = machine.watching ? [machine.step(kind, name, place, null).id] : [];
     const thrown: Thrown = { value: this.#error(kind, pkg, steps), where: null, steps };
     return {
-      result: unk({ steps, auth: pkg === "jsonwebtoken" || undefined }),
+      result: unk({
+        steps,
+        auth: pkg === "jsonwebtoken" || undefined,
+        // It never gives back nothing: a wrong token is an error.
+        ...(pkg === "jsonwebtoken" && /verify$/i.test(name)
+          ? { truthy: true, claims: this.claims }
+          : {}),
+      }),
       thrown,
       // Outside of a request nothing is known about when it runs.
       errors: machine.watching ? [thrown] : [],
@@ -561,8 +591,27 @@ export class Backend implements Host {
     return undefined;
   }
 
+  /** IDs that are in every token of the project, and names that nothing makes. Set by trace.ts. */
+  claims: readonly string[] = [];
+  isUnmade: (path: string, name: string) => boolean = () => false;
+  isPutInRequest: (name: string) => boolean = () => true;
+
   /** What `express-validator` has asked about this request so far. */
   #ran: Proof[] = [];
+
+  /** A field that a model keeps as a number or as yes and no can be 0 or `false`. */
+  #proofOf(rules: Rules): Proof[] {
+    return proofOf(rules, (field) => {
+      if (canBeFalse(field)) return true;
+      const name = field.slice(field.lastIndexOf(".") + 1);
+      return [...this.models.values()].some(({ schema }) => {
+        const own = (schema?.data.fields as Map<string, Val> | undefined)?.get(name);
+        const type = own?.k === "obj" ? own.props.get("type") : own;
+        const made = type?.k === "nat" ? type.name : type?.k === "lib" ? type.chain.at(-1) : "";
+        return made === "Number" || made === "Boolean";
+      });
+    });
+  }
 
   /** `body("email").isEmail()`, and the question what came out of it. */
   #checkRequest(value: Lib, last: string, args: Val[], site: Site): Val {
@@ -573,7 +622,7 @@ export class Backend implements Host {
 
     if (before) {
       if (last === "run") {
-        const proofs = before.flatMap(proofOf);
+        const proofs = before.flatMap((one) => this.#proofOf(one));
         this.#ran.push(...proofs);
         return prom(unk({ truthy: true, outcome: proofs }));
       }
@@ -1373,21 +1422,35 @@ export class Backend implements Host {
       machine.frame.place = site.place;
       return run(args);
     };
+    const both = ([first, second]: Val[], instead?: Val, isText = false): Val => {
+      const change = (body: Val) => (isText ? asSent(body, machine) : asJson(body, machine));
+      // Express 5 only looks at the first one.
+      if (!first || !second || this.catchesAsync)
+        return send(first ? change(first) : null, undefined, instead);
+      // `json(body, 201)` and `json(201, body)` are the same. Anything else is no status.
+      const [body, status] = isNum(second) ? [first, second] : [second, first];
+      if (optionsOf(status).every((one) => one.k !== "unk" && !isNum(one))) {
+        machine.fail({ value: machine.error("RangeError"), where: null, steps: [] });
+      }
+      return send(change(body), status, instead);
+    };
     add(
       "json",
-      at(([first, second]) => send(second ?? first ?? null, second ? first : undefined)),
+      at((args) => both(args)),
     );
     add(
       "jsonp",
-      at(([body]) => send(body ?? null)),
+      at(([body]) => both(body ? [body] : [])),
     );
     add(
       "send",
-      at(([first, second]) => send(second ?? first ?? null, second ? first : undefined, NO_BODY)),
+      at((args) => both(args, NO_BODY, true)),
     );
     add(
       "end",
-      at(([body]) => send(body && !isCallable(body) ? body : null, undefined, NO_BODY)),
+      at(([body]) =>
+        send(body && !isCallable(body) ? asSent(body, machine) : null, undefined, NO_BODY),
+      ),
     );
     add(
       "sendStatus",
@@ -1580,6 +1643,8 @@ export class Backend implements Host {
   #isCut = false;
   /** The project opens a token by itself. */
   #isByHand = false;
+  /** The work itself asks for the token of a login: `jwt.verify(req.body.token, …)`. */
+  #opensToken = false;
 
   /** Such a check can stop the request, or leave something in it: `req.user`. */
   #unseen(node: StepNode, req: Val | undefined, run: () => Val): Val {
@@ -1630,6 +1695,7 @@ export class Backend implements Host {
     this.#lost.clear();
     this.#open.clear();
     this.#isByHand = false;
+    this.#opensToken = false;
     machine.seen = { nodes: [], good: 0, bad: 0 };
     let reached = false;
 
@@ -1652,7 +1718,7 @@ export class Backend implements Host {
           value.k === "lib" && value.pkg === "express-validator"
             ? (value.data as { rules?: Rules[] } | undefined)?.rules
             : undefined;
-        return rules?.flatMap(proofOf) ?? [];
+        return rules?.flatMap((one) => this.#proofOf(one)) ?? [];
       });
       // `passport.session()` leaves the user in the request, if there is one.
       if (all.some(({ value }) => value.k === "lib" && isPassportSession(value))) {
@@ -1676,6 +1742,8 @@ export class Backend implements Host {
       }
 
       reached = true;
+      // A check before it that only looks has gone on already.
+      this.#opensToken = false;
       if (last) this.#handle(last, "controller", args);
       const thrown = this.#thrown;
 
@@ -1725,7 +1793,8 @@ export class Backend implements Host {
   #isReallyOpen(found: FoundRoute, { lock, steps, place }: RouteFact, reached: boolean): LockFact {
     const unseen: LockFact = { login: "unknown", role: null, place: null };
     const required = (at: Spot): LockFact => ({ login: "required", role: null, place: at });
-    const otherwise = this.#isByHand ? unseen : lock;
+    const isLink = LINK_ADDRESS.test(found.path);
+    const otherwise = this.#isByHand || (this.#opensToken && !isLink) ? unseen : lock;
     const first = this.#answers;
     if (!first.some((one) => one.to !== null || sendsAway(one) !== null)) return otherwise;
 
@@ -2076,7 +2145,9 @@ export class Backend implements Host {
       const isNo = saysNo(body);
 
       for (const code of isSure ? numbers : [null]) {
-        const ok = code === null ? via === null && !isNo : code < 400 && !isNo;
+        // A check that answers stops the request, whatever its status is called.
+        const stops = where.some(({ node }) => node?.kind === "check" && !this.#signsIn.has(node));
+        const ok = code === null ? via === null && !isNo && !stops : code < 400 && !isNo;
         const key = JSON.stringify([place, via?.handler ?? null, code, messages, ok]);
         const known = endings.get(key);
         const before = bodies.get(key);
@@ -2250,6 +2321,17 @@ function saysNo(body: Val | null): boolean {
 }
 
 /** Messages and names of fields in the body of an answer. */
+/** `send("Saved")` is a text. An object becomes JSON. */
+function asSent(body: Val, machine: Machine): Val {
+  const options = optionsOf(body).map((one) => {
+    // `send("true")` can be read as JSON as well.
+    if (isStr(one)) return /^\s*([[{"\d-]|(true|false|null)\b)/.test(one.v) ? one : plain(one);
+    return one.k === "unk" && one.type === "string" ? plain(one) : asJson(one, machine);
+  });
+  return options.length === 1 ? (options[0] as Val) : { k: "any", options };
+}
+const plain = <T extends Prim | Unk>(value: T): T => ({ ...value, isPlain: true });
+
 function read(body: Val | null): Pick<EndingFact, "messages" | "more" | "fields"> {
   const messages = new Set<string>();
   const fields = new Set<string>();
@@ -2261,10 +2343,13 @@ function read(body: Val | null): Pick<EndingFact, "messages" | "more" | "fields"
         const text = textAllowed(one.raw ?? one.v);
         if (text === null) more ||= one.v !== "";
         else messages.add(text);
-      } else if (one.k === "obj" && one.props.has("message")) {
-        take(one.props.get("message"));
+      } else if (one.k === "obj" && (one.props.has("message") || one.props.has("msg"))) {
+        take(one.props.get("message") ?? one.props.get("msg"));
       } else if (one.k === "arr") {
-        more = true;
+        // `errors: [{ msg: "Wrong password" }]`, written like the ones of `express-validator`.
+        const { items, open } = itemsOf(one);
+        for (const item of items) if (isStr(item) || item.k === "obj") take(item);
+        more ||= open || items.some((item) => !isStr(item) && item.k !== "obj");
       } else if (!isNullish(one) && !(one.k === "prim" && typeof one.v === "boolean")) {
         more = true;
       }
@@ -2294,7 +2379,7 @@ function read(body: Val | null): Pick<EndingFact, "messages" | "more" | "fields"
       for (const own of names) if (/^[\w$-]{1,100}$/.test(own)) fields.add(`${name}.${own}`);
     }
 
-    const [text] = ["message", "error", "msg"]
+    const [text] = ["message", "error", "msg", "errors"]
       .map((name) => one.props.get(name))
       .filter((value) => value && !isNullish(value));
     take(text);

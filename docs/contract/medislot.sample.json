@@ -15441,14 +15441,14 @@
               },
               "stepIds": ["t1.s1"],
               "screen": {
-                "sentence": "The user sees “The request contains characters that aren’t allowed. If you were charged, the payment is safe with Stripe.” or another message.",
+                "sentence": "The user could see “The request contains characters that aren’t allowed. If you were charged, the payment is safe with Stripe.”",
                 "effects": [
                   {
                     "kind": "message",
                     "text": "The request contains characters that aren’t allowed. If you were charged, the payment is safe with Stripe.",
                     "fields": [],
                     "certain": false,
-                    "sentence": "The user sees “The request contains characters that aren’t allowed. If you were charged, the payment is safe with Stripe.” or another message.",
+                    "sentence": "The user could see “The request contains characters that aren’t allowed. If you were charged, the payment is safe with Stripe.”",
                     "place": {
                       "fileId": "2cd5ce04-fe7c-4106-895f-c8eff89bc817",
                       "path": "frontend/src/components/appointments/PaymentNotice.jsx",
@@ -15483,14 +15483,14 @@
               },
               "stepIds": ["t1.s2"],
               "screen": {
-                "sentence": "The user sees “Log in to continue. If you were charged, the payment is safe with Stripe.” or another message. The app can go to /login.",
+                "sentence": "The user could see “Log in to continue. If you were charged, the payment is safe with Stripe.” The app can go to /login.",
                 "effects": [
                   {
                     "kind": "message",
                     "text": "Log in to continue. If you were charged, the payment is safe with Stripe.",
                     "fields": [],
                     "certain": false,
-                    "sentence": "The user sees “Log in to continue. If you were charged, the payment is safe with Stripe.” or another message.",
+                    "sentence": "The user could see “Log in to continue. If you were charged, the payment is safe with Stripe.”",
                     "place": {
                       "fileId": "2cd5ce04-fe7c-4106-895f-c8eff89bc817",
                       "path": "frontend/src/components/appointments/PaymentNotice.jsx",
@@ -15596,14 +15596,14 @@
               },
               "stepIds": ["t1.s2", "t1.s4"],
               "screen": {
-                "sentence": "The user sees “Your account doesn’t have access to this. If you were charged, the payment is safe with Stripe.” or another message.",
+                "sentence": "The user could see “Your account doesn’t have access to this. If you were charged, the payment is safe with Stripe.”",
                 "effects": [
                   {
                     "kind": "message",
                     "text": "Your account doesn’t have access to this. If you were charged, the payment is safe with Stripe.",
                     "fields": [],
                     "certain": false,
-                    "sentence": "The user sees “Your account doesn’t have access to this. If you were charged, the payment is safe with Stripe.” or another message.",
+                    "sentence": "The user could see “Your account doesn’t have access to this. If you were charged, the payment is safe with Stripe.”",
                     "place": {
                       "fileId": "2cd5ce04-fe7c-4106-895f-c8eff89bc817",
                       "path": "frontend/src/components/appointments/PaymentNotice.jsx",
@@ -15638,14 +15638,14 @@
               },
               "stepIds": ["t1.s2", "t1.s5"],
               "screen": {
-                "sentence": "The user sees “This account no longer exists. If you were charged, the payment is safe with Stripe.” or another message. The app can go to /login.",
+                "sentence": "The user could see “This account no longer exists. If you were charged, the payment is safe with Stripe.” The app can go to /login.",
                 "effects": [
                   {
                     "kind": "message",
                     "text": "This account no longer exists. If you were charged, the payment is safe with Stripe.",
                     "fields": [],
                     "certain": false,
-                    "sentence": "The user sees “This account no longer exists. If you were charged, the payment is safe with Stripe.” or another message.",
+                    "sentence": "The user could see “This account no longer exists. If you were charged, the payment is safe with Stripe.”",
                     "place": {
                       "fileId": "2cd5ce04-fe7c-4106-895f-c8eff89bc817",
                       "path": "frontend/src/components/appointments/PaymentNotice.jsx",
@@ -15735,14 +15735,14 @@
               },
               "stepIds": ["t1.s9"],
               "screen": {
-                "sentence": "The user sees “Online payment isn’t set up yet. Your appointment is still booked. If you were charged, the payment is safe with Stripe.” or another message.",
+                "sentence": "The user could see “Online payment isn’t set up yet. Your appointment is still booked. If you were charged, the payment is safe with Stripe.”",
                 "effects": [
                   {
                     "kind": "message",
                     "text": "Online payment isn’t set up yet. Your appointment is still booked. If you were charged, the payment is safe with Stripe.",
                     "fields": [],
                     "certain": false,
-                    "sentence": "The user sees “Online payment isn’t set up yet. Your appointment is still booked. If you were charged, the payment is safe with Stripe.” or another message.",
+                    "sentence": "The user could see “Online payment isn’t set up yet. Your appointment is still booked. If you were charged, the payment is safe with Stripe.”",
                     "place": {
                       "fileId": "2cd5ce04-fe7c-4106-895f-c8eff89bc817",
                       "path": "frontend/src/components/appointments/PaymentNotice.jsx",
@@ -15777,14 +15777,14 @@
               },
               "stepIds": ["t1.s11"],
               "screen": {
-                "sentence": "The user sees “We couldn’t reach the payment service. Please try again in a minute. If you were charged, the payment is safe with Stripe.” or another message.",
+                "sentence": "The user could see “We couldn’t reach the payment service. Please try again in a minute. If you were charged, the payment is safe with Stripe.”",
                 "effects": [
                   {
                     "kind": "message",
                     "text": "We couldn’t reach the payment service. Please try again in a minute. If you were charged, the payment is safe with Stripe.",
                     "fields": [],
                     "certain": false,
-                    "sentence": "The user sees “We couldn’t reach the payment service. Please try again in a minute. If you were charged, the payment is safe with Stripe.” or another message.",
+                    "sentence": "The user could see “We couldn’t reach the payment service. Please try again in a minute. If you were charged, the payment is safe with Stripe.”",
                     "place": {
                       "fileId": "2cd5ce04-fe7c-4106-895f-c8eff89bc817",
                       "path": "frontend/src/components/appointments/PaymentNotice.jsx",
@@ -15819,14 +15819,14 @@
               },
               "stepIds": ["t1.s8", "t1.s11", "t1.s12"],
               "screen": {
-                "sentence": "The user sees “We couldn’t find that payment. If you were charged, the payment is safe with Stripe.” or another message.",
+                "sentence": "The user could see “We couldn’t find that payment. If you were charged, the payment is safe with Stripe.”",
                 "effects": [
                   {
                     "kind": "message",
                     "text": "We couldn’t find that payment. If you were charged, the payment is safe with Stripe.",
                     "fields": [],
                     "certain": false,
-                    "sentence": "The user sees “We couldn’t find that payment. If you were charged, the payment is safe with Stripe.” or another message.",
+                    "sentence": "The user could see “We couldn’t find that payment. If you were charged, the payment is safe with Stripe.”",
                     "place": {
                       "fileId": "2cd5ce04-fe7c-4106-895f-c8eff89bc817",
                       "path": "frontend/src/components/appointments/PaymentNotice.jsx",
@@ -15861,14 +15861,14 @@
               },
               "stepIds": ["t1.s8", "t1.s12"],
               "screen": {
-                "sentence": "The user sees “This payment belongs to someone else. If you were charged, the payment is safe with Stripe.” or another message.",
+                "sentence": "The user could see “This payment belongs to someone else. If you were charged, the payment is safe with Stripe.”",
                 "effects": [
                   {
                     "kind": "message",
                     "text": "This payment belongs to someone else. If you were charged, the payment is safe with Stripe.",
                     "fields": [],
                     "certain": false,
-                    "sentence": "The user sees “This payment belongs to someone else. If you were charged, the payment is safe with Stripe.” or another message.",
+                    "sentence": "The user could see “This payment belongs to someone else. If you were charged, the payment is safe with Stripe.”",
                     "place": {
                       "fileId": "2cd5ce04-fe7c-4106-895f-c8eff89bc817",
                       "path": "frontend/src/components/appointments/PaymentNotice.jsx",
@@ -15953,14 +15953,14 @@
               },
               "stepIds": ["t1.s5", "t1.s11", "t1.s12", "t1.s14", "t1.s15"],
               "screen": {
-                "sentence": "The user sees “Something went wrong on our side. Please try again. If you were charged, the payment is safe with Stripe.” or another message.",
+                "sentence": "The user could see “Something went wrong on our side. Please try again. If you were charged, the payment is safe with Stripe.”",
                 "effects": [
                   {
                     "kind": "message",
                     "text": "Something went wrong on our side. Please try again. If you were charged, the payment is safe with Stripe.",
                     "fields": [],
                     "certain": false,
-                    "sentence": "The user sees “Something went wrong on our side. Please try again. If you were charged, the payment is safe with Stripe.” or another message.",
+                    "sentence": "The user could see “Something went wrong on our side. Please try again. If you were charged, the payment is safe with Stripe.”",
                     "place": {
                       "fileId": "2cd5ce04-fe7c-4106-895f-c8eff89bc817",
                       "path": "frontend/src/components/appointments/PaymentNotice.jsx",
@@ -15985,14 +15985,14 @@
               "errorHandler": null,
               "stepIds": ["request"],
               "screen": {
-                "sentence": "The user sees “We couldn’t reach MediSlot. Check your connection and try again. If you were charged, the payment is safe with Stripe.” or another message.",
+                "sentence": "The user could see “We couldn’t reach MediSlot. Check your connection and try again. If you were charged, the payment is safe with Stripe.”",
                 "effects": [
                   {
                     "kind": "message",
                     "text": "We couldn’t reach MediSlot. Check your connection and try again. If you were charged, the payment is safe with Stripe.",
                     "fields": [],
                     "certain": false,
-                    "sentence": "The user sees “We couldn’t reach MediSlot. Check your connection and try again. If you were charged, the payment is safe with Stripe.” or another message.",
+                    "sentence": "The user could see “We couldn’t reach MediSlot. Check your connection and try again. If you were charged, the payment is safe with Stripe.”",
                     "place": {
                       "fileId": "2cd5ce04-fe7c-4106-895f-c8eff89bc817",
                       "path": "frontend/src/components/appointments/PaymentNotice.jsx",
@@ -23178,14 +23178,14 @@
               "startIds": ["a3", "a4"],
               "screens": [
                 {
-                  "sentence": "The user sees “The request contains characters that aren’t allowed.” or another message.",
+                  "sentence": "The user could see “The request contains characters that aren’t allowed.”",
                   "effects": [
                     {
                       "kind": "message",
                       "text": "The request contains characters that aren’t allowed.",
                       "fields": [],
                       "certain": false,
-                      "sentence": "The user sees “The request contains characters that aren’t allowed.” or another message.",
+                      "sentence": "The user could see “The request contains characters that aren’t allowed.”",
                       "place": {
                         "fileId": "6da57c19-ae98-46a8-8831-c08f48f37e0d",
                         "path": "admin/src/components/LoadError.jsx",
@@ -23197,14 +23197,14 @@
                   "gap": null
                 },
                 {
-                  "sentence": "The user sees “Log in to continue.” or another message. The app can go to /login.",
+                  "sentence": "The user could see “Log in to continue.” The app can go to /login.",
                   "effects": [
                     {
                       "kind": "message",
                       "text": "Log in to continue.",
                       "fields": [],
                       "certain": false,
-                      "sentence": "The user sees “Log in to continue.” or another message.",
+                      "sentence": "The user could see “Log in to continue.”",
                       "place": {
                         "fileId": "6da57c19-ae98-46a8-8831-c08f48f37e0d",
                         "path": "admin/src/components/LoadError.jsx",
@@ -23261,14 +23261,14 @@
                   "gap": null
                 },
                 {
-                  "sentence": "The user sees “Your account doesn’t have access to this.” or another message.",
+                  "sentence": "The user could see “Your account doesn’t have access to this.”",
                   "effects": [
                     {
                       "kind": "message",
                       "text": "Your account doesn’t have access to this.",
                       "fields": [],
                       "certain": false,
-                      "sentence": "The user sees “Your account doesn’t have access to this.” or another message.",
+                      "sentence": "The user could see “Your account doesn’t have access to this.”",
                       "place": {
                         "fileId": "6da57c19-ae98-46a8-8831-c08f48f37e0d",
                         "path": "admin/src/components/LoadError.jsx",
@@ -23280,14 +23280,14 @@
                   "gap": null
                 },
                 {
-                  "sentence": "The user sees “This account no longer exists.” or another message. The app can go to /login.",
+                  "sentence": "The user could see “This account no longer exists.” The app can go to /login.",
                   "effects": [
                     {
                       "kind": "message",
                       "text": "This account no longer exists.",
                       "fields": [],
                       "certain": false,
-                      "sentence": "The user sees “This account no longer exists.” or another message.",
+                      "sentence": "The user could see “This account no longer exists.”",
                       "place": {
                         "fileId": "6da57c19-ae98-46a8-8831-c08f48f37e0d",
                         "path": "admin/src/components/LoadError.jsx",
@@ -23331,14 +23331,14 @@
                   "gap": null
                 },
                 {
-                  "sentence": "The user sees “Something went wrong on our side. Please try again.” or another message.",
+                  "sentence": "The user could see “Something went wrong on our side. Please try again.”",
                   "effects": [
                     {
                       "kind": "message",
                       "text": "Something went wrong on our side. Please try again.",
                       "fields": [],
                       "certain": false,
-                      "sentence": "The user sees “Something went wrong on our side. Please try again.” or another message.",
+                      "sentence": "The user could see “Something went wrong on our side. Please try again.”",
                       "place": {
                         "fileId": "6da57c19-ae98-46a8-8831-c08f48f37e0d",
                         "path": "admin/src/components/LoadError.jsx",
@@ -23350,14 +23350,14 @@
                   "gap": null
                 },
                 {
-                  "sentence": "The user sees “We couldn’t reach MediSlot. Check your connection and try again.” or another message.",
+                  "sentence": "The user could see “We couldn’t reach MediSlot. Check your connection and try again.”",
                   "effects": [
                     {
                       "kind": "message",
                       "text": "We couldn’t reach MediSlot. Check your connection and try again.",
                       "fields": [],
                       "certain": false,
-                      "sentence": "The user sees “We couldn’t reach MediSlot. Check your connection and try again.” or another message.",
+                      "sentence": "The user could see “We couldn’t reach MediSlot. Check your connection and try again.”",
                       "place": {
                         "fileId": "6da57c19-ae98-46a8-8831-c08f48f37e0d",
                         "path": "admin/src/components/LoadError.jsx",

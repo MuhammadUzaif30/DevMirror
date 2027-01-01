@@ -342,7 +342,10 @@ export function failureSentence(endings: readonly EndingFact[]): string {
 export function endingSentence(ending: EndingFact): string {
   const fields = ending.fields.filter((field) => !["success", "message"].includes(field));
   const sent = ending.ok && fields.length > 0 ? ` It sends back ${someOf(fields)}.` : "";
-  return `${ended(`${ending.ok ? "It worked" : "It stops here"}: the server answers ${answerWords(ending)}`)}${sent}`;
+  // Without a status, nobody can say that it worked.
+  const isUnknown = ending.ok && ending.status === null;
+  const start = isUnknown ? "The" : ending.ok ? "It worked: the" : "It stops here: the";
+  return `${ended(`${start} server answers ${answerWords(ending)}`)}${sent}`;
 }
 
 export const OFFLINE = "The server could not be reached, so there is no answer.";
@@ -356,9 +359,7 @@ export function effectSentence(effect: EffectFact): string {
         ? effect.certain
           ? "The user sees a message."
           : "The user could see a message."
-        : ended(
-            `The user sees ${quoted(effect.text)}${effect.certain ? "" : " or another message"}`,
-          );
+        : ended(`The user ${effect.certain ? "sees" : "could see"} ${quoted(effect.text)}`);
     case "go_to":
       return effect.text === null
         ? `${effect.certain ? "Another page opens" : "Another page can open"}. Which one is only known at runtime.`

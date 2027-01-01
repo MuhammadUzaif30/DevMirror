@@ -29,7 +29,27 @@ export interface Rules {
   /** It can be missing, or the rules hold only sometimes. */
   isOptional?: boolean;
   isNumber?: boolean;
+  /** It is surely a text by now: what the package cleans becomes one. */
+  isText?: boolean;
+  /** A rule that no `false` and no 0 passes. */
+  isFirm?: boolean;
 }
+
+/**
+ * The package asks about the text of a value: `false` is "false" and not empty. So
+ * `check("isAdmin").notEmpty()` lets `false` through, and a 0 as well.
+ */
+const LETS_FALSE_THROUGH =
+  /^(notEmpty|exists|isLength|isAlpha|isAlphanumeric|isHexadecimal|isSlug|isPort)$/;
+const FLAG =
+  /^(is|has|can|should|was|will|allow|enable|show)([A-Z_]|$)|^(active|enabled|disabled|completed|done|checked|published|verified|available|featured|paid|admin|remember|agree[d]?|accepted|approved|default|private|public)$/;
+const AMOUNT =
+  /(price|amount|quantity|qty|count|stock|age|rating|total|discount|number|index|order|score|points|balance|fee|cost|salary|days|hours)$/i;
+/** Whether `false` or 0 can be meant by a field with this name. */
+export const canBeFalse = (field: string): boolean => {
+  const name = field.slice(field.lastIndexOf(".") + 1);
+  return FLAG.test(name) || AMOUNT.test(name);
+};
 
 const LOCATIONS: Record<string, readonly string[]> = {
   body: ["body"],
@@ -45,6 +65,8 @@ const FILLED =
 const NUMERIC = /^is(Int|Float|Numeric|Decimal)$/;
 /** They only change how it is written. */
 const HARMLESS = /^(withMessage|bail|hide|escape|normalizeEmail|toLowerCase|toUpperCase)$/;
+/** They give a text, whatever came in. */
+const MAKES_TEXT = /^(escape|normalizeEmail|isString)$/;
 const TRIMS = /^(trim|ltrim|rtrim|stripLow|blacklist|whitelist|unescape)$/;
 const TEXT_ONLY =
   /^(isString|custom|exists|isBoolean|isBase64|isJSON|isArray|isObject|contains|matches|isDivisibleBy|isLowercase|isUppercase|isAscii)$/;
@@ -96,8 +118,15 @@ export function nextRule(rules: Rules, name: string, args: readonly Val[]): Rule
     ...rules,
     known: { ...known, ...more },
     isWeak: known.truthy ? Boolean(rules.isWeak) && isWeak : isWeak,
+    isFirm:
+      rules.isFirm ||
+      // "false" has five letters.
+      (name === "isLength" ? (more.size?.[0] ?? 0) > 5 : !LETS_FALSE_THROUGH.test(name)),
   });
   const truthy = true;
+  if (MAKES_TEXT.test(name) && !rules.isNegated && !rules.isText) {
+    return nextRule({ ...rules, isText: true }, name, args);
+  }
 
   if (HARMLESS.test(name)) {
     return name.startsWith("to") ? { ...rules, known: { ...known, oneOf: undefined } } : rules;
@@ -111,6 +140,7 @@ export function nextRule(rules: Rules, name: string, args: readonly Val[]): Rule
   if (TRIMS.test(name)) {
     return {
       ...rules,
+      isText: true,
       known: { ...known, size: undefined, truthy: rules.isWeak ? undefined : known.truthy },
     };
   }
@@ -155,10 +185,17 @@ export function nextRule(rules: Rules, name: string, args: readonly Val[]): Rule
   return TEXT_ONLY.test(name) ? rules : { ...rules, known: {} };
 }
 
-export const proofOf = ({ fields, known, isOptional }: Rules): Proof[] =>
-  isOptional || Object.values(known).every((one) => one === undefined)
-    ? []
-    : fields.map((field) => ({ field, known }));
+export const proofOf = (
+  { fields, known, isOptional, isText, isFirm }: Rules,
+  isFalseToo = canBeFalse,
+): Proof[] => {
+  if (isOptional) return [];
+  return fields.flatMap((field) => {
+    const isOpen = !isText && !isFirm && field.startsWith("body.") && isFalseToo(field);
+    const own = isOpen ? { ...known, truthy: undefined, size: undefined } : known;
+    return Object.values(own).every((one) => one === undefined) ? [] : [{ field, known: own }];
+  });
+};
 
 /** That one of the checks of `validator` holds: `validator.isEmail(email)`. */
 export const passes = (value: Val, test: string): boolean =>

@@ -1,0 +1,361 @@
+import { describe, expect, it } from "vitest";
+import { effectSentence } from "../src/flows/words.js";
+import { allLines, traceApp, traceSources } from "./flow-code.js";
+
+/** What is shown without a "could" happens. Each rule here has come from a stranger's project. */
+
+const serverOf = (code: string, express = "5", more: Record<string, string> = {}) =>
+  traceSources({
+    "package.json": JSON.stringify({ dependencies: { express, mongoose: "8" } }),
+    "index.js": `const express = require("express");
+const jwt = require("jsonwebtoken");
+const mongoose = require("mongoose");
+const { check, validationResult } = require("express-validator");
+const app = express();
+app.use(express.json());
+const Order = mongoose.model("Order", new mongoose.Schema({ name: String }));
+${code}
+app.listen(4000);`,
+    ...more,
+  });
+
+const answers = (code: string, express?: string, more?: Record<string, string>) =>
+  (serverOf(code, express, more).routes[0]?.endings ?? []).map(({ status, messages }) =>
+    `${status} ${messages.join("|")}`.trim(),
+  );
+
+/** What the page does after each answer of `POST /api/x`, and last if there is none. */
+const seen = (files: Record<string, string> | string, api: string, express = "5") => {
+  const facts = traceApp(files, {
+    "package.json": JSON.stringify({ dependencies: { express } }),
+    "server.js": `const express = require("express");
+const app = express();
+app.use(express.json());
+${api}
+app.listen(4000);`,
+  });
+  return allLines(facts)
+    .filter((line) => /^ {2}(\d{3}|\?|offline)/.test(line))
+    .map((line) => line.trim());
+};
+const page = (run: string, more = "", jsx = "") => `
+import { useEffect, useState } from "react";
+import axios from "axios";
+import { toast } from "react-toastify";
+export default function App() {
+  const [items, setItems] = useState([]);
+  const [count, setCount] = useState(0);
+  ${more}
+  const send = async () => { ${run} };
+  return <div><button onClick={send}>Send</button>${jsx}</div>;
+}`;
+const post = (body = "{}") =>
+  `await fetch("/api/x", { method: "POST", body: JSON.stringify(${body}) })`;
+const NO = `app.post("/api/x", (req, res) => res.status(400).json({ message: "No" }));`;
+
+describe("a field that can be false or 0", () => {
+  const then = (rule: string, test: string) =>
+    answers(`app.post("/x", ${rule}, (req, res) => {
+  const { isAdmin, price, name } = req.body;
+  if (!validationResult(req).isEmpty()) return res.sendStatus(400);
+  if (${test}) return res.status(401).json({ message: "Again" });
+  res.json({ message: "Done" });
+});`);
+
+  it.each([
+    ['check("isAdmin").notEmpty()', "!isAdmin"],
+    ['check("isAdmin").exists()', "!isAdmin"],
+    ['check("price").not().isEmpty()', "!price"],
+  ])("%s lets it through: %s", (rule, test) => {
+    expect(then(rule, test)).toEqual(["400", "401 Again", "200 Done"]);
+  });
+
+  it.each([
+    ['check("name").notEmpty()', "!name"],
+    ['check("isAdmin").isString().notEmpty()', "!isAdmin"],
+    ['check("isAdmin").trim().notEmpty()', "!isAdmin"],
+    ['check("price").isLength({ min: 6 })', "!price"],
+  ])("%s does not: %s", (rule, test) => {
+    expect(then(rule, test)).toEqual(["400", "200 Done"]);
+  });
+});
+
+describe("the status of an answer", () => {
+  it.each([
+    ['const { StatusCodes } = require("http-status-codes");', "StatusCodes.NOT_FOUND"],
+    ['const httpStatus = require("http-status");', "httpStatus.NOT_FOUND"],
+    ['const { status } = require("http-status");', "status.NOT_FOUND"],
+  ])("is a constant of a package: %s", (load, status) => {
+    expect(
+      answers(
+        `${load} app.get("/x", (req, res) => res.status(${status}).json({ message: "No" }));`,
+      ),
+    ).toEqual(["404 No"]);
+  });
+
+  it("is no success if it is not known", () => {
+    const lines = seen(
+      page(`const res = ${post()}; if (res.ok) toast.success("Done"); else toast.error("No");`),
+      `app.post("/api/x", (req, res) => res.status(require("./codes")[req.body.a]).json({}));`,
+    );
+    expect(lines[0]).toBe("? : screen_unknown");
+  });
+});
+
+describe("what res.json() really sends", () => {
+  it("has no message of an error in it", () => {
+    const lines = seen(
+      page(
+        `const res = ${post()}; const data = await res.json(); toast.error(data.error.message);`,
+      ),
+      `app.post("/api/x", (req, res) => {
+  try { throw new Error("Secret reason"); } catch (error) { res.status(500).json({ error }); }
+});`,
+    );
+    expect(lines.join("\n")).not.toContain("Secret reason");
+  });
+
+  it("has what a class makes of itself", () => {
+    const code = `class Problem extends Error {
+  toJSON() { return { message: this.message }; }
+}
+app.get("/x", (req, res) => res.status(400).json(new Problem("Too late")));`;
+    expect(answers(code)).toEqual(["400 Too late"]);
+    expect(answers(code.replace("toJSON", "other"))).toEqual(["400"]);
+  });
+
+  it("is an error if the first of two values is no status, but only in Express 4", () => {
+    const code = `app.get("/x", (req, res) => {
+  try { res.status(201).json(true, { message: "Saved" }); }
+  catch (error) { res.status(500).json({ message: "Broken" }); }
+});`;
+    expect(answers(code, "4")).toEqual(["500 Broken"]);
+    expect(answers(code, "5")).toEqual(["201"]);
+  });
+
+  it("has the lists that express-validator makes, under any of their names", () => {
+    expect(
+      answers(`app.get("/x", (req, res) =>
+  res.status(401).json({ success: false, errors: [{ msg: "Token is not valid" }] }));`),
+    ).toEqual(["401 Token is not valid"]);
+    expect(
+      answers(`app.get("/x", (req, res) => res.status(400).json({ errors: "No such student" }));`),
+    ).toEqual(["400 No such student"]);
+  });
+});
+
+describe("names that are not there", () => {
+  const code = (inner: string) => `app.post("/x", async (req, res) => {
+  ${inner}
+});`;
+
+  it("ends with an error, in a catch that asks for a name of its try", () => {
+    const work = (first: string, second: string) =>
+      code(`${first}
+  try { ${second} await Order.create(req.body); done = true; res.json({ done }); }
+  catch (error) { res.status(500).json({ done, message: "Broken" }); }`);
+    expect(answers(work("", "let done = false;"), "4")).toEqual(["200"]);
+    expect(answers(work("let done = false;", ""), "4")).toEqual(["200", "500 Broken"]);
+    // `var` is there for the whole function.
+    expect(answers(work("", "var done = false;"), "4")).toEqual(["200", "500 Broken"]);
+  });
+
+  it("ends with an error if nothing makes it", () => {
+    const work = code(`try { const at = date.now(); res.json({ at }); }
+  catch { res.status(500).json({ message: "Broken" }); }`);
+    expect(answers(work)).toEqual(["500 Broken"]);
+    expect(answers(`const date = Date; ${work}`)).toEqual(["200"]);
+  });
+
+  it("is empty if nothing puts it into the request", () => {
+    const work = code(`if (!req.student) return res.status(401).json({ message: "Who?" });
+  res.json({ message: "Done" });`);
+    expect(answers(work)).toEqual(["401 Who?"]);
+    expect(
+      answers(`app.use((req, res, next) => { req.student = { id: 1 }; next(); }); ${work}`),
+    ).toEqual(["200 Done"]);
+  });
+});
+
+describe("a token that was verified", () => {
+  const work = (payload: string, test: string) =>
+    answers(`app.post("/x", (req, res) => {
+  try {
+    const user = jwt.verify(req.headers.authorization, "k");
+    if (${test}) return res.status(403).json({ message: "Strange" });
+    res.json({ message: "Done" });
+  } catch { res.status(401).json({ message: "Who?" }); }
+});
+const sign = (user) => jwt.sign(${payload}, "k");`);
+
+  it("is never empty and has the ID that is always in it", () => {
+    expect(work("{ id: user._id }", "!user")).toEqual(["200 Done", "401 Who?"]);
+    expect(work("{ id: user._id }", "!user.id")).toEqual(["200 Done", "401 Who?"]);
+  });
+
+  it("can have no other field", () => {
+    expect(work("{ id: user._id }", "!user.role")).toContain("403 Strange");
+    expect(work("user", "!user.id")).toContain("403 Strange");
+  });
+});
+
+describe("a login that the work asks for by itself", () => {
+  const lock = (path: string, field: string) =>
+    serverOf(`app.post("${path}", (req, res) => {
+  const { ${field} } = req.body;
+  const user = jwt.verify(${field}, "k");
+  res.json({ id: user.id });
+});`).routes[0]?.lock.login;
+
+  it("is not known, and is not called open", () => {
+    expect(lock("/students/me", "token")).toBe("unknown");
+    expect(lock("/reset-password", "token")).toBe("not_required");
+    expect(lock("/google", "credential")).toBe("not_required");
+  });
+});
+
+describe("a message of a package", () => {
+  it("does not appear without the part that shows it", () => {
+    const main = (toaster: string) => `import { createRoot } from "react-dom/client";
+import { ToastContainer } from "react-toastify";
+import App from "./App.jsx";
+createRoot(document.getElementById("root")).render(<><App />${toaster}</>);`;
+    const app = page(`${post()}; toast.error("Too bad");`);
+    const lines = (toaster: string) => seen({ "main.jsx": main(toaster), "App.jsx": app }, NO);
+    expect(lines("<ToastContainer />")[0]).toBe('400 "No": message "Too bad"');
+    expect(lines("")[0]).toBe('400 "No":');
+  });
+
+  it("waits for the next page if that one has the part", () => {
+    const app = (
+      second: string,
+    ) => `import { BrowserRouter, Routes, Route, useNavigate } from "react-router-dom";
+import { toast, ToastContainer } from "react-toastify";
+function First() {
+  const navigate = useNavigate();
+  const send = async () => { ${post()}; toast.error("Too bad"); navigate("/second"); };
+  return <button onClick={send}>Send</button>;
+}
+const Second = () => <p>Hello${second}</p>;
+export default () => <BrowserRouter><Routes>
+  <Route path="/" element={<First />} /><Route path="/second" element={<Second />} />
+</Routes></BrowserRouter>;`;
+    const main = `import { createRoot } from "react-dom/client";
+import App from "./App.jsx";
+createRoot(document.getElementById("root")).render(<App />);`;
+    const first = (second: string) => seen({ "main.jsx": main, "App.jsx": app(second) }, NO)[0];
+    expect(first("<ToastContainer />")).toBe('400 "No": go_to "/second"; message "Too bad"');
+    expect(first("")).toBe('400 "No": go_to "/second"');
+  });
+
+  it("shows no list that express-validator has made, but its texts", () => {
+    const first = (value: string) =>
+      seen(
+        page(`const res = ${post()}; const data = await res.json(); toast.error(${value});`),
+        `const { body, validationResult } = require("express-validator");
+app.post("/api/x", body("name").notEmpty(), (req, res) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });
+  res.sendStatus(200);
+});`,
+      )[0];
+    expect(first("data.errors")).toBe("400  +:");
+    expect(first("data.errors[0].msg")).toBe("400  +: message");
+  });
+
+  it.each(["data", "data.list", "{ message: data.message }"])("shows no %s", (value) => {
+    const lines = seen(
+      page(`const res = ${post()}; const data = await res.json(); toast.error(${value});`),
+      `app.post("/api/x", (req, res) => res.status(400).json({ message: "No", list: ["a"] }));`,
+    );
+    expect(lines[0]).toBe('400 "No":');
+  });
+});
+
+describe("an answer that is only text", () => {
+  const api = `app.post("/api/x", (req, res) => res.status(500).send("Server error"));`;
+
+  it("cannot be read as JSON", () => {
+    const run = `const res = ${post()}; const data = await res.json(); toast.error("Later");`;
+    expect(seen(page(run), api)[0]).toBe('500 "Server error":');
+    expect(seen(page(`try { ${run} } catch { toast.error("Caught"); }`), api)[0]).toBe(
+      '500 "Server error": message "Caught"',
+    );
+  });
+
+  it("can be read as text, and by axios", () => {
+    const text = `const res = ${post()}; toast.error(await res.text());`;
+    expect(seen(page(text), api)[0]).toBe('500 "Server error": message "Server error"');
+    const axios = `try { await axios.post("/api/x", {}); } catch (e) { toast.error(e.response.data); }`;
+    expect(seen(page(axios), api)[0]).toBe('500 "Server error": message "Server error"');
+  });
+});
+
+describe("several requests of one page", () => {
+  const api = `app.post("/api/x", (req, res) => res.status(400).json({ message: "No" }));
+app.get("/api/users", (req, res) => res.status(401).json({ message: "Who?" }));`;
+  const users = `const loadUsers = async () => {
+    const res = await fetch("/api/users");
+    if (!res.ok) { toast.error("No users"); return; }
+    setCount((await res.json()).length);
+  };
+  const all = async () => { const res = await fetch("/api/users"); return res.json(); };
+  const countUsers = async () => { const list = await all(); setCount(list.length); };
+  const save = async () => { ${post()}; setItems([1]); };`;
+  const after = (run: string) => seen(page(run, users), api)[0];
+
+  it("do not get the messages and the changes of each other", () => {
+    expect(after("save(); loadUsers();")).toBe('400 "No": update items');
+    expect(after("save(); countUsers();")).toBe('400 "No": update items');
+  });
+
+  it("share what is done once all are there", () => {
+    const run = `const [a, b] = await Promise.all([${post().slice(6)}, fetch("/api/users")]); setItems([a.status, b.status]);`;
+    expect(after(run)).toBe('400 "No": update items');
+  });
+
+  it("say only that the next one is sent, not what its answer does", () => {
+    expect(after("await save(); await loadUsers();")).toBe('400 "No": reload; update items');
+  });
+});
+
+describe("a page that breaks", () => {
+  const api = `app.post("/api/x", (req, res) => res.status(400).json({ message: "No" }));`;
+  const load = `const res = ${post()}; const data = await res.json(); setItems(data.list);`;
+
+  it("is not described", () => {
+    const list = "{items.map((one) => <p key={one}>{one}</p>)}";
+    expect(seen(page(load, "", list), api)[0]).toBe('400 "No": screen_unknown');
+    const careful = "{items?.map((one) => <p key={one}>{one}</p>)}";
+    expect(seen(page(load, "", careful), api)[0]).toBe('400 "No": update items');
+  });
+});
+
+describe("who may open a page", () => {
+  const lock = (element: string, orders = "return <p>Orders</p>;") =>
+    traceApp(`import { BrowserRouter, Routes, Route } from "react-router-dom";
+function Orders() { ${orders} }
+const Out = () => <p>Please log in</p>;
+export default function App() {
+  const token = localStorage.getItem("token");
+  return <BrowserRouter><Routes><Route path="/orders" element={${element}} /></Routes></BrowserRouter>;
+}`).pages.find(({ path }) => path === "/orders")?.lock.login;
+
+  it("needs a login if only the other part is shown without one", () => {
+    expect(lock("token ? <Orders /> : <Out />")).toBe("required");
+    expect(lock("<Orders />")).toBe("not_required");
+  });
+
+  it("is not known if the page breaks without what the browser has kept", () => {
+    const read = (dot: string) =>
+      `const user = JSON.parse(localStorage.getItem("user")); return <p>{user${dot}name}</p>;`;
+    expect(lock("<Orders />", read("."))).toBe("unknown");
+    expect(lock("<Orders />", read("?."))).toBe("not_required");
+  });
+});
+
+it("says that a message is only possible", () => {
+  const effect = { kind: "message" as const, text: "Saved", names: [], place: null };
+  expect(effectSentence({ ...effect, certain: true })).toBe("The user sees “Saved”.");
+  expect(effectSentence({ ...effect, certain: false })).toBe("The user could see “Saved”.");
+});
