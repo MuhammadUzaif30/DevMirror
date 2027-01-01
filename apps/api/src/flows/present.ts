@@ -34,6 +34,7 @@ import type {
   Spot,
   StepFact,
   TargetFact,
+  WayFact,
 } from "../scanner/facts.js";
 import * as words from "./words.js";
 
@@ -382,11 +383,30 @@ function presentScreen(screen: ScreenFact, failed: boolean, place: Place): FlowE
   };
 }
 
+/**
+ * Results from before every start was followed: another page, or another function, can do
+ * something else with the answer. Nobody looked, so nothing is said.
+ */
+function notFollowed(starts: FlowFact["starts"]): WayFact[] {
+  const workOf = ({ page, shared, steps }: FlowFact["starts"][number]) => {
+    const last = steps.at(-1);
+    return JSON.stringify([page, shared, last?.name, last?.place?.slice(0, 2)]);
+  };
+  const [first] = starts;
+  const others = starts.flatMap((start, at) =>
+    first && workOf(start) !== workOf(first) ? [at] : [],
+  );
+  return others.length === 0
+    ? []
+    : [{ starts: others, screens: [], offline: { effects: [], gap: "screen_unknown" } }];
+}
+
 function presentTarget(
   target: TargetFact,
   index: number,
   route: RouteFact | undefined,
   certain: boolean,
+  starts: FlowFact["starts"],
   startStepIds: readonly string[],
   startSentence: string,
   request: FlowStep,
@@ -464,6 +484,17 @@ function presentTarget(
     stepIds: [request.id],
     screen: presentScreen(target.offline, true, place),
   });
+
+  const screensOf = ({ screens, offline }: WayFact) => [
+    ...endings.map((ending, at) =>
+      presentScreen(screens[at] ?? { effects: [], gap: offline.gap }, !ending.ok, place),
+    ),
+    presentScreen(offline, true, place),
+  ];
+  const otherScreens = (target.others ?? notFollowed(starts)).map((way) => ({
+    startIds: way.starts.map((at) => `a${at + 1}`),
+    screens: screensOf(way),
+  }));
 
   const inGroup = (kind: FlowGroupKind) =>
     steps.filter((step) => step.group === kind).map((step) => step.id);
@@ -561,6 +592,7 @@ function presentTarget(
     lock: route === undefined ? null : lockOf(route.lock, place),
     steps,
     endings: answers,
+    otherScreens,
     groups: boxes,
     gap: gapOf(target.gap ?? route?.gap ?? null, route?.place ?? null, place, project),
   };
@@ -638,6 +670,7 @@ export function presentFlow(identity: Identity, parts: FlowParts, fileId: FileId
       index,
       target.route === null ? undefined : routes.get(target.route),
       isSure(flow) || (flow.targets.length === 1 && target.route === null),
+      flow.starts,
       first?.steps.map(({ id }) => id) ?? [],
       first?.sentence ?? words.gapSentence("start_unknown"),
       request,

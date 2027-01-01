@@ -19,6 +19,17 @@ import {
   makesClient,
   makesMiddleware,
 } from "./packages.js";
+import {
+  type Rules,
+  type Shape,
+  nextRule,
+  nextShape,
+  passes,
+  proofOf,
+  proofOfShape,
+  provesTest,
+  rulesFor,
+} from "./rules.js";
 import { isRoleField, isRoleName, roleOfFlag, textAllowed } from "./texts.js";
 import {
   type Control,
@@ -27,6 +38,7 @@ import {
   type List,
   type Nat,
   type Obj,
+  type Proof,
   type Site,
   type StepNode,
   type Thrown,
@@ -58,6 +70,7 @@ import {
   prim,
   prom,
   snapshot,
+  stepsOf,
   tidy,
   truth,
   unk,
@@ -286,9 +299,17 @@ export class Backend implements Host {
       case "yup":
         return this.#validation(value, last, args, site, machine);
       case "express-validator":
-        return last === "validationResult" || last === "matchedData"
-          ? unk({ truthy: true })
-          : lib(pkg, chain);
+        return this.#checkRequest(value, last, args, site);
+      case "validator": {
+        const [input] = args;
+        if (!input || args.length !== 1 || !/^is[A-Z]/.test(last)) break;
+        if (passes(input, last)) return TRUE;
+        return unk({
+          type: "boolean",
+          steps: stepsOf(input),
+          ...(input.k === "unk" ? provesTest(input, last) : {}),
+        });
+      }
       case "util":
         return last === "promisify" ? this.#promisify(args[0], site, machine) : unk();
       case "http-errors":
@@ -540,9 +561,56 @@ export class Backend implements Host {
     return undefined;
   }
 
+  /** What `express-validator` has asked about this request so far. */
+  #ran: Proof[] = [];
+
+  /** `body("email").isEmail()`, and the question what came out of it. */
+  #checkRequest(value: Lib, last: string, args: Val[], site: Site): Val {
+    const { pkg, chain } = value;
+    if (last === "validationResult") return unk({ truthy: true, outcome: [...this.#ran] });
+    if (last === "matchedData") return unk({ truthy: true, part: "body", field: "body" });
+    const before = (value.data as { rules?: Rules[] } | undefined)?.rules;
+
+    if (before) {
+      if (last === "run") {
+        const proofs = before.flatMap(proofOf);
+        this.#ran.push(...proofs);
+        return prom(unk({ truthy: true, outcome: proofs }));
+      }
+      return lib(pkg, chain, { data: { rules: before.map((one) => nextRule(one, last, args)) } });
+    }
+    if (last === "checkSchema" && args[0]?.k === "obj") {
+      const rules = [...args[0].props].flatMap(([name, asked]): Rules[] => {
+        if (asked.k !== "obj" || name === HOLE) return [];
+        const where = asked.props.get("in");
+        const first = where?.k === "arr" ? itemsOf(where).items[0] : where;
+        const place = first && isStr(first) ? first.v.replace(/^params$/, "param") : "check";
+        let one = rulesFor(place, [prim(name)]);
+        for (const [rule, options] of asked.props) {
+          if (one && rule !== "in" && truth(options) !== false) {
+            const own = options.k === "obj" ? options.props.get("options") : undefined;
+            one = nextRule(one, rule, own ? flattenOnce(rule, own) : []);
+          }
+        }
+        return one ? [one] : [];
+      });
+      return lib(pkg, chain, { data: { rules } });
+    }
+    const rules = chain.length === 1 ? rulesFor(last, args) : undefined;
+    return lib(pkg, chain, rules ? { data: { rules: [rules] } } : { data: { place: site.place } });
+  }
+
   #validation(value: Lib, last: string, args: Val[], site: Site, machine: Machine): Val {
     const [input = UNDEF] = args;
-    const checked = unk({ truthy: true, part: noteOf(input, "part") });
+    const checked = unk({
+      truthy: true,
+      part: noteOf(input, "part"),
+      field: noteOf(input, "field"),
+    });
+    const shape = (value.data as { shape?: Shape } | undefined)?.shape;
+    const proofs = proofsFor(shape, input);
+    const proves = { yes: proofs, no: [] };
+    const isWrong = { yes: [], no: proofs };
     const failure = (name: string) => {
       const error = obj(
         {
@@ -562,25 +630,31 @@ export class Backend implements Host {
     if (value.pkg === "zod") {
       if (last === "safeParse" || last === "safeParseAsync") {
         const result = obj({
-          success: unk({ type: "boolean" }),
+          success: unk({ type: "boolean", proves }),
           data: checked,
-          error: unk({ truthy: true }),
+          error: unk({ proves: isWrong }),
         });
         return last === "safeParse" ? result : prom(result);
       }
       if (last === "parse") {
         machine.mayFail(failure("ZodError"));
+        machine.learn(proofs);
         return checked;
       }
-      if (last === "parseAsync") return prom(checked, [failure("ZodError")]);
+      if (last === "parseAsync") return { ...prom(checked, [failure("ZodError")]), proofs };
     }
 
-    if (value.pkg === "joi" && last === "validate") return obj({ error: unk(), value: checked });
-    if (value.pkg === "joi" && last === "validateAsync")
-      return prom(checked, [failure("ValidationError")]);
-    if (value.pkg === "yup" && last === "validate")
-      return prom(checked, [failure("ValidationError")]);
-    return lib(value.pkg, value.chain);
+    if (value.pkg === "joi" && last === "validate") {
+      return obj({ error: unk({ proves: isWrong }), value: checked });
+    }
+    if (
+      (value.pkg === "joi" && last === "validateAsync") ||
+      (value.pkg === "yup" && last === "validate")
+    ) {
+      return { ...prom(checked, [failure("ValidationError")]), proofs };
+    }
+    const next = nextShape(value.pkg, shape, last, args);
+    return lib(value.pkg, value.chain, next ? { data: { shape: next } } : {});
   }
 
   #httpError([first, second]: Val[], last: string): Val {
@@ -694,7 +768,14 @@ export class Backend implements Host {
     }
 
     if (last === "Schema") return this.#schema(args);
-    if (last === "isValid" || last === "isValidObjectId") return unk({ type: "boolean" });
+    if (last === "isValid" || last === "isValidObjectId") {
+      const [id] = args;
+      if (id && passes(id, "isMongoId")) return TRUE;
+      return unk({
+        type: "boolean",
+        ...(id?.k === "unk" ? provesTest(id, "isMongoId") : {}),
+      });
+    }
     if (last === "startSession") {
       return prom(
         obj(
@@ -1334,7 +1415,8 @@ export class Backend implements Host {
       obj({}, { open: true, notes: { auth: true, about: "", nobody: isVisitor || undefined } });
     const params = obj({}, { open: false, notes: { part: "params" }, tag: "params" });
     for (const [, name = ""] of path.matchAll(/:(\w+)/g)) {
-      params.props.set(name, unk({ type: "string", truthy: true, about: "" }));
+      const field = `params.${name}`;
+      params.props.set(name, unk({ type: "string", truthy: true, about: "", field }));
     }
     // About nothing: what somebody sends does not say which role they have.
     const headers = obj(
@@ -1354,8 +1436,8 @@ export class Backend implements Host {
     );
     return obj(
       {
-        body: unk({ part: "body", truthy: true }),
-        query: unk({ part: "query", truthy: true }),
+        body: unk({ part: "body", truthy: true, field: "body" }),
+        query: unk({ part: "query", truthy: true, field: "query" }),
         params,
         headers,
         cookies: jar(),
@@ -1374,7 +1456,7 @@ export class Backend implements Host {
         file: unk({ about: "" }),
         files: unk({ about: "" }),
         // Of a form with files: `express-formidable`.
-        fields: unk({ part: "body", truthy: true }),
+        fields: unk({ part: "body", truthy: true, field: "body" }),
         isAuthenticated: nat("isAuthenticated", () =>
           isVisitor ? FALSE : unk({ type: "boolean", auth: true }),
         ),
@@ -1565,6 +1647,13 @@ export class Backend implements Host {
       const args = [req, res, next];
       const all = [...found.before, ...found.handlers.slice(0, -1)];
       const checks = all.filter(({ value }) => !(value.k === "lib" && isPreparing(value)));
+      this.#ran = all.flatMap(({ value }) => {
+        const rules =
+          value.k === "lib" && value.pkg === "express-validator"
+            ? (value.data as { rules?: Rules[] } | undefined)?.rules
+            : undefined;
+        return rules?.flatMap(proofOf) ?? [];
+      });
       // `passport.session()` leaves the user in the request, if there is one.
       if (all.some(({ value }) => value.k === "lib" && isPassportSession(value))) {
         machine.write(req.props, "user", unk({ auth: true }));
@@ -2072,6 +2161,24 @@ const pathsOf = (value: Val): string[] =>
   value.k === "arr"
     ? itemsOf(value).items.flatMap(pathsOf)
     : optionsOf(value).map((one) => (isStr(one) ? one.v : HOLE));
+
+/** `isIn: { options: [["a", "b"]] }`: the options are the arguments. */
+const flattenOnce = (rule: string, options: Val): readonly Val[] => {
+  if (options.k !== "arr") return [options];
+  const { items } = itemsOf(options);
+  return rule === "isIn" && items[0]?.k !== "arr" ? [options] : items;
+};
+
+/** What is known if `input` fits the shape: `schema.parse(req.body)`, `parse({ body: req.body })`. */
+function proofsFor(shape: Shape | undefined, input: Val): Proof[] {
+  if (input.k === "unk") return input.field === undefined ? [] : proofOfShape(shape, input.field);
+  if (input.k !== "obj") return [];
+  return [...(shape?.parts ?? [])].flatMap(([name, one]) => {
+    const own = input.props.get(name);
+    if (own?.k !== "unk" || own.field === undefined || one.isOptional) return [];
+    return [{ field: own.field, known: one.known }, ...proofOfShape(one, own.field)];
+  });
+}
 
 const flatten = (value: Val): Val[] =>
   value.k === "arr"

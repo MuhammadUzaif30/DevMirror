@@ -324,7 +324,7 @@ export interface FlowEnding {
   errorHandler: CodePlace | null;
   /** Steps of this target that can lead here. */
   stepIds: string[];
-  /** What the page of the first start does with the answer. */
+  /** What the page of the first start does with the answer. For others: `otherScreens`. */
   screen: FlowScreen;
 }
 
@@ -348,6 +348,11 @@ export interface FlowTarget {
   lock: AccessLock | null;
   steps: FlowStep[];
   endings: FlowEnding[];
+  /**
+   * Starts after which something else happens on the page than after the first one: one screen
+   * for each ending, in the same order. A start that is not named here does the same.
+   */
+  otherScreens: { startIds: string[]; screens: FlowScreen[] }[];
   /** The Simple view: the same steps in at most seven boxes. */
   groups: FlowGroup[];
   gap: FlowGap | null;

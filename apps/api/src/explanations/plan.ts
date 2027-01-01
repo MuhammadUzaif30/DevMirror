@@ -5,7 +5,6 @@ import type {
   ExplanationTexts,
   FlowDetail,
   FlowEnding,
-  FlowStart,
   FlowTarget,
   ProjectOverview,
 } from "@devmirror/shared";
@@ -219,13 +218,13 @@ function draftsOf({ overview, flows, imports }: ExplainedProject): Draft[] {
       const where =
         overview.pages.find(({ id }) => id === start.pageId) ??
         overview.shared.find(({ id }) => id === start.sharedId);
+      const screens = target?.otherScreens.find(({ startIds }) =>
+        startIds.includes(start.id),
+      )?.screens;
       const results = (target?.endings ?? [])
         .slice(0, 9)
-        // What the page does with it was followed for the first start only.
-        .map((ending) =>
-          isSameWork(flow.starts[0], start)
-            ? `${endingText(ending)} -> ${ending.screen.sentence}`
-            : endingText(ending),
+        .map(
+          (ending, at) => `${endingText(ending)} -> ${(screens?.[at] ?? ending.screen).sentence}`,
         );
       add({
         id: `A${(actionCount += 1)}`,
@@ -422,15 +421,6 @@ function draftsOf({ overview, flows, imports }: ExplainedProject): Draft[] {
 }
 
 /** Where a request surely goes. What only is possible is no fact for a text. */
-/** The same function on the same page. Another one can do something else with the answer. */
-function isSameWork(a: FlowStart | undefined, b: FlowStart): boolean {
-  const last = ({ steps }: FlowStart) => {
-    const step = steps.at(-1);
-    return `${step?.name} ${step?.place?.path} ${step?.place?.startLine}`;
-  };
-  return !a || (a.pageId === b.pageId && a.sharedId === b.sharedId && last(a) === last(b));
-}
-
 /** A request of a page. What is not certain says so: the text must not make a fact of it. */
 const sentText = ({ title, method, targets, starts }: FlowDetail, pageId: string): string => {
   const paths = unique(targets.map(({ path }) => path));

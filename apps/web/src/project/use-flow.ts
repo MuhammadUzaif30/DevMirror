@@ -17,29 +17,17 @@ export interface Chosen {
   way: Way | null;
 }
 
-/**
- * What the page does with an answer was followed for the first start. Another page, or another
- * function, can do something else with it: then nothing is said.
- */
-export function seenFrom(flow: FlowDetail, start: FlowStart, target: FlowTarget): FlowTarget {
-  const [first] = flow.starts;
-  const last = ({ steps }: FlowStart) => {
-    const step = steps.at(-1);
-    return `${step?.name} ${step?.place?.path} ${step?.place?.startLine}`;
+/** What the page of this start does with the answers. Another page can do something else. */
+export function seenFrom(start: FlowStart, target: FlowTarget): FlowTarget {
+  const way = target.otherScreens.find(({ startIds }) => startIds.includes(start.id));
+  if (!way) return target;
+  return {
+    ...target,
+    endings: target.endings.map((ending, at) => ({
+      ...ending,
+      screen: way.screens[at] ?? ending.screen,
+    })),
   };
-  const isSame =
-    !first ||
-    (first.pageId === start.pageId &&
-      first.sharedId === start.sharedId &&
-      last(first) === last(start));
-  if (isSame) return target;
-  const sentence = "DevMirror did not follow what happens on the screen for this way to start it.";
-  const screen = {
-    sentence,
-    effects: [],
-    gap: { code: "screen_unknown" as const, sentence, place: null },
-  };
-  return { ...target, endings: target.endings.map((ending) => ({ ...ending, screen })) };
 }
 
 function choose(data: ProjectData, address: FlowAddress): Chosen | null {
@@ -51,7 +39,7 @@ function choose(data: ProjectData, address: FlowAddress): Chosen | null {
     flow.targets.find(({ id }) => id === address.target) ??
     (flow.targets.length === 1 ? flow.targets[0] : undefined);
   if (!start || !found) return { flow, way: null };
-  const target = seenFrom(flow, start, found);
+  const target = seenFrom(start, found);
   const ending = target.endings.find(({ id }) => id === address.ending) ?? usualEnding(target);
   const steps = [flow.request, ...target.steps];
   const failing = steps.find(({ id }) => id === address.failing)?.id;

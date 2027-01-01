@@ -20,10 +20,26 @@ export class Names extends Map<string, Val> {}
 
 export type Part = "body" | "params" | "query" | "event" | "answer" | "env";
 
-/** What is remembered about where an unknown value comes from. */
-export interface Notes {
-  type?: "string" | "number" | "boolean" | "object" | "function" | undefined;
+/** What a check has already said about a value. */
+export interface Known {
   truthy?: boolean | undefined;
+  /** How long it is, and how large: from, to. */
+  size?: readonly [number, number] | undefined;
+  range?: readonly [number, number] | undefined;
+  /** It is one of these texts. */
+  oneOf?: readonly string[] | undefined;
+  /** Tests that it has passed: "isEmail". */
+  passed?: readonly string[] | undefined;
+}
+/** Something that is known about a field of the request: "body.email". */
+export interface Proof {
+  field: string;
+  known: Known;
+}
+
+/** What is remembered about where an unknown value comes from. */
+export interface Notes extends Known {
+  type?: "string" | "number" | "boolean" | "object" | "function" | undefined;
   /** Results of these steps (numbers of the trace). */
   steps?: readonly number[] | undefined;
   /** The whole body, or a value of the event. */
@@ -56,6 +72,14 @@ export interface Notes {
   from?: Spot | undefined;
   /** The name of the setting that it is: `import.meta.env.VITE_API`. */
   setting?: string | undefined;
+  /** Its place in the request: "body.email". */
+  field?: string | undefined;
+  /** It is the length of this field. */
+  sizeOf?: string | undefined;
+  /** What is known about the request if it is true, and if it is not. */
+  proves?: { yes: readonly Proof[]; no: readonly Proof[] } | undefined;
+  /** What a package found out about the request: what is known if there was nothing wrong. */
+  outcome?: readonly Proof[] | undefined;
 }
 
 export interface Unk extends Notes {
@@ -177,6 +201,8 @@ export interface Prom {
         more?: (args: readonly Val[], site: Site) => void;
       }
     | undefined;
+  /** What is known about the request once it has succeeded. */
+  proofs?: readonly Proof[];
   /** What `.unwrap()` gives, for a promise of Redux. */
   inner?: Prom | undefined;
 }
@@ -422,6 +448,27 @@ export const tidy = (text: string): string => text.replace(/\uE000{2,}/g, HOLE);
 /** `/\/$/`, `/\/+$/` */
 export const LAST_SLASH = /^\/\\\/[+*]?\$\/[gu]*$/;
 
+/** The opposite answer says the opposite. */
+export const flipped = (value: Val): Notes["proves"] => {
+  const proves = value.k === "unk" ? provenBy(value) : undefined;
+  return proves && { yes: proves.no, no: proves.yes };
+};
+
+/** What is known about the request if this is something, and if it is not. */
+export function provenBy({ proves, field, sizeOf }: Notes): Notes["proves"] {
+  if (proves) return proves;
+  if (sizeOf !== undefined) {
+    const known: Known = { size: [1, Infinity], truthy: true };
+    return { yes: [{ field: sizeOf, known }], no: [] };
+  }
+  return field === undefined
+    ? undefined
+    : {
+        yes: [{ field, known: { truthy: true } }],
+        no: [{ field, known: { truthy: false } }],
+      };
+}
+
 /** True, false, or undefined if it can be both. */
 export function truth(value: Val): boolean | undefined {
   switch (value.k) {
@@ -477,6 +524,9 @@ export function noteOf<Name extends keyof Notes>(value: Val, name: Name): Notes[
   }
 }
 
+const hull = (a: Known["size"], b: Known["size"]): Known["size"] =>
+  a && b && [Math.min(a[0], b[0]), Math.max(a[1], b[1])];
+
 const joinUnk = (a: Unk, b: Unk): Unk => ({
   k: "unk",
   type: a.type === b.type ? a.type : undefined,
@@ -496,6 +546,15 @@ const joinUnk = (a: Unk, b: Unk): Unk => ({
   told: a.told ?? b.told,
   from: a.from ?? b.from,
   setting: a.setting === b.setting ? a.setting : undefined,
+  field: a.field === b.field ? a.field : undefined,
+  sizeOf: a.sizeOf === b.sizeOf ? a.sizeOf : undefined,
+  size: hull(a.size, b.size),
+  range: hull(a.range, b.range),
+  oneOf: a.oneOf && b.oneOf && [...new Set([...a.oneOf, ...b.oneOf])],
+  passed: a.passed?.filter((one) => b.passed?.includes(one)),
+  // The same question, asked in the same words.
+  proves: a.proves === b.proves ? a.proves : undefined,
+  outcome: a.outcome === b.outcome ? a.outcome : undefined,
 });
 
 function joinLists(a: List, b: List): List {

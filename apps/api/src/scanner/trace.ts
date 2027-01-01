@@ -453,6 +453,7 @@ class Assembly {
         certain,
         screens: (route?.endings ?? []).map(() => unknown),
         offline: unknown,
+        others: [],
       })),
     };
   }

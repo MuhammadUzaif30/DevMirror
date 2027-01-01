@@ -3027,6 +3027,7 @@
               }
             }
           ],
+          "otherScreens": [],
           "groups": [
             {
               "kind": "page",
@@ -3881,6 +3882,7 @@
               }
             }
           ],
+          "otherScreens": [],
           "groups": [
             {
               "kind": "page",
@@ -4739,6 +4741,7 @@
               }
             }
           ],
+          "otherScreens": [],
           "groups": [
             {
               "kind": "page",
@@ -5726,6 +5729,7 @@
               }
             }
           ],
+          "otherScreens": [],
           "groups": [
             {
               "kind": "page",
@@ -6339,6 +6343,7 @@
               }
             }
           ],
+          "otherScreens": [],
           "groups": [
             {
               "kind": "page",
@@ -6777,6 +6782,86 @@
                 ],
                 "gap": null
               }
+            }
+          ],
+          "otherScreens": [
+            {
+              "startIds": ["a2"],
+              "screens": [
+                {
+                  "sentence": "The page does not tell the user about it. The page updates status.",
+                  "effects": [
+                    {
+                      "kind": "nothing",
+                      "text": null,
+                      "fields": [],
+                      "certain": true,
+                      "sentence": "The page does not tell the user about it.",
+                      "place": null
+                    },
+                    {
+                      "kind": "update",
+                      "text": null,
+                      "fields": ["status"],
+                      "certain": true,
+                      "sentence": "The page updates status.",
+                      "place": {
+                        "fileId": "27685225-7212-483c-8ac2-9a1a1af6b0bf",
+                        "path": "client/src/components/GoogleSignInButton.tsx",
+                        "startLine": 69,
+                        "endLine": 69
+                      }
+                    }
+                  ],
+                  "gap": null
+                },
+                {
+                  "sentence": "The page updates status.",
+                  "effects": [
+                    {
+                      "kind": "update",
+                      "text": null,
+                      "fields": ["status"],
+                      "certain": true,
+                      "sentence": "The page updates status.",
+                      "place": {
+                        "fileId": "27685225-7212-483c-8ac2-9a1a1af6b0bf",
+                        "path": "client/src/components/GoogleSignInButton.tsx",
+                        "startLine": 69,
+                        "endLine": 69
+                      }
+                    }
+                  ],
+                  "gap": null
+                },
+                {
+                  "sentence": "The page does not tell the user about it. The page updates status.",
+                  "effects": [
+                    {
+                      "kind": "nothing",
+                      "text": null,
+                      "fields": [],
+                      "certain": true,
+                      "sentence": "The page does not tell the user about it.",
+                      "place": null
+                    },
+                    {
+                      "kind": "update",
+                      "text": null,
+                      "fields": ["status"],
+                      "certain": true,
+                      "sentence": "The page updates status.",
+                      "place": {
+                        "fileId": "27685225-7212-483c-8ac2-9a1a1af6b0bf",
+                        "path": "client/src/components/GoogleSignInButton.tsx",
+                        "startLine": 69,
+                        "endLine": 69
+                      }
+                    }
+                  ],
+                  "gap": null
+                }
+              ]
             }
           ],
           "groups": [
@@ -8038,6 +8123,7 @@
               }
             }
           ],
+          "otherScreens": [],
           "groups": [
             {
               "kind": "page",
@@ -9437,6 +9523,7 @@
               }
             }
           ],
+          "otherScreens": [],
           "groups": [
             {
               "kind": "page",
@@ -10199,6 +10286,7 @@
               }
             }
           ],
+          "otherScreens": [],
           "groups": [
             {
               "kind": "page",
@@ -10774,6 +10862,7 @@
               }
             }
           ],
+          "otherScreens": [],
           "groups": [
             {
               "kind": "page",
@@ -11454,6 +11543,7 @@
               }
             }
           ],
+          "otherScreens": [],
           "groups": [
             {
               "kind": "page",
@@ -12149,6 +12239,250 @@
                 ],
                 "gap": null
               }
+            }
+          ],
+          "otherScreens": [
+            {
+              "startIds": ["a2"],
+              "screens": [
+                {
+                  "sentence": "The user sees “Too many requests. Please slow down and try again shortly.” The page updates loading.",
+                  "effects": [
+                    {
+                      "kind": "message",
+                      "text": "Too many requests. Please slow down and try again shortly.",
+                      "fields": [],
+                      "certain": true,
+                      "sentence": "The user sees “Too many requests. Please slow down and try again shortly.”",
+                      "place": {
+                        "fileId": "8ddf095f-63e1-459a-8924-2ccdccde30ae",
+                        "path": "client/src/pages/Billing.tsx",
+                        "startLine": 49,
+                        "endLine": 49
+                      }
+                    },
+                    {
+                      "kind": "update",
+                      "text": null,
+                      "fields": ["loading"],
+                      "certain": true,
+                      "sentence": "The page updates loading.",
+                      "place": {
+                        "fileId": "8ddf095f-63e1-459a-8924-2ccdccde30ae",
+                        "path": "client/src/pages/Billing.tsx",
+                        "startLine": 52,
+                        "endLine": 52
+                      }
+                    }
+                  ],
+                  "gap": null
+                },
+                {
+                  "sentence": "The user sees “You are not logged in”. The page updates loading.",
+                  "effects": [
+                    {
+                      "kind": "message",
+                      "text": "You are not logged in",
+                      "fields": [],
+                      "certain": true,
+                      "sentence": "The user sees “You are not logged in”.",
+                      "place": {
+                        "fileId": "8ddf095f-63e1-459a-8924-2ccdccde30ae",
+                        "path": "client/src/pages/Billing.tsx",
+                        "startLine": 49,
+                        "endLine": 49
+                      }
+                    },
+                    {
+                      "kind": "update",
+                      "text": null,
+                      "fields": ["loading"],
+                      "certain": true,
+                      "sentence": "The page updates loading.",
+                      "place": {
+                        "fileId": "8ddf095f-63e1-459a-8924-2ccdccde30ae",
+                        "path": "client/src/pages/Billing.tsx",
+                        "startLine": 52,
+                        "endLine": 52
+                      }
+                    }
+                  ],
+                  "gap": null
+                },
+                {
+                  "sentence": "The user sees “Invalid user”. The page updates loading.",
+                  "effects": [
+                    {
+                      "kind": "message",
+                      "text": "Invalid user",
+                      "fields": [],
+                      "certain": true,
+                      "sentence": "The user sees “Invalid user”.",
+                      "place": {
+                        "fileId": "8ddf095f-63e1-459a-8924-2ccdccde30ae",
+                        "path": "client/src/pages/Billing.tsx",
+                        "startLine": 49,
+                        "endLine": 49
+                      }
+                    },
+                    {
+                      "kind": "update",
+                      "text": null,
+                      "fields": ["loading"],
+                      "certain": true,
+                      "sentence": "The page updates loading.",
+                      "place": {
+                        "fileId": "8ddf095f-63e1-459a-8924-2ccdccde30ae",
+                        "path": "client/src/pages/Billing.tsx",
+                        "startLine": 52,
+                        "endLine": 52
+                      }
+                    }
+                  ],
+                  "gap": null
+                },
+                {
+                  "sentence": "The page asks the server again for fresh data. The user could see a message. The page updates billing, loading, waitingForUpgrade and user.",
+                  "effects": [
+                    {
+                      "kind": "reload",
+                      "text": null,
+                      "fields": [],
+                      "certain": false,
+                      "sentence": "The page asks the server again for fresh data.",
+                      "place": {
+                        "fileId": "a7eb9250-e9db-4d8f-8959-0d1b26c79463",
+                        "path": "client/src/hooks/useUsage.ts",
+                        "startLine": 23,
+                        "endLine": 23
+                      }
+                    },
+                    {
+                      "kind": "message",
+                      "text": null,
+                      "fields": [],
+                      "certain": false,
+                      "sentence": "The user could see a message.",
+                      "place": {
+                        "fileId": "8ddf095f-63e1-459a-8924-2ccdccde30ae",
+                        "path": "client/src/pages/Billing.tsx",
+                        "startLine": 76,
+                        "endLine": 76
+                      }
+                    },
+                    {
+                      "kind": "update",
+                      "text": null,
+                      "fields": ["billing", "loading", "waitingForUpgrade", "user"],
+                      "certain": true,
+                      "sentence": "The page updates billing, loading, waitingForUpgrade and user.",
+                      "place": {
+                        "fileId": "8ddf095f-63e1-459a-8924-2ccdccde30ae",
+                        "path": "client/src/pages/Billing.tsx",
+                        "startLine": 46,
+                        "endLine": 46
+                      }
+                    }
+                  ],
+                  "gap": null
+                },
+                {
+                  "sentence": "The user sees “Internal server error”. The page updates loading.",
+                  "effects": [
+                    {
+                      "kind": "message",
+                      "text": "Internal server error",
+                      "fields": [],
+                      "certain": true,
+                      "sentence": "The user sees “Internal server error”.",
+                      "place": {
+                        "fileId": "8ddf095f-63e1-459a-8924-2ccdccde30ae",
+                        "path": "client/src/pages/Billing.tsx",
+                        "startLine": 49,
+                        "endLine": 49
+                      }
+                    },
+                    {
+                      "kind": "update",
+                      "text": null,
+                      "fields": ["loading"],
+                      "certain": true,
+                      "sentence": "The page updates loading.",
+                      "place": {
+                        "fileId": "8ddf095f-63e1-459a-8924-2ccdccde30ae",
+                        "path": "client/src/pages/Billing.tsx",
+                        "startLine": 52,
+                        "endLine": 52
+                      }
+                    }
+                  ],
+                  "gap": null
+                },
+                {
+                  "sentence": "The user sees “Invalid id”. The page updates loading.",
+                  "effects": [
+                    {
+                      "kind": "message",
+                      "text": "Invalid id",
+                      "fields": [],
+                      "certain": true,
+                      "sentence": "The user sees “Invalid id”.",
+                      "place": {
+                        "fileId": "8ddf095f-63e1-459a-8924-2ccdccde30ae",
+                        "path": "client/src/pages/Billing.tsx",
+                        "startLine": 49,
+                        "endLine": 49
+                      }
+                    },
+                    {
+                      "kind": "update",
+                      "text": null,
+                      "fields": ["loading"],
+                      "certain": true,
+                      "sentence": "The page updates loading.",
+                      "place": {
+                        "fileId": "8ddf095f-63e1-459a-8924-2ccdccde30ae",
+                        "path": "client/src/pages/Billing.tsx",
+                        "startLine": 52,
+                        "endLine": 52
+                      }
+                    }
+                  ],
+                  "gap": null
+                },
+                {
+                  "sentence": "The user sees a message. The page updates loading.",
+                  "effects": [
+                    {
+                      "kind": "message",
+                      "text": null,
+                      "fields": [],
+                      "certain": true,
+                      "sentence": "The user sees a message.",
+                      "place": {
+                        "fileId": "8ddf095f-63e1-459a-8924-2ccdccde30ae",
+                        "path": "client/src/pages/Billing.tsx",
+                        "startLine": 49,
+                        "endLine": 49
+                      }
+                    },
+                    {
+                      "kind": "update",
+                      "text": null,
+                      "fields": ["loading"],
+                      "certain": true,
+                      "sentence": "The page updates loading.",
+                      "place": {
+                        "fileId": "8ddf095f-63e1-459a-8924-2ccdccde30ae",
+                        "path": "client/src/pages/Billing.tsx",
+                        "startLine": 52,
+                        "endLine": 52
+                      }
+                    }
+                  ],
+                  "gap": null
+                }
+              ]
             }
           ],
           "groups": [
@@ -12899,6 +13233,7 @@
               }
             }
           ],
+          "otherScreens": [],
           "groups": [
             {
               "kind": "page",
@@ -13990,6 +14325,7 @@
               }
             }
           ],
+          "otherScreens": [],
           "groups": [
             {
               "kind": "page",
@@ -14454,6 +14790,7 @@
               }
             }
           ],
+          "otherScreens": [],
           "groups": [
             {
               "kind": "page",

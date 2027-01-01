@@ -5309,6 +5309,188 @@
               }
             }
           ],
+          "otherScreens": [
+            {
+              "startIds": ["a3"],
+              "screens": [
+                {
+                  "sentence": "The user sees “The request contains characters that aren’t allowed.”",
+                  "effects": [
+                    {
+                      "kind": "message",
+                      "text": "The request contains characters that aren’t allowed.",
+                      "fields": [],
+                      "certain": true,
+                      "sentence": "The user sees “The request contains characters that aren’t allowed.”",
+                      "place": {
+                        "fileId": "6229bdcc-3f69-449b-822f-14dae5aeeb66",
+                        "path": "frontend/src/pages/Doctors.jsx",
+                        "startLine": 90,
+                        "endLine": 90
+                      }
+                    }
+                  ],
+                  "gap": null
+                },
+                {
+                  "sentence": "The user sees a message.",
+                  "effects": [
+                    {
+                      "kind": "message",
+                      "text": null,
+                      "fields": [],
+                      "certain": true,
+                      "sentence": "The user sees a message.",
+                      "place": {
+                        "fileId": "6229bdcc-3f69-449b-822f-14dae5aeeb66",
+                        "path": "frontend/src/pages/Doctors.jsx",
+                        "startLine": 90,
+                        "endLine": 90
+                      }
+                    }
+                  ],
+                  "gap": null
+                },
+                {
+                  "sentence": "The data on the page changes.",
+                  "effects": [
+                    {
+                      "kind": "update",
+                      "text": null,
+                      "fields": [],
+                      "certain": true,
+                      "sentence": "The data on the page changes.",
+                      "place": {
+                        "fileId": "6229bdcc-3f69-449b-822f-14dae5aeeb66",
+                        "path": "frontend/src/pages/Doctors.jsx",
+                        "startLine": 22,
+                        "endLine": 22
+                      }
+                    }
+                  ],
+                  "gap": null
+                },
+                {
+                  "sentence": "The user sees “Something went wrong on our side. Please try again.”",
+                  "effects": [
+                    {
+                      "kind": "message",
+                      "text": "Something went wrong on our side. Please try again.",
+                      "fields": [],
+                      "certain": true,
+                      "sentence": "The user sees “Something went wrong on our side. Please try again.”",
+                      "place": {
+                        "fileId": "6229bdcc-3f69-449b-822f-14dae5aeeb66",
+                        "path": "frontend/src/pages/Doctors.jsx",
+                        "startLine": 90,
+                        "endLine": 90
+                      }
+                    }
+                  ],
+                  "gap": null
+                },
+                {
+                  "sentence": "The user sees “We couldn’t reach MediSlot. Check your connection and try again.”",
+                  "effects": [
+                    {
+                      "kind": "message",
+                      "text": "We couldn’t reach MediSlot. Check your connection and try again.",
+                      "fields": [],
+                      "certain": true,
+                      "sentence": "The user sees “We couldn’t reach MediSlot. Check your connection and try again.”",
+                      "place": {
+                        "fileId": "6229bdcc-3f69-449b-822f-14dae5aeeb66",
+                        "path": "frontend/src/pages/Doctors.jsx",
+                        "startLine": 90,
+                        "endLine": 90
+                      }
+                    }
+                  ],
+                  "gap": null
+                }
+              ]
+            },
+            {
+              "startIds": ["a4"],
+              "screens": [
+                {
+                  "sentence": "The page does not tell the user about it.",
+                  "effects": [
+                    {
+                      "kind": "nothing",
+                      "text": null,
+                      "fields": [],
+                      "certain": true,
+                      "sentence": "The page does not tell the user about it.",
+                      "place": null
+                    }
+                  ],
+                  "gap": null
+                },
+                {
+                  "sentence": "The page does not tell the user about it.",
+                  "effects": [
+                    {
+                      "kind": "nothing",
+                      "text": null,
+                      "fields": [],
+                      "certain": true,
+                      "sentence": "The page does not tell the user about it.",
+                      "place": null
+                    }
+                  ],
+                  "gap": null
+                },
+                {
+                  "sentence": "The data on the page changes.",
+                  "effects": [
+                    {
+                      "kind": "update",
+                      "text": null,
+                      "fields": [],
+                      "certain": true,
+                      "sentence": "The data on the page changes.",
+                      "place": {
+                        "fileId": "c9e0ad21-e93b-47ab-8d3b-37672a2898a7",
+                        "path": "frontend/src/pages/DoctorDetail.jsx",
+                        "startLine": 161,
+                        "endLine": 161
+                      }
+                    }
+                  ],
+                  "gap": null
+                },
+                {
+                  "sentence": "The page does not tell the user about it.",
+                  "effects": [
+                    {
+                      "kind": "nothing",
+                      "text": null,
+                      "fields": [],
+                      "certain": true,
+                      "sentence": "The page does not tell the user about it.",
+                      "place": null
+                    }
+                  ],
+                  "gap": null
+                },
+                {
+                  "sentence": "The page does not tell the user about it.",
+                  "effects": [
+                    {
+                      "kind": "nothing",
+                      "text": null,
+                      "fields": [],
+                      "certain": true,
+                      "sentence": "The page does not tell the user about it.",
+                      "place": null
+                    }
+                  ],
+                  "gap": null
+                }
+              ]
+            }
+          ],
           "groups": [
             {
               "kind": "page",
@@ -5764,6 +5946,7 @@
               }
             }
           ],
+          "otherScreens": [],
           "groups": [
             {
               "kind": "page",
@@ -6355,6 +6538,127 @@
                 ],
                 "gap": null
               }
+            }
+          ],
+          "otherScreens": [
+            {
+              "startIds": ["a2"],
+              "screens": [
+                {
+                  "sentence": "The user sees “We couldn’t find that doctor”.",
+                  "effects": [
+                    {
+                      "kind": "message",
+                      "text": "We couldn’t find that doctor",
+                      "fields": [],
+                      "certain": true,
+                      "sentence": "The user sees “We couldn’t find that doctor”.",
+                      "place": {
+                        "fileId": "c9e0ad21-e93b-47ab-8d3b-37672a2898a7",
+                        "path": "frontend/src/pages/DoctorDetail.jsx",
+                        "startLine": 119,
+                        "endLine": 119
+                      }
+                    }
+                  ],
+                  "gap": null
+                },
+                {
+                  "sentence": "The user sees “We couldn’t find that doctor”.",
+                  "effects": [
+                    {
+                      "kind": "message",
+                      "text": "We couldn’t find that doctor",
+                      "fields": [],
+                      "certain": true,
+                      "sentence": "The user sees “We couldn’t find that doctor”.",
+                      "place": {
+                        "fileId": "c9e0ad21-e93b-47ab-8d3b-37672a2898a7",
+                        "path": "frontend/src/pages/DoctorDetail.jsx",
+                        "startLine": 119,
+                        "endLine": 119
+                      }
+                    }
+                  ],
+                  "gap": null
+                },
+                {
+                  "sentence": "The user sees “We couldn’t find that doctor”.",
+                  "effects": [
+                    {
+                      "kind": "message",
+                      "text": "We couldn’t find that doctor",
+                      "fields": [],
+                      "certain": true,
+                      "sentence": "The user sees “We couldn’t find that doctor”.",
+                      "place": {
+                        "fileId": "c9e0ad21-e93b-47ab-8d3b-37672a2898a7",
+                        "path": "frontend/src/pages/DoctorDetail.jsx",
+                        "startLine": 119,
+                        "endLine": 119
+                      }
+                    }
+                  ],
+                  "gap": null
+                },
+                {
+                  "sentence": "The data on the page changes.",
+                  "effects": [
+                    {
+                      "kind": "update",
+                      "text": null,
+                      "fields": [],
+                      "certain": true,
+                      "sentence": "The data on the page changes.",
+                      "place": {
+                        "fileId": "69ca92c0-ce61-4734-8486-1eb02496124d",
+                        "path": "frontend/src/components/layout/PageTitle.jsx",
+                        "startLine": 20,
+                        "endLine": 23
+                      }
+                    }
+                  ],
+                  "gap": null
+                },
+                {
+                  "sentence": "The user sees “Something went wrong on our side. Please try again.”",
+                  "effects": [
+                    {
+                      "kind": "message",
+                      "text": "Something went wrong on our side. Please try again.",
+                      "fields": [],
+                      "certain": true,
+                      "sentence": "The user sees “Something went wrong on our side. Please try again.”",
+                      "place": {
+                        "fileId": "c9e0ad21-e93b-47ab-8d3b-37672a2898a7",
+                        "path": "frontend/src/pages/DoctorDetail.jsx",
+                        "startLine": 142,
+                        "endLine": 142
+                      }
+                    }
+                  ],
+                  "gap": null
+                },
+                {
+                  "sentence": "The user sees “We couldn’t reach MediSlot. Check your connection and try again.”",
+                  "effects": [
+                    {
+                      "kind": "message",
+                      "text": "We couldn’t reach MediSlot. Check your connection and try again.",
+                      "fields": [],
+                      "certain": true,
+                      "sentence": "The user sees “We couldn’t reach MediSlot. Check your connection and try again.”",
+                      "place": {
+                        "fileId": "c9e0ad21-e93b-47ab-8d3b-37672a2898a7",
+                        "path": "frontend/src/pages/DoctorDetail.jsx",
+                        "startLine": 142,
+                        "endLine": 142
+                      }
+                    }
+                  ],
+                  "gap": null
+                }
+              ]
             }
           ],
           "groups": [
@@ -7035,6 +7339,7 @@
               }
             }
           ],
+          "otherScreens": [],
           "groups": [
             {
               "kind": "page",
@@ -8390,6 +8695,7 @@
               }
             }
           ],
+          "otherScreens": [],
           "groups": [
             {
               "kind": "page",
@@ -9175,6 +9481,7 @@
               }
             }
           ],
+          "otherScreens": [],
           "groups": [
             {
               "kind": "page",
@@ -9890,6 +10197,7 @@
               }
             }
           ],
+          "otherScreens": [],
           "groups": [
             {
               "kind": "page",
@@ -10657,6 +10965,130 @@
               }
             }
           ],
+          "otherScreens": [
+            {
+              "startIds": ["a2"],
+              "screens": [
+                {
+                  "sentence": "The page does not tell the user about it.",
+                  "effects": [
+                    {
+                      "kind": "nothing",
+                      "text": null,
+                      "fields": [],
+                      "certain": true,
+                      "sentence": "The page does not tell the user about it.",
+                      "place": null
+                    }
+                  ],
+                  "gap": null
+                },
+                {
+                  "sentence": "The page does not tell the user about it.",
+                  "effects": [
+                    {
+                      "kind": "nothing",
+                      "text": null,
+                      "fields": [],
+                      "certain": true,
+                      "sentence": "The page does not tell the user about it.",
+                      "place": null
+                    }
+                  ],
+                  "gap": null
+                },
+                {
+                  "sentence": "The page does not tell the user about it.",
+                  "effects": [
+                    {
+                      "kind": "nothing",
+                      "text": null,
+                      "fields": [],
+                      "certain": true,
+                      "sentence": "The page does not tell the user about it.",
+                      "place": null
+                    }
+                  ],
+                  "gap": null
+                },
+                {
+                  "sentence": "The page does not tell the user about it.",
+                  "effects": [
+                    {
+                      "kind": "nothing",
+                      "text": null,
+                      "fields": [],
+                      "certain": true,
+                      "sentence": "The page does not tell the user about it.",
+                      "place": null
+                    }
+                  ],
+                  "gap": null
+                },
+                {
+                  "sentence": "The page does not tell the user about it.",
+                  "effects": [
+                    {
+                      "kind": "nothing",
+                      "text": null,
+                      "fields": [],
+                      "certain": true,
+                      "sentence": "The page does not tell the user about it.",
+                      "place": null
+                    }
+                  ],
+                  "gap": null
+                },
+                {
+                  "sentence": "The data on the page changes.",
+                  "effects": [
+                    {
+                      "kind": "update",
+                      "text": null,
+                      "fields": [],
+                      "certain": true,
+                      "sentence": "The data on the page changes.",
+                      "place": {
+                        "fileId": "e08af222-d9ac-433f-8af5-db4976b28bad",
+                        "path": "frontend/src/components/layout/AccountMenu.jsx",
+                        "startLine": 20,
+                        "endLine": 20
+                      }
+                    }
+                  ],
+                  "gap": null
+                },
+                {
+                  "sentence": "The page does not tell the user about it.",
+                  "effects": [
+                    {
+                      "kind": "nothing",
+                      "text": null,
+                      "fields": [],
+                      "certain": true,
+                      "sentence": "The page does not tell the user about it.",
+                      "place": null
+                    }
+                  ],
+                  "gap": null
+                },
+                {
+                  "sentence": "The page does not tell the user about it.",
+                  "effects": [
+                    {
+                      "kind": "nothing",
+                      "text": null,
+                      "fields": [],
+                      "certain": true,
+                      "sentence": "The page does not tell the user about it.",
+                      "place": null
+                    }
+                  ],
+                  "gap": null
+                }
+              ]
+            }
+          ],
           "groups": [
             {
               "kind": "page",
@@ -11357,6 +11789,7 @@
               }
             }
           ],
+          "otherScreens": [],
           "groups": [
             {
               "kind": "page",
@@ -12670,6 +13103,7 @@
               }
             }
           ],
+          "otherScreens": [],
           "groups": [
             {
               "kind": "page",
@@ -14390,6 +14824,7 @@
               }
             }
           ],
+          "otherScreens": [],
           "groups": [
             {
               "kind": "page",
@@ -15570,6 +16005,7 @@
               }
             }
           ],
+          "otherScreens": [],
           "groups": [
             {
               "kind": "page",
@@ -16955,6 +17391,7 @@
               }
             }
           ],
+          "otherScreens": [],
           "groups": [
             {
               "kind": "page",
@@ -17629,6 +18066,7 @@
               }
             }
           ],
+          "otherScreens": [],
           "groups": [
             {
               "kind": "page",
@@ -18220,6 +18658,7 @@
               }
             }
           ],
+          "otherScreens": [],
           "groups": [
             {
               "kind": "page",
@@ -18998,6 +19437,7 @@
               }
             }
           ],
+          "otherScreens": [],
           "groups": [
             {
               "kind": "page",
@@ -19807,6 +20247,7 @@
               }
             }
           ],
+          "otherScreens": [],
           "groups": [
             {
               "kind": "page",
@@ -20436,6 +20877,7 @@
               }
             }
           ],
+          "otherScreens": [],
           "groups": [
             {
               "kind": "page",
@@ -21143,6 +21585,7 @@
               }
             }
           ],
+          "otherScreens": [],
           "groups": [
             {
               "kind": "page",
@@ -21772,6 +22215,7 @@
               }
             }
           ],
+          "otherScreens": [],
           "groups": [
             {
               "kind": "page",
@@ -22727,6 +23171,204 @@
                 ],
                 "gap": null
               }
+            }
+          ],
+          "otherScreens": [
+            {
+              "startIds": ["a3", "a4"],
+              "screens": [
+                {
+                  "sentence": "The user sees “The request contains characters that aren’t allowed.” or another message.",
+                  "effects": [
+                    {
+                      "kind": "message",
+                      "text": "The request contains characters that aren’t allowed.",
+                      "fields": [],
+                      "certain": false,
+                      "sentence": "The user sees “The request contains characters that aren’t allowed.” or another message.",
+                      "place": {
+                        "fileId": "6da57c19-ae98-46a8-8831-c08f48f37e0d",
+                        "path": "admin/src/components/LoadError.jsx",
+                        "startLine": 18,
+                        "endLine": 18
+                      }
+                    }
+                  ],
+                  "gap": null
+                },
+                {
+                  "sentence": "The user sees “Log in to continue.” or another message. The app can go to /login.",
+                  "effects": [
+                    {
+                      "kind": "message",
+                      "text": "Log in to continue.",
+                      "fields": [],
+                      "certain": false,
+                      "sentence": "The user sees “Log in to continue.” or another message.",
+                      "place": {
+                        "fileId": "6da57c19-ae98-46a8-8831-c08f48f37e0d",
+                        "path": "admin/src/components/LoadError.jsx",
+                        "startLine": 18,
+                        "endLine": 18
+                      }
+                    },
+                    {
+                      "kind": "go_to",
+                      "text": "/login",
+                      "fields": [],
+                      "certain": false,
+                      "sentence": "The app can go to /login.",
+                      "place": {
+                        "fileId": "661bebf6-2210-445d-8508-6b9df315934d",
+                        "path": "admin/src/components/PanelLayout.jsx",
+                        "startLine": 152,
+                        "endLine": 152
+                      }
+                    }
+                  ],
+                  "gap": null
+                },
+                {
+                  "sentence": "The user could see a message. The app can go to /login.",
+                  "effects": [
+                    {
+                      "kind": "message",
+                      "text": null,
+                      "fields": [],
+                      "certain": false,
+                      "sentence": "The user could see a message.",
+                      "place": {
+                        "fileId": "6da57c19-ae98-46a8-8831-c08f48f37e0d",
+                        "path": "admin/src/components/LoadError.jsx",
+                        "startLine": 18,
+                        "endLine": 18
+                      }
+                    },
+                    {
+                      "kind": "go_to",
+                      "text": "/login",
+                      "fields": [],
+                      "certain": false,
+                      "sentence": "The app can go to /login.",
+                      "place": {
+                        "fileId": "661bebf6-2210-445d-8508-6b9df315934d",
+                        "path": "admin/src/components/PanelLayout.jsx",
+                        "startLine": 152,
+                        "endLine": 152
+                      }
+                    }
+                  ],
+                  "gap": null
+                },
+                {
+                  "sentence": "The user sees “Your account doesn’t have access to this.” or another message.",
+                  "effects": [
+                    {
+                      "kind": "message",
+                      "text": "Your account doesn’t have access to this.",
+                      "fields": [],
+                      "certain": false,
+                      "sentence": "The user sees “Your account doesn’t have access to this.” or another message.",
+                      "place": {
+                        "fileId": "6da57c19-ae98-46a8-8831-c08f48f37e0d",
+                        "path": "admin/src/components/LoadError.jsx",
+                        "startLine": 18,
+                        "endLine": 18
+                      }
+                    }
+                  ],
+                  "gap": null
+                },
+                {
+                  "sentence": "The user sees “This account no longer exists.” or another message. The app can go to /login.",
+                  "effects": [
+                    {
+                      "kind": "message",
+                      "text": "This account no longer exists.",
+                      "fields": [],
+                      "certain": false,
+                      "sentence": "The user sees “This account no longer exists.” or another message.",
+                      "place": {
+                        "fileId": "6da57c19-ae98-46a8-8831-c08f48f37e0d",
+                        "path": "admin/src/components/LoadError.jsx",
+                        "startLine": 18,
+                        "endLine": 18
+                      }
+                    },
+                    {
+                      "kind": "go_to",
+                      "text": "/login",
+                      "fields": [],
+                      "certain": false,
+                      "sentence": "The app can go to /login.",
+                      "place": {
+                        "fileId": "661bebf6-2210-445d-8508-6b9df315934d",
+                        "path": "admin/src/components/PanelLayout.jsx",
+                        "startLine": 152,
+                        "endLine": 152
+                      }
+                    }
+                  ],
+                  "gap": null
+                },
+                {
+                  "sentence": "The data on the page changes.",
+                  "effects": [
+                    {
+                      "kind": "update",
+                      "text": null,
+                      "fields": [],
+                      "certain": true,
+                      "sentence": "The data on the page changes.",
+                      "place": {
+                        "fileId": "661bebf6-2210-445d-8508-6b9df315934d",
+                        "path": "admin/src/components/PanelLayout.jsx",
+                        "startLine": 104,
+                        "endLine": 104
+                      }
+                    }
+                  ],
+                  "gap": null
+                },
+                {
+                  "sentence": "The user sees “Something went wrong on our side. Please try again.” or another message.",
+                  "effects": [
+                    {
+                      "kind": "message",
+                      "text": "Something went wrong on our side. Please try again.",
+                      "fields": [],
+                      "certain": false,
+                      "sentence": "The user sees “Something went wrong on our side. Please try again.” or another message.",
+                      "place": {
+                        "fileId": "6da57c19-ae98-46a8-8831-c08f48f37e0d",
+                        "path": "admin/src/components/LoadError.jsx",
+                        "startLine": 18,
+                        "endLine": 18
+                      }
+                    }
+                  ],
+                  "gap": null
+                },
+                {
+                  "sentence": "The user sees “We couldn’t reach MediSlot. Check your connection and try again.” or another message.",
+                  "effects": [
+                    {
+                      "kind": "message",
+                      "text": "We couldn’t reach MediSlot. Check your connection and try again.",
+                      "fields": [],
+                      "certain": false,
+                      "sentence": "The user sees “We couldn’t reach MediSlot. Check your connection and try again.” or another message.",
+                      "place": {
+                        "fileId": "6da57c19-ae98-46a8-8831-c08f48f37e0d",
+                        "path": "admin/src/components/LoadError.jsx",
+                        "startLine": 18,
+                        "endLine": 18
+                      }
+                    }
+                  ],
+                  "gap": null
+                }
+              ]
             }
           ],
           "groups": [
@@ -23863,6 +24505,7 @@
               }
             }
           ],
+          "otherScreens": [],
           "groups": [
             {
               "kind": "page",
@@ -25197,6 +25840,7 @@
               }
             }
           ],
+          "otherScreens": [],
           "groups": [
             {
               "kind": "page",
@@ -26462,6 +27106,7 @@
               }
             }
           ],
+          "otherScreens": [],
           "groups": [
             {
               "kind": "page",
@@ -27511,6 +28156,7 @@
               }
             }
           ],
+          "otherScreens": [],
           "groups": [
             {
               "kind": "page",
@@ -28519,6 +29165,7 @@
               }
             }
           ],
+          "otherScreens": [],
           "groups": [
             {
               "kind": "page",
@@ -29371,6 +30018,7 @@
               }
             }
           ],
+          "otherScreens": [],
           "groups": [
             {
               "kind": "page",
@@ -30802,6 +31450,7 @@
               }
             }
           ],
+          "otherScreens": [],
           "groups": [
             {
               "kind": "page",

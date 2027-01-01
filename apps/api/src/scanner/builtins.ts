@@ -1,4 +1,5 @@
 import type { Machine } from "./machine.js";
+import { textsOf } from "./rules.js";
 import {
   type Arr,
   type Nat,
@@ -10,6 +11,8 @@ import {
   FALSE,
   NULL,
   fitsPattern,
+  provenBy,
+  type Notes,
   isNobody,
   HOLE,
   TRUE,
@@ -45,6 +48,19 @@ import {
 const MAX_EACH = 40;
 const TEXT = prim(HOLE);
 const NUMBER = unk({ type: "number" });
+/** `["admin", "user"].includes(role)` */
+const provenByList = (wanted: Val, texts: readonly string[] | undefined): Notes["proves"] =>
+  wanted.k === "unk" && wanted.field !== undefined && texts
+    ? {
+        yes: [
+          {
+            field: wanted.field,
+            known: { oneOf: texts, truthy: texts.every((one) => one !== "") || undefined },
+          },
+        ],
+        no: [],
+      }
+    : undefined;
 const isPlain = (value: Val | undefined): value is Prim & { v: string } =>
   value !== undefined && isStr(value) && !value.v.includes(HOLE);
 
@@ -182,11 +198,14 @@ export function installBuiltins(machine: Machine): void {
           if (machine.isVisitor && isNobody(wanted)) return name === "indexOf" ? prim(-1) : FALSE;
           const texts = items.filter(isPlain).map(({ v }) => v);
           const same = items.map((item) => truth(machine.compare("===", item, wanted)));
-          const known = same.includes(true)
-            ? true
-            : !open && same.every((one) => one === false)
-              ? false
-              : undefined;
+          const isOneOf =
+            wanted.k === "unk" && wanted.oneOf?.every((one) => texts.includes(one)) === true;
+          const known =
+            same.includes(true) || isOneOf
+              ? true
+              : !open && same.every((one) => one === false)
+                ? false
+                : undefined;
           if (name === "indexOf") return known === false ? prim(-1) : NUMBER;
           return known !== undefined
             ? bool(known)
@@ -196,6 +215,7 @@ export function installBuiltins(machine: Machine): void {
                 cmp: texts.length > 0 && texts.length <= 3 ? texts.join(" or ") : undefined,
                 cmpOf: noteOf(wanted, "about"),
                 auth: noteOf(wanted, "auth"),
+                proves: provenByList(wanted, textsOf(value)),
               });
         });
       case "push":
@@ -557,10 +577,25 @@ export function installBuiltins(machine: Machine): void {
     }
 
     if (["split", "slice", "concat", "sort", "reverse"].includes(name)) {
-      return nat(name, () => ({ ...value, setting: undefined }));
+      return nat(name, () => ({
+        ...value,
+        setting: undefined,
+        field: undefined,
+        size: undefined,
+        oneOf: undefined,
+        passed: undefined,
+      }));
     }
 
-    if (name === "length") return unk({ type: "number", steps: value.steps });
+    if (name === "length") {
+      return unk({
+        type: "number",
+        steps: value.steps,
+        sizeOf: value.field,
+        range: value.size,
+        truthy: (value.size?.[0] ?? 0) > 0 || undefined,
+      });
+    }
     if (name === "startsWith" || name === "endsWith") {
       return nat(name, () => unk({ type: "boolean", steps: value.steps, auth: value.auth }));
     }
@@ -813,6 +848,7 @@ export function installBuiltins(machine: Machine): void {
               isMatch: noteOf(value, "isMatch"),
               about: noteOf(value, "about"),
               auth: noteOf(value, "auth"),
+              proves: value.k === "unk" ? provenBy(value) : undefined,
             });
       }),
       parseInt: nat("parseInt", () => NUMBER),

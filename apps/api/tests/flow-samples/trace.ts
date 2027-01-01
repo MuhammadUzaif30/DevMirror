@@ -135,6 +135,13 @@ export const locked = (place: string, role: string | null = null): LockFact => (
 /** What the page does: `screens` gets every ending of the route. */
 type Screens = (ending: EndingFact, route: RouteFact) => ScreenFact;
 
+/** Starts after which the page does something else with the answer than after the first one. */
+export interface Way {
+  starts: number[];
+  screens: Screens;
+  offline: ScreenFact;
+}
+
 interface Start {
   /** The address of the page, or the name of the shared part. */
   page?: string;
@@ -224,7 +231,7 @@ export class Trace {
     targets: string[],
     screens: Screens,
     offline: ScreenFact,
-    options: { more?: boolean; gap?: GapCode } = {},
+    options: { more?: boolean; gap?: GapCode; ways?: Way[] } = {},
   ): void {
     const at = spot(place);
     const routes = targets.map((path) =>
@@ -251,6 +258,7 @@ export class Trace {
                 certain: false,
                 screens: [],
                 offline,
+                others: [],
               },
             ]
           : targets.map((path, index) => {
@@ -262,6 +270,11 @@ export class Trace {
                 certain: targets.length === 1,
                 screens: route?.endings.map((ending) => screens(ending, route)) ?? [],
                 offline,
+                others: (options.ways ?? []).map((way) => ({
+                  starts: way.starts,
+                  screens: route?.endings.map((ending) => way.screens(ending, route)) ?? [],
+                  offline: way.offline,
+                })),
               };
             }),
     });

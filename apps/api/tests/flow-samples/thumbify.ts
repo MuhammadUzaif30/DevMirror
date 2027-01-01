@@ -897,6 +897,15 @@ export function thumbify(): FlowFacts {
     ["/api/auth/google/config"],
     () => screen(changes(`${google}:122`, "available")),
     screen(changes(`${google}:122`, "available")),
+    {
+      ways: [
+        {
+          starts: [1],
+          screens: () => screen(changes(`${google}:69`, "status")),
+          offline: screen(changes(`${google}:69`, "status")),
+        },
+      ],
+    },
   );
 
   const useUsage = "client/src/hooks/useUsage.ts";
@@ -1116,6 +1125,23 @@ export function thumbify(): FlowFacts {
         ? screen(changes(`${billing}:46`, "billing", "loading"))
         : screen(toast(`${billing}:49`, ending), changes(`${billing}:52`, "loading")),
     screen(effect("message", `${billing}:49`), changes(`${billing}:52`, "loading")),
+    {
+      ways: [
+        {
+          // After a payment, the page asks again until the new plan is there.
+          starts: [1],
+          screens: (ending) =>
+            ending.ok
+              ? screen(
+                  effect("reload", `${useUsage}:23`, { certain: false }),
+                  effect("message", `${billing}:76`, { certain: false }),
+                  changes(`${billing}:46`, "billing", "loading", "waitingForUpgrade", "user"),
+                )
+              : screen(toast(`${billing}:49`, ending), changes(`${billing}:52`, "loading")),
+          offline: screen(effect("message", `${billing}:49`), changes(`${billing}:52`, "loading")),
+        },
+      ],
+    },
   );
 
   trace.flow(

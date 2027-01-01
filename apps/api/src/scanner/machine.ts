@@ -12,6 +12,7 @@ import {
   type Notes,
   type Obj,
   type Prom,
+  type Proof,
   type Scope,
   type Site,
   type StepNode,
@@ -29,6 +30,8 @@ import {
   NOTHING,
   asText,
   asksWhoItIs,
+  flipped,
+  provenBy,
   bool,
   cut,
   fitsPattern,
@@ -150,6 +153,10 @@ export interface Host {
   /** Something was waited for that no model knows: a step, or nothing. */
   settle(value: Lib, machine: Machine): Val;
   jsx(elem: Elem, machine: Machine): Val;
+  /** In a browser: runs something that began after the request, but is no result of it. */
+  onItsOwn?(run: () => Val): Val;
+  /** In a browser: what happens now is the result of something else. */
+  readonly isAway?: boolean;
   /** On a server: the status that the answer has now. */
   status?(): Val | undefined;
 }
@@ -365,7 +372,7 @@ export class Machine {
   /* ------------------------------------------------------------ Changes */
 
   write(store: Store, name: string, value: Val): void {
-    if (this.goal?.reached && !this.isEarly && this.lasting.has(store)) {
+    if (this.goal?.reached && !this.isEarly && !this.host.isAway && this.lasting.has(store)) {
       this.#note(store, name, value);
     }
     this.#put(store, name, value);
@@ -425,6 +432,8 @@ export class Machine {
         const before = store.get(name);
         const values = ways.flatMap((writes) => {
           const own = writes.get(store)?.get(name) ?? before;
+          // Nothing was asked on this way.
+          if (!own && store === this.#checked) return unk({ field: name });
           return own ?? (store instanceof Names ? [] : UNDEF);
         });
         const value = join(...values);
@@ -840,6 +849,7 @@ export class Machine {
     if (value.k !== "prom") return value;
     this.early(false);
     for (const error of value.errors) this.mayFail(error);
+    if (value.proofs) this.learn(value.proofs);
 
     if (value.value === null) {
       this.seen.bad += 1;
@@ -1161,6 +1171,10 @@ export class Machine {
         );
       case "unk":
         this.#read(value, name);
+        if (value.outcome) {
+          const known = this.#ofOutcome(value.outcome, name);
+          if (known) return known;
+        }
         if (this.isVisitor) {
           const known = this.#partForVisitor(value, name);
           if (known) return known;
@@ -1226,7 +1240,37 @@ export class Machine {
       // What somebody sends says nothing about who they are: `req.body.type !== "invoice"`.
       about: isSent ? "" : name || undefined,
       setting: notes?.part === "env" ? name : undefined,
+      field: notes?.field !== undefined && name !== "" ? `${notes.field}.${name}` : undefined,
     };
+  }
+
+  /** `validationResult(req)`: if nothing was wrong, all that was asked is so. */
+  #ofOutcome(outcome: readonly Proof[], name: string): Val | undefined {
+    const proves = { yes: outcome, no: [] };
+    switch (name) {
+      case "isEmpty":
+        return nat(name, () => unk({ type: "boolean", proves }));
+      case "array":
+      case "mapped":
+      case "formatWith":
+        return nat(name, () => unk({ truthy: true, outcome }));
+      case "errors":
+        return unk({ truthy: true, outcome });
+      case "length":
+        return unk({ type: "number", proves: { yes: [], no: outcome } });
+      case "throw":
+        return nat(name, () => {
+          this.mayFail({
+            value: this.error("ValidationError", { errors: unk({ truthy: true }) }),
+            where: this.where(),
+            steps: [],
+          });
+          this.learn(outcome);
+          return UNDEF;
+        });
+      default:
+        return undefined;
+    }
   }
 
   /** What is known about such a part only because nobody is logged in. */
@@ -1339,6 +1383,10 @@ export class Machine {
         const before = one.props.get(name);
         // With several holders only one of them changes.
         this.write(one.props, name, holder.k === "any" && before ? join(before, value) : value);
+      } else if (one.k === "unk" && one.field !== undefined) {
+        // It is another value now: what was asked before says nothing about it.
+        const field = `${one.field}.${name}`;
+        this.#put(this.#checked, field, unk({ field }));
       } else if (one.k === "arr" && name === "length") {
         this.write(one.store, "items", { k: "list", items: [], open: false });
       }
@@ -1478,7 +1526,10 @@ export class Machine {
     );
 
     for (const fn of inner.slice(0, 10)) {
-      if (fn.k === "fn") this.maybe(() => this.call(fn, [unk(), unk(), unk()], site));
+      if (fn.k !== "fn") continue;
+      // Nobody knows when it runs: `google.initialize({ callback })`, after a click somewhere else.
+      const run = () => this.call(fn, [unk(), unk(), unk()], site);
+      this.maybe(() => (this.host.onItsOwn ? this.host.onItsOwn(run) : run()));
     }
 
     const steps = stepsOf(callee);
@@ -1948,8 +1999,54 @@ export class Machine {
     return result;
   }
 
+  /** What is known about the fields of the request so far. */
+  readonly #checked: Store = new Map();
+  /** What the parts of a condition were, when they were asked last. */
+  readonly #asked = new WeakMap<Code, Unk>();
+
+  /** A value of the request, with all that was asked about it since it was read. */
+  #now(value: Val): Val {
+    if (value.k !== "unk" || value.field === undefined) return value;
+    const known = this.#checked.get(value.field);
+    if (known?.k !== "unk") return value;
+    const { truthy, size, range, oneOf, passed } = known;
+    return {
+      ...value,
+      truthy: truthy ?? value.truthy,
+      size: size ?? value.size,
+      range: range ?? value.range,
+      oneOf: oneOf ?? value.oneOf,
+      passed: passed ?? value.passed,
+    };
+  }
+
+  /** Who was refused for a reason does not get to the same question again. */
+  learn(proofs: readonly Proof[]): void {
+    for (const { field, known } of proofs) {
+      const before = this.#checked.get(field);
+      const old = before?.k === "unk" ? before : unk();
+      const both = (a: Unk["size"], b: Unk["size"]): Unk["size"] =>
+        a && b ? [Math.max(a[0], b[0]), Math.min(a[1], b[1])] : (a ?? b);
+      this.#put(
+        this.#checked,
+        field,
+        unk({
+          field,
+          truthy: known.truthy ?? old.truthy,
+          size: both(old.size, known.size),
+          range: both(old.range, known.range),
+          oneOf: known.oneOf ?? old.oneOf,
+          passed: [...new Set([...(old.passed ?? []), ...(known.passed ?? [])])],
+        }),
+      );
+    }
+  }
+
   /** What a condition says about the values in it. */
   #assume(test: Code, holds: boolean, scope: Scope): void {
+    const asked = this.#asked.get(test);
+    const proves = asked && provenBy(asked);
+    if (proves) this.learn(holds ? proves.yes : proves.no);
     switch (test[0]) {
       case K.Id: {
         const name = test[1] as string;
@@ -2330,6 +2427,16 @@ export class Machine {
   /* ------------------------------------------------------- Expressions */
 
   evaluate(node: Code, scope: Scope): Val {
+    const value = this.#now(this.#evaluate(node, scope));
+    if (value.k === "unk" && (value.proves ?? value.field ?? value.sizeOf) !== undefined) {
+      this.#asked.set(node, value);
+    } else {
+      this.#asked.delete(node);
+    }
+    return value;
+  }
+
+  #evaluate(node: Code, scope: Scope): Val {
     this.tick();
 
     switch (node[0]) {
@@ -2646,6 +2753,7 @@ export class Machine {
             cmpOf: noteOf(value, "cmpOf"),
             isNot: !noteOf(value, "isNot"),
             auth: noteOf(value, "auth"),
+            proves: flipped(value),
           });
     }
 
@@ -2690,7 +2798,7 @@ export class Machine {
       return known !== undefined
         ? bool(!known)
         : same.k === "unk"
-          ? { ...same, isNot: !same.isNot }
+          ? { ...same, isNot: !same.isNot, proves: flipped(same) }
           : same;
     }
 
@@ -2754,9 +2862,19 @@ export class Machine {
       }
     }
 
-    return isTest
-      ? unk({ type: "boolean", steps: [...stepsOf(left), ...stepsOf(right)] })
-      : unk({ type: "number" });
+    if (!isTest) return unk({ type: "number" });
+    const known = answerOf(operator, left, right);
+    return known !== undefined
+      ? bool(known)
+      : unk({
+          type: "boolean",
+          steps: [...stepsOf(left), ...stepsOf(right)],
+          proves: isNum(right)
+            ? provenByTest(operator, left, right.v)
+            : isNum(left)
+              ? provenByTest(MIRRORED[operator] as string, right, left.v)
+              : undefined,
+        });
   }
 
   /** A text as it stands in the code, with a hole for everything that is put into it. */
@@ -2812,6 +2930,7 @@ export class Machine {
           ? undefined
           : noteOf(other, "isNot"),
       auth: noteOf(left, "auth") || noteOf(right, "auth") || undefined,
+      proves: provenByText(left, right) ?? provenByText(right, left),
     });
   }
 
@@ -3068,6 +3187,72 @@ function cutOff(value: Val, chain: number): Val | undefined {
   return { ...UNDEF, told: value.told, cut: true };
 }
 
+const MIRRORED: Record<string, string> = { "<": ">", ">": "<", "<=": ">=", ">=": "<=" };
+
+/** `password.length < 6`, if the length was checked before. */
+function answerOf(operator: string, left: Val, right: Val): boolean | undefined {
+  const rangeOf = (one: Val) =>
+    isNum(one) ? ([one.v, one.v] as const) : one.k === "unk" ? one.range : undefined;
+  const [a, b] = [rangeOf(left), rangeOf(right)];
+  if (!a || !b) return undefined;
+  const less = operator.startsWith("<") ? [a, b] : [b, a];
+  const [x, y] = less as [readonly [number, number], readonly [number, number]];
+  const isStrict = operator.length === 1;
+  if (isStrict ? x[0] >= y[1] : x[0] > y[1]) return false;
+  // What is missing is not smaller than anything, and not larger either.
+  const isThere = [left, right].every((one) => isNum(one) || truth(one) === true);
+  return isThere && (isStrict ? x[1] < y[0] : x[1] <= y[0]) ? true : undefined;
+}
+
+/** What is known after `rating < 1`, or after `password.length < 6`. */
+function provenByTest(operator: string, value: Val, by: number): Notes["proves"] {
+  if (value.k !== "unk") return undefined;
+  const { field, sizeOf } = value;
+  // `errors.array().length > 0`
+  if (value.proves && value.type === "number") {
+    const isSome = (operator === ">" && by === 0) || (operator === ">=" && by === 1);
+    const isNone = (operator === "<=" && by === 0) || (operator === "<" && by === 1);
+    return isSome ? value.proves : isNone ? flipped(value) : undefined;
+  }
+  const of = sizeOf ?? field;
+  if (of === undefined) return undefined;
+  // A length is a whole number. Of others, "more than 5" is at least known as "from 5 on".
+  const step = sizeOf === undefined ? 0 : 1;
+  const [from, to] = (
+    {
+      "<": [by, by - step],
+      "<=": [by + step, by],
+      ">": [by + step, by],
+      ">=": [by, by - step],
+    } as Record<string, [number, number]>
+  )[operator] as [number, number];
+  const proof = (range: readonly [number, number]): Proof[] => [
+    {
+      field: of,
+      known: sizeOf === undefined ? { range } : { size: range, truthy: range[0] > 0 || undefined },
+    },
+  ];
+  const [up, down] = [proof([from, Infinity]), proof([-Infinity, to])];
+  return operator.startsWith("<") ? { yes: down, no: up } : { yes: up, no: down };
+}
+
+/** `type === "admin"` */
+function provenByText(value: Val, by: Val): Notes["proves"] {
+  if (value.k !== "unk") return undefined;
+  if (value.proves && value.type === "number" && isNum(by) && by.v === 0) return flipped(value);
+  if (value.sizeOf !== undefined && isNum(by) && by.v === 0) {
+    const known = { size: [1, Infinity] as const, truthy: true };
+    return { yes: [], no: [{ field: value.sizeOf, known }] };
+  }
+  const { field, oneOf } = value;
+  if (field === undefined || !isStr(by) || by.v === "" || by.v.includes(HOLE)) return undefined;
+  const others = oneOf?.filter((one) => one !== by.v) ?? [];
+  return {
+    yes: [{ field, known: { oneOf: [by.v], truthy: true } }],
+    no: others.length > 0 ? [{ field, known: { oneOf: others } }] : [],
+  };
+}
+
 const isTextMember = (name: string) => name in String.prototype || /^\d+$/.test(name);
 
 /** True, false, or undefined if it depends. */
@@ -3091,6 +3276,13 @@ function sameValue(a: Val, b: Val, isLoose: boolean): boolean | undefined {
       if (isNullish(one))
         return other.truthy === true || other.type !== undefined ? false : undefined;
       if (other.type !== undefined && other.type !== typeof one.v) return false;
+      if (!one.v && other.truthy === true) return false;
+      if (isStr(one) && !one.v.includes(HOLE) && other.oneOf) {
+        return !other.oneOf.includes(one.v) ? false : other.oneOf.length === 1 ? true : undefined;
+      }
+      if (isNum(one) && other.range && (one.v < other.range[0] || one.v > other.range[1])) {
+        return false;
+      }
       return undefined;
     }
     if (other.k === "lib") return isNullish(one) && other.pkg !== "" ? false : undefined;
