@@ -16,8 +16,8 @@
   source, Milestone 1) is built (ADR 0007); the owner's live proofs are
   pending. Phase 6B (understand a MERN app) is built, with its UI (ADR 0008);
   the owner tried the UI with real projects (2026-12-29). Explanations by
-  an AI are built and switched off (ADR 0009); no version of the
-  instructions has met the goal yet. The homepage, the new login page,
+  an AI are built and off by default (ADR 0009); no version of the
+  instructions has met the goal yet, `v6` just missed it. The homepage, the new login page,
   "Quiz me" and optional logins are built; the owner tested them with the
   real login (2027-01-01).
   (Update this line and Section 21
@@ -798,7 +798,8 @@ and `graph_edges`: files and symbols are the nodes. Phase 6B created
 `insights`, `insight_items`, `symbol_uses` and `personalizations`
 (migration `1798372800000_create_insights`; ADR 0008). The groundwork for
 texts by an AI created `ai_requests`, `explanations` and
-`explanation_groups` (ADR 0009).
+`explanation_groups` (ADR 0009), and "This is wrong" created `text_reports`
+(migration `1798804800000_create_text_reports`).
 
 Core tables and responsibilities:
 
@@ -857,6 +858,10 @@ Core tables and responsibilities:
 -   `explanations`, `explanation_groups`: the texts of an AI about one
     commit, unique for repository, commit, engine version, instructions
     and model, with their place in the line. No source code.
+-   `text_reports`: AI texts that one user called wrong: user_id,
+    repository_id, commit, instructions and model, the texts word for word,
+    an optional note. Private, and deleted with the repository. The worker
+    has no access.
 -   `ai_status`: one row, whether AI is on and since when. The worker writes
     it; `repositories.texts_wanted_at` says that somebody opened an older
     project, so that it gets its texts, too.
@@ -1361,9 +1366,16 @@ asked for it (2026-12-27). The new UI followed in its own pull request (#57).
     with a key turns them on, and only the worker has the key. Public
     repositories only. The goal is at most 3 of 100 shown texts wrong or
     misleading, and none about a page or a button. No version has met it yet.
-    `v4` is the default; `v5` missed the goal, too.
+    `v6` is the best one and the default (owner, 2027-01-01): of 92 shown
+    texts 3 were misleading and 0 wrong, so the goal was just missed; 2 of
+    the 3 were about a page or a button. The owner uses it with a few test
+    students, always marked "Written by AI". For everybody else AI stays off.
     A second AI as a checker was tried and dropped: it found none of the ten
     bad texts in the test. A check by plain code stays.
+-   "This is wrong" at every AI text that is opened: one click hides it for
+    this user and shows the facts, with Undo and an optional note. Private,
+    saved with the account, deleted with the repository. The owner lists
+    their own reports with a command in the terminal; there is no page for it.
 -   A homepage with a public example, and a login page of its own.
 -   "Quiz me": three to five questions, only from facts that were traced
     without a gap. No AI, and nothing is saved.
@@ -2991,8 +3003,10 @@ Update after each completed slice.
         real projects (2027-01-01, 8 checks passed).
     -   Built and **switched off**: explanations by an AI (ADR 0009), with
         their job, storage, limits and page.
-        -   [ ] Open: no version of the instructions has met the goal. The
-            owner decides if and when AI is turned on.
+        -   [ ] Open: no version of the instructions has met the goal. `v6`
+            just missed it (3 of 92 misleading, 0 wrong). The owner decides
+            if and when AI is turned on for everybody.
+        -   Built: "This is wrong" and the owner's list of their own reports.
         -   [ ] Open: no explanation has run on a whole stack with a real key.
 -   [ ] 7. Private repository authorization and revocation handling
 -   [ ] 8. Ask DevMirror with source validation and private-data controls

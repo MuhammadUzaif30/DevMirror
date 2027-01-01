@@ -1,8 +1,8 @@
 # ADR 0009: Explanations by an AI
 
 - Status: **Accepted** (owner, 2026-12-29), with the job that writes the texts and its
-  address in the API. It is built and **stays turned off** until the final test of the
-  model is judged and the owner approves the texts.
+  address in the API. It is built and **off by default**. The owner uses it with
+  a few test students since 2027-01-01, although no version has met the goal.
 - Builds on ADR 0003 (database roles), ADR 0007 (map and source) and ADR 0008 (flows).
 
 ## What it is for
@@ -71,7 +71,8 @@ are always marked, and without it everything works as before.
     sentence about the project, was **not** a part of that test.
     The goal is at most 3 of 100 shown texts wrong or misleading, and none about a page or a
     button. **No version has met it yet**: `v4` had 11 of 300, `v5` 10 of 71 in one project.
-    `v6` is still to be tested, so `v4` stays the default.
+    `v6` just missed it: 3 of 92 were misleading, 0 wrong, and 2 of the 3 were about a page
+    or a button. It is clearly the best one, so it is the default (owner, 2027-01-01).
     From `v6` on, the AI may name the password as something people type in. The plain
     check allows only sentences of one known shape for it, for texts of every version.
 12. **What happens when it goes wrong:** the AI is busy: pauses of 1, 2, 4, 8 and then 15
@@ -85,6 +86,17 @@ are always marked, and without it everything works as before.
 13. **Nothing stays open for ever.** Every round ends what was cancelled, what lost its
     third worker, and what was replaced by a newer commit or by other instructions.
 14. **The user can stop it** (`POST …/explanations/cancel`). What is written stays.
+15. **"This is wrong" hides a text for one user** (`text_reports`, `reports.ts`). The browser
+    sends the text that it shows. The API looks for it in the saved texts of that user's
+    analysis and keeps its own copy, with the version of the instructions and the model: only
+    the note is free text. A report is about words, not about a place: the same words about the
+    same thing stay hidden, also after a new analysis, and another text is shown. The answer
+    still has the hidden texts, so Undo needs no request to come back. At most 500 reports for
+    a repository.
+16. **Reports are private.** The owner's command in the terminal (`npm run reports`) lists only
+    those of the owner's own account. To collect those of other people, they would have to
+    be asked and told first. Whatever it prints has no control characters: notes, names and
+    texts come from strangers.
 
 ## Rights
 
@@ -92,7 +104,8 @@ The API may read `explanations`, `explanation_groups` and `ai_status`, and set
 `explanations.cancel_requested_at` and `repositories.texts_wanted_at`, always with the
 user's ID. The worker may read
 `insights` now, because it explains them. The API cannot see `ai_requests`. The worker cannot delete any of them, and
-cannot change when a request was made, or whose texts they are. Rows go with their repository (foreign key on
+cannot change when a request was made, or whose texts they are. In `text_reports` the API may
+add and delete rows and change the note, nothing else; the worker has no access. Rows go with their repository (foreign key on
 owner and repository together).
 
 ## Known limits
