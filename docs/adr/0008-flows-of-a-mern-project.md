@@ -99,10 +99,13 @@ text only.
    that is checked by hand with `crypto.createHmac` counts as a token; one that is opened with
    `createDecipheriv` is `unknown`. A page that sends people away who have no token is the
    same: to a login page it needs a login, to any other page it is `unknown`.
-   **Known limits:** an own strategy of Passport that lets everybody in and a captcha that answers
-   401 are judged too strictly. A redirect to HTTPS that depends on a header reads "Some requests
-   get through without a login". Still "open" are work that only crashes without a login
-   (`req.user.id`), and work that answers with the login page itself, or with a 200 that says no,
+   **Known limits:** an own strategy of Passport that lets everybody in, a login with Passport that
+   hands over to a second function by itself, and a captcha that answers 401 are judged too
+   strictly. A redirect to HTTPS that depends on a header reads "Some requests
+   get through without a login". So do some pages of the login itself: behind one check for the
+   whole app that has a list of open addresses, or behind a check for guests that looks at a
+   cookie. Still "open" are work or a check that only crashes without a login (`req.user.id`),
+   and work that answers with the login page itself, or with a 200 that says no,
    instead of sending people away. Guards of pages in the browser are not followed twice, so a
    guard that a setting turns off still says "needs a login".
 6. **Knowledge of packages is a list** (`packages.ts`, `kits.ts`, `builtins.ts`):

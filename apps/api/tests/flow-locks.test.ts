@@ -700,6 +700,39 @@ describe("what student projects really look like", () => {
     expect(lockOf(check, { route, work: `res.render("login");` })).toEqual(OPEN);
   });
 
+  it.each([
+    ["login", "returnTo"],
+    ["login", "cart"],
+    ["register", "returnTo"],
+  ])("%s is open, also if it remembers %s", (address, kept) => {
+    const work = `const user = await User.findOne({ name: req.body.name }); if (!user) return res.redirect("/login");
+  const to = req.session.${kept} || "/"; req.session.userId = user._id; res.redirect(to);`;
+    const route = `app.post("/api/orders/${address}", check, show);`;
+    expect(lockOf(NONE, { work, route })).toEqual(OPEN);
+  });
+
+  it.each([
+    [`if (req.isAuthenticated()) return next(); passport.authenticate("google")(req, res, next);`],
+    [`if (!req.user) return passport.authenticate("google")(req, res, next); next();`],
+    [
+      `if (req.isAuthenticated()) return next();
+  passport.authenticate("local", (error, user) => { if (!user) return res.redirect("/login"); next(); })(req, res, next);`,
+    ],
+  ])("an own check that starts a login is never called open: %s", (body) => {
+    const check = `const check = (req, res, next) => { ${body} };`;
+    expect(lockOf(check, { work: `res.render("x");` }).login).not.toBe("not_required");
+  });
+
+  it("signing up for something else is not signing up", () => {
+    const check = `const check = (req, res, next) => { if (!req.cookies.user) return res.status(400).json({ m: "No." }); next(); };`;
+    const route = `app.post("/api/orders/:id/register", check, show);`;
+    expect(lockOf(check, { route }).login).not.toBe("not_required");
+    const work = `if (!req.session.user) return res.redirect("/login"); res.redirect("/orders");`;
+    expect(
+      lockOf(NONE, { work, route: `app.post("/api/orders/:id/sign-off", check, show);` }).login,
+    ).not.toBe("not_required");
+  });
+
   it("leaving is open, also for somebody who was not there", () => {
     const work = `if (req.session.user && req.cookies.sid) { res.clearCookie("sid"); res.redirect("/"); } else { res.redirect("/login"); }`;
     expect(lockOf(NONE, { work, route: `app.get("/api/orders/logout", check, show);` })).toEqual(
