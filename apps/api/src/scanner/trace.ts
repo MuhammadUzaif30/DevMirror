@@ -191,6 +191,18 @@ class Files {
 
   hasReactEntry = () => this.reactEntries().length > 0;
 
+  /** These files, and everything that they load. */
+  reachedFrom(from: readonly string[]): Set<string> {
+    const seen = new Set(from);
+    for (const path of seen) {
+      for (const module of this.links.get(path)?.loads.keys() ?? []) {
+        const target = this.resolve(path, module);
+        if (target && "path" in target) seen.add(target.path);
+      }
+    }
+    return seen;
+  }
+
   /** Files with one of these packages, and all files that lead to them. */
   leadingTo(packages: readonly string[]): string[] {
     const users = new Map<string, string[]>();
@@ -236,15 +248,21 @@ function traceServers(files: Files, configs: ConfigReader, input: TraceInput): S
   installBuiltins(machine);
   host.start(machine);
   /** One file after the other: all of them at once can be too much. */
-  function* code(): Generator<readonly [string, readonly Code[]]> {
+  function* code(
+    isMeant: (path: string) => boolean = () => true,
+  ): Generator<readonly [string, readonly Code[]]> {
     for (const path of input.sources) {
       if (input.isLate()) return;
+      if (!isMeant(path)) continue;
       const own = files.tests.has(path) ? null : input.code(path);
       if (own) yield [path, own];
     }
   }
   host.claims = claimsOf(code());
-  const names = namesOf(code());
+  // `window` and a polyfill of the website make no names for the server.
+  const website = files.reachedFrom(files.reactEntries().map(({ path }) => path));
+  const server = files.reachedFrom(files.leadingTo(["express", "mongoose"]));
+  const names = namesOf(code((path) => server.has(path) || !website.has(path)));
   // Something that could not be read can make a name as well.
   if (!input.isCut && !input.isLate()) Object.assign(host, names);
   let isCut = false;
@@ -411,8 +429,8 @@ class Assembly {
   /** Requests in the code of a website that no page was seen to start. */
   #strays(entries: readonly Entry[], knowledge: Knowledge): void {
     const known = new Set(this.#flows.map(({ place }) => `${place[0]}:${place[1]}`));
-    const reached = this.#reached(entries.map(({ path }) => path));
-    const servers = this.#reached(this.servers.apps.map(({ place }) => place[0]));
+    const reached = this.files.reachedFrom(entries.map(({ path }) => path));
+    const servers = this.files.reachedFrom(this.servers.apps.map(({ place }) => place[0]));
     const packages = new Map(
       entries.map(({ path, folder }) => [
         packageOf(this.configs.packages, path),
@@ -485,17 +503,6 @@ class Assembly {
     if (!exported) return undefined;
     if ("local" in exported) return this.#client(target.path, exported.local, depth + 1);
     return undefined;
-  }
-
-  #reached(from: readonly string[]): Set<string> {
-    const seen = new Set(from);
-    for (const path of seen) {
-      for (const module of this.files.links.get(path)?.loads.keys() ?? []) {
-        const target = this.files.resolve(path, module);
-        if (target && "path" in target) seen.add(target.path);
-      }
-    }
-    return seen;
   }
 
   #facts(reasons: ReasonFact[], entries: readonly Entry[]): FlowFacts {

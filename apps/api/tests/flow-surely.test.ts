@@ -466,6 +466,26 @@ app.post("/x", (req, res) => {
     // Reading something else from it makes no name.
     expect(api("if (global.gc) global.gc();")).toEqual(["500 Broken"]);
   });
+
+  it("is missing whatever the website calls its own things", () => {
+    const react = JSON.stringify({ name: "web", dependencies: { react: "19", "react-dom": "19" } });
+    const website = (code: string) => ({
+      "web/package.json": react,
+      "web/src/main.jsx": `import { createRoot } from "react-dom/client";
+import "some-polyfill";
+${code}
+if (typeof window !== "undefined") start(window);`,
+    });
+    for (const code of [
+      `const root = createRoot(document.getElementById("root")); root.render(<p>Hi</p>);`,
+      `const at = document.getElementById("root"); createRoot(at).render(<p>Hi</p>); use(globalThis);`,
+    ]) {
+      expect(api("", website(code))).toEqual(["500 Broken"]);
+    }
+    // On the server, a name of its own is no `global` either.
+    expect(api("const root = make(); use(root);")).toEqual(["500 Broken"]);
+    expect(api("use(root);")).toContain("200 All saved");
+  });
 });
 
 it("a request has what a package for uploads gives to it", () => {

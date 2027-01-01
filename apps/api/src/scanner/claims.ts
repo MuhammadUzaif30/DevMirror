@@ -160,17 +160,22 @@ export function namesOf(files: Iterable<readonly [path: string, code: readonly C
     const isPlain = /\.[cm]?jsx?$/.test(path);
     const used = new Set<string>();
     made = new Set();
-    /** How often all of `global` is meant, and not one name of it. */
-    let globals = 0;
+    /**
+     * How often all of `global` is meant, and not one name of it. `const root = createRoot(…)` is
+     * something else with the same name.
+     */
+    const globals = new Map<string, number>();
+    const count = (name: Code, by: number) =>
+      globals.set(name[1] as string, (globals.get(name[1] as string) ?? 0) + by);
     for (const one of piecesOf(code)) {
       switch (one[0]) {
         case K.Id:
           if (isPlain) used.add(one[1] as string);
-          if (isGlobal(one)) globals += 1;
+          if (isGlobal(one)) count(one, 1);
           break;
         case K.Member:
           if (isGlobal(one[1] as Code)) {
-            globals -= 1;
+            count(one[1] as Code, -1);
             loose.add(one[2] as string);
           }
           break;
@@ -212,7 +217,7 @@ export function namesOf(files: Iterable<readonly [path: string, code: readonly C
         default:
       }
     }
-    isAnyMade ||= globals > 0;
+    isAnyMade ||= [...globals].some(([name, times]) => times > 0 && !made.has(name));
     const names = [...used].filter((name) => !made.has(name) && !GIVEN.has(name));
     if (names.length > 0) unmade.set(path, new Set(names));
   }
