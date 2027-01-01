@@ -137,6 +137,34 @@ app.listen(1);`,
     expect(collect(fitted, lines)).toBeDefined();
   });
 
+  it("keeps a request whose other pages make it too long, and says that they were not followed", () => {
+    const facts = structuredClone(base);
+    const [target] = flow(facts).targets;
+    const effect = { ...target!.screens[0]!.effects[0]!, text: "No ".repeat(60) };
+    const screens = target!.screens.map(() => ({ effects: Array(8).fill(effect), gap: null }));
+    const way = { starts: [0], screens, offline: { effects: [], gap: null } };
+    target!.others = Array(FACT_LIMITS.starts).fill(way);
+    expect(Buffer.byteLength(JSON.stringify(flow(facts)))).toBeGreaterThan(MAX_FACT_BYTES);
+
+    const fitted = fitFacts(facts, lines);
+    expect(collect(fitted, lines)).toEqual(fitted);
+    const [kept] = flow(fitted).targets;
+    expect(kept?.screens).toEqual(target?.screens);
+    expect(kept?.others[0]).toEqual({
+      starts: [0],
+      screens: [],
+      offline: { effects: [], gap: "limit_reached" },
+    });
+  });
+
+  it("refuses other pages that do not fit to the answers", () => {
+    const facts = structuredClone(base);
+    const [target] = flow(facts).targets;
+    const screens = [...target!.screens, target!.screens[0]!];
+    target!.others = [{ starts: [0], screens, offline: target!.offline }];
+    expect(collect(facts, lines)).toBeUndefined();
+  });
+
   it("accepts a message of 200 characters", () => {
     const facts = structuredClone(base);
     route(facts).endings[0]!.messages = ["No ".repeat(66) + "No"];

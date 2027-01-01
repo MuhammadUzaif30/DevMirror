@@ -139,17 +139,34 @@ text only.
    callback of the browser (`navigator.geolocation`).
    **Known limits.** Not listed: that a list is loaded again after something was changed
    (`refetch()`, tags of RTK Query), a request that leaves again because a filter was ticked,
-   and a button without `type` that also sends its form. Listed, although it cannot happen: an
-   answer of a controller for a field that `express-validator` has refused before. A request
+   and a button without `type` that also sends its form. A request
    that gets no answer at all is not pointed out. A page for guests only says "Open to
    everyone". A value named exactly `user` or `token` in a condition counts as the question
    whether somebody is logged in, also if it means something else.
 7. **What the user sees after a failure.** A mutation of RTK Query without `unwrap()` gives an
    answer without `data`, so `data.name` is an error and no success message appears. What a
    timer does after a request of its own belongs to that request. `react-toastify` shows
-   nothing for an error object or a missing text, and `react-hot-toast` has no `toast.info`.
-   Only the first start of a request is followed back to the screen. For another page or another
-   function nothing is said, neither on the page nor to the AI.
+   nothing for an error object, a list or a missing text, and `react-hot-toast` has no `toast.info`.
+   **Every start is followed back to the screen.** A page that does something else with the answer
+   than the first one has its own entry (`otherScreens`). If that could not be followed (a limit,
+   or a result from before `scan-8`), DevMirror says so, on the page and to the AI.
+   **A sentence without "could" or "can" means: this surely happens.** So:
+   - A message of a package only appears if its container (`<ToastContainer />`, `<Toaster />`) is
+     on the page, or on the next page that the app goes to. Objects and lists are no message.
+   - `response.json()` fails if the server sends only text. An `Error` has no message in JSON.
+   - What a page does with the answer of _another_ request is told at that request only. If
+     `Promise.all` waits for both, it belongs to both.
+   - If the page breaks with an answer, or nobody knows the status of the answer, DevMirror
+     "could not see" it.
+   - A page that reads something kept by the browser without asking if it is there may need a
+     login: that is "could not see", not "open to everyone".
+     **Known limits.** Not listed: a request that the body of a component sends while it is shown,
+     messages of a mail service, and an error of Mongoose for a whole object as an ID.
+     **What a check has refused is not refused again.** If `express-validator`, zod, joi, yup or a
+     question of the project itself has refused a request, a later answer for the same reason is not
+     listed. Only what surely follows counts: `notEmpty()` lets `false` and 0 through, so for a field
+     like `isAdmin` or `price` the later question stays. A name that nobody makes, or one of a `try`
+     that its `catch` asks for, is an error. What nothing puts into a request (`req.student`) is empty.
 8. **`populate()` reads the other model**, the one that the schema names with `ref`. It is
    shown as "only sometimes", because without any ID nothing is read.
 9. **Knowledge of packages is a list** (`packages.ts`, `kits.ts`, `builtins.ts`):
@@ -175,7 +192,9 @@ text only.
   of the database, and is read only together with its run. Every ID is a foreign key
   together with the run, so nothing can lead into another run.
 - Written in the transaction that publishes the run, deleted by the worker in steps.
-- Engine version `scan-7`. New since `scan-6`: the rule for values in an address, errors
+- Engine version `scan-8`. New since `scan-7`: every start is followed to its screen, what a
+  check has refused is not refused again, and a sentence without "could" only for what surely
+  happens. New since `scan-6`: the rule for values in an address, errors
   through a wrapper, `sometimes` of a start, `populate()`, and `App` is no shared part unless
   it sends a request itself. "Analyze again" gives the new results. Results
   from before `scan-4` have no flows. Older results stay readable; for flows they answer
