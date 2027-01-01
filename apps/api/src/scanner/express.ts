@@ -74,14 +74,18 @@ const MAX_MESSAGES = 10;
 const MAX_FIELDS = 40;
 /** An address where somebody logs in: "/login?next=…", "https://example.com/auth/sign-in". */
 const LOGIN_ADDRESS = /(^|[/_-])(log[-_]?in|sign[-_]?in|auth|authenticate)([/_.?#-]|$)/i;
-/** The pages for people who have no login yet. */
-const ENTRY_ADDRESS = /\/(log[-_]?in|sign[-_]?(in|up)|register)\/?$/i;
+/** The pages for people who have no login yet. `/events/:id/register` is not one. */
+const ENTRY_ADDRESS = /^[^:]*\/(log[-_]?in|sign[-_]?(in|up)|register)\/?$/i;
+/** `/auth/google/callback`, but not `/auth/profile`. */
+const PROVIDER_ADDRESS =
+  /\/auth(enticate)?(\/(google|github|facebook|twitter|linkedin|apple|microsoft|discord))?(\/(callback|redirect))?\/?$/i;
 const LOGOUT_ADDRESS = /\/(log[-_]?(out|off)|sign[-_]?out)\/?$/i;
 /** Ways of Passport that are the login itself. They ask for none that somebody already has. */
 const SIGN_IN =
   /^(local|google|github|facebook|twitter|linkedin|apple|microsoft|discord|saml|openidconnect)(-(log-?in|sign-?in|sign-?up|register|oauth\d*))?$/i;
 /** Where `res.location("/login")` is kept. No name that a project can use. */
 const MOVED = " to";
+const isLocal = (name: Val) => isStr(name) && /^local/i.test(name.v);
 /** What a session says about who it belongs to. A cart or a language says nothing about that. */
 const WHO = /user|log|auth|admin|account|member|token|uid|passport|role|mail|name|customer|^id$/i;
 
@@ -609,6 +613,11 @@ export class Backend implements Host {
     return limiter;
   }
 
+  #isGet(req: Obj): boolean {
+    const method = req.props.get("method");
+    return method !== undefined && isStr(method) && method.v === "GET";
+  }
+
   #passport(options: readonly Val[], site: Site): Val {
     const { place } = site;
     const own = options.find(isCallable);
@@ -618,7 +627,9 @@ export class Backend implements Host {
       const isSignIn = names.length > 0 && names.every((one) => isStr(one) && SIGN_IN.test(one.v));
       const { node } = machine.frame;
       // Only if Passport itself is the check. An own check that starts a login still asks for one.
-      if (isSignIn && node && at.code[0] === K.Unknown) this.#signsIn.add(node);
+      // A page gets no password: `app.get("/home", passport.authenticate("local"))`.
+      const isPage = req?.k === "obj" && this.#isGet(req) && names.some(isLocal);
+      if (isSignIn && !isPage && node && at.code[0] === K.Unknown) this.#signsIn.add(node);
       if (machine.isVisitor && (own || !isSignIn)) {
         // `passport.authenticate("jwt", (error, user) => …)`: the project decides itself.
         if (own) return machine.call(own, [NULL, FALSE, unk({ truthy: true })], at);
@@ -1561,12 +1572,13 @@ export class Backend implements Host {
       return isMoved && reached && !this.#asksOther ? required(check.place) : unseen;
     }
 
-    const isLogin = LOGIN_ADDRESS.test(found.path);
+    const isLogin = ENTRY_ADDRESS.test(found.path) || PROVIDER_ADDRESS.test(found.path);
     const work = first.filter((one) => checkOf(one) === null);
     const known = new Set(second.map(keyOf));
     /** What only somebody with a login gets. */
     const missing = work.filter((one) => isGood(one) && !known.has(keyOf(one)));
-    const why = new Map(work.map((one) => [keyOf(one), sendsAway(one)]));
+    // For a visitor, a session is simply empty. The first look knows that it was about a login.
+    const why = new Map(first.map((one) => [keyOf(one), sendsAway(one)]));
     const reasons = second.map((one) => sendsAway(one) ?? why.get(keyOf(one)) ?? null);
     const isLost = missing.some(({ to }) => to === null);
     // Asking the database can always fail. That says nothing about a login.
@@ -1584,7 +1596,7 @@ export class Backend implements Host {
       );
       const isSure = reasons.includes("login") || (isLost && !this.#asksOther);
       // Who logs in may also be asked where they wanted to go: `req.session.returnTo`.
-      const isEntry = (isLogin || ENTRY_ADDRESS.test(found.path)) && second.some(isGood);
+      const isEntry = isLogin && second.some(isGood);
       if (isAlways && isSure && !this.#isUnseen && !isEntry) {
         return required(steps.find(({ kind }) => kind === "controller")?.place ?? place);
       }
@@ -1601,7 +1613,8 @@ export class Backend implements Host {
     );
     const isAsked = this.#asked.some((one) => {
       const check = checkOf(one);
-      return sendsAway(one) !== null && !(check && this.#signsIn.has(check));
+      const reason = sendsAway(one) ?? why.get(keyOf(one)) ?? null;
+      return reason !== null && !(check && this.#signsIn.has(check));
     });
     return (isAsked || (isSent && !isLeaving)) && !isLogin ? unseen : otherwise;
   }
@@ -2146,6 +2159,7 @@ function sendsAway(answer: Answer): "login" | "maybe" | null {
   const addresses = addressesOf(to);
   if (addresses.some((one) => LOGIN_ADDRESS.test(one))) return "login";
   if (control.some(({ auth }) => auth)) return "maybe";
+  if (isCheck && fromOf(answer).some(({ asked }) => asked)) return "maybe";
   return isCheck && addresses.includes(HOLE) ? "maybe" : null;
 }
 

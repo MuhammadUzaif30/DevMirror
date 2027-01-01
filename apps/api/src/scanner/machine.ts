@@ -104,6 +104,8 @@ export interface Frame {
   control: Control[];
   /** An earlier way out was a success: the rest only runs sometimes. */
   maybe: boolean;
+  /** One of them was about a login. */
+  asked?: boolean | undefined;
   /** Where the code is now. */
   place: Spot;
   /** It was given a function. */
@@ -679,6 +681,7 @@ export class Machine {
         node: frame.node,
         place: at === this.frames.length - 1 ? place : (this.frames[at + 1]?.site?.place ?? place),
         control: [...frame.control],
+        asked: frame.asked,
       }))
       .slice(1)
       .reverse();
@@ -1843,18 +1846,22 @@ export class Machine {
       return this.under(this.#control(test, value, known, false), known ? yes : no);
     }
 
-    return this.fork(
-      () =>
-        this.under(this.#control(test, value, true, true), () => {
-          this.#assume(test, true, scope);
-          return yes();
-        }),
-      () =>
-        this.under(this.#control(test, value, false, true), () => {
-          this.#assume(test, false, scope);
-          return no();
-        }),
-    );
+    const { frame } = this;
+    const before = frame.asked;
+    let ends = 0;
+    /** What one way was asked says nothing about the other one. */
+    const way = (holds: boolean, run: () => Val) => () => {
+      frame.asked = before;
+      const result = this.under(this.#control(test, value, holds, true), () => {
+        this.#assume(test, holds, scope);
+        return run();
+      });
+      ends += 1;
+      return result;
+    };
+    const result = this.fork(way(true, yes), way(false, no));
+    if (ends === 1 && noteOf(value, "auth")) frame.asked = true;
+    return result;
   }
 
   /** What a condition says about the values in it. */

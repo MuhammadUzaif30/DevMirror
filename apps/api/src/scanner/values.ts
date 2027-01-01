@@ -231,6 +231,8 @@ export type Where = readonly {
   node: StepNode | null;
   place: Spot;
   control: readonly Control[];
+  /** An earlier way out was about a login: `if (req.user || isOpen) return next();`. */
+  asked?: boolean | undefined;
 }[];
 
 /** An error on its way, with what decided about it. */
