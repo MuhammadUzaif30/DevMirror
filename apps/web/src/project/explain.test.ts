@@ -61,6 +61,36 @@ describe("the explanation of a shape", () => {
     expect(of("Who reads it").map(({ name }) => name)).toContain("doctors.js");
   });
 
+  it('says "could" for a message, a page or fresh data that only comes sometimes', async () => {
+    const textsOf = async (certain: boolean) => {
+      const { data, map } = await sample("medislot");
+      const about = { text: null, fields: [], sentence: "", place: null, certain };
+      for (const { targets } of data.flows)
+        for (const { endings } of targets)
+          for (const { screen } of endings)
+            screen.effects = [
+              { ...about, kind: "message", text: "Only here" },
+              { ...about, kind: "go_to" },
+              { ...about, kind: "reload" },
+            ] as unknown as typeof screen.effects;
+      return JSON.stringify([...map.items.values()].map((item) => explain(data, map, item)));
+    };
+    const sure = ["The user sees “Only here”", "Another page opens.", "The page loads fresh data."];
+    const open = [
+      "The user could see “Only here”",
+      "Another page can open.",
+      "The page can load fresh data.",
+    ];
+    for (const [certain, said, unsaid] of [
+      [true, sure, open],
+      [false, open, sure],
+    ] as const) {
+      const text = await textsOf(certain);
+      for (const one of said) expect(text).toContain(one);
+      for (const one of unsaid) expect(text).not.toContain(one);
+    }
+  });
+
   it("shows at most three failures at once", async () => {
     const { data, map } = await sample("medislot");
     for (const item of map.byLand.get("pages") ?? []) {
