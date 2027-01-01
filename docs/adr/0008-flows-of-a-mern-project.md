@@ -210,7 +210,8 @@ text only.
   of the database, and is read only together with its run. Every ID is a foreign key
   together with the run, so nothing can lead into another run.
 - Written in the transaction that publishes the run, deleted by the worker in steps.
-- Engine version `scan-8`. New since `scan-7`: every start is followed to its screen, what a
+- Engine version `scan-9`. New since `scan-8`: names made with `global`, pages that wait for a
+  login, and messages in parts that nobody can look into. New since `scan-7`: every start is followed to its screen, what a
   check has refused is not refused again, and a sentence without "could" only for what surely
   happens. New since `scan-6`: the rule for values in an address, errors
   through a wrapper, `sometimes` of a start, `populate()`, and `App` is no shared part unless
