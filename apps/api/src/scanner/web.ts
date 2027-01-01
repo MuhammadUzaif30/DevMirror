@@ -416,6 +416,12 @@ export class Walk {
           ? { login: "required", role: null, place: page.elem.place }
           : { login: "unknown", role: null, place: null };
       }
+      // `!token ? <Login /> : <Cart />`: this is what visitors get, and there is another page.
+      // `user ? <Navigate to="/" /> : <Register />` is open to all of them.
+      const isForVisitors = (page?.elem.control ?? []).some(
+        (one) => one.open && !isWaiting(one) && isAboutLogin({ ...one, holds: !one.holds }),
+      );
+      if (isForVisitors && away.length === 0) return { login: "unknown", role: null, place: null };
       // It breaks without something that the browser keeps, for example after a login.
       const [need] = rendering.needs;
       if (need) return { login: "unknown", role: null, place: null };
@@ -662,10 +668,10 @@ export class Walk {
     const isReaction = ({ kind }: EffectFact) => kind === "message" || kind === "go_to";
     const sure = effects.filter((one) => one.certain || !isReaction(one));
     const isLeftOut = sure.length < effects.length;
-    if (
-      !sure.some(isReaction) &&
-      (isLeftOut || (this.browser.isFailure && (this.#hasDoubt || this.browser.hasDoubt)))
-    ) {
+    const hasDoubt = this.#hasDoubt || this.browser.hasDoubt;
+    // After a success, "The page updates …" stays true, whatever else happens.
+    const isOpen = hasDoubt && (this.browser.isFailure || effects.length === 0);
+    if (!sure.some(isReaction) && (isLeftOut || isOpen)) {
       return { effects: [], gap: "screen_unknown" };
     }
     return { effects: sure, gap: null };

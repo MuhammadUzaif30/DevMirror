@@ -476,10 +476,10 @@ app.post("/x", (req, res) => { req.busboy.on("file", () => {}); res.json({ messa
 });
 
 describe("a page that waits for something", () => {
-  const ROUTES = `<Routes><Route path="/" element={token ? <Home /> : <Load />} /><Route path="/cart" element={<Cart />} /><Route path="/own" element={token ? <Cart /> : <Load />} /></Routes>`;
+  const ROUTES = `<Routes><Route path="/" element={token ? <Home /> : <Load />} /><Route path="/cart" element={<Cart />} /><Route path="/join" element={token ? <Navigate to="/" /> : <Load />} /><Route path="/other" element={!token ? <Load /> : <Cart />} /><Route path="/own" element={token ? <Cart /> : <Load />} /></Routes>`;
   const locks = (element: string, hooks = "") =>
     traceApp(
-      `import { BrowserRouter, Routes, Route } from "react-router-dom";
+      `import { BrowserRouter, Navigate, Routes, Route } from "react-router-dom";
 import { useEffect, useState } from "react";
 const Home = () => <p>My home is here</p>;
 const Cart = () => <p>My cart is here</p>;
@@ -509,6 +509,11 @@ export default function App() {
     },
   );
 
+  it("is not open to everyone if visitors get something else instead", () => {
+    expect(locks("true && all")).toContain("/other unknown");
+    expect(locks("true && all")).toContain("/join not_required");
+  });
+
   it("needs one if the browser has to keep it, but `/` can have another page for visitors", () => {
     expect(locks("true && all")).toEqual(
       expect.arrayContaining(["/ unknown", "/cart not_required", "/own required"]),
@@ -536,9 +541,41 @@ ${page(`const res = ${post()}; if (!res.ok) { ${run} }`, more, jsx)}`,
     'window.confirm("Too bad");',
     'window.M.toast({ html: "Too bad" });',
     "memory = { toasts: [1] };",
+    'box.current.classList.remove("hidden");',
+    'document.getElementById("a").classList.add("shown");',
+    'warning.push("Too bad");',
   ])("%s", (run) => {
     const more = "const box = useRef(null); const warning = useAlert();";
     expect(first(run, more, "<p ref={box} />")).toBe(`${SURE}screen_unknown`);
+  });
+
+  it.each([
+    '<p className={count ? "block" : "hidden"}>It failed</p>',
+    '<p style={{ display: count ? "block" : "none" }}>It failed</p>',
+    "<p hidden={!count}>It failed</p>",
+    "<input placeholder={count} />",
+    "<input readOnly value={count} />",
+    '<Snackbar className={count ? "" : "hidden"} />',
+  ])("words that are hidden until then: %s", (jsx) => {
+    expect(first("setCount(1);", "", jsx)).toBe(`${SURE}screen_unknown`);
+  });
+
+  it("and an input that is filled, or a look that stays, tells nothing", () => {
+    const jsx = '<p className={items.length ? "block" : "hidden"}>It failed</p>';
+    expect(first("setCount(1);", "", jsx)).toBe(`${SURE}update count`);
+    expect(first("setCount(1);", "", "<input value={count} />")).toBe(`${SURE}update count`);
+  });
+
+  it("after a success, too: only a change of the page is still said", () => {
+    const after = (run: string) =>
+      seen(
+        `import { show } from "some-alerts";
+${page(`await ${post().slice(6)}; ${run}`)}`,
+        `app.post("/api/x", (req, res) => res.json({ message: "Yes" }));`,
+      )[0];
+    expect(after('show("Saved");')).toBe('200 "Yes": screen_unknown');
+    expect(after('show("Saved"); setCount(1);')).toBe('200 "Yes": update count');
+    expect(after('console.log("Saved");')).toBe('200 "Yes":');
   });
 
   it("also if a part of a package gets something new", () => {

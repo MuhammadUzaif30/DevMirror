@@ -211,9 +211,11 @@ const OF_VALUES: ReadonlySet<string> = new Set(
     Object.getOwnPropertyNames(one.prototype).concat(Object.getOwnPropertyNames(one)),
   ),
 );
+/** `toaster.push("…")`, `classList.remove("hidden")`: a list that nobody knows can be on the page. */
+const CHANGES_A_LIST = /^(add|push|unshift|remove|append|set|replace)$/;
 /** Neither do these, whoever has written them. */
 const SHOWS_NOTHING =
-  /^(value|disabled|checked|title|cookie|scroll\w*|(reset|clear|remove|revoke|log|capture|invalidate|stop|prevent)([A-Z]\w*)?|focus|blur|abort|cancel|done|close|hide|dismiss|destroy|disconnect|json|text|stringify|toJSON|decode|jwtDecode|parse|format|get[A-Z]\w*|is[A-Z]\w*|has[A-Z]\w*)$/;
+  /^(value|disabled|checked|title|cookie|scroll\w*|(reset|clear|revoke|log|capture|invalidate|stop|prevent)([A-Z]\w*)?|focus|blur|abort|cancel|done|close|hide|dismiss|destroy|disconnect|json|text|stringify|toJSON|decode|jwtDecode|parse|format|get[A-Z]\w*|is[A-Z]\w*|has[A-Z]\w*)$/;
 
 export class Browser {
   machine!: Machine;
@@ -233,7 +235,7 @@ export class Browser {
   onSending: () => void = () => undefined;
   /** Whatever comes now is not a result of the answer. */
   isDone = false;
-  /** After a failure, something got to work that nobody can look into: it may tell the user. */
+  /** After the answer, something got to work that nobody can look into: it may tell the user. */
   hasDoubt = false;
   /** Something of the start could not be followed, or left the page in another way. */
   leaves = false;
@@ -252,9 +254,10 @@ export class Browser {
   onUnknown(path: string): void {
     const name = path.slice(path.lastIndexOf(".") + 1);
     // While the page is only shown again, no start runs.
-    if (!this.start || !this.isFailure || !this.isReached || this.isDone || this.#isAway) return;
-    if (this.machine.isEarly || OF_VALUES.has(name) || SHOWS_NOTHING.test(name)) return;
-    this.hasDoubt = true;
+    if (!this.start || !this.goal || !this.isReached || this.isDone || this.#isAway) return;
+    if (this.machine.isEarly) return;
+    const isQuiet = OF_VALUES.has(name) || SHOWS_NOTHING.test(name);
+    if (!isQuiet || CHANGES_A_LIST.test(name)) this.hasDoubt = true;
   }
 
   /* -------------------------------------------------------------- Starts */
