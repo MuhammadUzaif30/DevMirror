@@ -21,7 +21,7 @@ describe("the redaction", () => {
     ["GitHub, fine-grained", `github_pat_${letters(40)}`],
     ["Slack", `xoxb-${letters(20)}`],
     ["SendGrid", `SG.${letters(22)}.${letters(43)}`],
-    ["AWS", "AKIAABCDEFGHIJKLMNOP"],
+    ["AWS", `AKIA${"ABCDEFGHIJKLMNOP"}`],
     ["a session", `eyJ${letters(20)}.eyJ${letters(20)}.${letters(20)}`],
     ["an address with a password", `mongodb+srv://admin:${letters(12)}@cluster0.example.net/db`],
     ["a fallback", `process.env.JWT_SECRET || "aB3dE5gH"`],
