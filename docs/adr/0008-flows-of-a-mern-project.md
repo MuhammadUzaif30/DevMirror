@@ -82,6 +82,16 @@ text only.
    A check that cannot be read (a package, a missing file) is shown with the gap
    `check_unknown`. It may have left a user in the request, and whether the route
    needs a login is then "unknown", never "open to everyone".
+   **"Needs a login" means that nobody gets through without one.** A route that seems to
+   need a login is followed a second time, as somebody without a login: cookies and tokens
+   are missing or wrong, a lookup with them finds nothing, and the address of the route is
+   known. If some of these requests get a good answer, or the check answers and still goes
+   on, the lock is `unknown` with a place: "Some requests get through without a login." If
+   that could not be seen, it is `unknown` without a place. The second look changes nothing
+   else. **Known limits:** a strategy of Passport that lets everybody in, tokens that are
+   checked by hand with `crypto`, and a captcha that answers 401 are judged wrongly. A check
+   that sends people to a login page (`res.redirect`) is not recognised as one. Guards of
+   pages in the browser are not followed twice.
 6. **Knowledge of packages is a list** (`packages.ts`, `kits.ts`, `builtins.ts`):
    Express, Mongoose, React, React Router, axios, React Query and some others.
    There is no rule for a single repository.

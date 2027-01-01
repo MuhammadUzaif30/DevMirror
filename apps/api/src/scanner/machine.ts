@@ -26,9 +26,12 @@ import {
   TRUE,
   UNDEF,
   arr,
+  NOTHING,
   asText,
+  asksWhoItIs,
   bool,
   cut,
+  fitsPattern,
   holdsNobody,
   isCallable,
   isCredential,
@@ -46,6 +49,7 @@ import {
   noteOf,
   obj,
   optionsOf,
+  partOfNothing,
   prim,
   prom,
   snapshot,
@@ -54,6 +58,7 @@ import {
   tidy,
   truth,
   unk,
+  type Unk,
 } from "./values.js";
 
 /**
@@ -213,6 +218,9 @@ export function sourceName(code: Code): string {
       return "";
   }
 }
+
+/** `sess:${token}` with a wrong token. */
+const WRONG_TEXT: Val = unk({ type: "string", truthy: true, auth: true, nobody: true });
 
 export class Machine {
   #journal: [Store, string, Val | undefined][] = [];
@@ -1070,6 +1078,10 @@ export class Machine {
         );
       case "unk":
         this.#read(value, name);
+        if (this.isVisitor) {
+          const known = this.#partForVisitor(value, name);
+          if (known) return known;
+        }
         return (
           this.builtin(value, name) ??
           // `answer.message`, when the answer is a page and not JSON.
@@ -1109,6 +1121,12 @@ export class Machine {
       notes?.part === "params";
     const isLogin =
       /^(authorization|token|x-auth-token|accessToken|access_token|jwt|userId)$/i.test(name);
+    // Who an entry belongs to is no secret, and a role in a cookie can be made up.
+    const isSecret =
+      (isLogin && name !== "userId") || /^(x-)?(api[-_]?key|secret|access[-_]?key)$/i.test(name);
+    // What the work itself is sent can be another token: of a captcha, or of a shared link.
+    const isForWork = notes?.part !== undefined && this.frame.node?.kind === "controller";
+    const isMadeUp = notes?.about === "" && /^(role|is_?admin|admin)$/i.test(name);
     return {
       steps: notes?.steps,
       // Nothing is in nothing.
@@ -1116,13 +1134,40 @@ export class Machine {
       auth: notes?.auth || isLogin || undefined,
       nobody:
         (this.isVisitor &&
-          (notes?.nobody || (isSent && (isLogin || (notes?.auth && isCredential(name)))))) ||
+          ((notes?.nobody && !isMadeUp) ||
+            (isSent && !isForWork && (isSecret || (notes?.auth && isCredential(name)))))) ||
         undefined,
       part: notes?.part === "event" || notes?.part === "answer" ? notes.part : undefined,
       told: notes?.told,
       // What somebody sends says nothing about who they are: `req.body.type !== "invoice"`.
       about: isSent ? "" : name || undefined,
     };
+  }
+
+  /** What is known about such a part only because nobody is logged in. */
+  #partForVisitor(value: Unk, name: string): Val | undefined {
+    if (value.nobody && value.truthy === false) return partOfNothing(name);
+    const { pattern } = value;
+    if (pattern !== undefined && name === "test") {
+      return nat(name, ([text]) => this.#fits(pattern, text));
+    }
+    // `KEYS.includes(key)`
+    return !value.nobody && ["includes", "has", "get"].includes(name) && value.part === undefined
+      ? nat(name, (args, site) => {
+          const [key] = args;
+          if (key && isNobody(key)) return name === "get" ? UNDEF : bool(false);
+          const method = this.builtin(value, name);
+          return method
+            ? this.call(method, args, site, value)
+            : this.unknownCall(args, value, site);
+        })
+      : undefined;
+  }
+
+  #fits(pattern: string, text: Val | undefined): Val {
+    const known =
+      text && isStr(text) && !text.v.includes(HOLE) ? fitsPattern(pattern, text.v) : undefined;
+    return known === undefined ? unk({ type: "boolean" }) : bool(known);
   }
 
   /** The controller read a field of the request. */
@@ -1159,6 +1204,9 @@ export class Machine {
   }
 
   index(value: Val, key: Val, isOptional = false): Val {
+    // `sessions[token]`
+    if (this.isVisitor && isNobody(key) && !isNobody(value)) return UNDEF;
+
     if (value.k === "any") {
       const real = value.options.filter((one) => !isNullish(one));
       const found = real.map((one) => this.index(one, key));
@@ -1304,7 +1352,7 @@ export class Machine {
         );
       }
       case "unk":
-        return this.#found(this.unknownCall(args, callee, site), args);
+        return this.#found(this.unknownCall(args, callee, site), args, site.name);
       default:
         return UNDEF;
     }
@@ -1317,12 +1365,13 @@ export class Machine {
   }
 
   /** `sessions.get(token)`: whatever it is, it finds nothing for a wrong token. */
-  #found(result: Val, args: readonly Val[]): Val {
+  #found(result: Val, args: readonly Val[], name: string): Val {
     return this.isVisitor &&
       result.k === "unk" &&
       !result.nobody &&
+      asksWhoItIs(name) &&
       args.some((one) => holdsNobody(one))
-      ? { ...result, auth: true, nobody: true, truthy: false }
+      ? { ...result, ...NOTHING }
       : result;
   }
 
@@ -2332,7 +2381,9 @@ export class Machine {
       case K.Spread:
         return this.evaluate(node[1] as Code, scope);
       default:
-        return unk({ truthy: node[0] === K.Regex ? true : undefined });
+        return node[0] === K.Regex
+          ? unk({ truthy: true, pattern: this.isVisitor ? (node[1] as string) : undefined })
+          : unk();
     }
   }
 
@@ -2346,9 +2397,11 @@ export class Machine {
     let options = [texts[0] ?? ""];
     let steps: number[] = [];
     let told: number | undefined;
+    let hasNobody = false;
 
     for (const [at, code] of (node[2] as Code[]).entries()) {
       const value = this.evaluate(code, scope);
+      hasNobody ||= this.isVisitor && isNobody(value);
       const parts = [...new Set(optionsOf(value).map(textOf))];
       steps = [...steps, ...stepsOf(value)];
       told ??= toldBy(value);
@@ -2359,6 +2412,7 @@ export class Machine {
           : options.flatMap((text) => parts.map((part) => text + part + after));
     }
 
+    if (hasNobody) return WRONG_TEXT;
     // Without a value that is inserted it is an ordinary text.
     const raw = texts.length > 1 ? cut(tidy(texts.join(HOLE))) : undefined;
     return join(
@@ -2544,6 +2598,7 @@ export class Machine {
 
     if (operator === "instanceof") return this.#instance(left, right);
     if (operator === "in") {
+      if (this.isVisitor && isNobody(left)) return bool(false);
       return isStr(left) && right.k === "obj" && !right.open
         ? bool(right.props.has(left.v))
         : unk({ type: "boolean", steps: stepsOf(right) });
@@ -2554,6 +2609,7 @@ export class Machine {
         optionsOf(value).some((one) => isStr(one) || (one.k === "unk" && one.type === "string"));
 
       if (texts(left) || texts(right)) {
+        if (this.isVisitor && (isNobody(left) || isNobody(right))) return WRONG_TEXT;
         const options = optionsOf(left).flatMap((a) =>
           optionsOf(right).map((b) => cut(tidy(textOf(a) + textOf(b)))),
         );
@@ -2623,7 +2679,9 @@ export class Machine {
       !isNobody(against) &&
       optionsOf(against).every((one) =>
         isStr(one)
-          ? !/^(|bearer|basic|token|jwt|undefined|null)\s*$/i.test(one.v)
+          ? !/^(|bearer|basic|token|jwt|undefined|null|guest|anonymous|public|demo)\s*$/i.test(
+              one.v,
+            )
           : one.k !== "prim",
       )
     ) {

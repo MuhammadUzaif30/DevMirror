@@ -35,6 +35,7 @@ import {
   FALSE,
   HOLE,
   NO_BODY,
+  NOTHING,
   NULL,
   PAGE,
   TRUE,
@@ -180,9 +181,12 @@ export class Backend implements Host {
       case "session":
         return ["regenerate", "destroy", "save", "reload"].includes(name)
           ? nat(name, ([fn], site) => this.#callback("library", site, fn, machine))
-          : machine.isVisitor
-            ? UNDEF
-            : unk({ auth: true });
+          : // Every visitor has a session. It says nothing about who they are.
+            name === "id" || name === "cookie"
+            ? unk({ auth: true, truthy: true, nobody: machine.isVisitor || undefined })
+            : machine.isVisitor
+              ? UNDEF
+              : unk({ auth: true });
       default:
         return undefined;
     }
@@ -260,12 +264,13 @@ export class Backend implements Host {
       default:
     }
 
-    // Somebody who is not logged in has no valid token, wherever this one comes from.
+    // Somebody who is not logged in has no valid token, unless the server has just made it.
+    const isMade = TOKENS.has(pkg) && (last === "sign" || (args[0] && noteOf(args[0], "issued")));
     const isToken = TOKENS.has(pkg) && /verif/i.test(last);
     if (machine.isVisitor && pkg === "crypto" && last === "createHash") {
       return unk({ auth: true, nobody: true });
     }
-    if (machine.isVisitor && (isToken || args.some((one) => holdsNobody(one)))) {
+    if (machine.isVisitor && !isMade && (isToken || args.some((one) => holdsNobody(one)))) {
       return this.#refused(pkg, last, args, site, machine);
     }
 
@@ -291,7 +296,7 @@ export class Backend implements Host {
       if (/Sync$/.test(name) || pkg === "jsonwebtoken" || pkg === "stripe") {
         for (const error of errors) machine.mayFail(error);
         return pkg === "jsonwebtoken" && last === "sign" && result.k === "unk"
-          ? { ...result, type: "string", truthy: true }
+          ? { ...result, type: "string", truthy: true, issued: machine.isVisitor || undefined }
           : result;
       }
       return prom(result, errors);
@@ -311,9 +316,15 @@ export class Backend implements Host {
     if (/compare|equal/i.test(last) || pkg === "argon2") {
       return /Sync$/.test(last) || pkg === "crypto" ? FALSE : give(FALSE);
     }
-    // A hash of a wrong token is a wrong one, too.
-    if (kindOf(pkg) === null || pkg === "crypto") return unk({ auth: true, nobody: true });
-    if (pkg === "jsonwebtoken" && last === "decode") return NULL;
+    // Nobody checks it: what somebody made up is read, too.
+    if (pkg === "jsonwebtoken" && last === "decode") return join(NULL, unk({ auth: true }));
+    // A hash of a wrong token is a wrong one, too, and so are headers in another form.
+    const isOther = !/verif/i.test(last) && /token|header|cookie/i.test(last);
+    if (kindOf(pkg) === null || pkg === "crypto" || isOther) {
+      return !isOther && /^(get|find|load|lookup|check|validate|introspect)/i.test(last)
+        ? give(NOTHING)
+        : unk({ auth: true, nobody: true });
+    }
     const error: Thrown = { value: this.#error("library", pkg, []), where: null, steps: [] };
 
     if (/verif/i.test(last) || pkg === "axios") {
@@ -321,7 +332,7 @@ export class Backend implements Host {
       return give(null, [error]);
     }
     // Nobody knows if it throws an error, or says that it found nothing.
-    return give(UNDEF, [error]);
+    return give(NOTHING, [error]);
   }
 
   /** `promisify(jwt.verify)(token)` is a call to `jwt.verify`. */
@@ -438,6 +449,11 @@ export class Backend implements Host {
     if (root === "console") return UNDEF;
     if (root === "fetch") {
       const { thrown, steps } = this.#step("outside", { ...site, name: "fetch" }, machine, "");
+      if (machine.isVisitor && args.some((one) => holdsNobody(one))) {
+        const nothing = nat("json", () => prom(NOTHING));
+        const refused = { ok: FALSE, status: prim(401), json: nothing, text: nothing };
+        return prom(obj(refused, { open: true }), [thrown]);
+      }
       const answer = () => nat("json", () => prom(unk({ steps })));
       const response = obj(
         {
@@ -746,7 +762,7 @@ export class Backend implements Host {
         : info.unique.filter((keys) => keys.some((key) => changed.includes(key))),
     });
     const value =
-      machine.isVisitor && first && this.#findsNobody(name, first)
+      machine.isVisitor && first && this.#findsNobody(name, first, args)
         ? /^find(One|ById)/.test(name) || name === "exists"
           ? NULL
           : /count/i.test(name)
@@ -763,8 +779,12 @@ export class Backend implements Host {
   }
 
   /** It looks for somebody with a token that nobody has. */
-  #findsNobody(name: string, filter: Val): boolean {
+  #findsNobody(name: string, filter: Val, args: readonly Val[]): boolean {
     if (!/^(find|exists|count)/.test(name)) return false;
+    // It makes the entry if there is none.
+    const makes = (one: Val) =>
+      one.k === "obj" && truth(one.props.get("upsert") ?? UNDEF) !== false;
+    if (args.slice(1).some(makes)) return false;
     return holdsNobody(filter) || (name.startsWith("findById") && isNullish(filter));
   }
 
@@ -1159,7 +1179,8 @@ export class Backend implements Host {
 
   #request(path: string, method: string): Obj {
     const { isVisitor } = this.#machine;
-    const isNamed = isVisitor && !/[:*]/.test(path) && !path.includes(HOLE);
+    const known = isVisitor ? addressOf(path) : undefined;
+    const text = unk({ type: "string", truthy: true });
     const jar = () =>
       obj({}, { open: true, notes: { auth: true, about: "", nobody: isVisitor || undefined } });
     const params = obj({}, { open: false, notes: { part: "params" }, tag: "params" });
@@ -1167,7 +1188,7 @@ export class Backend implements Host {
       params.props.set(name, unk({ type: "string", truthy: true, about: "" }));
     }
     // About nothing: what somebody sends does not say which role they have.
-    const headers = obj({}, { open: true, notes: { auth: true, about: "" } });
+    const headers = obj({}, { open: true, notes: { auth: true, about: "" }, tag: "headers" });
     const header = nat("get", ([name]) =>
       unk({
         about: "",
@@ -1183,16 +1204,17 @@ export class Backend implements Host {
         headers,
         cookies: jar(),
         signedCookies: jar(),
-        session: obj({}, { open: true, notes: { auth: true }, tag: "session" }),
+        session: obj({}, { open: !isVisitor, notes: { auth: true }, tag: "session" }),
+        sessionID: unk({ auth: true, truthy: true, nobody: isVisitor || undefined }),
         get: header,
         header,
         ip: unk({ type: "string", truthy: true }),
         // A check that lets `OPTIONS` or "/login" pass says nothing about other requests.
         method:
           isVisitor && method !== "ALL" ? prim(method) : unk({ type: "string", truthy: true }),
-        path: unk({ type: "string", truthy: true }),
-        originalUrl: isNamed ? prim(path) : unk({ type: "string", truthy: true }),
-        url: unk({ type: "string", truthy: true }),
+        path: text,
+        originalUrl: known === undefined ? text : prim(known),
+        url: text,
         file: unk({ about: "" }),
         files: unk({ about: "" }),
         isAuthenticated: nat("isAuthenticated", () =>
@@ -1299,10 +1321,15 @@ export class Backend implements Host {
 
   /** Checks from packages: what they do is not known. */
   readonly #open = new Set<StepNode>();
+  /** Somebody without a login came to a check of which nobody knows what it does. */
+  #isUnseen = false;
+  /** A check has already answered, and the request still went on. */
+  #wentOn = false;
 
   /** Such a check can stop the request, or leave something in it: `req.user`. */
   #unseen(node: StepNode, req: Val | undefined, run: () => Val): Val {
     this.#open.add(node);
+    if (this.#machine.isVisitor) this.#isUnseen = true;
     // It leaves nothing for somebody who is not logged in.
     if (req?.k === "obj" && !this.#machine.isVisitor) {
       for (const name of ["user", "auth", "userId", "account", "role"]) {
@@ -1419,11 +1446,12 @@ export class Backend implements Host {
    */
   #letsVisitorsIn(found: FoundRoute): boolean | undefined {
     const machine = this.#machine;
-    const kept = [this.#answers, this.#thrown, this.#via, machine.seen] as const;
-    let isIn = false;
+    let isIn: boolean | undefined = false;
     this.#answers = [];
     this.#thrown = [];
     this.#via = null;
+    this.#isUnseen = false;
+    this.#wentOn = false;
     machine.seen = { nodes: [], good: 0, bad: 0 };
     machine.isVisitor = true;
 
@@ -1439,44 +1467,57 @@ export class Backend implements Host {
       return isOver ? undefined : isIn;
     } finally {
       machine.isVisitor = false;
-      [this.#answers, this.#thrown, this.#via, machine.seen] = kept;
     }
   }
 
-  #visit({ path, method, before, handlers }: FoundRoute): boolean {
+  #visit({ path, method, before, handlers }: FoundRoute): boolean | undefined {
     const machine = this.#machine;
     const last = handlers.at(-1);
     machine.watching = true;
     const req = this.#request(path, method);
-    const args = [req, this.#response(), nat("next", ([error], site) => this.#pass(error, site))];
+    const res = this.#response();
+    const next = nat("next", ([error], site) => {
+      if (truth(res.props.get("headersSent") as Val) === true) this.#wentOn = true;
+      return this.#pass(error, site);
+    });
+    const args = [req, res, next];
+    const text = unk({ type: "string", truthy: true });
 
     for (const handler of [...before, ...handlers.slice(0, -1)]) {
       const { value, prefix } = handler;
       if (value.k === "lib" && isPreparing(value)) continue;
-      const isNamed = prefix !== undefined && !/[:*]/.test(path) && !path.includes(HOLE);
-      machine.write(
-        req.props,
-        "path",
-        isNamed ? prim(path.slice(prefix.length) || "/") : unk({ type: "string", truthy: true }),
-      );
+      const known = prefix === undefined ? undefined : addressOf(path, prefix);
+      // Below a mounted router both are only the rest of the address.
+      for (const name of ["path", "url"]) {
+        machine.write(req.props, name, known === undefined ? text : prim(known));
+      }
       if (!this.#handle(handler, "check", args)) return false;
+      // `res.status(401).json(…)` without `return`: the work is done all the same.
+      if (this.#wentOn) return true;
     }
+    // Nobody knows if such a check stopped it.
+    const passes = this.#isUnseen ? undefined : true;
 
     // The checks let it through. Now only the work itself can still refuse it.
     this.#answers = [];
     this.#thrown = [];
     this.#lost.clear();
-    if (!last) return true;
+    if (!last) return passes;
     this.#handle(last, "controller", args);
     const kinds = this.#answers.map(({ status, body }) => {
       const codes = optionsOf(status);
-      if (saysNo(body)) return "no";
-      if (codes.some((one) => isNum(one) && one.v < 400)) return "yes";
-      return codes.every(isNum) ? "no" : "unknown";
+      if (codes.length > 0 && codes.every((one) => isNum(one) && [401, 403].includes(one.v)))
+        return "refused";
+      if (saysNo(body)) return "other";
+      if (codes.some((one) => isNum(one) && one.v < 400)) return "good";
+      return codes.every((one) => isNum(one) && one.v >= 500) ? "failed" : "other";
     });
-    if (kinds.includes("yes")) return true;
-    const hasFailed = this.#thrown.length > 0 || this.#lost.size > 0;
-    return !kinds.includes("no") && !(kinds.length === 0 && hasFailed);
+    if (kinds.includes("good")) return passes;
+    if (kinds.includes("refused")) return false;
+    // "Not found" or "wrong input" says nothing about a login.
+    if (kinds.includes("other")) return undefined;
+    const hasFailed = this.#thrown.length > 0 || this.#lost.size > 0 || kinds.includes("failed");
+    return hasFailed ? false : passes;
   }
 
   /** `next()` and `next(error)`. */
@@ -1789,6 +1830,18 @@ export function keysOf(value: Val | undefined, isData = false, depth = 0): strin
         ? [name]
         : [],
   );
+}
+
+/**
+ * An address as somebody would send it, with an example for every parameter, and only the part
+ * below `prefix`. Undefined if nobody knows: `/:page` could be any page.
+ */
+function addressOf(path: string, prefix = ""): string | undefined {
+  const fill = (text: string) =>
+    text.replace(/:\w+(\([^()]*\))?/g, "64b7f3a2c9e1d04f5a6b7c81").replace(/\?$/, "");
+  const [whole, above] = [fill(path), fill(prefix)];
+  if (/^\/?:/.test(path) || /[*(){}+?[\]]/.test(whole) || whole.includes(HOLE)) return undefined;
+  return whole.startsWith(above) ? whole.slice(above.length) || "/" : undefined;
 }
 
 /** `{ success: false }`: an answer that says no, whatever its status is. */
