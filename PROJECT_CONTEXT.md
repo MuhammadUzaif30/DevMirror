@@ -15,7 +15,11 @@
   owner-run, reported passed). Phase 6 (interactive graph with clickable
   source, Milestone 1) is built (ADR 0007); the owner's live proofs are
   pending. Phase 6B (understand a MERN app) is built, with its UI (ADR 0008);
-  the owner tried the UI with real projects (2026-12-29).
+  the owner tried the UI with real projects (2026-12-29). Explanations by
+  an AI are built and switched off (ADR 0009); no version of the
+  instructions has met the goal yet. The homepage, the new login page,
+  "Quiz me" and optional logins are built; the owner tested them with the
+  real login (2027-01-01).
   (Update this line and Section 21
   as slices are completed.)
 - **Document precedence:** This file is the source of truth for product
@@ -1349,6 +1353,22 @@ asked for it (2026-12-27). The new UI followed in its own pull request (#57).
     projects; all flows as right, gap or wrong, with 0 wrong; two unseen
     projects; hostile inputs; can-fail proofs; an independent review;
     measurements. General rules only, never one for a single repository.
+
+**Added to Phase 6B** (owner, 2026-12-28 to 2027-01-01):
+
+-   Explanations by an AI (ADR 0009): what a page, an action or a part of
+    the server is for. **Off by default**: only `DEVMIRROR_AI=on` together
+    with a key turns them on, and only the worker has the key. Public
+    repositories only. The goal is at most 3 of 100 shown texts wrong or
+    misleading, and none about a page or a button. No version has met it yet.
+    `v4` is the default; `v5` missed the goal, too.
+    A second AI as a checker was tried and dropped: it found none of the ten
+    bad texts in the test. A check by plain code stays.
+-   A homepage with a public example, and a login page of its own.
+-   "Quiz me": three to five questions, only from facts that were traced
+    without a gap. No AI, and nothing is saved.
+-   Optional logins (ADR 0008, point 5): "needs a login" means that nobody
+    gets through without one. What is not certain is never called "open".
 
 **Milestone 1 acceptance outcome:** a user on the allowlist can select a
 public GitHub repository, DevMirror analyzes its JavaScript/TypeScript
@@ -2963,8 +2983,16 @@ Update after each completed slice.
         repository, the project page with "Overview" and "Request flow", and
         the folder map in the same look. Always dark after signing in.
     -   [x] The owner tried the UI with real projects (2026-12-29).
-    -   Open: the list's answer has no sentence about the project and no
-        number of models, so the cards show pages and routes only.
+    -   Built: the cards show a sentence about the project and the number of
+        pages, routes and models.
+    -   Built: homepage, login page, "Quiz me", optional logins (Section 17).
+    -   [x] The owner tested them with the real Google and GitHub login and
+        real projects (2027-01-01, 8 checks passed).
+    -   Built and **switched off**: explanations by an AI (ADR 0009), with
+        their job, storage, limits and page.
+        -   [ ] Open: no version of the instructions has met the goal. The
+            owner decides if and when AI is turned on.
+        -   [ ] Open: no explanation has run on a whole stack with a real key.
 -   [ ] 7. Private repository authorization and revocation handling
 -   [ ] 8. Ask DevMirror with source validation and private-data controls
 -   [ ] 9. Documentation Intelligence

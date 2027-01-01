@@ -1,6 +1,15 @@
 # DevMirror
 
-DevMirror is a code-intelligence platform for understanding how a GitHub repository is structured and how its parts connect.
+DevMirror helps you understand a project that you don't know: what each part is for, how a request travels, and what depends on what.
+
+What is built:
+
+- A [homepage](#homepage) with a real project to try, and a [login page](#sign-in-web-page-phase-1c-pr3) with Google and GitHub.
+- For public projects with React, Express and Mongoose: a map, every request step by step, who needs a login, and what could break ([Flows of a MERN project](#flows-of-a-mern-project-phase-6b)). For all other JavaScript and TypeScript: [the folder map](#the-folder-map).
+- **Quiz me**: three to five questions about the project.
+- [Texts by an AI](#ai-texts-optional), **off unless you turn them on**. Everything else works without them.
+
+Only the owner can sign in so far. Private repositories, questions to an AI and generated documentation are not built.
 
 ## Phase 1a.2: PostgreSQL, migrations, and Redis
 
@@ -646,6 +655,10 @@ When `DEVMIRROR_GITHUB_APP_PRIVATE_KEY_FILE` is exported, `scripts/dev-compose.m
 
 DevMirror traces a project without any AI. Texts by an AI ("what is this for?") are extra. They are written after an analysis, one project after the other, and the analysis never waits for them. The newest analysis goes first. Projects that were analyzed before AI was turned on get their texts after somebody opens them.
 
+**The texts are not good enough yet to be turned on for everybody.** The goal is at most 3 wrong or misleading texts out of 100, and none about what a page or a button does. No version of the instructions has met it so far. Version `v4` is the default. Of 300 texts that it wrote, 11 were wrong or misleading; `v5` was worse. That is why every such text is marked "Written by AI", and why nothing that DevMirror traced is ever changed by one.
+
+We also tried a second AI that checks the texts of the first. It found none of the ten bad texts in the test, so it was dropped. What is left is a check by plain code (`plain-check.ts`): it drops texts about logins, rights, payment and security, and what the traced facts contradict.
+
 **AI is off unless you turn it on.** That takes a key and `DEVMIRROR_AI=on`. The worker then sends facts and source code of the **public** repositories that were analyzed to Google, without what looks like a secret or an email address. The free tier of Google may use what it is sent to improve its products.
 
 To give the worker the key, store the key of the Google AI project outside the repository (mode 600) and export its path in the Ubuntu (WSL) shell in which you use the Compose wrapper:
@@ -710,6 +723,8 @@ For projects with React, Express and Mongoose, an analysis also finds the pages,
 
 - **Overview** draws the project as groups: pages, API, checks, controllers, services and models, with lines between the parts that a traced request goes through. Click a group or a part to read what it does. **Give me a tour**, behind the three dots, explains the groups one after the other.
 - **Break this** shows what could stop working if a part fails. Nothing is run or changed.
+- **Quiz me** asks three to five questions about the project, for example which check stops a request. Each answer is explained, and the thing it is about can be opened. Only what was traced without a gap is asked, so some projects have no quiz, and the page says why. Nothing is saved.
+- **Who may open it**: "Needs a login" means that nobody gets through without one. "Some requests get through without a login" means that the check lets some people pass. If DevMirror can't tell, it says so and never "Open to everyone". Results from before keep their old words until you press **Analyze again**.
 - **Request flow** lists what people can do in the app. Choose an action and press **Watch it happen** to follow its request from the page to the answer, also for the ways in which it can fail.
 - You can move, color and hide parts and add notes. They are saved for you and the repository.
 - What cannot be traced is shown as a gap, never guessed. If the server is written in something that DevMirror can't read, for example Java, one closed group stands for it, and API shows the addresses that the pages ask for.
@@ -823,7 +838,7 @@ Paste back only statuses, the log lines named above and yes/no answers: never a 
 
 The web app at `http://localhost:5173` asks `GET /api/v1/auth/me` after the page loads. With a session it shows the app, with your display name and a **Sign out** button; without one, `/` is the [homepage](#homepage), and every other address goes to `/sign-in`, which has two plain links, "Sign in with Google" and "Sign in with GitHub" (full-page navigations to the start routes above). If the owner settings are missing (503), `/sign-in` shows "Sign-in is not configured". The `?error=` value on `/sign-in` only selects one of three fixed messages (any other value gets a generic one); the page never shows text from the address. The page never reads the session cookie (it is `HttpOnly`); the CSRF value from `/auth/me` is kept in memory only and is sent as `X-CSRF-Token` on non-GET requests, such as the sign-out `POST /api/v1/auth/logout`.
 
-**Live proof with the page (owner-run; pending, not tested)**, in Chrome or Firefox at `localhost`:
+The owner tested signing in with Google and GitHub, signing out and the homepage in a private window on 2027-01-01. **Steps of the live proof**, in Chrome or Firefox at `localhost` (3 and 4 are not reported as tested):
 
 1. Open `http://localhost:5173/`: you see the homepage. Click "Sign in", then "Sign in with Google": after the provider you land on `/` and see your display name, without reloading (this is the live-proof item "the first load after sign-in stays signed in"). Repeat with GitHub after signing out.
 2. Click **Sign out**: you land on `/sign-in`; `/` is the homepage again, and the address of a project leads to `/sign-in`.

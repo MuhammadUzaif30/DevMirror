@@ -24,7 +24,8 @@ are always marked, and without it everything works as before.
    `answer.ts` takes only IDs that were asked for, and plain sentences of a limited
    length. Then the plain check (`plain-check.ts`) drops whatever speaks about login,
    permissions, roles, payment or security, and what the facts contradict. There is no
-   second AI that checks the first.
+   second AI that checks the first: that was tried with real answers on 2027-01-01, found
+   none of 10 bad texts and dropped 1 of 62 right ones, and was left out.
 4. **Every request is counted before it is sent** (`limits.ts`, table `ai_requests`).
    One number for the whole app and day (18), one for a minute (5). Requests that were
    refused or failed count, because the provider counts them. If the provider says that
@@ -68,7 +69,9 @@ are always marked, and without it everything works as before.
     Better instructions are new files. The old texts are shown until the new ones are
     finished. `v4` is word for word what the final test uses; `v4.project.txt`, for the
     sentence about the project, was **not** a part of that test.
-    `v5` missed the goal and `v6` is still to be tested, so `v4` stays the default.
+    The goal is at most 3 of 100 shown texts wrong or misleading, and none about a page or a
+    button. **No version has met it yet**: `v4` had 11 of 300, `v5` 10 of 71 in one project.
+    `v6` is still to be tested, so `v4` stays the default.
     From `v6` on, the AI may name the password as something people type in. The plain
     check allows only sentences of one known shape for it, for texts of every version.
 12. **What happens when it goes wrong:** the AI is busy: pauses of 1, 2, 4, 8 and then 15
