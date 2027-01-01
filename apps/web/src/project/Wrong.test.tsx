@@ -239,6 +239,111 @@ describe("This is wrong", () => {
     expect(note().getByRole("button", UNDO)).toBeTruthy();
   });
 
+  it("is in the panel of a step", async () => {
+    const flow = (await sampleSource("thumbify")!.load()).flows.find(({ title }) =>
+      /generate/i.test(title),
+    )!;
+    const { calls } = await open({}, `?tab=flow&flow=${flow.id}`);
+    const panel = () => within(document.querySelector<HTMLElement>(".df-panel")!);
+    // Every step on its own.
+    await act(async () => fireEvent.keyDown(document.body, { key: "s" }));
+    // The first step that the AI has written something about.
+    for (const step of document.querySelectorAll<HTMLElement>("[data-step]")) {
+      await press(step);
+      if (document.querySelector(".df-panel") && panel().queryByRole("button", WRONG)) break;
+    }
+    const text = () => document.querySelector(".df-panel-text")?.textContent;
+    const before = text();
+    expect(before).toContain(AI);
+    await press(panel().getByRole("button", WRONG));
+    expect(text()).not.toBe(before);
+    expect(text()).not.toContain(AI);
+    expect((calls[0]?.[1] as WrittenText[]).map(({ kind }) => kind)).toEqual(["step"]);
+    expect(document.activeElement).toBe(panel().getByRole("button", UNDO));
+    await press(panel().getByRole("button", UNDO));
+    expect(text()).toBe(before);
+  });
+
+  it("is at a stop of the tour, which stays where it is", async () => {
+    await open();
+    await press(screen.getByRole("button", { name: "Give me a tour" }));
+    const tour = () => region("Tour");
+    for (let at = 0; at < 4 && !tour().queryByRole("button", WRONG); at += 1) {
+      await press(tour().getByRole("button", { name: /^Next/ }));
+    }
+    const stop = () => tour().getByText(/^Stop \d of/).textContent;
+    // It can have written the text, or only the name.
+    const byAi = () => tour().queryAllByText(/by AI$/).length;
+    const [at, count] = [stop(), byAi()];
+    expect(count).toBe(1);
+    await press(tour().getByRole("button", WRONG));
+    expect(stop()).toBe(at);
+    expect(byAi()).toBe(0);
+    await press(tour().getByRole("button", UNDO));
+    expect([stop(), byAi()]).toEqual([at, count]);
+  });
+
+  it("keeps two ways to do the same apart, each with its own Undo", async () => {
+    await open({}, "?tab=flow");
+    const preview = () => region("Preview");
+    const rows = () => document.querySelectorAll(".df-scroll li button").length;
+    const before = rows();
+    await press(preview().getByRole("button", WRONG));
+    await press(screen.getByRole("button", { name: /^Generate with shortcut/ }));
+    await press(preview().getByRole("button", WRONG));
+    expect(rows()).toBe(before);
+    expect(document.activeElement).toBe(preview().getByRole("button", UNDO));
+    await press(preview().getByRole("button", UNDO));
+    expect(rows()).toBe(before);
+    expect(preview().getByRole("button", WRONG)).toBeTruthy();
+  });
+
+  it("goes on at the Undo of what was hidden last", async () => {
+    const own = previewSource("ready");
+    await open(
+      {
+        ...own,
+        explanations: async (known, signal) => {
+          const found = await own.explanations?.(known, signal);
+          if (!found) return null;
+          const routes = found.answer.routes.map((one) =>
+            one.path === "POST /api/thumbnail/generate" ? { ...one, name: "Draw it" } : one,
+          );
+          return { ...found, answer: { ...found.answer, routes } };
+        },
+      },
+      "?tab=flow",
+    );
+    const preview = () => region("Preview");
+    await press(preview().getByRole("button", WRONG));
+    await press(preview().getByRole("button", WRONG));
+    expect(document.activeElement).toBe(preview().getAllByRole("button", UNDO)[1]);
+  });
+
+  it("keeps a note that could not be saved, for the next try", async () => {
+    const { reports } = previewSource("ready");
+    let isOffline = true;
+    const note = vi.fn((id: string, text: string | null) =>
+      isOffline ? Promise.reject(new SourceError({ isOffline })) : reports!.note(id, text),
+    );
+    await open({ reports: { ...reports!, note } });
+    await press(about().getByRole("button", WRONG));
+    const write = async (text?: string) => {
+      await press(about().getByRole("button", NOTE));
+      const field = about().getByRole<HTMLTextAreaElement>("textbox", NOTE);
+      const found = field.value;
+      if (text !== undefined) fireEvent.change(field, { target: { value: text } });
+      await act(async () => fireEvent.keyDown(field, { key: "Enter" }));
+      return found;
+    };
+    expect(await write("It sells no shoes.")).toBe("");
+    await waitFor(() => expect(said()).toMatch(/could not be saved/));
+    isOffline = false;
+    expect(await write()).toBe("It sells no shoes.");
+    await waitFor(() => expect(about().getByText("It sells no shoes.")).toBeTruthy());
+    expect(note).toHaveBeenCalledTimes(2);
+  });
+
   it("is not there without AI, and not where nobody keeps anything", async () => {
     await open({ ...previewSource("off") });
     expect(screen.queryByRole("button", WRONG)).toBeNull();
@@ -268,7 +373,7 @@ describe("what is hidden", () => {
     };
     expect(withoutHidden(texts, hidden)).toEqual({
       ...NO_TEXTS,
-      unnamed: new Set(),
+      unnamed: new Map(),
       steps: [{ ...step, text: "new" }],
     });
     const about = { text: "A new text.", ...ai };
@@ -325,6 +430,15 @@ describe("what is hidden", () => {
     expect(result.current.all).toEqual([]);
     rerender({ now: [{ ...report }] });
     expect(result.current.hidden.size).toBe(0);
+  });
+
+  it("keeps all of it hidden when a later answer knows less of it", async () => {
+    const name: WrittenText = { kind: "page", pageId: "p1", name: "Shop", ...ai };
+    const report = { id: "r1", texts: [TEXT, name], note: null };
+    const { rerender, result } = hook({}, [report]);
+    rerender({ now: [{ ...report, texts: [name] }] });
+    expect(result.current.hidden).toEqual(new Set([TEXT, name].map(keyOf)));
+    expect(result.current.all).toHaveLength(1);
   });
 
   it("can be hidden once more after Undo", async () => {

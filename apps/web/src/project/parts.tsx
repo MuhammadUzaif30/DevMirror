@@ -120,6 +120,7 @@ const MAX_NOTE = 500;
 /** Plain text. It is kept when the field is left. */
 export function Note({
   value,
+  draft,
   onChange,
   onEdit,
   add = "Add a note",
@@ -127,6 +128,8 @@ export function Note({
   max = MAX_NOTE,
 }: {
   value: string;
+  /** What could not be saved: it stands in the field when somebody writes again. */
+  draft?: string | undefined;
   onChange: (note: string) => void;
   /** Somebody begins to write. */
   onEdit?: (() => void) | undefined;
@@ -190,7 +193,7 @@ export function Note({
       aria-label={label}
       autoFocus
       className="dp-field"
-      defaultValue={value}
+      defaultValue={draft ?? value}
       maxLength={max}
       onBlur={keep}
       onKeyDown={(event) => {

@@ -120,12 +120,16 @@ const fingerprintOf = (texts: readonly WrittenText[]) =>
     .update(JSON.stringify([...new Set(texts.map(sameText))].sort()))
     .digest("hex");
 
-/** The finished analysis $2 of the user $1, and its repository if it still exists for them. */
-const MINE = `analysis_runs AS run
+/**
+ * The finished analysis $2 of the user $1, and its repository if it still exists for them. A page
+ * can still show an older analysis: a report is about the repository, so Undo works there, too.
+ */
+const MINE_EVER = `analysis_runs AS run
   JOIN repositories AS r ON r.id = run.repository_id AND r.owner_user_id = run.user_id
     AND r.delete_requested_at IS NULL
-  WHERE run.id = $2 AND run.user_id = $1 AND run.status = 'COMPLETED'
-    AND run.superseded_at IS NULL`;
+  WHERE run.id = $2 AND run.user_id = $1 AND run.status = 'COMPLETED'`;
+/** The one that counts now. Only its texts can be reported. */
+const MINE = `${MINE_EVER} AND run.superseded_at IS NULL`;
 
 interface SourceRow {
   repositoryId: string;
@@ -207,7 +211,7 @@ export const createReportStore = (pool: Pool) => ({
     const changed = await pool.query(
       `UPDATE text_reports AS t SET note = $4
        WHERE t.id = $3 AND t.user_id = $1
-         AND t.repository_id = (SELECT run.repository_id FROM ${MINE})`,
+         AND t.repository_id = (SELECT run.repository_id FROM ${MINE_EVER})`,
       [userId, analysisId, id, note],
     );
     return changed.rowCount === 1;
@@ -218,7 +222,7 @@ export const createReportStore = (pool: Pool) => ({
     const removed = await pool.query(
       `DELETE FROM text_reports AS t
        WHERE t.id = $3 AND t.user_id = $1
-         AND t.repository_id = (SELECT run.repository_id FROM ${MINE})`,
+         AND t.repository_id = (SELECT run.repository_id FROM ${MINE_EVER})`,
       [userId, analysisId, id],
     );
     return removed.rowCount === 1;

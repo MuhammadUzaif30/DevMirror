@@ -93,10 +93,11 @@ are always marked, and without it everything works as before.
     same thing stay hidden, also after a new analysis, and another text is shown. The answer
     still has the hidden texts, so Undo needs no request to come back. At most 500 reports for
     a repository.
-16. **Reports are private.** The owner's command in the terminal (`npm run reports`) lists only
-    those of the owner's own account. To collect those of other people, they would have to
-    be asked and told first. Whatever it prints has no control characters: notes, names and
-    texts come from strangers.
+16. **Reports are private.** They belong to the account that is logged in: whoever uses the
+    owner's open session (a student at the owner's computer) reports as the owner. The owner's
+    command in the terminal (`npm run reports`) lists only those of the owner's own account.
+    To collect those of other people, they would have to be asked and told first. Whatever it
+    prints has no control characters: notes, names and texts come from strangers.
 
 ## Rights
 
