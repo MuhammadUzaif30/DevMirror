@@ -61,16 +61,23 @@ const WEB = JSON.stringify({
 });
 const API = JSON.stringify({ name: "api", dependencies: { express: "5", mongoose: "8" } });
 
+/** The part that shows the messages of a package: every real app has one. */
+const TOASTERS: Record<string, string> = {
+  "react-hot-toast": "Toaster",
+  "react-toastify": "ToastContainer",
+};
+
 /** A website in `web/` with its start in `main.jsx`, and maybe a server in `api/`. */
 export function traceApp(
   web: Record<string, string> | string,
   api?: Record<string, string> | string,
 ): FlowFacts {
+  const used = Object.entries(TOASTERS).filter(([name]) => JSON.stringify(web).includes(name));
   const files: Record<string, string> = {
     "web/package.json": WEB,
     "web/src/main.jsx": `import { createRoot } from "react-dom/client";
 import App from "./App.jsx";
-createRoot(document.getElementById("root")).render(<App />);`,
+${used.map(([name, part]) => `import { ${part} } from "${name}";\n`).join("")}createRoot(document.getElementById("root")).render(${used.length === 0 ? "<App />" : `<><App />${used.map(([, part]) => `<${part} />`).join("")}</>`});`,
   };
   for (const [path, source] of Object.entries(typeof web === "string" ? { "App.jsx": web } : web)) {
     files[`web/src/${path}`] = source;

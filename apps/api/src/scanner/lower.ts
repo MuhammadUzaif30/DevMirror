@@ -565,6 +565,8 @@ export function lowerFile(file: ts.SourceFile, lineAt: (offset: number) => numbe
         startOf(item),
         endOf(item),
       ]),
+      // `let` and `const` are there for their own block only, `var` for the whole function.
+      (list.flags & ts.NodeFlags.BlockScoped) !== 0 ? 1 : 0,
     ];
   }
 

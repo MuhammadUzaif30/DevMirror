@@ -3,6 +3,7 @@ import { textsOf } from "./rules.js";
 import {
   type Arr,
   type Nat,
+  type Prom,
   type Obj,
   type Prim,
   type Site,
@@ -411,11 +412,13 @@ export function installBuiltins(machine: Machine): void {
   };
 
   /** `promise.then(…)`: the function runs with the answer, the code below it before that. */
-  const later = (name: string, run: Nat["call"]): Nat =>
+  const later = (promise: Prom, name: string, run: Nat["call"]): Nat =>
     nat(name, (args, site, self) =>
-      machine.unwaited(() => {
-        machine.early(false);
-        return run(args, site, self);
+      machine.afterwards(promise, () => {
+        const value = run(args, site, self);
+        if (value.k !== "prom" || value === promise) return value;
+        const isAside = (promise.isAside && machine.isAside) || undefined;
+        return { ...value, isAside, isOther: machine.isOther || undefined };
       }),
     );
 
@@ -424,7 +427,7 @@ export function installBuiltins(machine: Machine): void {
       case "unwrap":
         return nat(name, () => value.inner ?? value);
       case "then":
-        return later(name, ([good, bad], site) => {
+        return later(value, name, ([good, bad], site) => {
           const hasBad = bad !== undefined && isCallable(bad);
           const run = () =>
             value.value === null
@@ -441,7 +444,7 @@ export function installBuiltins(machine: Machine): void {
           return prom(next.value, [...next.errors, ...errors]);
         });
       case "catch":
-        return later(name, ([bad], site) => {
+        return later(value, name, ([bad], site) => {
           const good = prom(value.value);
           if (!bad || !isCallable(bad) || value.errors.length === 0) {
             return bad && isCallable(bad) ? good : value;
@@ -450,7 +453,7 @@ export function installBuiltins(machine: Machine): void {
           return inTurn(value.value === null ? ways : [() => good, ...ways]);
         });
       case "finally":
-        return later(name, ([fn], site) => {
+        return later(value, name, ([fn], site) => {
           call(fn, [], site);
           return value;
         });
@@ -662,11 +665,20 @@ export function installBuiltins(machine: Machine): void {
     return { items: items.map((item) => machine.settle(item)), open };
   };
 
-  const all: Nat["call"] = ([value], site) =>
-    follow(() => {
+  const all: Nat["call"] = ([value], site) => {
+    const wasAside = machine.isAside;
+    const { frame } = machine;
+    const wasLate = frame.late;
+    const result = follow(() => {
       const { items, open } = waitForAll(value);
       return arr(items, open, site.code);
-    });
+    }) as Prom;
+    // The answers of several requests come together: what is done with them belongs to each one.
+    const isTogether =
+      value?.k === "arr" && itemsOf(value).items.some((one) => one.k === "prom" && !one.isOther);
+    if (isTogether && frame.late !== wasLate) frame.late = wasLate === true;
+    return wasAside && machine.isAside ? { ...result, isAside: true } : result;
+  };
 
   const test =
     (run: (value: unknown) => boolean): Nat["call"] =>
@@ -802,13 +814,17 @@ export function installBuiltins(machine: Machine): void {
       ),
       JSON: staticOf("JSON", {
         stringify: ([value = UNDEF]) => obj({}, { tag: "json", data: { value } }),
-        parse: ([value]) =>
-          value?.k === "obj" && value.tag === "json"
-            ? (value.data.value as Val)
-            : unk({
-                steps: value ? stepsOf(value) : undefined,
-                auth: value && noteOf(value, "auth"),
-              }),
+        parse: ([value]) => {
+          if (value?.k === "obj" && value.tag === "json") return value.data.value as Val;
+          const result = unk({
+            steps: value ? stepsOf(value) : undefined,
+            auth: value && noteOf(value, "auth"),
+          });
+          // `JSON.parse(localStorage.getItem("user"))` is null if nothing is kept there.
+          const nothing =
+            value && optionsOf(value).find((one) => one.k === "prim" && one.stored !== undefined);
+          return nothing ? join(nothing, result) : result;
+        },
       }),
       String: nat("String", ([value = prim("")]) =>
         value.k === "prim"

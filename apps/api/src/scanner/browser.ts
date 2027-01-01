@@ -1,6 +1,7 @@
 import { keysOf } from "./express.js";
 import type { EffectFact, EndingFact, Spot, StartFact } from "./facts.js";
 import { type Frame, Machine } from "./machine.js";
+import { statusConstant } from "./status.js";
 import { textAllowed } from "./texts.js";
 import {
   type Control,
@@ -125,7 +126,7 @@ const wordsOf = (name: string) =>
  * Only whether somebody is logged in, and this is the way of somebody who is. A role, another
  * user or a list of users decides about more than that.
  */
-function isAboutLogin(one: Control): boolean {
+export function isAboutLogin(one: Control): boolean {
   const { auth, caught, cmp, isMatch, about, holds, isNot, names, denied } = one;
   if (caught !== null || cmp !== undefined || isMatch) return false;
   const words = [...names, ...(about ? [about] : [])].map(wordsOf);
@@ -193,6 +194,10 @@ const TOASTS = new Set([
   "vanilla-toast",
   "@sonner/react",
 ]);
+/** They show nothing without a part of their own on the page. */
+const NEEDS_TOASTER = new Set(["react-hot-toast", "react-toastify", "sonner", "notistack"]);
+export const isToaster = (pkg: string, name: string): boolean =>
+  NEEDS_TOASTER.has(pkg) && /^(ToastContainer|Toaster|SnackbarProvider)$/.test(name);
 const TOAST_CALLS =
   /^(toast|success|error|info|warning|warn|loading|message|custom|fire|swal|enqueueSnackbar|addNotification|notify|alert|show|open|default)$/;
 
@@ -411,27 +416,54 @@ export class Browser {
     this.effects.push({ kind, text: null, names: [], place, ...rest, certain });
   }
 
+  /**
+   * Packages whose messages are shown by a part that the project puts on the page itself:
+   * `<ToastContainer />`. Without it nobody sees them. Null: nobody knows whether it is there.
+   */
+  toasters: ReadonlySet<string> | null = null;
+  /** Messages that nobody sees on this page. They are kept until another one shows them. */
+  unseen: { pkg: string; text: string | null; certain: boolean; place: Spot }[] = [];
+
+  #isShown(pkg: string): boolean {
+    return !this.toasters || !NEEDS_TOASTER.has(pkg) || this.toasters.has(pkg);
+  }
+
   /** A message of a package: `toast.error("…")` or `open({ type: "error", content: "…" })`. */
-  notice(kind: string, args: readonly Val[], place: Spot): void {
+  notice(kind: string, args: readonly Val[], place: Spot, pkg = ""): void {
     const [first, second] = args;
     const kinds = [first, second].flatMap((one) =>
       one?.k === "obj"
         ? ["type", "status", "variant", "severity"].map((name) => one.props.get(name))
         : [],
     );
-    const isComplaint = (name: string) => /^(error|warn|warning|info|destructive)$/.test(name);
-    if (isComplaint(kind) || kinds.some((one) => one && isStr(one) && isComplaint(one.v))) {
-      this.complaints.add(place.join(":"));
-    }
-    this.message(messageIn(args), place);
+    const names = /^(error|warn|warning|info|destructive)$/;
+    const isComplaint =
+      names.test(kind) || kinds.some((one) => one && isStr(one) && names.test(one.v));
+    if (isComplaint) this.complaints.add(place.join(":"));
+    const takesObject = pkg === "notistack" || !NEEDS_TOASTER.has(pkg);
+    const value = takesObject ? messageIn(args) : first;
+    if (isComplaint && this.machine.isOther && !(value && isTold(value))) return;
+    // It shows texts and elements only. An object, a list or nothing at all does not appear.
+    const options = NEEDS_TOASTER.has(pkg) ? optionsOf(value ?? UNDEF) : [];
+    const shown = options.filter((one) => !isNoText(one, pkg));
+    if (options.length > 0 && shown.length === 0) return;
+    const isAll = shown.length === options.length;
+    this.message(isAll ? value : join(...shown), place, isAll, pkg);
   }
 
-  message(value: Val | undefined, place: Spot, isCertain = true): void {
+  message(value: Val | undefined, place: Spot, isCertain = true, pkg = ""): void {
     if (!this.goal || !this.isReached) return;
-    this.effect("message", place, {
-      text: this.textOf(value),
-      certain: isCertain && this.machine.isCertain,
-    });
+    const { machine } = this;
+    // What another request brought is told where that request is shown.
+    if (machine.isOther && (!value || optionsOf(value).every((one) => !isStr(one) && !isTold(one))))
+      return;
+    if (machine.isOther && machine.frames.some(({ control }) => control.some(isOfOther))) return;
+    const text = this.textOf(value);
+    const certain = isCertain && machine.isCertain;
+    if (this.#isShown(pkg)) this.effect("message", place, { text, certain });
+    else if (!this.isDone && !machine.isEarly && !this.#isAway) {
+      this.unseen.push({ pkg, text, certain, place });
+    }
   }
 
   /** The one text that the user sees; null if it is not known or if there can be several. */
@@ -518,10 +550,10 @@ export class Browser {
         if (!this.isQuiet) this.effect("reload", place);
         this.#isAway ||= this.#later;
         const { frame } = machine;
-        frame.late = true;
         // `if (!user) { clear(); return; }` before it belongs to the other request as well.
         this.changes = this.changes.filter((one) => one.isCertain || one.frame !== frame);
-        return prom(this.#anyAnswer(kind));
+        const isAside = machine.isAside || undefined;
+        return { ...prom(this.#anyAnswer(kind)), isOther: true, isAside };
       }
       if (sign !== goal.sign) return prom(this.#anyAnswer(kind));
       machine.reach();
@@ -572,7 +604,14 @@ export class Browser {
     return this.#response(kind, unk({ part: "answer", truthy: true }), unk({ type: "number" }));
   }
 
-  #response(kind: "axios" | "fetch", data: Val, status: Val, isOk?: boolean, isText = false): Val {
+  /** `isText`: whether the answer is a text that nobody can read as JSON. */
+  #response(
+    kind: "axios" | "fetch",
+    data: Val,
+    status: Val,
+    isOk?: boolean,
+    isText: "all" | "some" | "none" = "none",
+  ): Val {
     const open = unk({ truthy: true, type: "object" });
     if (kind === "axios") {
       return obj(
@@ -584,9 +623,18 @@ export class Browser {
     const text = nat("text", () => prom(data));
     const message = unk({ type: "string", truthy: true, told: ANSWER });
     const read = nat("json", () =>
-      isText
-        ? prom(null, [{ value: machine.error("SyntaxError", { message }), where: null, steps: [] }])
-        : prom(data),
+      prom(
+        isText === "all" ? null : data,
+        isText === "none"
+          ? []
+          : [
+              {
+                value: { ...machine.error("SyntaxError", { message }), notes: { told: ANSWER } },
+                where: null,
+                steps: [],
+              },
+            ],
+      ),
     );
     const ok = isOk === undefined ? unk({ type: "boolean" }) : bool(isOk);
     const response: Obj = obj(
@@ -645,8 +693,13 @@ export class Browser {
     const status = ending.status === null ? unk({ type: "number" }) : prim(ending.status);
     const data = toldValue(body);
     if (kind === "fetch") {
+      // `await response.json()` is an error if the answer is a text or a page.
+      const isText = (one: Val) =>
+        one === NO_BODY || one === PAGE || ((one.k === "prim" || one.k === "unk") && one.isPlain);
+      const texts = optionsOf(body).filter(isText).length;
+      const isAll = texts === optionsOf(body).length;
       return prom(
-        this.#response(kind, data, status, !isRefused, body === NO_BODY || body === PAGE),
+        this.#response(kind, data, status, !isRefused, isAll ? "all" : texts > 0 ? "some" : "none"),
       );
     }
     return isRefused
@@ -831,7 +884,9 @@ export class Browser {
         : undefined;
     }
 
-    if (pkg !== "") return name === "default" ? value : undefined;
+    if (pkg !== "") {
+      return name === "default" ? value : statusConstant(pkg, chain, name);
+    }
     const [root] = chain;
     if (chain.length === 1 && /^(window|globalThis|self)$/.test(root as string)) {
       return this.machine.global(name);
@@ -877,7 +932,7 @@ export class Browser {
   #stored(root: string, key: Val | undefined): Cell {
     const name = key && isStr(key) ? key.v : HOLE;
     return this.cell(`${root}:${name}`, () =>
-      join(NULL, unk({ type: "string", truthy: true, auth: isLoginKey(key) })),
+      join({ ...NULL, stored: name }, unk({ type: "string", truthy: true, auth: isLoginKey(key) })),
     );
   }
 
@@ -908,16 +963,15 @@ export class Browser {
         });
       }
       if (last === "promise" || (last === "toast" && first?.k === "prom")) {
-        return this.#toastPromise(args, site);
+        return this.#toastPromise(args, site, pkg);
       }
       // It has only these. Anything else is an error, and no message.
       if (pkg === "react-hot-toast" && /^(info|warn|warning|message|show|open)$/.test(last)) {
         this.machine.fail({ value: this.machine.error("TypeError"), where: null, steps: [] });
       }
-      // It shows texts and elements only: with an error object, or without a text, nothing appears.
-      const isNothing = (one: Val) => isNullish(one) || one.k === "obj";
-      if (pkg === "react-toastify" && first && optionsOf(first).every(isNothing)) return unk();
-      if (chain.length === 0 || TOAST_CALLS.test(last)) this.notice(last, args, site.place);
+      // Older versions of `react-toastify` can do without the part on the page.
+      if (pkg === "react-toastify" && last === "configure") this.toasters = null;
+      if (chain.length === 0 || TOAST_CALLS.test(last)) this.notice(last, args, site.place, pkg);
       return unk();
     }
 
@@ -1106,12 +1160,13 @@ export class Browser {
     }
   }
 
-  #toastPromise([promise = UNDEF, texts]: Val[], site: Site): Val {
+  #toastPromise([promise = UNDEF, texts]: Val[], site: Site, pkg: string): Val {
     const { machine } = this;
     const say = (name: string, given: Val) => {
       const text = texts?.k === "obj" ? texts.props.get(name) : undefined;
       if (!text) return;
-      this.message(isCallable(text) ? machine.call(text, [given], site) : text, site.place);
+      const value = isCallable(text) ? machine.call(text, [given], site) : text;
+      this.message(value, site.place, true, pkg);
     };
     const result = isCallable(promise) ? machine.call(promise, [], site) : promise;
     if (result.k !== "prom") return result;
@@ -1235,6 +1290,21 @@ export class Browser {
 
 /* -------------------------------------------------------------- Helpers */
 
+/** `react-toastify` shows texts, numbers and elements. An object breaks the others. */
+function isNoText(value: Val, pkg: string): boolean {
+  if (value.k === "elem") return false;
+  if (pkg === "react-toastify" && (isNullish(value) || value.k === "arr")) return true;
+  if (value.k === "prim") return typeof value.v === "boolean";
+  if (value.k === "arr") return itemsOf(value).items.some(({ k }) => k === "obj");
+  return value.k === "obj" || (value.k === "unk" && /^(object|boolean)$/.test(value.type ?? ""));
+}
+
+/** The way where another request has failed. */
+const isOfOther = ({ caught }: Control): boolean =>
+  caught?.value.k === "obj" &&
+  /^(AxiosError|TypeError|SyntaxError)$/.test(String(caught.value.data?.name ?? "")) &&
+  caught.value.notes?.told === undefined;
+
 /** At least two words. */
 export const isSentence = (text: string) => /\p{L}{2,}.*\s+.*\p{L}/u.test(text);
 /** One word is enough where only an error can bring it up: `<h1>ERROR</h1>`. */
@@ -1318,7 +1388,7 @@ export function addressOf(value: Val): string | undefined {
   return textAllowed(path) ?? (path === "/" ? "/" : undefined);
 }
 
-const MESSAGE_NAME = /^(message|msg|error|detail|reason)$/i;
+const MESSAGE_NAME = /^(message|msg|errors?|detail|reason)$/i;
 
 /** The body of an answer as the browser gets it. */
 export function toldValue(value: Val, name = "message", depth = 0): Val {

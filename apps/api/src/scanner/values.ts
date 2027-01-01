@@ -80,6 +80,10 @@ export interface Notes extends Known {
   proves?: { yes: readonly Proof[]; no: readonly Proof[] } | undefined;
   /** What a package found out about the request: what is known if there was nothing wrong. */
   outcome?: readonly Proof[] | undefined;
+  /** It was sent as plain text, not as JSON. */
+  isPlain?: boolean | undefined;
+  /** What is in it for sure: `id` in a token that was verified. */
+  claims?: readonly string[] | undefined;
 }
 
 export interface Unk extends Notes {
@@ -99,10 +103,16 @@ export interface Prim {
   steps?: readonly number[] | undefined;
   /** Undefined because nobody is logged in: `req.session.userId`. */
   nobody?: boolean | undefined;
+  /** Undefined because nothing in the whole project ever sets it: `req.student`. */
+  isMissing?: boolean | undefined;
+  /** Null because the browser keeps nothing under this name yet. */
+  stored?: string | undefined;
   /** The text begins with this setting. */
   setting?: string | undefined;
   /** A setting stands somewhere else in it: whoever builds the website wrote one word there. */
   isFixed?: boolean | undefined;
+  /** It was sent as plain text, not as JSON. */
+  isPlain?: boolean | undefined;
 }
 export interface Obj {
   k: "obj";
@@ -140,6 +150,8 @@ export interface Scope {
   /** Names that an import gives to a module. */
   links?: Map<string, { from: string; name: string }>;
   path?: string;
+  /** Names of a block that is over: nobody can use them here. */
+  hidden?: ReadonlySet<string>;
 }
 export interface Fn {
   k: "fn";
@@ -203,6 +215,10 @@ export interface Prom {
     | undefined;
   /** What is known about the request once it has succeeded. */
   proofs?: readonly Proof[];
+  /** In a browser: another request than the one that is followed, sent after that one. */
+  isOther?: boolean | undefined;
+  /** It was sent side by side: waiting for it is not waiting for the answer that is followed. */
+  isAside?: boolean | undefined;
   /** What `.unwrap()` gives, for a promise of Redux. */
   inner?: Prom | undefined;
 }
@@ -216,6 +232,8 @@ export interface Elem {
   attrs: ReadonlyMap<string, Spot>;
   /** Places and texts of its children, in the order of `children`. */
   owner?: unknown;
+  /** The conditions around it: `token ? <Orders /> : <LoggedOut />`. */
+  control?: readonly Control[] | undefined;
 }
 export type Val = Unk | Prim | Obj | List | Arr | Fn | Nat | Cls | Any | Lib | Prom | Elem;
 
@@ -546,6 +564,8 @@ const joinUnk = (a: Unk, b: Unk): Unk => ({
   told: a.told ?? b.told,
   from: a.from ?? b.from,
   setting: a.setting === b.setting ? a.setting : undefined,
+  isPlain: (a.isPlain && b.isPlain) || undefined,
+  claims: a.claims === b.claims ? a.claims : undefined,
   field: a.field === b.field ? a.field : undefined,
   sizeOf: a.sizeOf === b.sizeOf ? a.sizeOf : undefined,
   size: hull(a.size, b.size),
@@ -601,7 +621,13 @@ const isPlainNumber = (value: Val) =>
 export function isSame(a: Val, b: Val): boolean {
   if (a === b) return true;
   if (a.k === "prim" && b.k === "prim") {
-    return a.v === b.v && a.raw === b.raw && a.told === b.told && a.setting === b.setting;
+    return (
+      a.v === b.v &&
+      a.raw === b.raw &&
+      a.told === b.told &&
+      a.setting === b.setting &&
+      a.isPlain === b.isPlain
+    );
   }
   if (a.k === "fn" && b.k === "fn") return a.code === b.code && a.scope === b.scope;
   if (a.k === "lib" && b.k === "lib") {

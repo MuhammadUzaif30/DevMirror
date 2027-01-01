@@ -379,7 +379,9 @@ export function screenText(ending: FlowEnding, view: View): ScreenText {
     message: message?.text ?? null,
     lines: [
       ...new Set([
-        ...(message && !message.certain ? ["This message can appear, or another one."] : []),
+        ...(message && !message.certain
+          ? ["This message can appear, or another one, or none."]
+          : []),
         ...(isUpdateOnly ? ["The page shows what came back."] : []),
         ...lines,
       ]),

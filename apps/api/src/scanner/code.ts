@@ -69,7 +69,7 @@ export const K = {
   /** [target] */
   Update: 32,
 
-  /** [[pattern, value | 0, line, end][]] */
+  /** [[pattern, value | 0, line, end][], 1 for `let` and `const`] */
   Var: 40,
   /** [expression | 0, line, end] */
   Return: 41,

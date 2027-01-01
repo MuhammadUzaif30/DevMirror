@@ -1,6 +1,7 @@
 import { type BuildSettings, isBuildSettings, readBuildSettings } from "./aliases.js";
 import { Browser } from "./browser.js";
 import { installBuiltins } from "./builtins.js";
+import { claimsOf, namesOf } from "./claims.js";
 import type { Code } from "./code.js";
 import { type ConfigReader, folderOf, readConfigs } from "./configs.js";
 import { Backend, type FoundRoute } from "./express.js";
@@ -234,6 +235,18 @@ function traceServers(files: Files, configs: ConfigReader, input: TraceInput): S
   );
   installBuiltins(machine);
   host.start(machine);
+  /** One file after the other: all of them at once can be too much. */
+  function* code(): Generator<readonly [string, readonly Code[]]> {
+    for (const path of input.sources) {
+      if (input.isLate()) return;
+      const own = files.tests.has(path) ? null : input.code(path);
+      if (own) yield [path, own];
+    }
+  }
+  host.claims = claimsOf(code());
+  const names = namesOf(code());
+  // Something that could not be read can make a name as well.
+  if (!input.isCut && !input.isLate()) Object.assign(host, names);
   let isCut = false;
 
   for (const path of files.leadingTo(["express", "mongoose"])) {
