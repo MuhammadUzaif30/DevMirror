@@ -822,7 +822,10 @@ export function installBuiltins(machine: Machine): void {
           });
           // `JSON.parse(localStorage.getItem("user"))` is null if nothing is kept there.
           const nothing =
-            value && optionsOf(value).find((one) => one.k === "prim" && one.stored !== undefined);
+            // `localStorage.getItem("cart") ? JSON.parse(localStorage.getItem("cart")) : …` has asked.
+            value &&
+            machine.open === 0 &&
+            optionsOf(value).find((one) => one.k === "prim" && one.stored !== undefined);
           return nothing ? join(nothing, result) : result;
         },
       }),

@@ -215,6 +215,8 @@ export class Browser {
   isAfter = false;
   /** A start only wants to know where it leads: requests do not count. */
   isQuiet = false;
+  /** A part of the page sends a request while it is shown. Nobody follows what comes of it. */
+  onSending: () => void = () => undefined;
   /** Whatever comes now is not a result of the answer. */
   isDone = false;
   /** Something of the start could not be followed, or left the page in another way. */
@@ -447,7 +449,10 @@ export class Browser {
     const options = NEEDS_TOASTER.has(pkg) ? optionsOf(value ?? UNDEF) : [];
     const shown = options.filter((one) => !isNoText(one, pkg));
     if (options.length > 0 && shown.length === 0) return;
-    const isAll = shown.length === options.length;
+    // `toast.error(data.error)`: it can be a list as well, and then nothing appears.
+    const isAll =
+      shown.length === options.length &&
+      !(NEEDS_TOASTER.has(pkg) && shown.some((one) => one.k === "unk" && one.type !== "string"));
     this.message(isAll ? value : join(...shown), place, isAll, pkg);
   }
 
@@ -534,7 +539,10 @@ export class Browser {
       chain.unshift(at);
     }
 
-    if (!start) return prom(this.#anyAnswer(kind), [this.#refusal(kind, null)]);
+    if (!start) {
+      this.onSending();
+      return prom(this.#anyAnswer(kind), [this.#refusal(kind, null)]);
+    }
     const sign = JSON.stringify([
       name,
       place,

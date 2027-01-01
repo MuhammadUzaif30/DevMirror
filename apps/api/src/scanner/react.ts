@@ -114,6 +114,10 @@ export interface Rendering {
   broken: { id: string; isCertain: boolean }[];
   /** It reads something that the browser has only kept if somebody was here before. */
   needs: Spot[];
+  /** It may break, or does more than being shown: nobody can say that nothing happens. */
+  hasDoubt: boolean;
+  /** It sends something each time it is shown. Nobody follows what comes of that. */
+  isSending: boolean;
   /** A part of it comes from somewhere that nobody can look into. */
   hasUnknown: boolean;
 }
@@ -157,6 +161,9 @@ export class React implements Host {
     machine.toldBy = ANSWER;
     machine.handover = (fn, site, run) => this.browser.handover(fn, site, run);
     this.browser.moved = (to, place) => this.#moves(to, place);
+    this.browser.onSending = () => {
+      if (this.rendering) this.rendering.isSending = true;
+    };
   }
 
   /** The component that is rendered now. */
@@ -241,6 +248,10 @@ export class React implements Host {
   onNothing(_name: string, place: Spot): void {
     // Only what happens while the page is shown breaks it, not what a click does.
     if (this.rendering && !this.browser.start && this.#open === 0) this.rendering.needs.push(place);
+  }
+
+  onEmpty(): void {
+    if (this.rendering && !this.browser.start) this.rendering.hasDoubt = true;
   }
 
   /** `<Navigate>` remembers the conditions around it, and so does every part of the project. */
@@ -584,6 +595,8 @@ export class React implements Host {
       toasters: new Set(),
       broken: [],
       needs: [],
+      hasDoubt: false,
+      isSending: false,
       hasUnknown: false,
     };
     const before = this.rendering;
@@ -855,6 +868,7 @@ export class React implements Host {
       const site: Site = { place: elem.place, name: node.name, code: [0] };
       const args = [elem.props, elem.props.props.get("ref") ?? UNDEF];
       const { value, errors } = machine.guard(() => machine.component(fn, args, site, node));
+      if (errors.length > 0 && this.rendering) this.rendering.hasDoubt = true;
       if (value === null && errors.length > 0) {
         this.rendering?.broken.push({ id: instance.id, isCertain: this.#open === 0 });
       }

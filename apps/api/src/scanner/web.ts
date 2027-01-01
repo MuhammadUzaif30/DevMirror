@@ -123,6 +123,8 @@ export class Walk {
   #mounted: readonly Mounted[] = [];
   /** With this answer, showing the page ends with an error. */
   #isBroken = false;
+  /** Nobody can say that the page does not react: it may break, or does something by itself. */
+  #hasDoubt = false;
 
   constructor(
     readonly browser: Browser,
@@ -626,7 +628,7 @@ export class Walk {
           this.#seenLater();
           // The page breaks with this answer. What is there then cannot be said.
           if (this.#isBroken) return { effects: [], gap: "screen_unknown" };
-          return { effects: this.#effects(), gap: null };
+          return this.#surely(this.#effects());
         }),
       );
       return isOver || !value
@@ -638,6 +640,21 @@ export class Walk {
       browser.isQuiet = false;
       browser.isDone = false;
     }
+  }
+
+  /**
+   * What somebody sees is only told if it surely happens. Checks with projects of strangers have
+   * shown that half of the sentences with "could" were wrong, and that "the user is not told"
+   * was wrong where the page is shown again. Then it is left out.
+   */
+  #surely(effects: readonly EffectFact[]): ScreenFact {
+    const isReaction = ({ kind }: EffectFact) => kind === "message" || kind === "go_to";
+    const sure = effects.filter((one) => one.certain || !isReaction(one));
+    const isLeftOut = sure.length < effects.length;
+    if (!sure.some(isReaction) && (isLeftOut || (this.browser.isFailure && this.#hasDoubt))) {
+      return { effects: [], gap: "screen_unknown" };
+    }
+    return { effects: sure, gap: null };
   }
 
   /** A message that this page has no place for waits for the next page, if that one has one. */
@@ -665,6 +682,7 @@ export class Walk {
   /** Shows the page again with everything that the answer has changed. */
   #look(root: Val, { page, rendering }: Mounted, trigger: Trigger, from: Instance): void {
     this.#isBroken = false;
+    this.#hasDoubt = rendering.isSending;
     const { browser, react } = this;
     const machine = this.#machine;
     const sure: [Store, string, Val][] = [];
@@ -717,6 +735,7 @@ export class Walk {
       if (writes.length === 0) continue;
       for (const [store, name, value] of writes) machine.write(store, name, value);
       const after = react.render(root, page);
+      this.#hasDoubt ||= after.hasDoubt;
       const wasBroken = new Set(rendering.broken.map(({ id }) => id));
       this.#isBroken ||=
         isSure && after.broken.some(({ id, isCertain }) => isCertain && !wasBroken.has(id));
@@ -744,7 +763,13 @@ export class Walk {
             (isSentence(text.value.v) || isShortError(text.value.v)) &&
             (!already.has(text.place.join(":")) || isNew(text)),
         );
-        if (only) browser.message(only.value, only.place);
+        // While something loads, other texts are missing as well: a title is no message.
+        const isMessage =
+          only &&
+          (trigger.start.trigger !== "load" ||
+            (isStr(only.value) && (ABOUT_ERROR.test(only.value.v) || isShortError(only.value.v))));
+        if (isMessage) browser.message(only.value, only.place);
+        else if (only) this.#hasDoubt = true;
       }
 
       this.#again(rendering, after, isSure);
