@@ -17,7 +17,7 @@ import type {
 import { appKey, flowKey } from "./keys.js";
 import { type FileLinks, filesUsedBy, readLinks, usesOf } from "./links.js";
 import { Machine, type Resolved } from "./machine.js";
-import { beginningOf, type Knowledge, targetsOf } from "./match.js";
+import { beginningsOf, type Knowledge, targetsOf } from "./match.js";
 import { createModuleResolver } from "./modules.js";
 import {
   type Technologies,
@@ -371,12 +371,12 @@ class Assembly {
     installBuiltins(machine);
     react.start(machine);
     if (machine.attempt(LOAD_STEPS, () => machine.load(path)).isOver) this.#cut.add("code");
-    let beginning = "";
+    let beginnings: ReadonlyMap<string, string> = new Map();
     const website = new Walk(browser, react, key, {
       learn: (sent) => {
-        beginning = beginningOf(knowledge, sent);
+        beginnings = beginningsOf(knowledge, sent, input.isLate);
       },
-      targets: (method, urls) => targetsOf({ ...knowledge, beginning }, method, urls),
+      targets: (method, urls) => targetsOf({ ...knowledge, beginnings }, method, urls),
       body: (ending) => servers.host.bodies.get(ending) ?? UNDEF,
     }).run();
     if (website.isCut) this.#cut.add("code");
@@ -431,7 +431,7 @@ class Assembly {
 
   #stray(app: string, { method, url, name, place }: Request, knowledge: Knowledge): FlowFact {
     const unknown = { effects: [], gap: "screen_unknown" as GapCode };
-    const targets = targetsOf(knowledge, method, [url === "" ? HOLE : url]);
+    const targets = targetsOf(knowledge, method, [{ text: url === "" ? HOLE : url }]);
     return {
       key: flowKey(
         place[0],

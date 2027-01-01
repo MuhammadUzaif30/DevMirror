@@ -52,6 +52,8 @@ export interface Notes {
   told?: number | undefined;
   /** Where it was handed to a component. */
   from?: Spot | undefined;
+  /** The name of the setting that it is: `import.meta.env.VITE_API`. */
+  setting?: string | undefined;
 }
 
 export interface Unk extends Notes {
@@ -71,6 +73,10 @@ export interface Prim {
   steps?: readonly number[] | undefined;
   /** Undefined because nobody is logged in: `req.session.userId`. */
   nobody?: boolean | undefined;
+  /** The text begins with this setting. */
+  setting?: string | undefined;
+  /** A setting stands somewhere else in it: whoever builds the website wrote one word there. */
+  isFixed?: boolean | undefined;
 }
 export interface Obj {
   k: "obj";
@@ -345,6 +351,38 @@ export function textOf(value: Val): string {
   return HOLE;
 }
 
+/** A part of a text, and the setting that it begins with. */
+export interface Piece {
+  text: string;
+  setting?: string | undefined;
+  isFixed?: boolean | undefined;
+}
+
+export function pieceOf(value: Val): Piece {
+  const text = textOf(value);
+  if (value.k === "unk") return { text, setting: value.setting };
+  return value.k === "prim" ? { text, setting: value.setting, isFixed: value.isFixed } : { text };
+}
+
+export const glue = (a: Piece, b: Piece): Piece => ({
+  text: a.text + b.text,
+  setting: a.text === "" ? b.setting : a.setting,
+  isFixed: a.isFixed || b.isFixed || (a.text !== "" && b.setting !== undefined) || undefined,
+});
+
+/** Without those that say the same. */
+export function distinct(pieces: readonly Piece[]): Piece[] {
+  const key = ({ text, setting, isFixed }: Piece) => JSON.stringify([text, setting, isFixed]);
+  return [...new Map(pieces.map((one) => [key(one), one])).values()];
+}
+
+/** The text with all that is known about its settings. */
+export const textFrom = ({ text, setting, isFixed }: Piece): Prim => ({
+  ...prim(cut(tidy(text))),
+  ...(setting === undefined ? {} : { setting }),
+  ...(isFixed ? { isFixed } : {}),
+});
+
 /** What an error makes of its message. */
 export function asText(value: Val | undefined): Val {
   if (value === undefined || (value.k === "prim" && value.v === undefined)) return prim("");
@@ -430,6 +468,7 @@ const joinUnk = (a: Unk, b: Unk): Unk => ({
   model: a.model === b.model ? a.model : undefined,
   told: a.told ?? b.told,
   from: a.from ?? b.from,
+  setting: a.setting === b.setting ? a.setting : undefined,
 });
 
 function joinLists(a: List, b: List): List {
@@ -476,7 +515,7 @@ const isPlainNumber = (value: Val) =>
 export function isSame(a: Val, b: Val): boolean {
   if (a === b) return true;
   if (a.k === "prim" && b.k === "prim") {
-    return a.v === b.v && a.raw === b.raw && a.told === b.told;
+    return a.v === b.v && a.raw === b.raw && a.told === b.told && a.setting === b.setting;
   }
   if (a.k === "fn" && b.k === "fn") return a.code === b.code && a.scope === b.scope;
   if (a.k === "lib" && b.k === "lib") {

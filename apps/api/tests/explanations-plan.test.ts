@@ -13,6 +13,35 @@ const sized = (sizeBytes: number, lineCount = 10) => ({
 });
 
 describe("the plan", () => {
+  it("makes no fact of a request that is only possible, or that leaves only sometimes", () => {
+    const requests = (project: typeof medislot, word: string) =>
+      planOf(project)
+        .groups.flatMap((group) => group.items)
+        .filter(({ kind, facts }) => kind === "page" && facts.includes(word)).length;
+    const words = "possibly /";
+    const possible = medislot.flows.filter(({ targets }) => targets.length > 1);
+    expect(possible.length).toBeGreaterThan(0);
+    for (const { targets, method } of possible) {
+      const paths = targets.map(({ path }) => path);
+      expect(requests(medislot, `(${method} possibly ${paths.join(" or ")}, not certain`)).toBe(1);
+      expect(requests(medislot, `(${method} ${paths[0]})`)).toBe(0);
+    }
+    const sure = {
+      ...medislot,
+      flows: medislot.flows.filter(({ targets }) => targets.length === 1),
+    };
+    expect(requests(sure, words)).toBe(0);
+    const always = {
+      ...medislot,
+      flows: medislot.flows.map((flow) => ({
+        ...flow,
+        starts: flow.starts.map((start) => ({ ...start, sometimes: false })),
+      })),
+    };
+    expect(requests(always, "only in some cases")).toBe(0);
+    expect(requests(medislot, "only in some cases")).toBeGreaterThan(0);
+  });
+
   it.each(["medislot", "thumbify"] as const)("%s: every part once, the same every time", (name) => {
     const project = sampleProject(name);
     const plan = planOf(project);

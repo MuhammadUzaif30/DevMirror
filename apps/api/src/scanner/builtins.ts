@@ -546,6 +546,11 @@ export function installBuiltins(machine: Machine): void {
       return nat(name, () => ({ ...value, type: "string" }));
     }
 
+    // `import.meta.env.VITE_API.replace(/\/$/, "")`
+    if (name === "replace" && value.setting !== undefined) {
+      return nat(name, () => ({ ...value, type: "string" }));
+    }
+
     if (["split", "slice", "concat", "sort", "reverse"].includes(name)) {
       return nat(name, () => ({ ...value }));
     }

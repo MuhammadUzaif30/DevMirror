@@ -38,6 +38,7 @@ import {
   optionsOf,
   prim,
   unk,
+  type Prim,
 } from "./values.js";
 
 /** What React and React Router mean. A page is rendered as far as its parts are known. */
@@ -944,7 +945,7 @@ export class React implements Host {
       if (isHandlerName(key) || (key === "action" && isForm && isCallback)) {
         if (isCallback) {
           const owner = elem.owner as Instance | null | undefined;
-          this.handler(value, key, tag, place, around, inner.form, owner);
+          this.handler(value, key, tag, place, around, inner.form, owner, chosenIn(tag, props));
         }
         continue;
       }
@@ -976,6 +977,7 @@ export class React implements Host {
     around: Pick<Around, "parent" | "id">,
     form: ReadonlySet<string> | null,
     owner?: Instance | null,
+    chosen?: Val,
   ): void {
     const { rendering, browser } = this;
     // `<Frame><form onSubmit={send}>`: the form belongs to the one who wrote it down.
@@ -990,7 +992,7 @@ export class React implements Host {
       key,
       run: () => {
         const site: Site = { place, name: "", code: [0] };
-        return this.#machine.call(value, [browser.event(form), unk()], site);
+        return this.#machine.call(value, [browser.event(form, chosen), unk()], site);
       },
       deps: undefined,
       isEffect: false,
@@ -1200,6 +1202,44 @@ export function shownBy(value: Val, depth = 0): Elem | null {
 }
 
 /** Functions of a package that only keep what was typed. */
+/**
+ * What somebody can choose at `<select>` or a button with a value. Undefined: anything, or the
+ * code does not say it.
+ */
+function chosenIn(tag: string, props: Obj): Val | undefined {
+  const isText = (value: Val | undefined): value is Prim =>
+    value?.k === "prim" && !String(value.v).includes(HOLE);
+  const value = props.props.get("value");
+  if (tag === "button" || (tag === "input" && isPicked(props.props.get("type")))) {
+    return isText(value) ? prim(String(value.v)) : undefined;
+  }
+  if (!/select$/i.test(tag)) return undefined;
+  const found: Val[] = [];
+  /** False: there can be others. */
+  const visit = (one: Val | undefined, depth: number): boolean => {
+    if (!one || one.k === "prim") return true;
+    if (depth > 8) return false;
+    if (one.k === "any") return one.options.map((own) => visit(own, depth + 1)).every(Boolean);
+    if (one.k === "arr") {
+      const { items, open } = itemsOf(one);
+      return items.map((own) => visit(own, depth + 1)).every(Boolean) && !open;
+    }
+    if (one.k !== "elem" || (one.type !== null && typeof one.type !== "string")) return false;
+    const children = one.props.props.get("children");
+    if (one.type !== "option") return visit(children, depth + 1);
+    const own = one.props.props.get("value") ?? children;
+    if (one.props.open || !isText(own)) return false;
+    found.push(prim(String(own.v)));
+    return true;
+  };
+  const isAll = visit(props.props.get("children"), 0);
+  if (found.length === 0) return undefined;
+  return isAll ? join(...found) : join(...found, unk({ type: "string", part: "event" }));
+}
+
+const isPicked = (type: Val | undefined) =>
+  type !== undefined && isStr(type) && /^(radio|checkbox|button|submit)$/.test(type.v);
+
 const isQuiet = (value: Val) => value.k === "nat" && value.tag === "quiet";
 
 const isLeaving = (elem: Elem) =>

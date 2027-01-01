@@ -351,7 +351,13 @@ function ofScreen(data: Asked, map: ProjectMap, item: Item): FactGroup[] {
       // Without a route, the sentence itself says what is not known.
       const isPossible = route !== undefined && target.certainty === "possible";
       const isLoad = triggers.every((one) => one === "load" || one === "timer");
+      const opening = starts.filter(({ trigger }) => trigger === "load");
       const more = [
+        !isLoad && opening.length > 0
+          ? opening.every(({ sometimes }) => sometimes)
+            ? "In some cases also when the page opens."
+            : "Also when the page opens."
+          : "",
         isLoad && starts.every(({ sometimes, trigger }) => sometimes || trigger !== "load")
           ? "Only in some cases."
           : "",

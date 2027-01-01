@@ -26,7 +26,7 @@ fi
 
 # The exact privilege matrix, every granted right and every refusal, in the
 # db-roles container (the only one with all four password files).
-expect_gated_tests "database privileges" 182 \
+expect_gated_tests "database privileges" 188 \
   "${compose[@]}" run --rm --no-deps -T -e NO_COLOR=1 -e XDG_DATA_HOME=/tmp/vitest-data -e DEVMIRROR_RUN_DB_PRIVILEGES=1 \
   db-roles node_modules/.bin/vitest run --configLoader runner apps/api/tests/db-privileges.integration.test.ts
 
@@ -51,7 +51,7 @@ expect_gated_tests "AI request limits" 12 \
 expect_gated_tests "explanation store" 33 \
   "${compose[@]}" run --rm --no-deps -T -e NO_COLOR=1 -e XDG_DATA_HOME=/tmp/vitest-data -e DEVMIRROR_RUN_DB_PRIVILEGES=1 \
   db-roles node_modules/.bin/vitest run --configLoader runner apps/api/tests/explanations-store.integration.test.ts
-expect_gated_tests "explanation job" 20 \
+expect_gated_tests "explanation job" 21 \
   "${compose[@]}" run --rm --no-deps -T -e NO_COLOR=1 -e XDG_DATA_HOME=/tmp/vitest-data -e DEVMIRROR_RUN_DB_PRIVILEGES=1 \
   db-roles node_modules/.bin/vitest run --configLoader runner apps/api/tests/explanations-job.integration.test.ts
 "${compose[@]}" up --detach --wait --no-deps worker

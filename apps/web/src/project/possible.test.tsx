@@ -138,4 +138,29 @@ describe("a request that leaves only in some cases", () => {
     expect(said(sure)).toHaveLength(0);
     expect(said(sometimes(sure))).toHaveLength(1);
   });
+
+  it("says so as well if a click sends the same request", () => {
+    const clicked = (data: ProjectData): ProjectData => ({
+      ...data,
+      flows: data.flows.map((flow) =>
+        flow.id === flowId
+          ? {
+              ...flow,
+              starts: flow.starts.flatMap((start) => [
+                start,
+                { ...start, id: `${start.id}-click`, trigger: "click" as const },
+              ]),
+            }
+          : flow,
+      ),
+    });
+    const said = (data: ProjectData) =>
+      get(data, PAGE)
+        .groups.flatMap(({ facts }) => facts)
+        .flatMap(
+          ({ more }) => more?.match(/^(Also|In some cases also) when the page opens\./)?.[0] ?? [],
+        );
+    expect(said(clicked(sure))).toEqual(["Also when the page opens."]);
+    expect(said(clicked(sometimes(sure)))).toEqual(["In some cases also when the page opens."]);
+  });
 });
