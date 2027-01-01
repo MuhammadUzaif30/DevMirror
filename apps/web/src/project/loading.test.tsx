@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 
-import { act, cleanup, configure, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, configure, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { FlowDetail } from "@devmirror/shared";
-import ProjectPage from "./ProjectPage";
+import { renderProject } from "./opened";
 import { sampleSource } from "./sample";
 import { type ProjectSource, SourceError } from "./source";
 import { LANES } from "./use-flows";
@@ -62,8 +62,8 @@ async function open(search = "") {
       most = Math.max(most, waiting.size);
     });
   const source = { ...sample, load: async () => ({ ...whole, flows: [] }), flow };
-  render(<ProjectPage source={source} />);
-  await screen.findByRole("tablist", { name: "Views of the project" });
+  await renderProject(source);
+  screen.getByRole("tablist", { name: "Views of the project" });
   await act(async () => undefined);
   return whole;
 }

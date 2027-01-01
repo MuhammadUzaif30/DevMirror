@@ -12,6 +12,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ProjectPage from "./ProjectPage";
+import { renderProject } from "./opened";
 import { sampleSource } from "./sample";
 import type { ProjectSource } from "./source";
 
@@ -46,10 +47,8 @@ afterEach(() => {
 
 async function open(name: string, search = "", own: Partial<ProjectSource> = {}) {
   window.history.replaceState(null, "", `/sample/${name}${search === "" ? "" : `?${search}`}`);
-  const view = render(
-    <ProjectPage source={{ ...(sampleSource(name) as ProjectSource), ...own }} />,
-  );
-  await screen.findByRole("tablist", { name: "Views of the project" });
+  const view = await renderProject({ ...(sampleSource(name) as ProjectSource), ...own });
+  screen.getByRole("tablist", { name: "Views of the project" });
   // The page listens to the keyboard once its effects have run.
   await act(async () => undefined);
   return view.container;
