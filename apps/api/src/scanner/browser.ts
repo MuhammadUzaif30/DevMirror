@@ -125,17 +125,22 @@ const wordsOf = (name: string) =>
  * Only whether somebody is logged in, and this is the way of somebody who is. A role, another
  * user or a list of users decides about more than that.
  */
-function isAboutLogin({ auth, caught, cmp, holds, isNot, names }: Control): boolean {
-  if (caught !== null || cmp !== undefined) return false;
-  const words = [...names].map(wordsOf);
+function isAboutLogin(one: Control): boolean {
+  const { auth, caught, cmp, isMatch, about, holds, isNot, names, denied } = one;
+  if (caught !== null || cmp !== undefined || isMatch) return false;
+  const words = [...names, ...(about ? [about] : [])].map(wordsOf);
   const isLogin = (one: string) => LOGIN.test(one);
   const isWaiting = words.flat().some((one) => WAITS.test(one));
   const isOther = (own: string[]) =>
     !own.every((one) => isLogin(one) || BESIDE.test(one) || WAITS.test(one));
   // `const stored = localStorage.getItem("token")`: what it is says more than its name.
-  const isOne = auth && names.size < 2;
+  const isOne = auth && names.size < 2 && !(about && isOther(wordsOf(about)));
   if (!isOne && (words.some(isOther) || !(auth || words.flat().some(isLogin)))) return false;
-  return isWaiting || holds !== (isNot === true);
+  if (!isWaiting) return holds !== (isNot === true);
+  // `if (loading || !user) return;`: whether it still loads does not count.
+  const who = [...names].filter((name) => wordsOf(name).every((own) => !WAITS.test(own)));
+  const own = who.filter((name) => wordsOf(name).some(isLogin));
+  return own.length === 0 || own.some((name) => denied?.has(name) === true) !== holds;
 }
 
 /** State that outlives a call: `useState`, the cache of a library, a store. */
@@ -260,20 +265,27 @@ export class Browser {
   /** It has sent a request of its own: what comes now belongs to that one. */
   #isAway = false;
 
+  #onItsOwn(run: () => Val): Val {
+    const before = [this.#later, this.#isAway] as const;
+    const isLater = this.isReached;
+    this.#later ||= isLater;
+    try {
+      return run();
+    } finally {
+      if (isLater) [this.#later, this.#isAway] = before;
+    }
+  }
+
   /** Something that happens later, on its own: a timer, an event of the window. */
   later(trigger: Start["trigger"], fn: Val | undefined, args: Val[], site: Site): Val {
     const { start, machine } = this;
     if (!fn || !start) return UNDEF;
     const wasReached = this.isReached;
-    const wasAway = this.#isAway;
-    this.#later ||= wasReached;
-    try {
+    this.#onItsOwn(() =>
       this.begin({ ...start, trigger, place: site.place }, () =>
         machine.maybe(() => machine.call(fn, args, site)),
-      );
-    } finally {
-      if (wasReached) [this.#later, this.#isAway] = [false, wasAway];
-    }
+      ),
+    );
     if (this.goal && this.isReached && !wasReached) {
       // What stands below in the code has long been done when this happens.
       this.isDone = true;
@@ -285,7 +297,7 @@ export class Browser {
   /** A timer that runs once: what it changes comes after everything else. */
   #soon(fn: Val, args: Val[], site: Site, isLater: boolean): void {
     const { machine } = this;
-    const run = () => machine.call(fn, args, site);
+    const run = () => this.#onItsOwn(() => machine.call(fn, args, site));
     if (!isLater) run();
     else if (this.goal && this.isReached) {
       const changes = [...this.changes];
@@ -888,6 +900,13 @@ export class Browser {
       if (last === "promise" || (last === "toast" && first?.k === "prom")) {
         return this.#toastPromise(args, site);
       }
+      // It has only these. Anything else is an error, and no message.
+      if (pkg === "react-hot-toast" && /^(info|warn|warning|message|show|open)$/.test(last)) {
+        this.machine.fail({ value: this.machine.error("TypeError"), where: null, steps: [] });
+      }
+      // It shows texts and elements only: with an error object, or without a text, nothing appears.
+      const isNothing = (one: Val) => isNullish(one) || one.k === "obj";
+      if (pkg === "react-toastify" && first && optionsOf(first).every(isNothing)) return unk();
       if (chain.length === 0 || TOAST_CALLS.test(last)) this.notice(last, args, site.place);
       return unk();
     }
@@ -1208,6 +1227,9 @@ export class Browser {
 
 /** At least two words. */
 export const isSentence = (text: string) => /\p{L}{2,}.*\s+.*\p{L}/u.test(text);
+/** One word is enough where only an error can bring it up: `<h1>ERROR</h1>`. */
+export const isShortError = (text: string) =>
+  /^(an? )?(errors?|failed|failure|not found|oops)[.!]*$/i.test(text.trim());
 
 const isLoginKey = (key: Val | undefined): true | undefined =>
   key && isStr(key) && /token|jwt|user|auth|session|login/i.test(key.v) ? true : undefined;

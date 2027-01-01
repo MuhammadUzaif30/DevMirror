@@ -13,6 +13,21 @@ const sized = (sizeBytes: number, lineCount = 10) => ({
 });
 
 describe("the plan", () => {
+  it("says what the page does only for the start that was followed", () => {
+    const flow = medislot.flows.find(
+      ({ starts, targets }) =>
+        targets.length === 1 && starts.some(({ pageId }) => pageId !== starts[0]?.pageId),
+    )!;
+    const actions = planOf(medislot)
+      .groups.flatMap((group) => group.items)
+      .filter(({ key }) => key.startsWith(`action ${flow.id} `));
+    const isTold = (start: (typeof flow.starts)[number]) =>
+      actions.find(({ key }) => key === `action ${flow.id} ${start.id}`)?.facts.includes(" -> ");
+    const other = flow.starts.find(({ pageId }) => pageId !== flow.starts[0]?.pageId)!;
+    expect(isTold(flow.starts[0]!)).toBe(true);
+    expect(isTold(other)).toBe(false);
+  });
+
   it("makes no fact of a request that is only possible, or that leaves only sometimes", () => {
     const requests = (project: typeof medislot, word: string) =>
       planOf(project)

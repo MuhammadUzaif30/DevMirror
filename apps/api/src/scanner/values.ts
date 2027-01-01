@@ -32,6 +32,8 @@ export interface Notes {
   cmp?: string | undefined;
   /** The name of the property that was compared: `user.role === "admin"`. */
   cmpOf?: string | undefined;
+  /** It was compared with another value that is not known either. */
+  isMatch?: boolean | undefined;
   /** It is true if they are different: `role !== "admin"`, `!isAdmin`. */
   isNot?: boolean | undefined;
   /** The name of the property that it was read from. "" and all that is in it: the request sent it. */
@@ -227,6 +229,12 @@ export interface Control {
   cmpOf?: string | undefined;
   /** The condition says that something is not so. */
   isNot?: boolean | undefined;
+  /** Two values of which nobody knows either: `user._id === id`. */
+  isMatch?: boolean | undefined;
+  /** The name of the property that decided, also if a variable holds it now. */
+  about?: string | undefined;
+  /** Names that the condition says "no" to: `!user && loading` gives user. */
+  denied?: ReadonlySet<string> | undefined;
   auth: boolean;
   /** It depends on the answer that is looked at. */
   told?: boolean;
@@ -364,11 +372,26 @@ export function pieceOf(value: Val): Piece {
   return value.k === "prim" ? { text, setting: value.setting, isFixed: value.isFixed } : { text };
 }
 
-export const glue = (a: Piece, b: Piece): Piece => ({
-  text: a.text + b.text,
-  setting: a.text === "" ? b.setting : a.setting,
-  isFixed: a.isFixed || b.isFixed || (a.text !== "" && b.setting !== undefined) || undefined,
-});
+export function glue(a: Piece, b: Piece): Piece {
+  const text = a.text + b.text;
+  // `${VITE_API}${VITE_PREFIX}/users`: both together are the beginning.
+  const isBoth = a.text === HOLE && b.text.startsWith(HOLE);
+  return {
+    text,
+    setting:
+      a.text === ""
+        ? b.setting
+        : isBoth
+          ? a.setting && b.setting && `${a.setting} ${b.setting}`
+          : a.setting,
+    isFixed:
+      a.isFixed ||
+      b.isFixed ||
+      // Behind "?" it says nothing about the route.
+      (a.text !== "" && !isBoth && b.setting !== undefined && !a.text.includes("?")) ||
+      undefined,
+  };
+}
 
 /** Without those that say the same. */
 export function distinct(pieces: readonly Piece[]): Piece[] {
@@ -395,6 +418,9 @@ export const cut = (text: string): string =>
 
 /** Neighbouring holes are one hole. */
 export const tidy = (text: string): string => text.replace(/\uE000{2,}/g, HOLE);
+
+/** `/\/$/`, `/\/+$/` */
+export const LAST_SLASH = /^\/\\\/[+*]?\$\/[gu]*$/;
 
 /** True, false, or undefined if it can be both. */
 export function truth(value: Val): boolean | undefined {
@@ -460,6 +486,7 @@ const joinUnk = (a: Unk, b: Unk): Unk => ({
   cmp: a.cmp ?? b.cmp,
   cmpOf: a.cmpOf ?? b.cmpOf,
   isNot: a.cmp === undefined ? b.isNot : a.isNot,
+  isMatch: a.isMatch || b.isMatch || undefined,
   about: a.about === b.about ? a.about : undefined,
   auth: a.auth || b.auth || undefined,
   nobody: (a.nobody && b.nobody) || undefined,

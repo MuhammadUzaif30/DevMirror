@@ -85,7 +85,8 @@ text only.
    addresses and no other one explains as many. It says nothing about another setting: that can
    be another server. A setting that is a whole part further behind (`/api/${VITE_VERSION}/…`)
    can be one of the fixed words. What somebody picks at a `<select>` or a button with a value
-   is one of these values, if the code names all of them.
+   is one of these values, if the code names them. **Known limit:** not if `react-hook-form` reads
+   the field.
    **Only what is certain is a fact.** `routeIds` and `flowIds` hold what is certain;
    `possibleRouteIds`, `possibleFlowIds` and `possibleFlows` the rest. A possible route is no
    line of the map, is in no number, in no question of the quiz and in no fact for the AI, and
@@ -133,7 +134,7 @@ text only.
 6. **When a page opens.** A request has `sometimes` if something decides whether it leaves that
    has nothing to do with who is logged in (`if (!order.isPaid)`, a part that is only there
    after something has loaded). Only the question whether somebody is logged in does not count:
-   a role, a chosen user or "nobody is logged in" does. Two parts of a page that ask a library the same question count
+   a role, somebody's own page, a chosen user or "nobody is logged in" does. Two parts of a page that ask a library the same question count
    once, because the library sends it once. What a click starts stays a click, also in the
    callback of the browser (`navigator.geolocation`).
    **Known limits.** Not listed: that a list is loaded again after something was changed
@@ -145,7 +146,10 @@ text only.
    whether somebody is logged in, also if it means something else.
 7. **What the user sees after a failure.** A mutation of RTK Query without `unwrap()` gives an
    answer without `data`, so `data.name` is an error and no success message appears. What a
-   timer does after a request of its own belongs to that request.
+   timer does after a request of its own belongs to that request. `react-toastify` shows
+   nothing for an error object or a missing text, and `react-hot-toast` has no `toast.info`.
+   Only the first start of a request is followed back to the screen. For another page or another
+   function nothing is said, neither on the page nor to the AI.
 8. **`populate()` reads the other model**, the one that the schema names with `ref`. It is
    shown as "only sometimes", because without any ID nothing is read.
 9. **Knowledge of packages is a list** (`packages.ts`, `kits.ts`, `builtins.ts`):

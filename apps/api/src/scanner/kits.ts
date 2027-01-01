@@ -907,7 +907,11 @@ export function kits(browser: Browser, react: React): Kit {
               },
               { notes: {} },
             )
-          : obj({ status: prim("FETCH_ERROR"), error: has(error, "message") ?? unk() }),
+          : // Nothing came back: `error.data.message` is an error of its own.
+            obj(
+              { status: prim("FETCH_ERROR"), error: has(error, "message") ?? unk() },
+              { notes: { told: toldBy(error) } },
+            ),
       ),
     );
   };

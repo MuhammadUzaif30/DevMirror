@@ -37,6 +37,7 @@ import {
   tidy,
   truth,
   unk,
+  LAST_SLASH,
 } from "./values.js";
 
 /** What the language itself brings along, as far as flows need it. */
@@ -546,13 +547,17 @@ export function installBuiltins(machine: Machine): void {
       return nat(name, () => ({ ...value, type: "string" }));
     }
 
-    // `import.meta.env.VITE_API.replace(/\/$/, "")`
     if (name === "replace" && value.setting !== undefined) {
-      return nat(name, () => ({ ...value, type: "string" }));
+      // `import.meta.env.VITE_API.replace(/\/$/, "")`: still the same address.
+      return nat(name, ([from, to]) =>
+        LAST_SLASH.test((from && noteOf(from, "pattern")) ?? "") && to && isStr(to) && to.v === ""
+          ? { ...value, type: "string" }
+          : unk({ type: "string", steps: value.steps }),
+      );
     }
 
     if (["split", "slice", "concat", "sort", "reverse"].includes(name)) {
-      return nat(name, () => ({ ...value }));
+      return nat(name, () => ({ ...value, setting: undefined }));
     }
 
     if (name === "length") return unk({ type: "number", steps: value.steps });
@@ -675,7 +680,17 @@ export function installBuiltins(machine: Machine): void {
             return result;
           },
           freeze: ([value = UNDEF]) => value,
-          create: () => obj({}, { open: true }),
+          // `Object.create(error)` has everything that the error has.
+          create: ([from = UNDEF]) =>
+            join(
+              ...optionsOf(from).map((one) =>
+                one.k === "obj"
+                  ? { ...one, props: new Map(one.props) }
+                  : one.k === "unk"
+                    ? one
+                    : obj({}, { open: true }),
+              ),
+            ),
           defineProperty: ([value = UNDEF]) => value,
           getOwnPropertyNames: ([value = UNDEF], site) =>
             entriesOf(value, (key) => prim(key), site),
@@ -795,6 +810,8 @@ export function installBuiltins(machine: Machine): void {
               cmp: noteOf(value, "cmp"),
               cmpOf: noteOf(value, "cmpOf"),
               isNot: noteOf(value, "isNot"),
+              isMatch: noteOf(value, "isMatch"),
+              about: noteOf(value, "about"),
               auth: noteOf(value, "auth"),
             });
       }),
