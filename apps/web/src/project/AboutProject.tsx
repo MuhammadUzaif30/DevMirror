@@ -3,23 +3,21 @@ import { displayText } from "../analysis-text";
 import { ByAi } from "./ByAi";
 import type { ProjectData } from "./source";
 import type { TextState } from "./use-texts";
+import { Wrong } from "./Wrong";
+import { aboutTexts } from "./reports";
 
 /**
  * What the whole project is for: the first thing that somebody reads. Its room is always the
  * same, so the map below stays in its place when the words come.
  */
-export function AboutProject({
-  data: { about, overview },
-  children,
-}: {
-  data: Pick<ProjectData, "about" | "overview">;
-  children?: ReactNode;
-}) {
+export function AboutProject({ data, children }: { data: ProjectData; children?: ReactNode }) {
+  const { about, overview } = data;
   return (
     <section aria-label="About this project" className="dp-project">
       <div className="dp-project-about">
         <p>{displayText(about?.text ?? overview.sentence)}</p>
         {about?.writtenBy === "ai" && <ByAi />}
+        <Wrong data={data} of={aboutTexts} />
       </div>
       {children}
     </section>

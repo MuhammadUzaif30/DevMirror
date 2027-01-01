@@ -6,6 +6,7 @@ import type {
   FlowStep,
   FlowStepKind,
   ScreenEffect,
+  WrittenText,
 } from "@devmirror/shared";
 import type { Closed } from "./closed";
 import { messageOf, othersOf } from "./flow-choices";
@@ -227,6 +228,8 @@ export interface NoteText {
   code: string | null;
   lines: string[];
   isByAi: boolean;
+  /** What is said with the words of somebody, or would be if they were not hidden. */
+  texts: readonly StepText[];
   /** What went wrong, or where the known part ends. */
   alarm: string[];
   tone: "plain" | "bad" | "gap";
@@ -265,11 +268,17 @@ function failureLines(journey: Journey, visit: Visit): string[] {
   ];
 }
 
-/** What a group does: the best texts of its steps, or its own sentence. */
-function boxLines(place: Place, texts: Texts): { lines: string[]; isByAi: boolean } {
+type BoxLines = Pick<NoteText, "isByAi" | "lines" | "texts">;
+
+/**
+ * What a group does: the best texts of its steps, or its own sentence. `texts` are all of them:
+ * if the one for this group is hidden, the group has its own sentence, and not the next best text.
+ */
+function boxLines(place: Place, texts: Texts, isShown: (text: StepText) => boolean): BoxLines {
   const { box } = place;
-  if (!box) return { lines: [], isByAi: false };
+  if (!box) return { lines: [], isByAi: false, texts: [] };
   const { group, steps } = box;
+  const plain = { lines: [group.sentence], isByAi: false };
   const known = steps.flatMap((step) => {
     const text = textFor(texts, step);
     return text ? [{ step, text }] : [];
@@ -288,7 +297,9 @@ function boxLines(place: Place, texts: Texts): { lines: string[]; isByAi: boolea
     const own = checks.flatMap((step) => textFor(texts, step) ?? []);
     const labels = own.map(({ label }) => label);
     if (checks.length > 0 && labels.length === checks.length) {
+      if (!own.every(isShown)) return { ...plain, texts: own };
       return {
+        texts: own,
         lines: [
           `Before anything happens, the server asks: ${labels.join(" ")}`,
           "Each check can stop the request. That keeps bad requests away from the real work.",
@@ -298,8 +309,10 @@ function boxLines(place: Place, texts: Texts): { lines: string[]; isByAi: boolea
     }
   }
   if (main) {
+    if (!isShown(main.text)) return { ...plain, texts: [main.text] };
     const rest = steps.length - 1;
     return {
+      texts: [main.text],
       lines: [
         main.text.text,
         ...(rest > 0 && (group.kind === "work" || group.kind === "database")
@@ -309,7 +322,7 @@ function boxLines(place: Place, texts: Texts): { lines: string[]; isByAi: boolea
       isByAi: main.text.writtenBy === "ai",
     };
   }
-  return { lines: [group.sentence], isByAi: false };
+  return { ...plain, texts: [] };
 }
 
 /** What the browser shows at the end. */
@@ -375,7 +388,18 @@ export function screenText(ending: FlowEnding, view: View): ScreenText {
   };
 }
 
-export function noteAt(way: Way, journey: Journey, at: number, texts: Texts): NoteText {
+/** Only what the AI wrote, as it can be reported. */
+export const byAiOnly = (texts: readonly (StepText | undefined)[]): WrittenText[] =>
+  texts.flatMap((text) => (text?.writtenBy === "ai" ? [{ kind: "step", ...text }] : []));
+
+/** `all` has the texts that are hidden, too. */
+export function noteAt(
+  way: Way,
+  journey: Journey,
+  at: number,
+  texts: Texts,
+  all: Texts = texts,
+): NoteText {
   const visit = journey.visits[at];
   const place = visit && journey.places.get(visit.place);
   const note: NoteText = {
@@ -383,6 +407,7 @@ export function noteAt(way: Way, journey: Journey, at: number, texts: Texts): No
     code: null,
     lines: [],
     isByAi: false,
+    texts: [],
     alarm: [],
     tone: "plain",
   };
@@ -441,8 +466,8 @@ export function noteAt(way: Way, journey: Journey, at: number, texts: Texts): No
     return note;
   }
   if (place.box) {
-    const { isByAi, lines } = boxLines(place, texts);
-    return { ...note, lines, isByAi };
+    const isShown = ({ line, name, path }: StepText) => texts.has(textKey(path, line, name));
+    return { ...note, ...boxLines(place, all, isShown) };
   }
   if (place.step) {
     const text = textFor(texts, place.step);
@@ -450,6 +475,7 @@ export function noteAt(way: Way, journey: Journey, at: number, texts: Texts): No
     note.title = text?.label ?? place.step.name;
     note.lines = [text?.text ?? sentenceOf(place.step)];
     note.isByAi = text?.writtenBy === "ai";
+    note.texts = [text ?? textFor(all, place.step)].flatMap((one) => one ?? []);
     if (place.sometimes) note.lines.push(ONLY_SOMETIMES);
   }
   void way;

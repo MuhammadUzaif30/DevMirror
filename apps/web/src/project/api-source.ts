@@ -10,6 +10,9 @@ import type {
   PersonalizationResponse,
   ProjectOverview,
   StartHereResponse,
+  TextReport,
+  TextReportNoteRequest,
+  TextReportRequest,
 } from "@devmirror/shared";
 import { apiFetch } from "../api";
 import { inOrder } from "./order";
@@ -68,6 +71,15 @@ export function apiSource({
   repositoryId,
 }: Pick<AnalysisRun, "id" | "name" | "repositoryId">): ProjectSource {
   const analysis = `/api/v1/analysis/${id}`;
+  const reports = `${analysis}/explanations/reports`;
+  // Who closes the page right after a click means it, too.
+  const change = <T>(method: string, path: string, body: unknown) =>
+    ask<T>(path, {
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      keepalive: true,
+    });
   const personal = `/api/v1/repositories/${repositoryId}/personalization?analysis=${id}`;
   // A finished analysis never changes: what was opened once is not asked for again.
   const files = new Map<string, Promise<SourceCode>>();
@@ -111,6 +123,19 @@ export function apiSource({
         if (error instanceof SourceError && error.code === "EXPLANATIONS_FINISHED") return false;
         throw error;
       }
+    },
+    reports: {
+      add: (texts) => {
+        const wanted: TextReportRequest = { texts: [...texts] };
+        return change<TextReport>("POST", reports, wanted);
+      },
+      note: async (report, note) => {
+        const wanted: TextReportNoteRequest = { note };
+        await change("PUT", `${reports}/${report}`, wanted);
+      },
+      remove: async (report) => {
+        await change("DELETE", `${reports}/${report}`, {});
+      },
     },
     flow: (flowId, signal) =>
       ask<FlowDetail>(`${analysis}/flows/${encodeURIComponent(flowId)}`, { signal }),

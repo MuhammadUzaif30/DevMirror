@@ -105,6 +105,27 @@ describe("a real analysis", () => {
     await expect(source().stopExplanations?.()).rejects.toThrow();
   });
 
+  it("hides a text, keeps a note about it and takes it back", async () => {
+    const REPORTS = `${BASE}/explanations/reports`;
+    const text = { kind: "about", text: "A shop.", writtenBy: "ai" } as const;
+    const report = { id: "r1", texts: [text], note: null };
+    answers[REPORTS] = () => json(report, 201);
+    answers[`${REPORTS}/r1`] = () => json({ id: "r1" });
+    const { reports } = source();
+    expect(await reports?.add([text])).toEqual(report);
+    await reports?.note("r1", "No <b>shop</b>.");
+    await reports?.remove("r1");
+    expect(asked.map(({ init, path }) => [init.method, path, init.body])).toEqual([
+      ["POST", REPORTS, JSON.stringify({ texts: [text] })],
+      ["PUT", `${REPORTS}/r1`, JSON.stringify({ note: "No <b>shop</b>." })],
+      ["DELETE", `${REPORTS}/r1`, "{}"],
+    ]);
+    // Also if the page is closed right after the click.
+    expect(asked.every(({ init }) => init.keepalive === true)).toBe(true);
+    answers[REPORTS] = () => problem("TEXT_UNKNOWN", 409);
+    expect(await errorOf(source().reports!.add([text]))).toMatchObject({ code: "TEXT_UNKNOWN" });
+  });
+
   it("says which code the API gave", async () => {
     answers[`${BASE}/overview`] = () => problem("FLOWS_NOT_SUPPORTED", 409);
     expect(await errorOf(source().load())).toMatchObject({

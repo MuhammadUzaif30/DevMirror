@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ExplanationState, ExplanationsResponse } from "@devmirror/shared";
+import type { ExplanationState, ExplanationsResponse, TextReport } from "@devmirror/shared";
 import { type ProjectSource, SourceError, type Texts } from "./source";
 
 /** While they are being written, and while they wait for their turn. */
@@ -34,6 +34,8 @@ const textsOf = ({ about, actions, pages, purposes, routes, steps }: Texts): Tex
   steps,
 });
 
+const NO_REPORTS: readonly TextReport[] = [];
+
 /** One quiet line: how far the texts are. */
 export interface TextNews {
   sentence: string;
@@ -59,6 +61,8 @@ function newsOf(answer: ExplanationsResponse, hasNew: boolean): TextNews | null 
 export interface TextState {
   /** What the page shows. */
   texts: Texts;
+  /** What this user has hidden, as the last answer says. */
+  reports: readonly TextReport[];
   news: TextNews | null;
   /** Shows what has come in the meantime. */
   show: () => void;
@@ -179,6 +183,7 @@ export function useTexts(source: ProjectSource, base: Texts, reading: string): T
 
   return {
     texts: shown ?? own,
+    reports: answer?.reports ?? NO_REPORTS,
     news: news && (news.hasNew || closed !== answer?.state) ? news : null,
     show: useCallback(() => setShown(received), [received]),
     close: useCallback(() => setClosed(answer?.state ?? null), [answer]),

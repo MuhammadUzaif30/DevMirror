@@ -253,7 +253,7 @@ export function FlowScene({
       >
         {note && (
           <div key={landed}>
-            <NoteBody note={note} page={page} screen={screen} />
+            <NoteBody note={note} page={page} screen={screen} state={state} />
           </div>
         )}
       </div>

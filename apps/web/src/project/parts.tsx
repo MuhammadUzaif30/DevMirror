@@ -118,7 +118,22 @@ export function Swatches({
 const MAX_NOTE = 500;
 
 /** Plain text. It is kept when the field is left. */
-export function Note({ value, onChange }: { value: string; onChange: (note: string) => void }) {
+export function Note({
+  value,
+  onChange,
+  onEdit,
+  add = "Add a note",
+  label = "Note",
+  max = MAX_NOTE,
+}: {
+  value: string;
+  onChange: (note: string) => void;
+  /** Somebody begins to write. */
+  onEdit?: (() => void) | undefined;
+  add?: string;
+  label?: string;
+  max?: number;
+}) {
   const [isEditing, setIsEditing] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -150,19 +165,17 @@ export function Note({ value, onChange }: { value: string; onChange: (note: stri
     isByKey.current = false;
   }, [isEditing]);
 
+  const edit = () => {
+    onEdit?.();
+    setIsEditing(true);
+  };
   if (!isEditing) {
     return value === "" ? (
-      <button className="dp-small" onClick={() => setIsEditing(true)} ref={button} type="button">
-        Add a note
+      <button className="dp-small" onClick={edit} ref={button} type="button">
+        {add}
       </button>
     ) : (
-      <button
-        className="dp-note"
-        onClick={() => setIsEditing(true)}
-        ref={button}
-        title="Change the note"
-        type="button"
-      >
+      <button className="dp-note" onClick={edit} ref={button} title="Change the note" type="button">
         {displayText(value)}
       </button>
     );
@@ -174,11 +187,11 @@ export function Note({ value, onChange }: { value: string; onChange: (note: stri
   };
   return (
     <textarea
-      aria-label="Note"
+      aria-label={label}
       autoFocus
       className="dp-field"
       defaultValue={value}
-      maxLength={MAX_NOTE}
+      maxLength={max}
       onBlur={keep}
       onKeyDown={(event) => {
         if (event.key === "Escape") {

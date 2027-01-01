@@ -44,7 +44,7 @@ export function FlowStory({ state, page }: { state: FlowState; page: string }) {
         </button>
         {message && <MessageCard isBroken={visit.fate === "lost"} message={message} />}
         <div className={`df-note is-${note.tone}`}>
-          <NoteBody note={note} page={page} screen={screen} />
+          <NoteBody note={note} page={page} screen={screen} state={state} />
           {at === journey.visits.length - 1 && <EndButtons state={state} />}
         </div>
       </section>

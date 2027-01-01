@@ -410,6 +410,7 @@ export function FlowTab({
           <ActionList
             about={about}
             absence={state.absence}
+            data={data}
             isWide={isWide}
             onForget={onForget}
             onOpen={watch}
@@ -420,7 +421,9 @@ export function FlowTab({
         </div>
       </div>
       {flow ??
-        (isWide && beginning.entry && <Preview entry={beginning.entry} isWide onOpen={watch} />)}
+        (isWide && beginning.entry && (
+          <Preview data={data} entry={beginning.entry} isWide onOpen={watch} />
+        ))}
     </div>
   );
 }
