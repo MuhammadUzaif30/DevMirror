@@ -109,6 +109,9 @@ describe.skipIf(!shouldRun)("PostgreSQL least-privilege roles", { timeout: 30_00
       "GRANT DELETE ON ai_requests TO devmirror_worker",
       "GRANT UPDATE (created_at) ON ai_requests TO devmirror_worker",
       "GRANT UPDATE (user_id) ON personalizations TO devmirror_api",
+      "GRANT SELECT ON text_reports TO devmirror_worker",
+      "GRANT UPDATE (texts) ON text_reports TO devmirror_api",
+      "GRANT INSERT (note) ON text_reports TO devmirror_api",
       "GRANT UPDATE ON insight_items TO devmirror_worker",
       "GRANT INSERT ON insights TO devmirror_api",
       "REVOKE SELECT ON symbol_uses FROM devmirror_api",
@@ -252,6 +255,28 @@ describe.skipIf(!shouldRun)("PostgreSQL least-privilege roles", { timeout: 30_00
         "personalizations.updated_at devmirror_api UPDATE",
         "personalizations.version devmirror_api UPDATE",
       );
+      await run("text_reports SELECT", "SELECT * FROM text_reports LIMIT 0", 0);
+      await run("text_reports DELETE", `DELETE FROM text_reports WHERE id = ${id}`, 0);
+      // Real rows are written in explanations-job.integration.test.ts.
+      await run(
+        "text_reports.note devmirror_api UPDATE",
+        `UPDATE text_reports SET note = 'x' WHERE id = ${id}`,
+        0,
+      );
+      const reported = [
+        "user_id",
+        "repository_id",
+        "commit_sha",
+        "instructions_version",
+        "model",
+        "texts",
+        "fingerprint",
+      ];
+      await api.query(
+        `INSERT INTO text_reports (${reported.join()})
+         SELECT owner_user_id, id, '', '', '', '[]', '' FROM repositories WHERE id = ${id}`,
+      );
+      used.push(...reported.map((name) => `text_reports.${name} devmirror_api INSERT`));
       await api.query("SELECT * FROM access_allowlist");
       used.push("access_allowlist SELECT");
     } finally {
@@ -268,6 +293,7 @@ describe.skipIf(!shouldRun)("PostgreSQL least-privilege roles", { timeout: 30_00
       `SELECT attrelid::regclass::text AS table, attname::text AS name FROM pg_attribute
        WHERE attrelid IN ('analysis_runs'::regclass, 'repositories'::regclass,
                           'personalizations'::regclass, 'explanations'::regclass,
+                          'text_reports'::regclass,
                           'ai_status'::regclass)
          AND attnum > 0 AND NOT attisdropped`,
     );

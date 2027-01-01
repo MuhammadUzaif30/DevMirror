@@ -55,6 +55,14 @@ export const EXPLANATION_MAX_STARTS = 3;
 export const EXPLANATION_STALE_MINUTES = 5;
 /** States of an analysis that found something to explain. */
 export const WITH_TEXTS = "('ready', 'partial')";
+/**
+ * How to ask for the explanation of a source, for $1 = the user. The newest finished one
+ * is shown until a newer one, with other instructions or another model, is finished.
+ */
+export const SHOWN_FIRST = `e.status = 'COMPLETED' DESC, e.status = 'PARTIAL' DESC,
+  EXISTS (SELECT 1 FROM explanation_groups g WHERE g.explanation_id = e.id) DESC,
+  e.created_at DESC, e.id`;
+
 /** Finished analyses that get their place in the line at once. */
 const ENQUEUE_AT_ONCE = 50;
 

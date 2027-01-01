@@ -13,6 +13,7 @@ import type {
 import type { Request, Response, Router } from "express";
 import { type GuardDependencies, activeSession, createGuardedRouter } from "../auth/guards.js";
 import type { ExplanationService } from "../explanations/read.js";
+import { addReportRoutes, reportBodies } from "../explanations/report-routes.js";
 import type { PersonalService } from "../flows/personal.js";
 import { addFlowRoutes, addPersonalRoutes, largeBodies } from "../flows/routes.js";
 import type { FlowService } from "../flows/service.js";
@@ -255,7 +256,7 @@ export function createAnalysisRouter(
   auth: GuardDependencies | undefined,
   { service, graph, flows, explanations, probeRedis, source }: AnalysisDependencies,
 ): Router {
-  return createGuardedRouter(auth, "analysis", (router) => {
+  const addRoutes = (router: Router) => {
     router.get("/", async (_request, response) => {
       const payload: AnalysisRunsResponse = {
         runs: await service.list(activeSession(response).userId),
@@ -542,6 +543,8 @@ export function createAnalysisRouter(
       }
     });
 
+    addReportRoutes(router, explanations.reports);
+
     router.post("/:id/cancel", async (request, response) => {
       const id = idOf(request);
       const result = id && (await service.cancel(activeSession(response).userId, id));
@@ -554,5 +557,7 @@ export function createAnalysisRouter(
         notFound(response);
       }
     });
-  });
+  };
+
+  return createGuardedRouter(auth, "analysis", addRoutes, undefined, reportBodies);
 }

@@ -75,6 +75,37 @@ export interface ExplanationTexts {
   steps: StepText[];
 }
 
+/** One text, as the page got it. `kind` says from which list, or that it is `about`. */
+export type WrittenText =
+  | ({ kind: "about" } & ProjectAbout)
+  | ({ kind: "purpose" } & Purpose)
+  | ({ kind: "page" } & PageName)
+  | ({ kind: "route" } & RouteName)
+  | ({ kind: "action" } & ActionText)
+  | ({ kind: "step" } & StepText);
+
+/**
+ * "This is wrong": the user does not want to see these texts any more. The page shows the facts
+ * instead, until there is another text. Nobody else sees it.
+ */
+export interface TextReport {
+  id: string;
+  /** Those of its texts that are in the same answer. */
+  texts: WrittenText[];
+  /** What is wrong, in the words of the user. Plain text, at most 500 characters. */
+  note: string | null;
+}
+
+/** `POST …/explanations/reports`: what stands in one place, word for word as it was answered. */
+export interface TextReportRequest {
+  texts: WrittenText[];
+}
+
+/** `PUT …/explanations/reports/:reportId` */
+export interface TextReportNoteRequest {
+  note: string | null;
+}
+
 /** New states may be added: show `sentence` for all of them. */
 export type ExplanationState =
   /** AI is turned off on this server. Nothing is missing from the facts. */
@@ -105,4 +136,6 @@ export interface ExplanationsResponse extends ExplanationTexts {
   progress: { done: number; total: number } | null;
   /** Null: not written yet, or left out. */
   about: ProjectAbout | null;
+  /** What this user called wrong. The texts are still in the lists: do not show them. */
+  reports: TextReport[];
 }

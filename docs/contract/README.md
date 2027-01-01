@@ -197,6 +197,21 @@ So do not ask it for projects that nobody opened, for example from the list. `st
 - Asking again is cheap: keep the `ETag` of the last answer and send it as
   `If-None-Match`. 304 has no body and means that nothing is new. The browser does not do
   this by itself here, because it may not store these answers (`no-store`).
+- `reports` says which texts this user called wrong. They are still in the lists: do not show
+  them, show the facts. A report without any text in this answer is left out.
+
+"This is wrong", with the CSRF header and a JSON body like every change:
+
+| Request                                                | Body                       | Answer                                                  |
+| ------------------------------------------------------ | -------------------------- | ------------------------------------------------------- |
+| `POST /api/v1/analysis/:id/explanations/reports`       | `{ texts }`: 1 to 50 texts | 201 `TextReport`. The same texts again: the same report |
+| `PUT /api/v1/analysis/:id/explanations/reports/:id`    | `{ note }`: 500 characters | 200 `{ id }`. Null or only spaces: no note              |
+| `DELETE /api/v1/analysis/:id/explanations/reports/:id` | `{}`                       | 200 `{ id }`. Undo                                      |
+
+A text is sent as it was answered, with its `kind`. `409 TEXT_UNKNOWN`: this is no text of
+this analysis (any more). `409 REPORTS_FULL`: there are 500 already. `400 INVALID_REPORT`:
+anything else than described here. `404`: no such report of this user.
+
 - Cancel needs the CSRF header and the body `{}`, like cancelling an analysis. It stops
   only the texts. A new analysis of the repository starts the rest again.
 
@@ -238,3 +253,5 @@ Later changes only add fields, codes or files. They are listed here.
   is the wish for its texts. The format is the same.
 - 2026-12-31: `PersonalizationRequest.previous` is new and optional, for a page that goes
   away while a save has no answer yet. Requests without it work as before.
+- 2027-01-01: new in `ExplanationsResponse`: `reports`, and the three requests for "This is
+  wrong". `about` in the list of analyses is null if the user called it wrong.

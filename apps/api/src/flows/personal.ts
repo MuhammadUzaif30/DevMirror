@@ -56,11 +56,14 @@ const isPath = (value: unknown): value is string =>
   isWellFormed(value) &&
   !CONTROL.test(value);
 
-const isNote = (value: unknown): value is string =>
+/** Something that a person or an AI wrote: lines and tabs, and no other control characters. */
+export const isPlainText = (value: unknown, most: number): value is string =>
   typeof value === "string" &&
-  value.length <= MAX_NOTE_LENGTH &&
+  value.length <= most &&
   isWellFormed(value) &&
   !NOTE_CONTROL.test(value);
+
+const isNote = (value: unknown): value is string => isPlainText(value, MAX_NOTE_LENGTH);
 
 /** Nobody sees less than a hundredth, and PostgreSQL writes `5e-324` with 326 characters. */
 const rounded = (value: number) => Math.round(value * 100) / 100 || 0;
