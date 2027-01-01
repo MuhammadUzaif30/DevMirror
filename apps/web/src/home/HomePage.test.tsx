@@ -11,6 +11,11 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
+// The page loads these three later. Here they are loaded before the first test, where no clock
+// runs: they are large, and the first test would be too slow on a busy computer.
+import "../project/ProjectPage";
+import "./example-source";
+import "./example.json";
 
 configure({ asyncUtilTimeout: 5_000 });
 vi.setConfig({ testTimeout: 20_000 });

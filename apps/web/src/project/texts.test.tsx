@@ -5,14 +5,13 @@ import {
   cleanup,
   configure,
   fireEvent,
-  render,
   screen,
   waitFor,
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ExplanationState } from "@devmirror/shared";
-import ProjectPage from "./ProjectPage";
+import { renderProject } from "./opened";
 import { PREVIEW_STATES, previewSource } from "./sample";
 import type { ProjectSource } from "./source";
 import { SOON_MS } from "./use-texts";
@@ -54,8 +53,8 @@ async function open(state: ExplanationState | null, own: Partial<ProjectSource> 
       return found;
     };
   }
-  render(<ProjectPage source={source} />);
-  await screen.findByRole("region", { name: "Pages" });
+  await renderProject(source);
+  screen.getByRole("region", { name: "Pages" });
   await waitFor(() => expect(answered).toBe(true));
   await act(async () => undefined);
 }

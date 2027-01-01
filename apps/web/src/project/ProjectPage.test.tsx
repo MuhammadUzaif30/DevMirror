@@ -4,6 +4,7 @@ import { act, cleanup, configure, fireEvent, render, screen, within } from "@tes
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PersonalItem } from "@devmirror/shared";
 import ProjectPage from "./ProjectPage";
+import { renderProject } from "./opened";
 import { sampleSource } from "./sample";
 import type { ProjectData, ProjectSource } from "./source";
 
@@ -39,8 +40,8 @@ const source = (name: string, own: Partial<ProjectSource> = {}): ProjectSource =
 });
 
 async function open(name: string, own: Partial<ProjectSource> = {}) {
-  render(<ProjectPage source={source(name, own)} />);
-  await screen.findByRole("region", { name: "Pages" });
+  await renderProject(source(name, own));
+  screen.getByRole("region", { name: "Pages" });
 }
 const region = (name: string) => within(screen.getByRole("region", { name }));
 const click = (element: HTMLElement) => fireEvent.click(element);

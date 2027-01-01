@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 
-import { act, cleanup, configure, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, configure, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FileRole } from "@devmirror/shared";
 import { groupFiles } from "./inventory";
 import { buildMap } from "./model";
-import ProjectPage from "./ProjectPage";
+import { renderProject } from "./opened";
 import css from "./project.css?raw";
 import { sampleSource } from "./sample";
 import type { ProjectSource } from "./source";
@@ -36,8 +36,8 @@ afterEach(() => {
 });
 
 async function open(name: string) {
-  render(<ProjectPage source={sampleSource(name) as ProjectSource} />);
-  await screen.findByRole("region", { name: "Pages" });
+  await renderProject(sampleSource(name) as ProjectSource);
+  screen.getByRole("region", { name: "Pages" });
 }
 const click = (element: HTMLElement) => fireEvent.click(element);
 const guide = () => screen.queryByRole("region", { name: "How to read this" });

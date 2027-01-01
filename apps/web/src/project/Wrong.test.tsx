@@ -5,7 +5,6 @@ import {
   cleanup,
   configure,
   fireEvent,
-  render,
   renderHook,
   screen,
   waitFor,
@@ -13,7 +12,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TextReport, WrittenText } from "@devmirror/shared";
-import ProjectPage from "./ProjectPage";
+import { renderProject } from "./opened";
 import { keyOf, useOwnReports, withoutHidden } from "./reports";
 import { previewSource, sampleSource } from "./sample";
 import { NO_TEXTS, type ProjectSource, SourceError } from "./source";
@@ -76,7 +75,7 @@ async function open(own: Partial<ProjectSource> = {}, search = "") {
   }
   const show = async () => {
     isAnswered = false;
-    render(<ProjectPage source={source} />);
+    await renderProject(source);
     await waitFor(() => expect(isAnswered).toBe(true));
     await act(async () => undefined);
   };
@@ -350,7 +349,7 @@ describe("This is wrong", () => {
     cleanup();
     const source = previewSource("ready");
     delete source.reports;
-    render(<ProjectPage source={source} />);
+    await renderProject(source);
     await waitFor(() => expect(about().getByText(AI)).toBeTruthy());
     expect(screen.queryByRole("button", WRONG)).toBeNull();
   });

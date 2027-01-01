@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 
-import { act, cleanup, configure, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, configure, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import ProjectPage from "./ProjectPage";
+import { renderProject } from "./opened";
 import { previewSource } from "./sample";
 import type { ProjectSource } from "./source";
 
@@ -31,8 +31,7 @@ afterEach(() => {
 
 async function open(own: Partial<ProjectSource> = {}) {
   const savePersonal = vi.fn(async () => 1);
-  render(<ProjectPage source={{ ...previewSource(null), savePersonal, ...own }} />);
-  await screen.findByRole("region", { name: "Pages" });
+  await renderProject({ ...previewSource(null), savePersonal, ...own });
   fireEvent.click(button("Quiz me"));
   return savePersonal;
 }
