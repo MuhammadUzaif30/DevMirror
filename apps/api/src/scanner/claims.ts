@@ -57,20 +57,23 @@ export function claimsOf(
   for (const [, code] of files) {
     if (!usesTokens(code)) continue;
     const pieces = [...piecesOf(code)];
-    const given = (name: string) =>
-      pieces.flatMap((one) =>
-        one[0] === K.Var
-          ? (one[1] as [Code, Code | 0][])
-              .filter(([pattern]) => isNamed(pattern, name))
-              .map(([, value]) => value)
-          : [],
-      );
+    const given = new Map<string, (Code | 0)[]>();
+    for (const one of pieces) {
+      if (one[0] !== K.Var) continue;
+      for (const [pattern, value] of one[1] as [Code, Code | 0][]) {
+        if (pattern[0] !== K.Id) continue;
+        const name = pattern[1] as string;
+        const values = given.get(name);
+        if (values) values.push(value);
+        else given.set(name, [value]);
+      }
+    }
 
     for (const one of pieces) {
       if (one[0] !== K.Call || !isNamed(one[3] as Code, "sign")) continue;
       const [payload] = one[4] as Code[];
       const all: (Code | 0)[] =
-        payload?.[0] === K.Id ? given(payload[1] as string) : [payload ?? 0];
+        payload?.[0] === K.Id ? (given.get(payload[1] as string) ?? []) : [payload ?? 0];
       if (all.length === 0) return [];
       for (const value of all) {
         if (value === 0 || value[0] !== K.Obj) return [];
@@ -93,7 +96,7 @@ const GIVEN = new Set([
 /** What Node.js, Express and the usual packages put into a request. */
 const OF_REQUEST = new Set(
   `_body aborted accepts acceptsCharsets acceptsEncodings acceptsLanguages addListener
-    app auth baseUrl body clientIp closed complete compose connection cookies csrfToken
+    app auth baseUrl body busboy clientIp closed complete compose connection cookies csrfToken
     destroy destroyed device drop emit errored eventNames every fields file files filter
     find fingerprint flash flatMap forEach fresh geoip get getMaxListeners header
     headers headersDistinct host hostname httpVersion i18n id ip ips is isAuthenticated
@@ -108,6 +111,13 @@ const OF_REQUEST = new Set(
     signedCookies socket some stale statusCode subdomains t take timedout toArray token
     trailers trailersDistinct unpipe unshift url user useragent wrap xhr`.split(/\s+/),
 );
+
+/** `global.io = …` makes a name for every file. */
+const isGlobal = (code: Code | undefined) =>
+  code?.[0] === K.Id && /^(global|globalThis|window|self|root|GLOBAL)$/.test(code[1] as string);
+
+/** Packages that make names for every file, such as `shelljs/global`. */
+const MAKES_NAMES = /\/globals?(\.js)?$|polyfill|isomorphic|(^|[-/])shims?$|^(should|zx)(\/|$)/;
 
 export interface NamesOf {
   /**
@@ -128,6 +138,8 @@ export function namesOf(files: Iterable<readonly [path: string, code: readonly C
   let made = new Set<string>();
   /** `req[name] = value` can be anything. */
   let hasOpen = false;
+  /** So can `global[name] = value`, or something else that gets all of `global`. */
+  let isAnyMade = false;
   const madeBy = (pattern: unknown): void => {
     if (!Array.isArray(pattern) || typeof pattern[0] !== "number") return;
     const code = pattern as unknown as Code;
@@ -148,10 +160,19 @@ export function namesOf(files: Iterable<readonly [path: string, code: readonly C
     const isPlain = /\.[cm]?jsx?$/.test(path);
     const used = new Set<string>();
     made = new Set();
+    /** How often all of `global` is meant, and not one name of it. */
+    let globals = 0;
     for (const one of piecesOf(code)) {
       switch (one[0]) {
         case K.Id:
           if (isPlain) used.add(one[1] as string);
+          if (isGlobal(one)) globals += 1;
+          break;
+        case K.Member:
+          if (isGlobal(one[1] as Code)) {
+            globals -= 1;
+            loose.add(one[2] as string);
+          }
           break;
         case K.Var:
           for (const [pattern] of one[1] as unknown[][]) madeBy(pattern);
@@ -170,6 +191,9 @@ export function namesOf(files: Iterable<readonly [path: string, code: readonly C
           else if ((one[2] as Code)[0] === K.Index) hasOpen ||= isRequest((one[2] as Code)[1]);
           break;
         case K.Call:
+          if (isNamed(one[3] as Code, "require")) {
+            isAnyMade ||= MAKES_NAMES.test(String((one[4] as Code[])[0]?.[1]));
+          }
           // `Object.assign(req, …)`, `Object.defineProperty(req, …)`
           hasOpen ||=
             /^(assign|definePropert(y|ies))$/.test((one[3] as Code)[2] as string) &&
@@ -182,16 +206,19 @@ export function namesOf(files: Iterable<readonly [path: string, code: readonly C
           madeBy(one[2]);
           break;
         case K.ImportFrom:
+          isAnyMade ||= MAKES_NAMES.test(one[1] as string);
           for (const [, local] of one[2] as [string, string][]) made.add(local);
           break;
         default:
       }
     }
+    isAnyMade ||= globals > 0;
     const names = [...used].filter((name) => !made.has(name) && !GIVEN.has(name));
     if (names.length > 0) unmade.set(path, new Set(names));
   }
   return {
-    isUnmade: (path, name) => unmade.get(path)?.has(name) === true && !loose.has(name),
+    isUnmade: (path, name) =>
+      !isAnyMade && unmade.get(path)?.has(name) === true && !loose.has(name),
     isPutInRequest: (name) => hasOpen || put.has(name) || OF_REQUEST.has(name),
   };
 }

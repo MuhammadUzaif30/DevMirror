@@ -210,3 +210,16 @@ export function endingsOf(flows: readonly FlowDetail[], target: FlowTarget): End
 /** What is chosen before anybody chooses: success. Null, if none is known. */
 export const usualEnding = (target: FlowTarget): FlowEnding | null =>
   target.gap ? null : (target.endings.find(({ outcome }) => outcome === "success") ?? null);
+
+/** What the page of this start does with the answers. Another page can do something else. */
+export function seenFrom(start: FlowStart, target: FlowTarget): FlowTarget {
+  const way = target.otherScreens.find(({ startIds }) => startIds.includes(start.id));
+  if (!way) return target;
+  return {
+    ...target,
+    endings: target.endings.map((ending, at) => ({
+      ...ending,
+      screen: way.screens[at] ?? ending.screen,
+    })),
+  };
+}

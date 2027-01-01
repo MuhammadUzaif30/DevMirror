@@ -158,6 +158,17 @@ text only.
    - "The page does not tell the user" is only said if the page surely goes on: not if showing it
      again can end with an error, and not if it sends a request by itself each time it is shown.
    - While a page loads, a new text is a message only if it is about an error. It can be a title.
+   - It is not said either if something got to work after the failure that nobody can look into: a
+     function of an unknown package, an element of the page that the code changes itself, or a part
+     of a package that is given something new, such as `<Snackbar open={…} message={…} />`.
+   - If two buttons of a page do different things with an answer, the Overview does not say what
+     the page does. "Request flow" shows each of them.
+   - A name that nobody makes is an error only if nobody can have made it: `global.io = …` in any
+     file, all of `global` in other hands, or a package that makes names count as made.
+   - A page that is only shown if a condition holds "needs a login" only if the condition asks for
+     a login that the browser keeps. State that is called `user` can also still be loading: then
+     DevMirror could not see it. Waiting alone (`authReady`) is no login. At `/` visitors often
+     get another page, so nothing is said there either.
    - A message of a package only appears if its container (`<ToastContainer />`, `<Toaster />`) is
      on the page, or on the next page that the app goes to. Objects and lists are no message.
    - `response.json()` fails if the server sends only text. An `Error` has no message in JSON.

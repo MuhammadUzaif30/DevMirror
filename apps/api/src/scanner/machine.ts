@@ -163,6 +163,8 @@ export interface Host {
   onNothing?(name: string, place: Spot): void;
   /** In a browser: something is read from nothing. If the code comes here, it ends. */
   onEmpty?(): void;
+  /** In a browser: a function of somebody else is called, or an element of the page is changed. */
+  onUnknown?(name: string): void;
   /** On a server: names that are used and made nowhere. */
   isUnmade?(path: string, name: string): boolean;
 }
@@ -215,6 +217,14 @@ export function namesIn(code: Code): ReadonlySet<string> {
   visit(code);
   namesCache.set(code, names);
   return names;
+}
+
+/** A variable outside of all functions. */
+function isOfFile(scope: Scope, name: string): boolean {
+  let at: Scope | null = scope;
+  while (at && !at.vars.has(name)) at = at.parent;
+  for (; at; at = at.parent) if (at.fn) return false;
+  return true;
 }
 
 /** The name in `localStorage.getItem("user")`. */
@@ -1182,6 +1192,8 @@ export class Machine {
         const name = target[1] as string;
         const store = this.#storeOf(scope, name);
         if (store) this.write(store, name, value);
+        // `memoryState = …` of a whole file: whoever reads it may show it.
+        if (value.k === "obj" && isOfFile(scope, name)) this.host.onUnknown?.(name);
         return;
       }
       case K.Member:
@@ -1483,6 +1495,8 @@ export class Machine {
         // It is another value now: what was asked before says nothing about it.
         const field = `${one.field}.${name}`;
         this.#put(this.#checked, field, unk({ field }));
+      } else if (one.k === "unk") {
+        this.host.onUnknown?.(name);
       } else if (one.k === "arr" && name === "length") {
         this.write(one.store, "items", { k: "list", items: [], open: false });
       }
@@ -1623,6 +1637,7 @@ export class Machine {
 
   /** Nothing is known about the function: it could call back what it was given. */
   unknownCall(args: readonly Val[], callee: Val, site: Site): Val {
+    this.host.onUnknown?.(site.name);
     const inner = args.flatMap((one) =>
       one.k === "obj" ? [...one.props.values()].filter(isCallable) : isCallable(one) ? [one] : [],
     );

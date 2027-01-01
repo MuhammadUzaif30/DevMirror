@@ -61,6 +61,31 @@ describe("the explanation of a shape", () => {
     expect(of("Who reads it").map(({ name }) => name)).toContain("doctors.js");
   });
 
+  it("does not say what one button does if another one of the page does something else", async () => {
+    const textOf = async (isAlike: boolean) => {
+      const { data: shared, map } = await sample("medislot");
+      const data = structuredClone(shared);
+      const about = { fields: [], sentence: "", place: null, certain: true };
+      for (const { starts, targets } of data.flows) {
+        const second = { ...starts[0]!, id: "second" };
+        starts.push(second);
+        for (const target of targets) {
+          for (const { screen } of target.endings) {
+            screen.effects = [
+              { ...about, kind: "message", text: "Only here" },
+            ] as unknown as typeof screen.effects;
+          }
+          const screens = target.endings.map(({ screen }) => ({ ...screen, effects: [] }));
+          target.otherScreens = isAlike ? [] : [{ startIds: ["second"], screens }];
+        }
+      }
+      const pages = [...map.items.values()].filter(({ land }) => land === "pages");
+      return JSON.stringify(pages.map((item) => explain(data, map, item)));
+    };
+    expect(await textOf(true)).toContain("The user sees “Only here”");
+    expect(await textOf(false)).not.toContain("Only here");
+  });
+
   it('says "could" for a message, a page or fresh data that only comes sometimes', async () => {
     const textsOf = async (certain: boolean) => {
       const { data, map } = await sample("medislot");

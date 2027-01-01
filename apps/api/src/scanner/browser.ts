@@ -144,6 +144,10 @@ export function isAboutLogin(one: Control): boolean {
   return own.length === 0 || own.some((name) => denied?.has(name) === true) !== holds;
 }
 
+/** Only whether something is still loading: `authReady`, `!authLoading`. Later it is there. */
+export const isWaiting = ({ names }: Control) =>
+  names.size > 0 && [...names].every((name) => wordsOf(name).some((one) => WAITS.test(one)));
+
 /** State that outlives a call: `useState`, the cache of a library, a store. */
 export interface Cell {
   store: Store;
@@ -201,6 +205,16 @@ export const isToaster = (pkg: string, name: string): boolean =>
 const TOAST_CALLS =
   /^(toast|success|error|info|warning|warn|loading|message|custom|fire|swal|enqueueSnackbar|addNotification|notify|alert|show|open|default)$/;
 
+/** Methods of texts, lists and so on: they show nothing. */
+const OF_VALUES: ReadonlySet<string> = new Set(
+  [String, Array, Object, Number, Date, RegExp, Map, Set, Promise, Function].flatMap((one) =>
+    Object.getOwnPropertyNames(one.prototype).concat(Object.getOwnPropertyNames(one)),
+  ),
+);
+/** Neither do these, whoever has written them. */
+const SHOWS_NOTHING =
+  /^(value|disabled|checked|title|cookie|scroll\w*|(reset|clear|remove|revoke|log|capture|invalidate|stop|prevent)([A-Z]\w*)?|focus|blur|abort|cancel|done|close|hide|dismiss|destroy|disconnect|json|text|stringify|toJSON|decode|jwtDecode|parse|format|get[A-Z]\w*|is[A-Z]\w*|has[A-Z]\w*)$/;
+
 export class Browser {
   machine!: Machine;
   readonly cells = new Map<string, Cell>();
@@ -219,6 +233,8 @@ export class Browser {
   onSending: () => void = () => undefined;
   /** Whatever comes now is not a result of the answer. */
   isDone = false;
+  /** After a failure, something got to work that nobody can look into: it may tell the user. */
+  hasDoubt = false;
   /** Something of the start could not be followed, or left the page in another way. */
   leaves = false;
   /** Places of messages that say that something is wrong or missing. */
@@ -231,6 +247,14 @@ export class Browser {
   get isFailure(): boolean {
     const reply = this.goal?.reply;
     return reply !== undefined && (reply.kind === "offline" || !reply.ending.ok);
+  }
+
+  onUnknown(path: string): void {
+    const name = path.slice(path.lastIndexOf(".") + 1);
+    // While the page is only shown again, no start runs.
+    if (!this.start || !this.isFailure || !this.isReached || this.isDone || this.#isAway) return;
+    if (this.machine.isEarly || OF_VALUES.has(name) || SHOWS_NOTHING.test(name)) return;
+    this.hasDoubt = true;
   }
 
   /* -------------------------------------------------------------- Starts */
@@ -952,7 +976,7 @@ export class Browser {
     if ((last === "location" && name === "href") || (last === "window" && name === "location")) {
       this.goTo(to, site.place);
       this.moved?.(to, site.place);
-    }
+    } else if (value.chain[0] === "document") this.onUnknown(name);
     return true;
   }
 
@@ -1033,6 +1057,7 @@ export class Browser {
         this.message(first, site.place);
         return UNDEF;
       case "confirm":
+        this.onUnknown(last);
         return unk({ type: "boolean" });
       case "prompt":
         return unk({ type: "string" });
@@ -1065,6 +1090,7 @@ export class Browser {
         return unk({ truthy: true, type: "object" });
       default: {
         if (chain[0] === "console") return UNDEF;
+        this.onUnknown(last);
         // Something that a script of another website brings along calls back later.
         const inner = args.flatMap((one) =>
           one.k === "obj"
