@@ -76,7 +76,7 @@ const MAX_FIELDS = 40;
 const LOGIN_ADDRESS = /(^|[/_-])(log[-_]?in|sign[-_]?in|auth|authenticate)([/_.?#-]|$)/i;
 /** The pages for people who have no login yet. */
 const ENTRY_ADDRESS = /\/(log[-_]?in|sign[-_]?(in|up)|register)\/?$/i;
-const LOGOUT_ADDRESS = /\/(log|sign)[-_]?(out|off)\/?$/i;
+const LOGOUT_ADDRESS = /\/(log[-_]?(out|off)|sign[-_]?out)\/?$/i;
 /** Ways of Passport that are the login itself. They ask for none that somebody already has. */
 const SIGN_IN =
   /^(local|google|github|facebook|twitter|linkedin|apple|microsoft|discord|saml|openidconnect)(-(log-?in|sign-?in|sign-?up|register|oauth\d*))?$/i;
@@ -617,7 +617,8 @@ export class Backend implements Host {
       const machine = this.#machine;
       const isSignIn = names.length > 0 && names.every((one) => isStr(one) && SIGN_IN.test(one.v));
       const { node } = machine.frame;
-      if (isSignIn && node) this.#signsIn.add(node);
+      // Only if Passport itself is the check. An own check that starts a login still asks for one.
+      if (isSignIn && node && at.code[0] === K.Unknown) this.#signsIn.add(node);
       if (machine.isVisitor && (own || !isSignIn)) {
         // `passport.authenticate("jwt", (error, user) => …)`: the project decides itself.
         if (own) return machine.call(own, [NULL, FALSE, unk({ truthy: true })], at);
@@ -1514,11 +1515,13 @@ export class Backend implements Host {
     );
     if (isOver) finish(true);
     if (fact.lock.login === "required") {
+      const refused = this.#answers.filter((one) => checkOf(one) !== null);
       const isIn = this.#letsVisitorsIn(found);
       // `if (req.session.user) return res.redirect("/")` before the page of the login.
       const isForGuests =
         isIn === true &&
         ENTRY_ADDRESS.test(found.path) &&
+        refused.every((one) => one.to !== null && sendsAway(one) !== "login") &&
         [...this.#asked, ...this.#answers].every((one) => sendsAway(one) === null);
       // With a place, the check is known and does not stop everybody. Without, nobody knows.
       if (isForGuests) fact.lock = { login: "not_required", role: null, place: null };
@@ -1580,10 +1583,12 @@ export class Backend implements Host {
         (one, at) => reasons[at] !== null || one.to !== null || isBroken(one),
       );
       const isSure = reasons.includes("login") || (isLost && !this.#asksOther);
-      if (isAlways && isSure && !this.#isUnseen) {
+      // Who logs in may also be asked where they wanted to go: `req.session.returnTo`.
+      const isEntry = (isLogin || ENTRY_ADDRESS.test(found.path)) && second.some(isGood);
+      if (isAlways && isSure && !this.#isUnseen && !isEntry) {
         return required(steps.find(({ kind }) => kind === "controller")?.place ?? place);
       }
-      if (!isLogin || !second.some(isGood)) return unseen;
+      if (!isEntry) return unseen;
     }
     // The work sends some people to a login, and nobody knows whom. After a form was sent, that
     // can also be the way on: only a question about a cookie or a session counts there.
