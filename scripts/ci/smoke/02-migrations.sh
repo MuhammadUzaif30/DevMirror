@@ -42,7 +42,7 @@ expect_gated_tests "analysis service" 13 \
 expect_gated_tests "analysis graph" 31 \
   "${compose[@]}" run --rm --no-deps -T -e NO_COLOR=1 -e XDG_DATA_HOME=/tmp/vitest-data -e DEVMIRROR_RUN_DB_PRIVILEGES=1 \
   db-roles node_modules/.bin/vitest run --configLoader runner apps/api/tests/analysis-graph.integration.test.ts
-expect_gated_tests "analysis flows" 15 \
+expect_gated_tests "analysis flows" 16 \
   "${compose[@]}" run --rm --no-deps -T -e NO_COLOR=1 -e XDG_DATA_HOME=/tmp/vitest-data -e DEVMIRROR_RUN_DB_PRIVILEGES=1 \
   db-roles node_modules/.bin/vitest run --configLoader runner apps/api/tests/analysis-flows.integration.test.ts
 expect_gated_tests "AI request limits" 12 \
