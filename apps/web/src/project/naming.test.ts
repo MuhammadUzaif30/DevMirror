@@ -3,7 +3,7 @@ import { startOf } from "./flow-start";
 import { damageFrom } from "./breaking";
 import { shortOf } from "./explain";
 import { buildMap } from "./model";
-import { namesOf } from "./naming";
+import { namesOf, routeWords } from "./naming";
 import { sampleSource } from "./sample";
 import type { ProjectData, ProjectSource } from "./source";
 
@@ -75,5 +75,38 @@ describe("the parts that could be affected", () => {
     const names = damageFrom(map, check, null).parts.map(({ name }) => name);
     expect(new Set(names).size).toBe(names.length);
     expect(names).toContain("Create an account (API)");
+  });
+});
+
+describe("a name that is made from the code", () => {
+  const things = new Set(["product", "student", "teacher", "ride", "appointment"]);
+  const people = ["admin", "teacher", "student"];
+  it.each([
+    // Words that are written together.
+    ["GET /products/allproducts", undefined, "List all products"],
+    ["PATCH /admin/approvestudent/:id", "approveStudent", "Approve student"],
+    // Which ones of them.
+    ["GET /products/top", "fetchTopProducts", "List top products"],
+    ["GET /rides/pending", undefined, "List pending rides"],
+    // A search is sent with POST and adds nothing.
+    ["POST /products/filtered-products", "filterProducts", "List filtered products"],
+    // The address names who does it, the function what it is about.
+    ["DELETE /admin/:id", "deleteTeacher", "Delete teacher"],
+    ["DELETE /teachers/reschedule/:id", "deleteAppointment", "Delete appointment"],
+    ["POST /teachers/schedule", "createAppointment", "Create appointment"],
+    ["DELETE /thumbnail/delete/:id", "deleteThumbnail", "Delete a thumbnail"],
+    // Nobody resumes or schedules anything by reading it.
+    ["GET /applications/:id/resume", undefined, "See the resume of an application"],
+    ["GET /teachers/schedule", "getAllAppointments", "See schedule"],
+    ["POST /subscriptions/:id/resume", undefined, "Resume a subscription"],
+    ["PUT /orders/:id/pay", "markOrderAsPaid", "Pay for an order"],
+    ["PUT /orders/:id/deliver", "markOrderAsDelivered", "Deliver an order"],
+    ["POST /upload", "", "Upload a file"],
+    // A function without a name, and a word that only repeats the method.
+    ["POST /student/post", "", "Add a student"],
+    ["POST /products/:id/reviews", undefined, "Add a review for a product"],
+  ])("%s, %s: %s", (address, controller, name) => {
+    const [method = "", path = ""] = address.split(" ");
+    expect(routeWords(method, path, { controller, people, things })).toBe(name);
   });
 });
