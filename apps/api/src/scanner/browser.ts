@@ -264,10 +264,18 @@ export class Browser {
   #later = false;
   /** It has sent a request of its own: what comes now belongs to that one. */
   #isAway = false;
+  get isAway(): boolean {
+    return this.#isAway;
+  }
 
-  #onItsOwn(run: () => Val): Val {
+  /**
+   * `isEvent`: it waits for something else, such as a click. That is no result of the request.
+   * A timer runs by itself.
+   */
+  onItsOwn(run: () => Val, isEvent = true): Val {
     const before = [this.#later, this.#isAway] as const;
     const isLater = this.isReached;
+    if (isLater && isEvent) return UNDEF;
     this.#later ||= isLater;
     try {
       return run();
@@ -281,10 +289,12 @@ export class Browser {
     const { start, machine } = this;
     if (!fn || !start) return UNDEF;
     const wasReached = this.isReached;
-    this.#onItsOwn(() =>
-      this.begin({ ...start, trigger, place: site.place }, () =>
-        machine.maybe(() => machine.call(fn, args, site)),
-      ),
+    this.onItsOwn(
+      () =>
+        this.begin({ ...start, trigger, place: site.place }, () =>
+          machine.maybe(() => machine.call(fn, args, site)),
+        ),
+      trigger !== "timer",
     );
     if (this.goal && this.isReached && !wasReached) {
       // What stands below in the code has long been done when this happens.
@@ -297,7 +307,7 @@ export class Browser {
   /** A timer that runs once: what it changes comes after everything else. */
   #soon(fn: Val, args: Val[], site: Site, isLater: boolean): void {
     const { machine } = this;
-    const run = () => this.#onItsOwn(() => machine.call(fn, args, site));
+    const run = () => this.onItsOwn(() => machine.call(fn, args, site), false);
     if (!isLater) run();
     else if (this.goal && this.isReached) {
       const changes = [...this.changes];

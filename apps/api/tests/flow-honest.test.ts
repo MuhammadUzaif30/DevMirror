@@ -479,6 +479,7 @@ describe("sizes", () => {
           certain: false,
           screens: [],
           offline: { effects: [], gap: null },
+          others: [],
         })),
       },
       routes,

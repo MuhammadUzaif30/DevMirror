@@ -122,21 +122,26 @@ describe("a route that only possibly answers", () => {
 });
 
 describe("a request that two pages start", () => {
-  it("says nothing about the screen of the second one: only the first was followed", () => {
-    const flow = sure.flows.find(
-      ({ starts, targets }) =>
-        targets.length === 1 && starts.some(({ pageId }) => pageId !== starts[0]?.pageId),
-    )!;
-    const [first] = flow.starts;
-    const other = flow.starts.find(({ pageId }) => pageId !== first?.pageId)!;
+  it("says what each of them does with the answer", async () => {
+    const medislot = await (sampleSource("medislot") as ProjectSource).load();
+    const flow = medislot.flows.find(({ paths }) => paths[0] === "/api/doctors")!;
     const [target] = flow.targets;
-    expect(seenFrom(flow, first!, target!)).toBe(target);
-    const said = seenFrom(flow, other, target!).endings.map(({ screen }) => screen);
-    expect(said.length).toBe(target!.endings.length);
-    for (const { effects, gap } of said) {
-      expect(effects).toEqual([]);
-      expect(gap?.sentence).toContain("did not follow");
-    }
+    const said = (page: string) => {
+      const start = flow.starts.find(({ pageId }) => pageId === page)!;
+      const failed = seenFrom(start, target!).endings.at(-1)!;
+      return failed.screen.effects[0]?.place?.path.split("/").at(-1);
+    };
+    const starting = new Set(flow.starts.map(({ pageId }) => pageId));
+    const pages = new Map(
+      medislot.overview.pages
+        .filter(({ id }) => starting.has(id))
+        .map(({ id, path }) => [path, id]),
+    );
+    expect(seenFrom(flow.starts[0]!, target!)).toBe(target);
+    expect(said(pages.get("/")!)).toBe("TopDoctors.jsx");
+    expect(said(pages.get("/doctors")!)).toBe("Doctors.jsx");
+    // The page of one doctor says nothing if the list does not come.
+    expect(said(pages.get("/doctors/:id")!)).toBeUndefined();
   });
 });
 

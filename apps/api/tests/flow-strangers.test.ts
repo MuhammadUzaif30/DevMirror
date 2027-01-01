@@ -611,3 +611,58 @@ export default function App() {
     ).toEqual([]);
   });
 });
+
+describe("a request that two pages start", () => {
+  const APP = `
+import { useEffect, useState } from "react";
+import axios from "axios";
+import { BrowserRouter, Route, Routes } from "react-router-dom";
+const load = () => axios.get("/api/x");
+function First() {
+  const [list, setList] = useState([]);
+  const [error, setError] = useState("");
+  useEffect(() => { load().then(({ data }) => setList(data)).catch(() => setError("No list")); }, []);
+  return <ul>{error && <b>{error}</b>}{list.map((one) => <li key={one}>{one}</li>)}</ul>;
+}
+function Second() {
+  useEffect(() => { load().catch(() => alert("Second failed")); }, []);
+  return <p>Second</p>;
+}
+function Third() {
+  const [items, setItems] = useState([]);
+  useEffect(() => {
+    load().then(({ data }) => {
+      setItems(data);
+      window.pay.open({ handler: () => alert("Paid") });
+    });
+  }, []);
+  return <ul>{items.map((one) => <li key={one}>{one}</li>)}</ul>;
+}
+export default function App() {
+  return <BrowserRouter><Routes>
+    <Route path="/" element={<First />} /><Route path="/2" element={<Second />} />
+    <Route path="/3" element={<Third />} />
+  </Routes></BrowserRouter>;
+}`;
+  const facts = traceApp(APP, SERVER(`app.get("/api/x", (req, res) => { res.json([]); });`));
+  const pages = new Map(facts.pages.map(({ key, path }) => [key, path]));
+  const [flow] = facts.flows;
+  const [target] = flow!.targets;
+  const wayOf = (path: string) => {
+    const at = flow!.starts.findIndex(({ page }) => pages.get(page ?? "") === path);
+    return target!.others.find(({ starts }) => starts.includes(at)) ?? target!;
+  };
+
+  it("is followed for each of them", () => {
+    expect(facts.flows.length).toBe(1);
+    const told = (path: string) => wayOf(path).offline.effects.map(({ text }) => text);
+    expect(told("/")).toContain("No list");
+    expect(told("/2")).toEqual(["Second failed"]);
+    expect(told("/3")).toEqual([]);
+  });
+
+  it("does not say what happens only after something else, such as a payment", () => {
+    const [answer] = wayOf("/3").screens;
+    expect(answer?.effects.map(({ kind }) => kind)).toEqual(["update"]);
+  });
+});

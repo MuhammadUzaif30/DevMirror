@@ -1,6 +1,7 @@
 import type { EffectFact, EndingFact, FlowFacts, ScreenFact } from "../../src/scanner/facts.js";
 import { appKey } from "../../src/scanner/keys.js";
 import {
+  type Way,
   answer,
   browser,
   check,
@@ -1167,8 +1168,10 @@ function siteFlows(trace: Trace): void {
     screens: Parameters<Trace["flow"]>[7],
     away: ScreenFact,
     fields: string[] = [],
+    ways: Way[] = [],
   ) => {
-    trace.flow(site, "GET", "get", `${queries}:7`, fields, starts, [path], screens, away);
+    const at = `${queries}:7`;
+    trace.flow(site, "GET", "get", at, fields, starts, [path], screens, away, { ways });
   };
 
   query(
@@ -1197,6 +1200,23 @@ function siteFlows(trace: Trace): void {
     (ending) =>
       ending.ok ? screen(shows(`${specialities}:41`)) : screen(says(`${top}:78`, ending)),
     offline(`${top}:78`),
+    [],
+    [
+      {
+        starts: [2],
+        screens: (ending) =>
+          ending.ok
+            ? screen(shows(`${S}/pages/Doctors.jsx:22`))
+            : screen(says(`${S}/pages/Doctors.jsx:90`, ending)),
+        offline: offline(`${S}/pages/Doctors.jsx:90`),
+      },
+      {
+        // The page of one doctor only looks for similar ones, and is silent without them.
+        starts: [3],
+        screens: (ending) => (ending.ok ? screen(shows(`${detail}:161`)) : screen()),
+        offline: screen(),
+      },
+    ],
   );
 
   const stats = `${S}/components/landing/Stats.jsx`;
@@ -1232,6 +1252,20 @@ function siteFlows(trace: Trace): void {
           ? screen(effect("message", `${detail}:119`, { text: "We couldn’t find that doctor" }))
           : screen(says(`${detail}:142`, ending)),
     offline(`${detail}:142`),
+    [],
+    [
+      {
+        // The title of the page asks the same question. The page itself shows what went wrong.
+        starts: [1],
+        screens: (ending) =>
+          ending.ok
+            ? screen(shows(`${S}/components/layout/PageTitle.jsx:20-23`))
+            : [400, 404].includes(ending.status ?? 0)
+              ? screen(effect("message", `${detail}:119`, { text: "We couldn’t find that doctor" }))
+              : screen(says(`${detail}:142`, ending)),
+        offline: offline(`${detail}:142`),
+      },
+    ],
   );
 
   const booking = `${S}/components/booking/BookingPanel.jsx`;
@@ -1375,6 +1409,14 @@ function siteFlows(trace: Trace): void {
         ? screen(shows(`${profile}:83`))
         : screen(says(`${profile}:106`, ending), ...toLogin(ending)),
     offline(`${profile}:106`),
+    [],
+    [
+      {
+        starts: [1],
+        screens: (ending) => (ending.ok ? screen(shows(`${menu}:20`)) : screen()),
+        offline: screen(),
+      },
+    ],
   );
 
   query(
@@ -1575,6 +1617,24 @@ function panelFlows(trace: Trace): void {
     ["/api/doctor/me"],
     (ending) => (ending.ok ? screen(shows(`${layout}:104`)) : screen(...toLogin(ending))),
     screen(),
+    {
+      ways: [
+        {
+          // Only the profile page itself says what went wrong.
+          starts: [2, 3],
+          screens: (ending) =>
+            ending.ok
+              ? screen(shows(`${layout}:104`))
+              : screen(says(`${A}/components/LoadError.jsx:18`, ending, false), ...toLogin(ending)),
+          offline: screen(
+            effect("message", `${A}/components/LoadError.jsx:18`, {
+              text: OFFLINE,
+              certain: false,
+            }),
+          ),
+        },
+      ],
+    },
   );
 
   const table = `${A}/pages/Appointments.jsx`;

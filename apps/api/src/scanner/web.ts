@@ -416,7 +416,8 @@ export class Walk {
       else groups.set(key, { method: sent.method, targets, found: [one] });
     }
 
-    return [...groups.values()].map(({ method, targets, found: all }): FlowFact => {
+    const later: (() => void)[] = [];
+    const flows = [...groups.values()].map(({ method, targets, found: all }): FlowFact => {
       const [{ sent }] = all as [Found];
       const starts = new Map<string, { fact: StartFact; from: Found }>();
       const cached = new Map<string, StartFact>();
@@ -440,7 +441,15 @@ export class Walk {
           ORDER.indexOf(a.trigger) - ORDER.indexOf(b.trigger) ||
           Number(a.shared !== null) - Number(b.shared !== null),
       );
-      const first = (sorted[0] as { from: Found }).from;
+      const [first, ...others] = sorted.map(({ from }) => from) as [Found, ...Found[]];
+      const facts = targets.map((target) => this.#target(target, first));
+      // The first start of every request comes before the second one of any: there is a limit.
+      later.push(() => {
+        for (const [at, target] of targets.entries()) {
+          const fact = facts[at] as FlowFact["targets"][number];
+          fact.others = this.#others(target, others, fact);
+        }
+      });
       return {
         // The caller makes it unique among all apps.
         key: flowKey(
@@ -456,9 +465,32 @@ export class Walk {
         fields: [...new Set(all.flatMap((one) => one.sent.fields))],
         more: all.some((one) => one.sent.more),
         starts: sorted.map(({ fact }) => fact),
-        targets: targets.map((target) => this.#target(target, first)),
+        targets: facts,
       };
     });
+    for (const run of later) run();
+    return flows;
+  }
+
+  /** What the other starts do with the answers, if it is not the same. */
+  #others(
+    target: Target,
+    starts: readonly Found[],
+    first: FlowFact["targets"][number],
+  ): FlowFact["targets"][number]["others"] {
+    const keyOf = (screens: readonly ScreenFact[], offline: ScreenFact) =>
+      JSON.stringify([screens, offline]);
+    const same = keyOf(first.screens, first.offline);
+    const ways = new Map<string, FlowFact["targets"][number]["others"][number]>();
+    for (const [at, from] of starts.entries()) {
+      const { screens, offline } = this.#target(target, from);
+      const key = keyOf(screens, offline);
+      if (key === same) continue;
+      const way = ways.get(key) ?? { starts: [], screens, offline };
+      way.starts.push(at + 1);
+      ways.set(key, way);
+    }
+    return [...ways.values()];
   }
 
   #startFact(
@@ -542,6 +574,7 @@ export class Walk {
       certain,
       screens,
       offline: this.#screen(from, { kind: "offline" }),
+      others: [],
     };
   }
 

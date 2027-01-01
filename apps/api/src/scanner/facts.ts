@@ -152,6 +152,16 @@ export interface TargetFact {
   screens: ScreenFact[];
   /** When the server cannot be reached. */
   offline: ScreenFact;
+  /** Starts after which the page does something else with the answer than after the first one. */
+  others: WayFact[];
+}
+
+export interface WayFact {
+  /** Their positions in the list of starts. */
+  starts: number[];
+  /** As above. Empty: they were not followed. */
+  screens: ScreenFact[];
+  offline: ScreenFact;
 }
 
 export interface FlowFact {

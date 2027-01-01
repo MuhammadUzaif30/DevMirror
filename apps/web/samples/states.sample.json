@@ -384,6 +384,7 @@
               }
             }
           ],
+          "otherScreens": [],
           "groups": [
             {
               "kind": "page",
@@ -748,6 +749,7 @@
                 }
               }
             ],
+            "otherScreens": [],
             "groups": [
               {
                 "kind": "page",

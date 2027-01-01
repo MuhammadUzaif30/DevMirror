@@ -436,6 +436,19 @@ export class FactCollector {
               (screens as unknown[]).length ===
                 (this.#endings.get((target as JsonRecord).route as string) ?? 0),
             offline: this.#isScreen,
+            others: listOf(
+              (way) =>
+                hasShape(way, {
+                  starts: listOf(isCount, FACT_LIMITS.starts),
+                  screens: (screens) =>
+                    listOf(this.#isScreen, FACT_LIMITS.endings)(screens) &&
+                    [0, this.#endings.get((target as JsonRecord).route as string) ?? 0].includes(
+                      (screens as unknown[]).length,
+                    ),
+                  offline: this.#isScreen,
+                }),
+              FACT_LIMITS.starts,
+            ),
           }),
         FACT_LIMITS.targets,
       ),
@@ -505,6 +518,18 @@ export function* rowsOf(facts: FlowFacts): Generator<{ kind: FactKind; row: unkn
   yield { kind: "end", row: { untraced: facts.untraced, totals: facts.totals } };
 }
 
+const withoutOthers = (flow: FlowFact): FlowFact => ({
+  ...flow,
+  targets: flow.targets.map((target) => ({
+    ...target,
+    others: target.others.map(({ starts }) => ({
+      starts,
+      screens: [],
+      offline: { effects: [], gap: "limit_reached" as const },
+    })),
+  })),
+});
+
 /**
  * Shortens the facts to the limits and drops what the worker would refuse, so
  * that one strange name never costs the whole answer. Says so in the reasons.
@@ -562,12 +587,21 @@ export function fitFacts(facts: FlowFacts, lines: FileLines): FlowFacts {
       ...target,
       screens: target.screens.slice(0, FACT_LIMITS.endings).map(screen),
       offline: screen(target.offline),
+      others: target.others.slice(0, FACT_LIMITS.starts).map((way) => ({
+        starts: way.starts.filter((at) => at < FACT_LIMITS.starts),
+        screens: way.screens.slice(0, FACT_LIMITS.endings).map(screen),
+        offline: screen(way.offline),
+      })),
     })),
   }));
+  // The other pages can make a row too long. Then they are not followed, but the request stays.
+  const short = flows.map((flow) =>
+    Buffer.byteLength(JSON.stringify(flow)) <= MAX_FACT_BYTES ? flow : withoutOthers(flow),
+  );
   const fitted: FlowFacts = {
     ...facts,
     routes,
-    flows,
+    flows: short,
     models: facts.models.map((model) => ({
       ...model,
       fields: names(model.fields, FACT_LIMITS.fields),
