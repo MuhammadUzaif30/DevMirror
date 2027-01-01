@@ -477,6 +477,8 @@ When Vite runs directly in Ubuntu, its default `/api` proxy target is `http://12
 
 Every `up` first runs the one-shot `db-roles` service (`apps/api/src/db/roles.ts`): it connects as the bootstrap superuser `devmirror`, creates or repairs three least-privilege roles, prints what it changed and exits. The API, the worker and `migrate` wait until it has succeeded. Repeating it changes nothing.
 
+The table names the rights of the first tables. Every later migration grants its own, and `db-privileges.integration.test.ts` checks the complete list.
+
 | Role                 | Used by                    | Rights                                                                                                                                                                        |
 | -------------------- | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `devmirror_migrator` | migrations, admin commands | owns every table and sequence in schema `public` (as of the latest `db-roles` run); may create there                                                                          |
@@ -587,11 +589,11 @@ Only `.sql` files whose names start with a number are migrations; files starting
 
 ## Background worker
 
-The `worker` service runs `apps/api/src/worker.ts` from the same image as `api`, with a different command. It consumes the BullMQ queues `analysis` and `cleanup`, and `ai` if AI is on, one job at a time each, with keys under `devmirror:bull:*`, logged in to Redis as the least-privilege `worker` user (see [Redis access-control users](#redis-access-control-users)). It connects to PostgreSQL as `devmirror_worker`, which may only select from and insert into `worker_probe_results` (see [PostgreSQL roles](#postgresql-roles)).
+The `worker` service runs `apps/api/src/worker.ts` from the same image as `api`, with a different command. It consumes the BullMQ queues `analysis` and `cleanup`, and `ai` if AI is on, one job at a time each, with keys under `devmirror:bull:*`, logged in to Redis as the least-privilege `worker` user (see [Redis access-control users](#redis-access-control-users)). It connects to PostgreSQL as `devmirror_worker`, which has only the rights that its work needs (see [PostgreSQL roles](#postgresql-roles)).
 
 What it does today:
 
-- `analysis` queue: only the **temporary probe job** (scaffolding for Phase 1a, to be removed once real analysis tables exist). A probe records one row in `worker_probe_results` and can be told to fail its first one or two attempts to exercise retries. Any other analysis job fails at once without retries ("Analysis jobs are not implemented yet.").
+- `analysis` queue: the analyses of repositories, and a temporary **probe job** that checks the worker. A probe records one row in `worker_probe_results` and can be told to fail its first one or two attempts to exercise retries. Any other job fails at once without retries.
 - `ai` queue: writes the texts of one analysis (`explain` jobs). The database decides whose turn it is; the job only says "go on". It pauses while the AI is busy, waits until the next day when the requests of today are used up, and goes on where it was after a restart (ADR 0009).
 - `cleanup` queue: a labelled stub; every job fails at once without retries ("Cleanup jobs are not implemented yet (stub).").
 - Jobs retry up to 3 attempts with exponential backoff (1 s, 2 s); the last 1000 completed and 5000 failed jobs are kept in Redis, older ones are removed.
@@ -724,7 +726,7 @@ For projects with React, Express and Mongoose, an analysis also finds the pages,
 - **Overview** draws the project as groups: pages, API, checks, controllers, services and models, with lines between the parts that a traced request goes through. Click a group or a part to read what it does. **Give me a tour**, behind the three dots, explains the groups one after the other.
 - **Break this** shows what could stop working if a part fails. Nothing is run or changed.
 - **Quiz me** asks three to five questions about the project, for example which check stops a request. Each answer is explained, and the thing it is about can be opened. Only what was traced without a gap is asked, so some projects have no quiz, and the page says why. Nothing is saved.
-- **Who may open it**: "Needs a login" means that nobody gets through without one. "Some requests get through without a login" means that the check lets some people pass. If DevMirror can't tell, it says so and never "Open to everyone". Results from before keep their old words until you press **Analyze again**.
+- **Who may open it**: "Needs a login" means that nobody gets through without one. "Some requests get through without a login" means that the check lets some people pass. If a route sends people away and DevMirror can't tell whom, it says so instead of "Open to everyone". What it can't recognize is in ADR 0008, point 5. Results from before keep their old words until you press **Analyze again**.
 - **Request flow** lists what people can do in the app. Choose an action and press **Watch it happen** to follow its request from the page to the answer, also for the ways in which it can fail.
 - You can move, color and hide parts and add notes. They are saved for you and the repository.
 - What cannot be traced is shown as a gap, never guessed. If the server is written in something that DevMirror can't read, for example Java, one closed group stands for it, and API shows the addresses that the pages ask for.

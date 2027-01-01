@@ -1368,7 +1368,8 @@ asked for it (2026-12-27). The new UI followed in its own pull request (#57).
 -   "Quiz me": three to five questions, only from facts that were traced
     without a gap. No AI, and nothing is saved.
 -   Optional logins (ADR 0008, point 5): "needs a login" means that nobody
-    gets through without one. What is not certain is never called "open".
+    gets through without one. A check that sends people away is never
+    called "open"; the known limits are listed there.
 
 **Milestone 1 acceptance outcome:** a user on the allowlist can select a
 public GitHub repository, DevMirror analyzes its JavaScript/TypeScript
