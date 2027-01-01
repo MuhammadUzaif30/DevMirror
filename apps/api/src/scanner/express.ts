@@ -85,6 +85,17 @@ const SIGN_IN =
   /^(local|google|github|facebook|twitter|linkedin|apple|microsoft|discord|saml|openidconnect)(-(log-?in|sign-?in|sign-?up|register|oauth\d*))?$/i;
 /** Where `res.location("/login")` is kept. No name that a project can use. */
 const MOVED = " to";
+/** They say nothing about who is asking. `x-forwarded-proto` is asked before HTTPS. */
+const PLAIN_HEADERS = [
+  "host",
+  "x-forwarded-proto",
+  "x-forwarded-host",
+  "user-agent",
+  "referer",
+  "origin",
+  "accept",
+  "accept-language",
+];
 const isLocal = (name: Val) => isStr(name) && /^local/i.test(name.v);
 /** What a session says about who it belongs to. A cart or a language says nothing about that. */
 const WHO = /user|log|auth|admin|account|member|token|uid|passport|role|mail|name|customer|^id$/i;
@@ -1264,7 +1275,14 @@ export class Backend implements Host {
       params.props.set(name, unk({ type: "string", truthy: true, about: "" }));
     }
     // About nothing: what somebody sends does not say which role they have.
-    const headers = obj({}, { open: true, notes: { auth: true, about: "" }, tag: "headers" });
+    const headers = obj(
+      Object.fromEntries(PLAIN_HEADERS.map((name) => [name, unk({ about: "" })])),
+      {
+        open: true,
+        notes: { auth: true, about: "" },
+        tag: "headers",
+      },
+    );
     const header = nat("get", ([name]) =>
       unk({
         about: "",

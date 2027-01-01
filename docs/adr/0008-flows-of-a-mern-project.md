@@ -99,14 +99,17 @@ text only.
    that is checked by hand with `crypto.createHmac` counts as a token; one that is opened with
    `createDecipheriv` is `unknown`. A page that sends people away who have no token is the
    same: to a login page it needs a login, to any other page it is `unknown`.
-   **Known limits:** an own strategy of Passport that lets everybody in, a login with Passport that
-   hands over to a second function by itself, and a captcha that answers 401 are judged too
-   strictly. A redirect to HTTPS that depends on a header reads "Some requests
-   get through without a login". So do some pages of the login itself: behind one check for the
-   whole app that has a list of open addresses, or behind a check for guests that looks at a
-   cookie. Still "open" are work or a check that only crashes without a login (`req.user.id`), a form that sends visitors to another page because of a cookie with a name of its own, and work that answers with the login page itself, or with a 200 that says no,
-   instead of sending people away. Guards of pages in the browser are not followed twice, so a
-   guard that a setting turns off still says "needs a login".
+   **Known limits.** Too strict, or "Some requests get through without a login": an own strategy
+   of Passport that lets everybody in, a login with Passport that hands over to a second
+   function by itself, a captcha that answers 401, a question about cookies (consent) before a
+   redirect, and some pages of the login itself: behind one check for the whole app that has a
+   list of open addresses, or behind a check for guests that looks at a cookie. Guards of pages
+   in the browser are not followed twice, so a guard that a setting turns off still says "needs
+   a login". Still "open": work or a check that only crashes without a login (`req.user.id`), a
+   form that sends visitors to another page because of a cookie with a name of its own, a check
+   that asks for the login inside of another `if` and then sends everybody else away, and work
+   that answers with the login page itself, or with a 200 that says no, instead of sending
+   people away.
 6. **Knowledge of packages is a list** (`packages.ts`, `kits.ts`, `builtins.ts`):
    Express, Mongoose, React, React Router, axios, React Query and some others.
    There is no rule for a single repository.
