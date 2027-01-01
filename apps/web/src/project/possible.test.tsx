@@ -9,7 +9,7 @@ import { type Entry, startOf } from "./flow-start";
 import { type Item, buildMap } from "./model";
 import { sampleSource } from "./sample";
 import type { ProjectData, ProjectSource } from "./source";
-import { seenFrom } from "./use-flow";
+import { seenFrom } from "./flow-choices";
 
 /** What is only possible is never shown like a fact: marked, or left out. */
 

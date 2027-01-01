@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { navigate } from "../navigation";
 import { type FlowAddress, flowAddress, flowSearch } from "./address";
-import { endingsOf, pagesOf, placeId, usualEnding } from "./flow-choices";
+import { endingsOf, pagesOf, placeId, seenFrom, usualEnding } from "./flow-choices";
 import { useReports } from "./reports";
 import { messageAt, noteAt, readingTime, screenText, spoken, textsOf } from "./flow-text";
-import type { FlowDetail, FlowStart, FlowStep, FlowTarget } from "@devmirror/shared";
+import type { FlowDetail, FlowStep } from "@devmirror/shared";
 import { type View, type Way, journeyOf, lastShared, sameStop } from "./journey";
 import type { ProjectData } from "./source";
 import type { Requests } from "./use-flows";
@@ -15,19 +15,6 @@ export const SPEEDS = [0.5, 1, 2] as const;
 export interface Chosen {
   flow: FlowDetail;
   way: Way | null;
-}
-
-/** What the page of this start does with the answers. Another page can do something else. */
-export function seenFrom(start: FlowStart, target: FlowTarget): FlowTarget {
-  const way = target.otherScreens.find(({ startIds }) => startIds.includes(start.id));
-  if (!way) return target;
-  return {
-    ...target,
-    endings: target.endings.map((ending, at) => ({
-      ...ending,
-      screen: way.screens[at] ?? ending.screen,
-    })),
-  };
 }
 
 function choose(data: ProjectData, address: FlowAddress): Chosen | null {

@@ -433,3 +433,132 @@ it("says that a message is only possible", () => {
   expect(effectSentence({ ...effect, certain: true })).toBe("The user sees “Saved”.");
   expect(effectSentence({ ...effect, certain: false })).toBe("The user could see “Saved”.");
 });
+
+describe("a name that is made for every file", () => {
+  const api = (made: string, more?: Record<string, string>, pack = "") =>
+    answers(
+      `${pack}
+${made}
+app.post("/x", (req, res) => {
+  try { io.emit("new"); res.json({ message: "All saved" }); }
+  catch (error) { res.status(500).json({ message: "Broken" }); }
+});`,
+      "5",
+      more,
+    );
+
+  it.each([
+    "global.io = make();",
+    "globalThis.io = make();",
+    'global["io"] = make();',
+    "const key = make(); global[key] = 1;",
+    "Object.assign(global, { io: make() });",
+    'Object.defineProperty(global, "io", { value: make() });',
+    'require("some-package/global");',
+  ])("is there: %s", (made) => {
+    expect(api(`const make = require("some-package"); ${made}`)).toContain("200 All saved");
+  });
+
+  it("is there if another file makes it, and is missing if nobody does", () => {
+    const other = { "io.js": `global.io = require("socket.io")();` };
+    expect(api(`require("./io");`, other)).toContain("200 All saved");
+    expect(api("")).toEqual(["500 Broken"]);
+    // Reading something else from it makes no name.
+    expect(api("if (global.gc) global.gc();")).toEqual(["500 Broken"]);
+  });
+});
+
+it("a request has what a package for uploads gives to it", () => {
+  const upload = (setup: string) =>
+    answers(`${setup}
+app.post("/x", (req, res) => { req.busboy.on("file", () => {}); res.json({ message: "Uploaded" }); });`);
+  expect(upload(`app.use(require("connect-busboy")());`)).toEqual(["200 Uploaded"]);
+});
+
+describe("a page that waits for something", () => {
+  const ROUTES = `<Routes><Route path="/" element={token ? <Home /> : <Load />} /><Route path="/cart" element={<Cart />} /><Route path="/own" element={token ? <Cart /> : <Load />} /></Routes>`;
+  const locks = (element: string, hooks = "") =>
+    traceApp(
+      `import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { useEffect, useState } from "react";
+const Home = () => <p>My home is here</p>;
+const Cart = () => <p>My cart is here</p>;
+const Load = () => <p>Loading it now</p>;
+export default function App() {
+  const [user, setUser] = useState(undefined);
+  const [authReady, setReady] = useState(false);
+  const token = localStorage.getItem("token");
+  useEffect(() => { fetch("/api/me").then((res) => res.json()).then(setUser).finally(() => setReady(true)); }, []);
+  ${hooks}
+  return <BrowserRouter>{${element.replace(/\ball\b/, ROUTES)}}</BrowserRouter>;
+}`,
+      `const app = require("express")(); app.get("/api/me", (req, res) => res.json({ id: 1 })); app.listen(1);`,
+    ).pages.map(({ path, lock }) => `${path} ${lock.login}`);
+
+  it.each(["authReady ? all : <Load />", "!authReady ? <Load /> : all", "authReady && all"])(
+    "needs no login for that: %s",
+    (element) => {
+      expect(locks(element)).toContain("/cart not_required");
+    },
+  );
+
+  it.each(["user !== undefined && all", "user === undefined ? <Load /> : all", "user && all"])(
+    "may need one, and nobody can say it: %s",
+    (element) => {
+      expect(locks(element)).toContain("/cart unknown");
+    },
+  );
+
+  it("needs one if the browser has to keep it, but `/` can have another page for visitors", () => {
+    expect(locks("true && all")).toEqual(
+      expect.arrayContaining(["/ unknown", "/cart not_required", "/own required"]),
+    );
+  });
+});
+
+describe("who is told may be unknown", () => {
+  const SURE = '400 "No": ';
+  const first = (run: string, more = "", jsx = "") =>
+    seen(
+      `import { useRef } from "react"; import { Snackbar } from "@mui/material"; import { show, useAlert } from "some-alerts"; import gone from "./gone";
+let memory = { toasts: [] };
+${page(`const res = ${post()}; if (!res.ok) { ${run} }`, more, jsx)}`,
+      NO,
+    )[0];
+
+  it.each([
+    'show("Too bad");',
+    'gone("Too bad");',
+    'warning.error("Too bad");',
+    'box.current.textContent = "Too bad";',
+    "box.current.showModal();",
+    'document.getElementById("a").innerText = "Too bad";',
+    'window.confirm("Too bad");',
+    'window.M.toast({ html: "Too bad" });',
+    "memory = { toasts: [1] };",
+  ])("%s", (run) => {
+    const more = "const box = useRef(null); const warning = useAlert();";
+    expect(first(run, more, "<p ref={box} />")).toBe(`${SURE}screen_unknown`);
+  });
+
+  it("also if a part of a package gets something new", () => {
+    expect(first("setCount(1);", "", "<Snackbar open={count > 0} message={count} />")).toBe(
+      `${SURE}screen_unknown`,
+    );
+    expect(first("setCount(1);", "", "<Snackbar open={items.length > 0} />")).toBe(
+      `${SURE}update count`,
+    );
+  });
+
+  it.each([
+    'console.log("Too bad");',
+    "const text = (await res.json()).message.trim().split(1);",
+    'localStorage.setItem("a", "b");',
+    "box.current.focus(); box.current.reset();",
+    'warning.list.join(",");',
+    "let own = { a: 1 }; own = { a: 2 };",
+  ])("but this shows nothing: %s", (run) => {
+    const more = "const box = useRef(null); const warning = useAlert();";
+    expect(first(run, more, "<p ref={box} />")).toBe(SURE.trim());
+  });
+});

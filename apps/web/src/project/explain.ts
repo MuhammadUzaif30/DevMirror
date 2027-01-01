@@ -332,6 +332,10 @@ function ofScreen(data: Asked, map: ProjectMap, item: Item): FactGroup[] {
     for (const target of flow.targets) {
       const route = overview.routes.find(({ id }) => id === target.routeId);
       const [start] = starts;
+      // Two buttons of a page can do different things with the same answer. Then nothing is said.
+      const isAlike = starts.every((one) =>
+        target.otherScreens.every(({ startIds }) => !startIds.includes(one.id)),
+      );
       const name =
         flow.targets.length === 1 && start
           ? names.action(flow.id, start.id)
@@ -371,7 +375,7 @@ function ofScreen(data: Asked, map: ProjectMap, item: Item): FactGroup[] {
             ? "It goes to one of several routes, and the code does not say which."
             : "It is not certain that this route answers."
           : "",
-        isSeen && success && !isPossible ? follows(success) : "",
+        isSeen && isAlike && success && !isPossible ? follows(success) : "",
       ]
         .filter((one) => one !== "")
         .join(" ");
@@ -383,7 +387,7 @@ function ofScreen(data: Asked, map: ProjectMap, item: Item): FactGroup[] {
         ...(asked ? { item: asked.key } : {}),
         ...(isPossible ? { isPossible } : {}),
       });
-      ends.push({ target, name, isSeen, isPossible });
+      ends.push({ target, name, isSeen: isSeen && isAlike, isPossible });
     }
   }
 

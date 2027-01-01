@@ -6,6 +6,7 @@ import {
   type Sent,
   addressOf,
   isAboutLogin,
+  isWaiting,
   isAboutWho,
   isSentence,
   isShortError,
@@ -401,10 +402,19 @@ export class Walk {
       // `token ? <Orders /> : <LoggedOut />`: nobody is sent away, but the page is not shown.
       const page = rendering.instances.find(({ isPage }) => isPage);
       const asked = (page?.elem.control ?? []).filter(
-        (one) => one.open && one.caught === null && one.holds !== (one.isNot === true),
+        (one) =>
+          one.open &&
+          one.caught === null &&
+          one.holds !== (one.isNot === true) &&
+          isAboutLogin(one) &&
+          !isWaiting(one),
       );
-      if (page && asked.some(isAboutLogin) && !LOGIN_PATH.test(fact.path)) {
-        return { login: "required", role: null, place: page.elem.place };
+      if (page && asked.length > 0 && !LOGIN_PATH.test(fact.path)) {
+        // Only a login that the browser keeps is surely missing for a visitor. State with such a
+        // name can also mean that something still loads, and `/` often has another page for them.
+        return asked.some(({ auth }) => auth) && fact.path !== "/"
+          ? { login: "required", role: null, place: page.elem.place }
+          : { login: "unknown", role: null, place: null };
       }
       // It breaks without something that the browser keeps, for example after a login.
       const [need] = rendering.needs;
@@ -612,6 +622,7 @@ export class Walk {
     browser.changes = [];
     browser.toasters = toastersOf(mounted);
     browser.unseen = [];
+    browser.hasDoubt = false;
     this.#told = new Set();
 
     try {
@@ -651,7 +662,10 @@ export class Walk {
     const isReaction = ({ kind }: EffectFact) => kind === "message" || kind === "go_to";
     const sure = effects.filter((one) => one.certain || !isReaction(one));
     const isLeftOut = sure.length < effects.length;
-    if (!sure.some(isReaction) && (isLeftOut || (this.browser.isFailure && this.#hasDoubt))) {
+    if (
+      !sure.some(isReaction) &&
+      (isLeftOut || (this.browser.isFailure && (this.#hasDoubt || this.browser.hasDoubt)))
+    ) {
       return { effects: [], gap: "screen_unknown" };
     }
     return { effects: sure, gap: null };
@@ -735,7 +749,7 @@ export class Walk {
       if (writes.length === 0) continue;
       for (const [store, name, value] of writes) machine.write(store, name, value);
       const after = react.render(root, page);
-      this.#hasDoubt ||= after.hasDoubt;
+      this.#hasDoubt ||= after.hasDoubt || isGivenMore(rendering, after);
       const wasBroken = new Set(rendering.broken.map(({ id }) => id));
       this.#isBroken ||=
         isSure && after.broken.some(({ id, isCertain }) => isCertain && !wasBroken.has(id));
@@ -937,6 +951,13 @@ function mayAskForLogin(to: Val, control: readonly Control[]): boolean {
 }
 
 /** Null: a part of the page could not be followed, so nobody knows. */
+/** A part of a package gets something new: nobody can say that it does not show it. */
+const isGivenMore = (before: Rendering, after: Rendering) =>
+  [...after.given].some(([at, values]) => {
+    const known = before.given.get(at);
+    return !known || values.some((one, index) => !sameValue(known[index] ?? UNDEF, one));
+  });
+
 const toastersOf = ({ rendering }: Mounted): ReadonlySet<string> | null =>
   rendering.isCut || rendering.hasUnknown ? null : rendering.toasters;
 

@@ -39,6 +39,7 @@ import {
   obj,
   optionsOf,
   prim,
+  snapshot,
   unk,
   type Prim,
 } from "./values.js";
@@ -48,6 +49,9 @@ import {
 const MAX_DEPTH = 60;
 const MAX_PARTS = 4_000;
 const MAX_SAME = 2;
+/** What an input or a button has, or how something looks: no words for the user. */
+const OF_INPUTS =
+  /^(value|checked|disabled|loading|isLoading|isDisabled|pending|default\w*|class(Name|Names)?|style|sx|key|id|name|type|to|href|src|animate|initial|exit|transition|variants)$/;
 const MAX_SAME_HANDLERS = 6;
 
 /** The way to one page: which route was taken in every list of routes. */
@@ -120,6 +124,8 @@ export interface Rendering {
   isSending: boolean;
   /** A part of it comes from somewhere that nobody can look into. */
   hasUnknown: boolean;
+  /** What such parts are given: `<Snackbar open={isOpen} message={error} />`. By their place. */
+  given: Map<string, Val[]>;
 }
 
 interface Outlet {
@@ -248,6 +254,10 @@ export class React implements Host {
   onNothing(_name: string, place: Spot): void {
     // Only what happens while the page is shown breaks it, not what a click does.
     if (this.rendering && !this.browser.start && this.#open === 0) this.rendering.needs.push(place);
+  }
+
+  onUnknown(name: string): void {
+    this.browser.onUnknown(name);
   }
 
   onEmpty(): void {
@@ -598,6 +608,7 @@ export class React implements Host {
       hasDoubt: false,
       isSending: false,
       hasUnknown: false,
+      given: new Map(),
     };
     const before = this.rendering;
     this.rendering = rendering;
@@ -998,6 +1009,11 @@ export class React implements Host {
       }
 
       if (isOwn) continue;
+      if (value.k !== "fn" && !OF_INPUTS.test(key)) {
+        const at = `${elem.place.join(":")}>${key}`;
+        const { given } = this.rendering ?? {};
+        given?.set(at, [...(given.get(at) ?? []), snapshot(value)]);
+      }
       // Parts of the page that a package shows: `icon={<Star />}`, `renderItem={…}`
       if (isCallback && /^(render|component|children|item|header|footer|cell)/i.test(key)) {
         this.#render(this.#calls(value, [unk({ truthy: true }), unk()], elem, around), around);
