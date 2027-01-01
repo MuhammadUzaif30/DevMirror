@@ -268,6 +268,8 @@ Later changes only add fields, codes or files. They are listed here.
   the route with a parameter there, and not to the fixed names beside it. In the MediSlot
   sample, two requests go to one of two routes: they are in no number any more, so the
   change check counts two flows instead of three.
-- 2027-01-01 (engine version `scan-8`): new is `otherScreens` of a target. An uncertain message
-  now reads "The user could see “…”" and no longer "… or another message", because it can also be
-  that nothing appears. Show a message without "could" only if its effect is `certain`.
+- 2027-01-01 (engine version `scan-8`): new is `otherScreens` of a target. A message or another
+  page is only told if it surely comes. Otherwise the screen has a `gap`. Older results can still
+  have effects that are not `certain`: show them with "could", never like a fact. Their sentence
+  reads "The user could see “…”" and no longer "… or another message", because it can also be
+  that nothing appears.

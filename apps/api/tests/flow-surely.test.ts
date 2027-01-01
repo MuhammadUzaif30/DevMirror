@@ -260,7 +260,7 @@ app.post("/api/x", body("name").notEmpty(), (req, res) => {
 });`,
       )[0];
     expect(first("data.errors")).toBe("400  +:");
-    expect(first("data.errors[0].msg")).toBe("400  +: message");
+    expect(first("`${data.errors[0].msg}`")).toBe("400  +: message");
   });
 
   it.each(["data", "data.list", "{ message: data.message }"])("shows no %s", (value) => {
@@ -331,6 +331,67 @@ describe("a page that breaks", () => {
   });
 });
 
+describe("a reaction that is not sure", () => {
+  const api = `app.post("/api/x", (req, res) => res.status(400).json({ message: "No" }));
+app.get("/api/users", (req, res) => res.status(500).json({ message: "Broken" }));`;
+  const first = (code: string) => seen(code, api)[0];
+  const SURE = '400 "No": ';
+
+  it("is left out, and nothing else is claimed", () => {
+    const run = (test: string) => `${post()}; setCount(1); if (${test}) toast.error("Too bad");`;
+    expect(first(page(run("Math.random() > 0.5")))).toBe(`${SURE}screen_unknown`);
+    expect(first(page(run("true")))).toBe(`${SURE}message "Too bad"; update count`);
+  });
+
+  it("does not hide the one that is sure", () => {
+    const run = `${post()}; alert("Too bad");
+    if (Math.random() > 0.5) toast.error("Much too bad");`;
+    expect(first(page(run))).toBe(`${SURE}message "Too bad"`);
+  });
+
+  it("can be a value that is no text: then the package shows nothing", () => {
+    const run = (value: string) => `${post()}; toast.error(${value});`;
+    expect(first(page(run('localStorage.getItem("a") || items[0]')))).toBe(`${SURE}screen_unknown`);
+    expect(first(page(run('String(localStorage.getItem("a"))')))).toBe(`${SURE}message`);
+  });
+
+  it("does not say that nobody is told if the page may break", () => {
+    const run = `${post()}; setItems(undefined);`;
+    const shows = (jsx: string) => first(page(run, "", jsx));
+    expect(shows("{Math.random() > 0.5 && <p>{items.length}</p>}")).toBe(`${SURE}screen_unknown`);
+    expect(shows("{Math.random() > 0.5 && <p>{items?.length}</p>}")).toBe(`${SURE}update items`);
+  });
+
+  it("does not say so either if the page sends something whenever it is shown", () => {
+    const run = `setCount(1); ${post()}; setCount(0);`;
+    const check = `const check = async () => {
+    const res = await fetch("/api/users");
+    if (res.ok) window.location.href = "/home";
+  };`;
+    expect(first(page(run, check))).toBe(`${SURE}update count`);
+    expect(first(page(run, `${check} if (localStorage.getItem("token")) check();`))).toBe(
+      `${SURE}screen_unknown`,
+    );
+  });
+
+  it("does not take a title for a message while something loads", () => {
+    const lines = (title: string) =>
+      seen(
+        `import { useEffect, useState } from "react";
+export default function App() {
+  const [isLoading, setLoading] = useState(true);
+  useEffect(() => { fetch("/api/x", { method: "POST" }).then(() => setLoading(false)); }, []);
+  return isLoading ? <i /> : <h2>${title}</h2>;
+}`,
+        api,
+      )[0];
+    expect(lines("Write your review")).toBe(`${SURE}screen_unknown`);
+    expect(lines("Something went wrong")).toBe(
+      `${SURE}message "Something went wrong"; update isLoading`,
+    );
+  });
+});
+
 describe("who may open a page", () => {
   const lock = (element: string, orders = "return <p>Orders</p>;") =>
     traceApp(`import { BrowserRouter, Routes, Route } from "react-router-dom";
@@ -351,6 +412,14 @@ export default function App() {
       `const user = JSON.parse(localStorage.getItem("user")); return <p>{user${dot}name}</p>;`;
     expect(lock("<Orders />", read("."))).toBe("unknown");
     expect(lock("<Orders />", read("?."))).toBe("not_required");
+    // It has asked before it reads, and has something else for everybody new.
+    const cart = `const kept = localStorage.getItem("cart")
+      ? JSON.parse(localStorage.getItem("cart")) : { items: [] };
+    return <p>{kept.items.length}</p>;`;
+    expect(lock("<Orders />", cart)).toBe("not_required");
+    const none = cart.replace("{ items: [] }", "null");
+    expect(lock("<Orders />", none)).toBe("unknown");
+    expect(lock("<Orders />", none.replace("kept.items", "kept?.items"))).toBe("not_required");
   });
 });
 

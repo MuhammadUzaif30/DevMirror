@@ -150,7 +150,14 @@ text only.
    **Every start is followed back to the screen.** A page that does something else with the answer
    than the first one has its own entry (`otherScreens`). If that could not be followed (a limit,
    or a result from before `scan-8`), DevMirror says so, on the page and to the AI.
-   **A sentence without "could" or "can" means: this surely happens.** So:
+   **What somebody sees is only told if it surely happens.** Otherwise it is left out, and
+   DevMirror "could not see" it. Checks with projects of strangers have shown that half of the
+   sentences with "could" were wrong, and some with "the page does not tell the user". So:
+   - A message or another page that only sometimes comes is not told. A value that may be no text
+     is no sure message of a package.
+   - "The page does not tell the user" is only said if the page surely goes on: not if showing it
+     again can end with an error, and not if it sends a request by itself each time it is shown.
+   - While a page loads, a new text is a message only if it is about an error. It can be a title.
    - A message of a package only appears if its container (`<ToastContainer />`, `<Toaster />`) is
      on the page, or on the next page that the app goes to. Objects and lists are no message.
    - `response.json()` fails if the server sends only text. An `Error` has no message in JSON.

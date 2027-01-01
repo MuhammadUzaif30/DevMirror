@@ -161,6 +161,8 @@ export interface Host {
   status?(): Val | undefined;
   /** In a browser: something is read from what the browser may not have kept. */
   onNothing?(name: string, place: Spot): void;
+  /** In a browser: something is read from nothing. If the code comes here, it ends. */
+  onEmpty?(): void;
   /** On a server: names that are used and made nowhere. */
   isUnmade?(path: string, name: string): boolean;
 }
@@ -213,6 +215,14 @@ export function namesIn(code: Code): ReadonlySet<string> {
   visit(code);
   namesCache.set(code, names);
   return names;
+}
+
+/** The name in `localStorage.getItem("user")`. */
+function keptUnder(code: Code): string | undefined {
+  const callee = code[0] === K.Call ? (code[3] as Code) : undefined;
+  if (callee?.[0] !== K.Member || callee[2] !== "getItem") return undefined;
+  const [key] = code[4] as Code[];
+  return key?.[0] === K.Str ? (key[1] as string) : "";
 }
 
 const OWN_NAMES = new WeakMap<readonly Code[], ReadonlySet<string>>();
@@ -1199,6 +1209,7 @@ export class Machine {
         const real = value.options.filter((one) => !isNullish(one));
         const found = real.map((one) => this.get(one, name));
         const missing = value.options.find(isNullish);
+        if (!isOptional && missing) this.host.onEmpty?.();
         if (!isOptional && missing?.stored !== undefined && this.open === 0) {
           this.host.onNothing?.(missing.stored, this.frame.place);
         }
@@ -1268,6 +1279,7 @@ export class Machine {
         return name === "props" ? value.props : unk();
       case "prim":
         if (isNullish(value)) {
+          if (!isOptional) this.host.onEmpty?.();
           // The page read a part of an answer that never came.
           if ((value.told || value.isMissing) && !isOptional) {
             this.fail({ value: this.error("TypeError"), where: this.where(), steps: [] });
@@ -2640,7 +2652,12 @@ export class Machine {
           node[1] as Code,
           scope,
           () => this.evaluate(node[2] as Code, scope),
-          () => this.evaluate(node[3] as Code, scope),
+          () => {
+            const other = this.evaluate(node[3] as Code, scope);
+            const key = keptUnder(node[1] as Code);
+            // `localStorage.getItem("user") ? JSON.parse(…) : null`: null, because nothing is kept.
+            return key !== undefined && isNullish(other) ? { ...other, stored: key } : other;
+          },
         );
       case K.Assign:
         return this.#assignment(node, scope);
