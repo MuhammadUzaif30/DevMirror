@@ -774,6 +774,16 @@ describe("what student projects really look like", () => {
     expect(lockOf(NONE, { route, work: `res.render("x");` }).login).toBe("unknown");
   });
 
+  it.each([
+    [`req.secure || req.headers["x-forwarded-proto"] === "https"`],
+    [`req.headers.host.includes("localhost")`],
+    [`req.get("x-forwarded-proto") === "https"`],
+  ])("the way to HTTPS is not about a login: %s", (test) => {
+    const check = `const check = (req, res, next) => { if (${test}) return next(); res.redirect("https://" + req.headers.host + req.url); };
+app.use(check);`;
+    expect(lockOf(check, { route: `app.get("/api/orders", show);` })).toEqual(OPEN);
+  });
+
   it("another question before the way out is not about a login", () => {
     const check = `const check = (req, res, next) => { if (req.query.fresh) return next(); res.redirect("/new"); };`;
     expect(lockOf(check, { work: `res.render("x");` })).toEqual(OPEN);
