@@ -657,9 +657,19 @@ When `DEVMIRROR_GITHUB_APP_PRIVATE_KEY_FILE` is exported, `scripts/dev-compose.m
 
 DevMirror traces a project without any AI. Texts by an AI ("what is this for?") are extra. They are written after an analysis, one project after the other, and the analysis never waits for them. The newest analysis goes first. Projects that were analyzed before AI was turned on get their texts after somebody opens them.
 
-**The texts are not good enough yet to be turned on for everybody.** The goal is at most 3 wrong or misleading texts out of 100, and none about what a page or a button does. No version of the instructions has met it so far. Version `v4` is the default. Of 300 texts that it wrote, 11 were wrong or misleading; `v5` was worse. That is why every such text is marked "Written by AI", and why nothing that DevMirror traced is ever changed by one.
+**The texts are not good enough yet to be turned on for everybody.** The goal is at most 3 wrong or misleading texts out of 100, and none about what a page or a button does. No version of the instructions has met it so far. Version `v6` is the best one and the default: of 92 texts that it wrote, 3 were misleading and 0 were wrong, so it just missed the goal. 2 of the 3 were about a page or a button. (`v4` had 11 wrong or misleading texts of 300, `v5` 10 of 71.) That is why AI stays off by default, why every such text is marked "Written by AI", and why nothing that DevMirror traced is ever changed by one.
 
 We also tried a second AI that checks the texts of the first. It found none of the ten bad texts in the test, so it was dropped. What is left is a check by plain code (`plain-check.ts`): it drops texts about logins, rights, payment and security, and what the traced facts contradict.
+
+**"This is wrong"** stands at every AI text that you open. One click hides that text for you and shows what DevMirror traced from the code. "Undo" brings it back, and you can add a short note about what is wrong. Nobody else sees this on the page. It is saved with your account, stays after a reload, and is deleted with the repository. When a new text takes the place of the old one, you see the new one.
+
+The owner can list their own reports in the terminal: project, item, text, note and the version of the instructions. Ubuntu (WSL):
+
+```sh
+node scripts/dev-compose.mjs run --rm migrate npm run -s reports
+```
+
+It reads `DEVMIRROR_OWNER_EMAIL` and `DEVMIRROR_OWNER_GITHUB_ID` like the allowlist command, and shows only what was reported with the owner's account: reports of anybody else are private. Exit codes: 0 done, 1 refused or failed, 2 usage.
 
 **AI is off unless you turn it on.** That takes a key and `DEVMIRROR_AI=on`. The worker then sends facts and source code of the **public** repositories that were analyzed to Google, without what looks like a secret or an email address. The free tier of Google may use what it is sent to improve its products.
 
@@ -678,7 +688,7 @@ The wrapper checks the file like the other secrets, never opens it, and adds `co
 | ---------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `DEVMIRROR_AI`                     |                 | Only `on` turns AI on. `off`, exported in the shell: the key is not even mounted                                                                                                                                                                                                                                                      |
 | `DEVMIRROR_AI_MODEL`               | `gemini-helium` | The model                                                                                                                                                                                                                                                                                                                             |
-| `DEVMIRROR_AI_INSTRUCTIONS`        | `v4`            | Which instructions the AI gets: the files `<version>.txt` and `<version>.project.txt` in `apps/api/src/explanations/instructions`. With another version, new analyses get the new texts, and older projects after somebody opens them; the old ones are shown until the new ones are finished. Never change a file, add a new version |
+| `DEVMIRROR_AI_INSTRUCTIONS`        | `v6`            | Which instructions the AI gets: the files `<version>.txt` and `<version>.project.txt` in `apps/api/src/explanations/instructions`. With another version, new analyses get the new texts, and older projects after somebody opens them; the old ones are shown until the new ones are finished. Never change a file, add a new version |
 | `DEVMIRROR_AI_REQUESTS_PER_DAY`    | 18              | For the whole app, from midnight in California. Refused and failed ones count                                                                                                                                                                                                                                                         |
 | `DEVMIRROR_AI_REQUESTS_PER_MINUTE` | 5               | For the whole app                                                                                                                                                                                                                                                                                                                     |
 
