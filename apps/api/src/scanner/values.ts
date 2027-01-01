@@ -69,6 +69,8 @@ export interface Prim {
   own?: boolean | undefined;
   from?: Spot | undefined;
   steps?: readonly number[] | undefined;
+  /** Undefined because nobody is logged in: `req.session.userId`. */
+  nobody?: boolean | undefined;
 }
 export interface Obj {
   k: "obj";
@@ -679,7 +681,7 @@ export function fitsPattern(pattern: string, text: string): boolean | undefined 
 /** A wrong token is in it somewhere: `{ headers: { authorization: token } }`, or the request. */
 export const holdsNobody = (value: Val, depth = 0): boolean =>
   optionsOf(value).some((one) => {
-    if (one.k === "unk") return one.nobody === true;
+    if (one.k === "unk" || one.k === "prim") return one.nobody === true;
     if (depth > 3) return false;
     if (one.k === "arr") return itemsOf(one).items.some((item) => holdsNobody(item, depth + 1));
     return (

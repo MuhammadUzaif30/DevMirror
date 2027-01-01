@@ -634,6 +634,92 @@ const check = (req, res, next) => {
   });
 });
 
+describe("what student projects really look like", () => {
+  const PAGES: Record<string, [work: string, login: string]> = {
+    "the user of the session, else home": [
+      `const user = await User.findById(req.session.userId); if (!user) return res.redirect("/"); res.render("profile", { user });`,
+      "required",
+    ],
+    "the same with a failure": [
+      `try { const user = await User.findById(req.session.userId); if (!user) return res.redirect("/"); res.render("profile"); }
+  catch { res.status(500).send("Sorry."); }`,
+      "required",
+    ],
+    "a filter with the session": [
+      `const user = await User.findOne({ _id: req.session.userId }); if (!user) return res.redirect("/login"); res.render("profile");`,
+      "required",
+    ],
+    "rows of the session": [
+      `const { rows } = await pool.query("SELECT 1 FROM users WHERE id = $1", [req.session.userId]);
+  if (rows.length === 0) return res.redirect("/login"); res.render("profile");`,
+      "required",
+    ],
+    "a name in a cookie": [
+      `if (!req.cookies.username) return res.redirect("/login"); res.render("profile");`,
+      "unknown",
+    ],
+    "somebody in memory": [
+      `if (!somebody) return res.redirect("/login"); res.render("profile");`,
+      "unknown",
+    ],
+    "an address in two steps": [
+      `if (!req.cookies.username) return res.status(302).location("/login").end(); res.render("profile");`,
+      "unknown",
+    ],
+  };
+
+  it.each(Object.entries(PAGES))("is never called open: %s", (_, [work, login]) => {
+    const check = `const pool = new Pool(); let somebody = null; ${NONE}`;
+    expect(lockOf(check, { work }).login).toBe(login);
+  });
+
+  it("is never called open if a form sends visitors somewhere else", () => {
+    const work = `const user = await User.findById(req.session.userId); if (!user) return res.redirect("/");
+  await Order.create({ user: user._id }); res.redirect("/orders");`;
+    const route = `app.post("/api/orders", check, show);`;
+    expect(lockOf(NONE, { work, route }).login).toBe("unknown");
+  });
+
+  it.each([
+    [
+      `app.post("/api/orders/login", passport.authenticate("local", { failureRedirect: "/login" }), show);`,
+    ],
+    [
+      `app.get("/api/orders/google/callback", passport.authenticate("google", { failureRedirect: "/login" }), show);`,
+    ],
+  ])("the login by Passport asks for no login: %s", (route) => {
+    expect(lockOf(NONE, { route, work: `res.redirect("/");` })).toEqual(OPEN);
+    expect(lockOf(NONE, { route: route.replace(/"(local|google)"/, `"jwt"`) }).login).toBe(
+      "required",
+    );
+  });
+
+  it("the page of the login is open, also if it sends people with a login home", () => {
+    const check = `const check = (req, res, next) => { if (req.session.user) return res.redirect("/"); next(); };`;
+    const route = `app.get("/api/orders/login", check, show);`;
+    expect(lockOf(check, { route, work: `res.render("login");` })).toEqual(OPEN);
+  });
+
+  it("leaving is open, also for somebody who was not there", () => {
+    const work = `if (req.session.user && req.cookies.sid) { res.clearCookie("sid"); res.redirect("/"); } else { res.redirect("/login"); }`;
+    expect(lockOf(NONE, { work, route: `app.get("/api/orders/logout", check, show);` })).toEqual(
+      OPEN,
+    );
+  });
+
+  it("an address on the list of open ones is open, and the others are not", () => {
+    const check = `const check = (req, res, next) => {
+  if (["/api/orders/about"].includes(req.path) || req.session.user) return next();
+  res.redirect("/login");
+};
+app.use(check);`;
+    const of = (path: string) =>
+      lockOf(check, { route: `app.get("${path}", show);`, work: `res.render("x");` });
+    expect(of("/api/orders/about")).toEqual(OPEN);
+    expect(of("/api/orders/mine").login).toBe("required");
+  });
+});
+
 describe("a page that sends people away", () => {
   const page = (guard: string) =>
     traceApp(

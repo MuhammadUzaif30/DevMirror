@@ -74,6 +74,14 @@ const MAX_MESSAGES = 10;
 const MAX_FIELDS = 40;
 /** An address where somebody logs in: "/login?next=…", "https://example.com/auth/sign-in". */
 const LOGIN_ADDRESS = /(^|[/_-])(log[-_]?in|sign[-_]?in|auth|authenticate)([/_.?#-]|$)/i;
+/** The pages for people who have no login yet. */
+const ENTRY_ADDRESS = /\/(log[-_]?in|sign[-_]?(in|up)|register)\/?$/i;
+const LOGOUT_ADDRESS = /\/(log|sign)[-_]?(out|off)\/?$/i;
+/** Ways of Passport that are the login itself. They ask for none that somebody already has. */
+const SIGN_IN =
+  /^(local|google|github|facebook|twitter|linkedin|apple|microsoft|discord|saml|openidconnect)(-(log-?in|sign-?in|sign-?up|register|oauth\d*))?$/i;
+/** Where `res.location("/login")` is kept. No name that a project can use. */
+const MOVED = " to";
 /** What a session says about who it belongs to. A cart or a language says nothing about that. */
 const WHO = /user|log|auth|admin|account|member|token|uid|passport|role|mail|name|customer|^id$/i;
 
@@ -199,7 +207,7 @@ export class Backend implements Host {
   #ofSession(name: string, machine: Machine): Val {
     if (!machine.isVisitor) return unk({ auth: true });
     if (!WHO.test(name)) this.#asksOther = true;
-    return UNDEF;
+    return { ...UNDEF, nobody: true };
   }
 
   set(value: Lib | Obj): boolean {
@@ -607,7 +615,10 @@ export class Backend implements Host {
     const names = options[0] ? optionsOf(options[0]).flatMap((one) => flatten(one)) : [];
     const check = nat("passport.authenticate", ([req, , next = UNDEF], at) => {
       const machine = this.#machine;
-      if (machine.isVisitor) {
+      const isSignIn = names.length > 0 && names.every((one) => isStr(one) && SIGN_IN.test(one.v));
+      const { node } = machine.frame;
+      if (isSignIn && node) this.#signsIn.add(node);
+      if (machine.isVisitor && (own || !isSignIn)) {
         // `passport.authenticate("jwt", (error, user) => …)`: the project decides itself.
         if (own) return machine.call(own, [NULL, FALSE, unk({ truthy: true })], at);
         if (names.some((one) => isStr(one) && one.v === "anonymous")) {
@@ -1147,11 +1158,13 @@ export class Backend implements Host {
     where: Where,
     instead: Val = PAGE,
     address: Val | null = null,
+    /** From a header. It only counts if the status says so, too. */
+    header: Val = unk(),
   ): void {
     const { seen } = this.#machine;
     const codes = optionsOf(status).filter(isNum);
     const isMoved = codes.some(({ v }) => v >= 300 && v < 400 && v !== 304);
-    const to = address ?? (isMoved ? unk() : null);
+    const to = address ?? (isMoved ? header : null);
     if (codes.length > 0 && codes.every(({ v }) => v >= 400)) seen.bad += 1;
     else if (saysNo(body)) seen.bad += 1;
     else seen.good += 1;
@@ -1168,7 +1181,7 @@ export class Backend implements Host {
     const send = (body: Val | null, status?: Val, instead?: Val, to?: Val): Val => {
       if (truth(res.props.get("headersSent") as Val) !== true) {
         const own = status ?? (res.props.get("statusCode") as Val);
-        this.#answer(own, body, machine.where(), instead, to);
+        this.#answer(own, body, machine.where(), instead, to ?? null, res.props.get(MOVED));
         machine.write(res.props, "headersSent", TRUE);
       }
       return res;
@@ -1179,8 +1192,14 @@ export class Backend implements Host {
       machine.write(res.props, "statusCode", status);
       return res;
     });
-    add("writeHead", ([status = unk()]) => {
+    add("writeHead", ([status = unk(), headers]) => {
       machine.write(res.props, "statusCode", status);
+      const to = headers?.k === "obj" ? headers.props.get("Location") : undefined;
+      if (to) machine.write(res.props, MOVED, to);
+      return res;
+    });
+    add("location", ([to = unk()]) => {
+      machine.write(res.props, MOVED, to);
       return res;
     });
     // The place of the answer is where it is sent.
@@ -1370,6 +1389,10 @@ export class Backend implements Host {
   #isUnseen = false;
   /** A check has already answered, and the request still went on. */
   #wentOn = false;
+  /** Checks that are the login itself: `passport.authenticate("google")`. */
+  readonly #signsIn = new WeakSet<StepNode>();
+  /** What the checks answered somebody without a login, if they also let some through. */
+  #asked: readonly Answer[] = [];
   /** The checks let nobody without a login through. */
   #isStopped = false;
   /** Something in the session decides that says nothing about a login. */
@@ -1492,8 +1515,14 @@ export class Backend implements Host {
     if (isOver) finish(true);
     if (fact.lock.login === "required") {
       const isIn = this.#letsVisitorsIn(found);
+      // `if (req.session.user) return res.redirect("/")` before the page of the login.
+      const isForGuests =
+        isIn === true &&
+        ENTRY_ADDRESS.test(found.path) &&
+        [...this.#asked, ...this.#answers].every((one) => sendsAway(one) === null);
       // With a place, the check is known and does not stop everybody. Without, nobody knows.
-      if (isIn !== false)
+      if (isForGuests) fact.lock = { login: "not_required", role: null, place: null };
+      else if (isIn !== false)
         fact.lock = { login: "unknown", role: null, place: isIn ? fact.lock.place : null };
     } else if (fact.lock.login === "not_required") {
       fact.lock = this.#isReallyOpen(found, fact, reached);
@@ -1520,7 +1549,7 @@ export class Backend implements Host {
 
     if (this.#isStopped) {
       const sent = second.filter((one) => one.to !== null || sendsAway(one) !== null);
-      if (sent.length === 0) return otherwise;
+      if (sent.length === 0) return reached ? unseen : otherwise;
       const check = sent.map(checkOf).find((one) => one !== null) ?? { place };
       const isMoved = sent.some(({ to }) => to !== null);
       if (sent.some((one) => one.to !== null && sendsAway(one) === "login"))
@@ -1537,9 +1566,16 @@ export class Backend implements Host {
     const why = new Map(work.map((one) => [keyOf(one), sendsAway(one)]));
     const reasons = second.map((one) => sendsAway(one) ?? why.get(keyOf(one)) ?? null);
     const isLost = missing.some(({ to }) => to === null);
-    const isMoved = second.length > 0 && second.every(({ to }) => to !== null);
+    // Asking the database can always fail. That says nothing about a login.
+    const whole = second.filter((one) => !isBroken(one));
+    const isMoved = whole.length > 0 && whole.every(({ to }) => to !== null);
+    const isLeaving = LOGOUT_ADDRESS.test(found.path);
 
-    if (missing.length > 0 && (reasons.some((one) => one !== null) || (isMoved && isLost))) {
+    if (
+      !isLeaving &&
+      missing.length > 0 &&
+      (reasons.some((one) => one !== null) || (isMoved && (isLost || found.method !== "GET")))
+    ) {
       const isAlways = second.every(
         (one, at) => reasons[at] !== null || one.to !== null || isBroken(one),
       );
@@ -1549,9 +1585,20 @@ export class Backend implements Host {
       }
       if (!isLogin || !second.some(isGood)) return unseen;
     }
-    // A check sends some people to a login, and nobody knows whom.
-    const isAsked = first.some((one) => checkOf(one) !== null && sendsAway(one) !== null);
-    return isAsked && !isLogin ? unseen : otherwise;
+    // The work sends some people to a login, and nobody knows whom. After a form was sent, that
+    // can also be the way on: only a question about a cookie or a session counts there.
+    const isPage = (one: Answer) =>
+      found.method === "GET" &&
+      (work.some((other) => isGood(other) && other.to === null) ||
+        fromOf(one).some(({ control }) => control.some((by) => !by.open && by.caught === null)));
+    const isSent = work.some(
+      (one) => one.to !== null && sendsAway(one) === "login" && (isPage(one) || asksWho(one)),
+    );
+    const isAsked = this.#asked.some((one) => {
+      const check = checkOf(one);
+      return sendsAway(one) !== null && !(check && this.#signsIn.has(check));
+    });
+    return (isAsked || (isSent && !isLeaving)) && !isLogin ? unseen : otherwise;
   }
 
   /**
@@ -1569,6 +1616,7 @@ export class Backend implements Host {
     this.#wentOn = false;
     this.#isStopped = false;
     this.#asksOther = false;
+    this.#asked = [];
     machine.seen = { nodes: [], good: 0, bad: 0 };
     machine.isVisitor = true;
 
@@ -1621,13 +1669,18 @@ export class Backend implements Host {
         return false;
       }
       // `res.status(401).json(…)` without `return`: the work is done all the same.
-      if (this.#wentOn) return true;
+      if (this.#wentOn) {
+        this.#asked = this.#answers;
+        return true;
+      }
     }
     // Nobody knows if such a check stopped it.
     const passes = this.#isUnseen ? undefined : true;
 
     // The checks let it through. Now only the work itself can still refuse it.
     this.#isTyping = this.#isComparing;
+    fail();
+    this.#asked = this.#answers;
     this.#answers = [];
     this.#thrown = [];
     this.#lost.clear();
@@ -1855,6 +1908,8 @@ export class Backend implements Host {
 
         const from = via ? via.thrown.where : where;
         const node = from?.map((level) => level.node).find((one) => one?.kind === "check") ?? null;
+        // `passport.authenticate("google")` is the login. It asks for none.
+        if (node && this.#signsIn.has(node)) continue;
         locks.push({
           control: (from ?? []).flatMap(({ control }) => [...control]),
           status: code,
@@ -2048,6 +2103,10 @@ const checkOf = (answer: Answer): StepNode | null =>
   fromOf(answer)
     .map(({ node }) => node)
     .find((node) => node?.kind === "check") ?? null;
+
+/** It depends on a cookie, a header or a session. */
+const asksWho = (answer: Answer): boolean =>
+  fromOf(answer).some(({ control }) => control.some(({ auth }) => auth));
 
 const isBroken = ({ status }: Answer) =>
   optionsOf(status).every((one) => isNum(one) && one.v >= 500);

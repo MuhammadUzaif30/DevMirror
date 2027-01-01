@@ -94,12 +94,16 @@ text only.
    gets is compared with what a visitor gets. If every visitor is sent away, the route needs a
    login. If that is not certain, the lock is `unknown` without a place: "DevMirror could not
    see whether this needs a login." What somebody types in to log in is no login that they
-   already have, so the routes for logging in, signing up and leaving stay open. A signature
+   already have, so the routes for logging in (also with Passport, like `local` or `google`),
+   signing up and leaving stay open. A signature
    that is checked by hand with `crypto.createHmac` counts as a token; one that is opened with
    `createDecipheriv` is `unknown`. A page that sends people away who have no token is the
    same: to a login page it needs a login, to any other page it is `unknown`.
-   **Known limits:** a strategy of Passport that lets everybody in and a captcha that answers
-   401 are judged too strictly. Guards of pages in the browser are not followed twice, so a
+   **Known limits:** an own strategy of Passport that lets everybody in and a captcha that answers
+   401 are judged too strictly. A redirect to HTTPS that depends on a header reads "Some requests
+   get through without a login". Still "open" are work that only crashes without a login
+   (`req.user.id`), and work that answers with the login page itself, or with a 200 that says no,
+   instead of sending people away. Guards of pages in the browser are not followed twice, so a
    guard that a setting turns off still says "needs a login".
 6. **Knowledge of packages is a list** (`packages.ts`, `kits.ts`, `builtins.ts`):
    Express, Mongoose, React, React Router, axios, React Query and some others.
