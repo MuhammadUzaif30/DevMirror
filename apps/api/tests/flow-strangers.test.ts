@@ -87,6 +87,28 @@ app.listen(4000);`,
       "/api/products/top?",
       "/api/products/new?",
     ]);
+    // The list stands in a component of the project, or of a package.
+    const own = (start: string, parts: string) => from(`(() => { ${parts} return ${start}; })()`);
+    const both = ["/api/products/top?", "/api/products/new?"];
+    expect(
+      own(
+        `<Choice onChange={load}>${two}</Choice>`,
+        "const Choice = ({ children, onChange }) => <select onChange={onChange}>{children}</select>;",
+      ),
+    ).toEqual(both);
+    expect(
+      own(
+        `<Choice onChange={load} options={["top", "new"]} />`,
+        "const Choice = ({ options, onChange }) => <select onChange={onChange}>{options.map((one) => <option key={one} value={one}>{one}</option>)}</select>;",
+      ),
+    ).toEqual(both);
+    const item = (name: string) => `<MenuItem value="${name}">${name}</MenuItem>`;
+    expect(
+      own(
+        `<Select onChange={load}>${item("top")}${item("new")}</Select>`,
+        'const { Select, MenuItem } = require("@mui/material");',
+      ),
+    ).toEqual(both);
     expect(from(`<button value="top" onClick={load}>Top</button>`)).toEqual(["/api/products/top"]);
     // Ids from somewhere else, and a field to type in.
     const list = `<select onChange={load}>{window.all.map((one) => <option value={one.id}>{one.name}</option>)}</select>`;
@@ -96,6 +118,13 @@ app.listen(4000);`,
       "/api/products/:id?",
     ]);
     expect(from(`<input value="top" onChange={load} />`)).toEqual(["/api/products/:id"]);
+  });
+
+  it("does not become open because of a setting behind it", () => {
+    const routes = [...BESIDE, "get /api/products/:id"];
+    expect(reach(["get(`${PRODUCTS}/${id}?key=${ADMIN}`)"], routes)).toEqual([
+      ["/api/products/:id"],
+    ]);
   });
 
   it("can be a fixed name if it is a setting", () => {
@@ -129,6 +158,17 @@ describe("a setting at the beginning of an address", () => {
         ROUTES,
       ),
     ).toEqual([["/api/users"], ["/api/users/me"], ["/api/orders/:id"]]);
+  });
+
+  it("says nothing about a part of the setting, but a slash at its end does not count", () => {
+    const routes = ["get /api/users", "get /api/orders", "get /api/uploads/:name"];
+    const own = ["get(`${API}/users`)", "get(`${API}/orders`)"];
+    const last = (start: string) =>
+      reach([...own, `get(\`\${${start}}/uploads/\${id}\`)`], routes)[2];
+    expect(last("API")).toEqual(["/api/uploads/:name"]);
+    expect(last('API.replace(/\\/$/, "")')).toEqual(["/api/uploads/:name"]);
+    expect(last('API.replace("/api", "")')).toEqual(["/api/uploads/:name?"]);
+    expect(last("API.slice(0, -4)")).toEqual(["/api/uploads/:name?"]);
   });
 
   it("says nothing about another setting", () => {
@@ -387,6 +427,21 @@ export default function App() {
       ["load?"],
     ],
     [
+      "for somebody's own page",
+      `const user = JSON.parse(localStorage.getItem("user")); const { state: id } = useLocation(); useEffect(() => { if (user._id === id) axios.get("/api/x"); }, []);`,
+      ["load?"],
+    ],
+    [
+      "for a role that a variable holds",
+      `const user = JSON.parse(localStorage.getItem("user")); const isAdmin = user?.isAdmin; useEffect(() => { if (isAdmin) axios.get("/api/x"); }, []);`,
+      ["load?"],
+    ],
+    [
+      "for guests, once it is known",
+      `const { state: user } = useLocation(); const loading = window.busy.now; useEffect(() => { if (!user && !loading) axios.get("/api/x"); }, []);`,
+      ["load?"],
+    ],
+    [
       "for one name",
       `const user = localStorage.getItem("user"); useEffect(() => { if (user === "admin") axios.get("/api/x"); }, []);`,
       ["load?"],
@@ -475,6 +530,62 @@ const Page = () => {
 };
 export default function App() { return <Provider store={store}><Page /></Provider>; }`;
     expect(failures(code)).toEqual([["message Create failed"], ["message Create failed"]]);
+  });
+
+  const PAGE_WITH = (toasts: string, shown: string) => `import axios from "axios";
+import { useState } from "react";
+import { toast } from "${toasts}";
+export default function App() {
+  const [error, setError] = useState(null);
+  const go = async () => {
+    try { await axios.post("/api/x");
+      toast.success("Saved");
+    } catch (error) {
+      ${shown} }
+  };
+  if (error) return <h1>ERROR</h1>;
+  return <button onClick={go}>Go</button>;
+}`;
+
+  it("is nothing if react-toastify gets no text", () => {
+    const messages = (toasts: string, shown: string) =>
+      failures(PAGE_WITH(toasts, shown)).map((all) =>
+        all?.filter((one) => one.startsWith("message")),
+      );
+    const without = "toast.error(error.response?.data.nothing)";
+    expect(messages("react-toastify", without)).toEqual([[], []]);
+    expect(messages("react-toastify", "toast.error(error)")).toEqual([[], []]);
+    // This one opens an empty message.
+    expect(messages("react-hot-toast", without)).toEqual([["message"], ["message"]]);
+    expect(messages("react-toastify", "setError(error)")).toEqual([
+      ["message ERROR"],
+      ["message ERROR"],
+    ]);
+  });
+
+  it("is an error if the package has no such function", () => {
+    const code = PAGE_WITH("react-hot-toast", 'toast.error("Not saved")');
+    const good = (call: string) =>
+      traceApp(
+        code.replace('toast.success("Saved")', call),
+        SERVER,
+      ).flows[0]?.targets[0]?.screens[1]?.effects.map(({ place }) => place?.[1]);
+    expect(good('toast.info("Saved")')).not.toEqual(good('toast.success("Saved")'));
+    expect(good('toast.info("Saved")')).toHaveLength(1);
+  });
+
+  it("is not what a request in a later timer leads to", () => {
+    const code = `import axios from "axios";
+export default function App() {
+  const go = async () => {
+    await axios.post("/api/x");
+    setTimeout(async () => { await axios.get("/api/y"); window.location.href = "/done"; }, 1000);
+  };
+  return <button onClick={go}>Go</button>;
+}`;
+    const [flow] = traceApp(code, SERVER).flows;
+    const kinds = flow?.targets[0]?.screens[1]?.effects.map(({ kind }) => kind);
+    expect(kinds).not.toContain("go_to");
   });
 
   it("is not what a later request of a timer does", () => {

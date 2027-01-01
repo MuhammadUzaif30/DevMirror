@@ -4,7 +4,7 @@ import { type FlowAddress, flowAddress, flowSearch } from "./address";
 import { endingsOf, pagesOf, placeId, usualEnding } from "./flow-choices";
 import { useReports } from "./reports";
 import { messageAt, noteAt, readingTime, screenText, spoken, textsOf } from "./flow-text";
-import type { FlowDetail, FlowStep } from "@devmirror/shared";
+import type { FlowDetail, FlowStart, FlowStep, FlowTarget } from "@devmirror/shared";
 import { type View, type Way, journeyOf, lastShared, sameStop } from "./journey";
 import type { ProjectData } from "./source";
 import type { Requests } from "./use-flows";
@@ -17,15 +17,41 @@ export interface Chosen {
   way: Way | null;
 }
 
+/**
+ * What the page does with an answer was followed for the first start. Another page, or another
+ * function, can do something else with it: then nothing is said.
+ */
+export function seenFrom(flow: FlowDetail, start: FlowStart, target: FlowTarget): FlowTarget {
+  const [first] = flow.starts;
+  const last = ({ steps }: FlowStart) => {
+    const step = steps.at(-1);
+    return `${step?.name} ${step?.place?.path} ${step?.place?.startLine}`;
+  };
+  const isSame =
+    !first ||
+    (first.pageId === start.pageId &&
+      first.sharedId === start.sharedId &&
+      last(first) === last(start));
+  if (isSame) return target;
+  const sentence = "DevMirror did not follow what happens on the screen for this way to start it.";
+  const screen = {
+    sentence,
+    effects: [],
+    gap: { code: "screen_unknown" as const, sentence, place: null },
+  };
+  return { ...target, endings: target.endings.map((ending) => ({ ...ending, screen })) };
+}
+
 function choose(data: ProjectData, address: FlowAddress): Chosen | null {
   const flow = data.flows.find(({ id }) => id === address.flow);
   if (!flow) return null;
   const start = flow.starts.find(({ id }) => id === address.start) ?? flow.starts[0];
   // Two servers could answer: nobody chooses for the user.
-  const target =
+  const found =
     flow.targets.find(({ id }) => id === address.target) ??
     (flow.targets.length === 1 ? flow.targets[0] : undefined);
-  if (!start || !target) return { flow, way: null };
+  if (!start || !found) return { flow, way: null };
+  const target = seenFrom(flow, start, found);
   const ending = target.endings.find(({ id }) => id === address.ending) ?? usualEnding(target);
   const steps = [flow.request, ...target.steps];
   const failing = steps.find(({ id }) => id === address.failing)?.id;

@@ -7,6 +7,7 @@ import {
   type Start,
   isHandlerName,
   isSentence,
+  isShortError,
   isTold,
   triggerOf,
 } from "./browser.js";
@@ -639,7 +640,11 @@ export class React implements Host {
   }
 
   #text(value: Val, place: Spot, { parent }: Around): void {
-    if (!optionsOf(value).every(isTold) && !(isStr(value) && isSentence(value.v))) return;
+    if (
+      !optionsOf(value).every(isTold) &&
+      !(isStr(value) && (isSentence(value.v) || isShortError(value.v)))
+    )
+      return;
     const from = optionsOf(value)
       .map((one) => (one.k === "prim" || one.k === "unk" ? one.from : undefined))
       .find((one) => one !== undefined);
@@ -917,7 +922,7 @@ export class React implements Host {
   }
 
   /** An element of HTML, or of a package that nothing is known about. */
-  #plain(elem: Elem, tag: string, around: Around): void {
+  #plain(elem: Elem, tag: string, around: Around, called = tag): void {
     const { props, attrs } = elem;
     const isOwn = tag !== "";
     const isForm = tag === "form" || /(^|\.)[Ff]orm$/.test(tag);
@@ -945,7 +950,7 @@ export class React implements Host {
       if (isHandlerName(key) || (key === "action" && isForm && isCallback)) {
         if (isCallback) {
           const owner = elem.owner as Instance | null | undefined;
-          this.handler(value, key, tag, place, around, inner.form, owner, chosenIn(tag, props));
+          this.handler(value, key, tag, place, around, inner.form, owner, chosenIn(called, props));
         }
         continue;
       }
@@ -1075,7 +1080,8 @@ export class React implements Host {
     );
     if (isDone) return;
     // `motion.form` is a form.
-    this.#plain(elem, /^(form|input|select|textarea|a|button)$/.test(last) ? last : "", around);
+    const isKnown = /^(form|input|select|textarea|a|button)$/.test(last);
+    this.#plain(elem, isKnown ? last : "", around, last);
   }
 
   #outlet(around: Around): void {
@@ -1213,20 +1219,28 @@ function chosenIn(tag: string, props: Obj): Val | undefined {
   if (tag === "button" || (tag === "input" && isPicked(props.props.get("type")))) {
     return isText(value) ? prim(String(value.v)) : undefined;
   }
-  if (!/select$/i.test(tag)) return undefined;
+  // `<Form.Control as="select">`
+  const as = props.props.get("as");
+  if (!/select$/i.test(tag) && !(as && isStr(as) && as.v === "select")) return undefined;
   const found: Val[] = [];
   /** False: there can be others. */
   const visit = (one: Val | undefined, depth: number): boolean => {
     if (!one || one.k === "prim") return true;
     if (depth > 8) return false;
+    // `<select>{children}</select>`, `<select>{options.map(…)}</select>`
+    if (one.k === "obj" && one.tag === "child") return visit(one.props.get("value"), depth + 1);
     if (one.k === "any") return one.options.map((own) => visit(own, depth + 1)).every(Boolean);
     if (one.k === "arr") {
       const { items, open } = itemsOf(one);
       return items.map((own) => visit(own, depth + 1)).every(Boolean) && !open;
     }
-    if (one.k !== "elem" || (one.type !== null && typeof one.type !== "string")) return false;
+    if (one.k !== "elem") return false;
+    const { type } = one;
+    // `<MenuItem value="top">` of a package
+    const isItem = typeof type !== "string" && type?.k === "lib" && one.props.props.has("value");
+    if (type !== null && typeof type !== "string" && type.k !== "lib") return false;
     const children = one.props.props.get("children");
-    if (one.type !== "option") return visit(children, depth + 1);
+    if (type !== "option" && !isItem) return visit(children, depth + 1);
     const own = one.props.props.get("value") ?? children;
     if (one.props.open || !isText(own)) return false;
     found.push(prim(String(own.v)));

@@ -9,6 +9,7 @@ import { type Entry, startOf } from "./flow-start";
 import { type Item, buildMap } from "./model";
 import { sampleSource } from "./sample";
 import type { ProjectData, ProjectSource } from "./source";
+import { seenFrom } from "./use-flow";
 
 /** What is only possible is never shown like a fact: marked, or left out. */
 
@@ -117,6 +118,25 @@ describe("a route that only possibly answers", () => {
     show(unsure);
     expect(screen.queryByRole("list", { name: "The way it takes" })).toBeNull();
     expect(screen.getByText(words)).toBeTruthy();
+  });
+});
+
+describe("a request that two pages start", () => {
+  it("says nothing about the screen of the second one: only the first was followed", () => {
+    const flow = sure.flows.find(
+      ({ starts, targets }) =>
+        targets.length === 1 && starts.some(({ pageId }) => pageId !== starts[0]?.pageId),
+    )!;
+    const [first] = flow.starts;
+    const other = flow.starts.find(({ pageId }) => pageId !== first?.pageId)!;
+    const [target] = flow.targets;
+    expect(seenFrom(flow, first!, target!)).toBe(target);
+    const said = seenFrom(flow, other, target!).endings.map(({ screen }) => screen);
+    expect(said.length).toBe(target!.endings.length);
+    for (const { effects, gap } of said) {
+      expect(effects).toEqual([]);
+      expect(gap?.sentence).toContain("did not follow");
+    }
   });
 });
 

@@ -65,6 +65,7 @@ import {
   glue,
   distinct,
   textFrom,
+  LAST_SLASH,
 } from "./values.js";
 
 /**
@@ -164,6 +165,24 @@ export interface Seen {
   /** Ways that ended well and ways that did not: to tell what runs only sometimes. */
   good: number;
   bad: number;
+}
+
+/** `!user`, `user == null` */
+function deniedIn(code: Code, isNo = false, into = new Set<string>()): ReadonlySet<string> {
+  const [kind, operator] = code;
+  if (kind === K.Logic) {
+    deniedIn(code[2] as Code, isNo, into);
+    deniedIn(code[3] as Code, isNo, into);
+  } else if (kind === K.Unary && operator === "!") {
+    deniedIn(code[2] as Code, !isNo, into);
+  } else if (kind === K.Binary && /^[!=]==?$/.test(operator as string)) {
+    const sides = [code[2] as Code, code[3] as Code];
+    const isNone = (one: Code) => one[0] === K.Const || namesIn(one).has("undefined");
+    if (sides.some(isNone) && (operator as string).startsWith("=") !== isNo) {
+      for (const side of sides) for (const name of namesIn(side)) into.add(name);
+    }
+  } else if (isNo) for (const name of namesIn(code)) into.add(name);
+  return into;
 }
 
 const namesCache = new WeakMap<Code, ReadonlySet<string>>();
@@ -1891,6 +1910,9 @@ export class Machine {
       cmp: noteOf(value, "cmp"),
       cmpOf: noteOf(value, "cmpOf"),
       isNot: noteOf(value, "isNot"),
+      isMatch: noteOf(value, "isMatch"),
+      about: noteOf(value, "about"),
+      denied: deniedIn(test),
       auth: noteOf(value, "auth") === true,
       told: noteOf(value, "told") !== undefined,
       names: namesIn(test),
@@ -2454,7 +2476,13 @@ export class Machine {
         return this.evaluate(node[1] as Code, scope);
       default:
         return node[0] === K.Regex
-          ? unk({ truthy: true, pattern: this.isVisitor ? (node[1] as string) : undefined })
+          ? unk({
+              truthy: true,
+              pattern:
+                this.isVisitor || LAST_SLASH.test(String(node[1]))
+                  ? (node[1] as string)
+                  : undefined,
+            })
           : unk();
     }
   }
@@ -2767,12 +2795,16 @@ export class Machine {
     const known = [left, right].find((one) => isStr(one) && !one.v.includes(HOLE)) as
       (Val & { v: string }) | undefined;
     // `isAdmin === false`, `token == null`
-    const isNone = (one: Val) => isNullish(one) || (one.k === "prim" && one.v === false);
+    // `user.isAdmin === null` is no question whether somebody is one.
+    const isFlag = [left, right].some((one) => /^is[A-Z]/.test(noteOf(one, "about") ?? ""));
+    const isNone = (one: Val) =>
+      (isNullish(one) && !isFlag) || (one.k === "prim" && one.v === false);
     const other = known === left || (known === undefined && isNone(left)) ? right : left;
     return unk({
       type: "boolean",
       steps: [...stepsOf(left), ...stepsOf(right)],
       cmp: known?.v ?? noteOf(other, "cmp"),
+      isMatch: ![left, right].some((one) => one.k === "prim") || undefined,
       cmpOf: noteOf(other, "about") ?? noteOf(other, "cmpOf"),
       isNot: [left, right].some(isNone)
         ? !noteOf(other, "isNot")

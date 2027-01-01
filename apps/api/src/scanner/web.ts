@@ -7,6 +7,7 @@ import {
   addressOf,
   isAboutWho,
   isSentence,
+  isShortError,
   isTold,
 } from "./browser.js";
 import type {
@@ -621,6 +622,13 @@ export class Walk {
       rendering.texts.filter(isCertainIn(rendering)).map(({ place }) => place.join(":")),
     );
 
+    // `if (error) return <p>It failed.</p>; return <button …/>`: where the button is, it was not there.
+    const sometimes = new Set(
+      rendering.texts.filter(({ open }) => open > 0).map(({ place }) => place.join(":")),
+    );
+    const isNew = ({ value, open, place }: Rendering["texts"][number]) =>
+      open === 0 && sometimes.has(place.join(":")) && isStr(value) && ABOUT_ERROR.test(value.v);
+
     for (const [writes, isSure] of [
       [sure, true],
       [unsure, false],
@@ -649,8 +657,8 @@ export class Walk {
           (text) =>
             isCertain(text) &&
             isStr(text.value) &&
-            isSentence(text.value.v) &&
-            !already.has(text.place.join(":")),
+            (isSentence(text.value.v) || isShortError(text.value.v)) &&
+            (!already.has(text.place.join(":")) || isNew(text)),
         );
         if (only) browser.message(only.value, only.place);
       }
@@ -665,7 +673,9 @@ export class Walk {
     if (told.length === 0 || told.some((one) => one.k === "prim" && !isStr(one))) return;
     // What an answer brings along is shown everywhere. Only words are messages.
     const isMessage = (one: Val) =>
-      isStr(one) && isSentence(one.v) && (one.own === true || one.raw === undefined);
+      isStr(one) &&
+      (isSentence(one.v) || (browser.isFailure && isShortError(one.v))) &&
+      (one.own === true || one.raw === undefined);
     if (!browser.isFailure && !told.every(isMessage)) return;
     const change = browser.changes.find(({ cell }) => contains(cell.store.get("value"), value));
     if (change) this.#told.add(change.cell);
@@ -789,6 +799,8 @@ export class Walk {
   }
 }
 
+const ABOUT_ERROR =
+  /\b(errors?|failed|failure|could ?n[o'’]t|can ?not|can['’]t|unable|wrong|not found|try again|oops)\b/i;
 /** What everybody calls the component around everything. */
 const APP = /^(App|Application|Root)$/;
 const ROLE = /^(?!.*(log|sign|auth|true|false|null|undefined))[a-z][a-z _-]{1,30}$/i;
