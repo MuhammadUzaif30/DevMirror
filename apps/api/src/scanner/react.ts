@@ -95,6 +95,8 @@ export interface Rendering {
   triggers: Trigger[];
   texts: Shown[];
   redirects: Redirect[];
+  /** The same with `window.location`. Only for the question who may open the page. */
+  moves: Redirect[];
   /** Components that contain a list of routes. */
   listers: Instance[];
   /** The routes that were found but not chosen. */
@@ -140,6 +142,7 @@ export class React implements Host {
     machine.stepKind = "browser";
     machine.toldBy = ANSWER;
     machine.handover = (fn, site, run) => this.browser.handover(fn, site, run);
+    this.browser.moved = (to, place) => this.#moves(to, place);
   }
 
   /** The component that is rendered now. */
@@ -516,14 +519,24 @@ export class React implements Host {
       return;
     }
     // `if (!user) return navigate("/login")` while it is shown is a <Navigate>.
+    rendering.redirects.push(this.#redirect(to, place, instance));
+  }
+
+  #redirect(to: Val, place: Spot, instance: Redirect["instance"]): Redirect {
     const machine = this.#machine;
-    rendering.redirects.push({
+    return {
       to,
       place,
       instance,
       isCertain: this.#open === 0 && machine.isCertain,
       control: machine.frames.flatMap(({ control }) => [...control]),
-    });
+    };
+  }
+
+  #moves(to: Val = UNDEF, place: Spot): void {
+    const { rendering, instance } = this;
+    if (rendering) rendering.moves.push(this.#redirect(to, place, instance));
+    else this.#leaves(to, place);
   }
 
   #leaves(to: Val, place: Spot): void {
@@ -543,6 +556,7 @@ export class React implements Host {
       triggers: [],
       texts: [],
       redirects: [],
+      moves: [],
       listers: [],
       found: [],
       isCut: false,

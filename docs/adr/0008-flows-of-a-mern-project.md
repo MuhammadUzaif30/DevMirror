@@ -88,10 +88,19 @@ text only.
    known. If some of these requests get a good answer, or the check answers and still goes
    on, the lock is `unknown` with a place: "Some requests get through without a login." If
    that could not be seen, it is `unknown` without a place. The second look changes nothing
-   else. **Known limits:** a strategy of Passport that lets everybody in, tokens that are
-   checked by hand with `crypto`, and a captcha that answers 401 are judged wrongly. A check
-   that sends people to a login page (`res.redirect`) is not recognised as one. Guards of
-   pages in the browser are not followed twice.
+   else.
+   **"Open to everyone" is checked the same way** if the route sends somebody to another page
+   (`res.redirect`), refuses somebody, or a token is wrong. What only somebody with a login
+   gets is compared with what a visitor gets. If every visitor is sent away, the route needs a
+   login. If that is not certain, the lock is `unknown` without a place: "DevMirror could not
+   see whether this needs a login." What somebody types in to log in is no login that they
+   already have, so the routes for logging in, signing up and leaving stay open. A signature
+   that is checked by hand with `crypto.createHmac` counts as a token; one that is opened with
+   `createDecipheriv` is `unknown`. A page that sends people away who have no token is the
+   same: to a login page it needs a login, to any other page it is `unknown`.
+   **Known limits:** a strategy of Passport that lets everybody in and a captcha that answers
+   401 are judged too strictly. Guards of pages in the browser are not followed twice, so a
+   guard that a setting turns off still says "needs a login".
 6. **Knowledge of packages is a list** (`packages.ts`, `kits.ts`, `builtins.ts`):
    Express, Mongoose, React, React Router, axios, React Query and some others.
    There is no rule for a single repository.
@@ -115,7 +124,7 @@ text only.
   of the database, and is read only together with its run. Every ID is a foreign key
   together with the run, so nothing can lead into another run.
 - Written in the transaction that publishes the run, deleted by the worker in steps.
-- Engine version `scan-5` (`scan-4` until 2027-01-01; only the locks are different). Results
+- Engine version `scan-6` (`scan-4` until 2027-01-01; only the locks are different). Results
   from before `scan-4` have no flows. Older results stay readable; for flows they answer
   `409 FLOWS_NOT_SUPPORTED`.
 - Sentences are made by the API from templates (`flows/words.ts`). No AI, and

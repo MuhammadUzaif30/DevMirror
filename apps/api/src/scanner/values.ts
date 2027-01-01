@@ -40,6 +40,8 @@ export interface Notes {
   auth?: boolean | undefined;
   /** A token or cookie of somebody who is not logged in: there is none, or it is a wrong one. */
   nobody?: boolean | undefined;
+  /** Made from it with a secret key. Nobody without the key can send the same. */
+  keyed?: boolean | undefined;
   /** A token that the server has just made: it is a right one, whoever gets it. */
   issued?: boolean | undefined;
   /** A pattern as it is written: `/^\/(login|signup)/`. */
@@ -411,6 +413,7 @@ const joinUnk = (a: Unk, b: Unk): Unk => ({
   about: a.about === b.about ? a.about : undefined,
   auth: a.auth || b.auth || undefined,
   nobody: (a.nobody && b.nobody) || undefined,
+  keyed: (a.keyed && b.keyed) || undefined,
   issued: a.issued || b.issued || undefined,
   model: a.model === b.model ? a.model : undefined,
   told: a.told ?? b.told,
@@ -595,6 +598,9 @@ export const isNobody = (value: Val): boolean => {
     )
   );
 };
+
+export const isKeyed = (value: Val): boolean =>
+  optionsOf(value).every((one) => one.k === "unk" && one.keyed === true);
 
 /**
  * What was found for a wrong token: nothing at all, or an answer that says so. Everything that
