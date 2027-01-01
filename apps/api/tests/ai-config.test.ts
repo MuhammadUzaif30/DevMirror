@@ -45,7 +45,7 @@ describe("the AI settings", () => {
       enabled: true,
       key: FAKE_KEY,
       model: "gemini-helium",
-      instructions: "v4",
+      instructions: "v6",
       requestsPerDay: 18,
       requestsPerMinute: 5,
     });
