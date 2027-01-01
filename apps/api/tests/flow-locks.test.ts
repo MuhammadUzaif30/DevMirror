@@ -723,6 +723,62 @@ describe("what student projects really look like", () => {
     expect(lockOf(check, { work: `res.render("x");` }).login).not.toBe("not_required");
   });
 
+  it.each([
+    [
+      "/api/orders/:id/register",
+      "post",
+      `if (!req.session.user) return res.redirect("/"); res.redirect("/orders");`,
+    ],
+    [
+      "/api/orders/:id/register",
+      "get",
+      `if (!req.session.user) return res.redirect("/"); res.render("x");`,
+    ],
+    [
+      "/api/orders/auth/profile",
+      "get",
+      `if (!req.cookies.user) return res.redirect("/login"); res.render("x");`,
+    ],
+  ])("a route that only sounds like a login is no login: %s (%s)", (path, method, work) => {
+    const route = `app.${method}("${path}", check, show);`;
+    expect(lockOf(NONE, { work, route }).login).not.toBe("not_required");
+  });
+
+  it.each([
+    ["req.session.user || req.query.guest"],
+    ["req.query.guest || req.session.user"],
+    ["req.session.user || process.env.DEMO"],
+    ["req.isAuthenticated() || req.query.preview"],
+  ])("a check is never called open if something else opens it, too: %s", (test) => {
+    const check = `const check = (req, res, next) => { if (${test}) return next(); res.redirect("/"); };`;
+    expect(lockOf(check, { work: `res.render("x");` }).login).toBe("unknown");
+  });
+
+  it("a sign-up that refuses without a page for it is not for guests", () => {
+    const check = `const check = (req, res, next) => { if (!req.cookies.user) return res.status(400).json({ m: "No." }); next(); };`;
+    const route = `app.post("/api/orders/workshop/register", check, show);`;
+    expect(lockOf(check, { route }).login).not.toBe("not_required");
+  });
+
+  it("a wrong token is about a login, whatever else the check asks", () => {
+    const check = `const check = (req, res, next) => {
+  if (req.session.cart) res.locals.cart = req.session.cart;
+  try { req.user = jwt.verify(req.cookies.token, "key"); } catch { return res.redirect("/"); }
+  next();
+};`;
+    expect(lockOf(check, { work: `res.render("x");` }).login).toBe("required");
+  });
+
+  it("a page behind the login by password is never called open", () => {
+    const route = `app.get("/api/orders", passport.authenticate("local"), show);`;
+    expect(lockOf(NONE, { route, work: `res.render("x");` }).login).toBe("unknown");
+  });
+
+  it("another question before the way out is not about a login", () => {
+    const check = `const check = (req, res, next) => { if (req.query.fresh) return next(); res.redirect("/new"); };`;
+    expect(lockOf(check, { work: `res.render("x");` })).toEqual(OPEN);
+  });
+
   it("signing up for something else is not signing up", () => {
     const check = `const check = (req, res, next) => { if (!req.cookies.user) return res.status(400).json({ m: "No." }); next(); };`;
     const route = `app.post("/api/orders/:id/register", check, show);`;
