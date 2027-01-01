@@ -390,6 +390,30 @@ describe("what is not certain", () => {
     for (const kind of ["who", "role", "login", "open"]) expect(kinds).not.toContain(kind);
   });
 
+  it("asks nothing about a login that only some requests need, and calls nothing a login check", () => {
+    for (const { data, map } of all) {
+      const optional = <T extends { lock: FlowTarget["lock"] }>(one: T): T =>
+        one.lock?.login === "required"
+          ? { ...one, lock: { ...one.lock, login: "unknown", role: null, sentence: "Some." } }
+          : one;
+      const changed = withTargets(data, optional);
+      const { overview } = changed;
+      const routes = overview.routes.map(optional);
+      const own = { ...changed, overview: { ...overview, routes } } as ProjectData;
+      const asked = [1, 2, 3, 4].flatMap((seed) =>
+        questionsOf(own, buildMap(own, map.site), seeded(seed)),
+      );
+      const kinds = asked.map(({ kind }) => kind);
+      for (const kind of ["who", "role", "login", "open"]) expect(kinds).not.toContain(kind);
+      const words = asked.flatMap(({ text, why, choices }) => [
+        text,
+        why,
+        ...choices.map((c) => c.text),
+      ]);
+      expect(words.join(" ")).not.toMatch(/logged in|needs? a login|login check/i);
+    }
+  });
+
   it("asks nothing about an account that the work itself can still refuse", () => {
     for (const { data, map } of all) {
       const changed = withTargets(data, (target) => {

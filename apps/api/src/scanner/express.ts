@@ -40,7 +40,9 @@ import {
   TRUE,
   UNDEF,
   arr,
+  holdsNobody,
   isCallable,
+  isCredential,
   isNullish,
   isNum,
   isStr,
@@ -63,6 +65,8 @@ import {
 /** What Express, Mongoose and the usual packages of a server mean for a request. */
 
 const METHODS = new Set(["get", "post", "put", "patch", "delete", "options", "head", "all"]);
+/** Packages that look at tokens of a login. */
+const TOKENS = new Set(["jsonwebtoken", "jose", "firebase-admin", "google-auth-library"]);
 const ROUTE_STEPS = 400_000;
 const MAX_ROUTES = 2_000;
 const MAX_MESSAGES = 10;
@@ -80,6 +84,8 @@ interface Handler {
   at: Spot;
   /** What it is called where it is registered, if nothing else is known about it. */
   name?: string;
+  /** Where the router is mounted that it was given to. */
+  prefix?: string;
 }
 interface FoundRoute {
   method: string;
@@ -174,7 +180,9 @@ export class Backend implements Host {
       case "session":
         return ["regenerate", "destroy", "save", "reload"].includes(name)
           ? nat(name, ([fn], site) => this.#callback("library", site, fn, machine))
-          : unk({ auth: true });
+          : machine.isVisitor
+            ? UNDEF
+            : unk({ auth: true });
       default:
         return undefined;
     }
@@ -245,11 +253,20 @@ export class Backend implements Host {
       case "http-errors":
         return this.#httpError(args, last);
       case "passport":
-        return last === "authenticate" ? this.#passport(site) : lib(pkg, chain);
+        return last === "authenticate" ? this.#passport(args, site) : lib(pkg, chain);
       case "http":
       case "https":
         return lib(pkg, chain);
       default:
+    }
+
+    // Somebody who is not logged in has no valid token, wherever this one comes from.
+    const isToken = TOKENS.has(pkg) && /verif/i.test(last);
+    if (machine.isVisitor && pkg === "crypto" && last === "createHash") {
+      return unk({ auth: true, nobody: true });
+    }
+    if (machine.isVisitor && (isToken || args.some((one) => holdsNobody(one)))) {
+      return this.#refused(pkg, last, args, site, machine);
     }
 
     const name = site.name === "" ? [pkg, ...chain].join(".") : site.name;
@@ -281,6 +298,30 @@ export class Backend implements Host {
     }
 
     return lib(pkg, chain, { pending: { name, place: site.place }, data: value.data });
+  }
+
+  /** What a package makes of a token that is missing or wrong. */
+  #refused(pkg: string, last: string, args: Val[], site: Site, machine: Machine): Val {
+    const callback = args.findLast((one) => isCallable(one));
+    const give = (value: Val | null, errors: Thrown[] = []): Val => {
+      if (!callback) return prom(value, errors);
+      machine.tell(callback, value, errors, site);
+      return UNDEF;
+    };
+    if (/compare|equal/i.test(last) || pkg === "argon2") {
+      return /Sync$/.test(last) || pkg === "crypto" ? FALSE : give(FALSE);
+    }
+    // A hash of a wrong token is a wrong one, too.
+    if (kindOf(pkg) === null || pkg === "crypto") return unk({ auth: true, nobody: true });
+    if (pkg === "jsonwebtoken" && last === "decode") return NULL;
+    const error: Thrown = { value: this.#error("library", pkg, []), where: null, steps: [] };
+
+    if (/verif/i.test(last) || pkg === "axios") {
+      if (pkg === "jsonwebtoken" && !callback) machine.fail(error);
+      return give(null, [error]);
+    }
+    // Nobody knows if it throws an error, or says that it found nothing.
+    return give(UNDEF, [error]);
   }
 
   /** `promisify(jwt.verify)(token)` is a call to `jwt.verify`. */
@@ -514,10 +555,21 @@ export class Backend implements Host {
     return limiter;
   }
 
-  #passport(site: Site): Val {
+  #passport(options: readonly Val[], site: Site): Val {
     const { place } = site;
+    const own = options.find(isCallable);
+    const names = options[0] ? optionsOf(options[0]).flatMap((one) => flatten(one)) : [];
     const check = nat("passport.authenticate", ([req, , next = UNDEF], at) => {
       const machine = this.#machine;
+      if (machine.isVisitor) {
+        // `passport.authenticate("jwt", (error, user) => …)`: the project decides itself.
+        if (own) return machine.call(own, [NULL, FALSE, unk({ truthy: true })], at);
+        if (names.some((one) => isStr(one) && one.v === "anonymous")) {
+          return machine.call(next, [], at);
+        }
+        this.#answer(prim(401), prim("Unauthorized"), machine.where(place));
+        return machine.stop();
+      }
       machine.fork(
         () => {
           this.#answer(prim(401), prim("Unauthorized"), machine.where(place));
@@ -693,7 +745,14 @@ export class Backend implements Host {
         ? info.unique
         : info.unique.filter((keys) => keys.some((key) => changed.includes(key))),
     });
-    const value = this.#result(info, name, first, steps);
+    const value =
+      machine.isVisitor && first && this.#findsNobody(name, first)
+        ? /^find(One|ById)/.test(name) || name === "exists"
+          ? NULL
+          : /count/i.test(name)
+            ? prim(0)
+            : arr([])
+        : this.#result(info, name, first, steps);
     // Older versions of Mongoose: `Order.find({}, (error, orders) => …)`
     const callback = args.length > 0 ? args.at(-1) : undefined;
     if (callback && isCallable(callback)) {
@@ -701,6 +760,12 @@ export class Backend implements Host {
       return UNDEF;
     }
     return { ...prom(value, errors), query: { node } };
+  }
+
+  /** It looks for somebody with a token that nobody has. */
+  #findsNobody(name: string, filter: Val): boolean {
+    if (!/^(find|exists|count)/.test(name)) return false;
+    return holdsNobody(filter) || (name.startsWith("findById") && isNullish(filter));
   }
 
   #doc(info: ModelInfo, steps: readonly number[], props: Record<string, Val> = {}): Obj {
@@ -1092,7 +1157,11 @@ export class Backend implements Host {
     return res;
   }
 
-  #request(path: string): Obj {
+  #request(path: string, method: string): Obj {
+    const { isVisitor } = this.#machine;
+    const isNamed = isVisitor && !/[:*]/.test(path) && !path.includes(HOLE);
+    const jar = () =>
+      obj({}, { open: true, notes: { auth: true, about: "", nobody: isVisitor || undefined } });
     const params = obj({}, { open: false, notes: { part: "params" }, tag: "params" });
     for (const [, name = ""] of path.matchAll(/:(\w+)/g)) {
       params.props.set(name, unk({ type: "string", truthy: true, about: "" }));
@@ -1103,6 +1172,7 @@ export class Backend implements Host {
       unk({
         about: "",
         auth: name && isStr(name) ? /auth|token|cookie/i.test(name.v) || undefined : undefined,
+        nobody: (isVisitor && name && isStr(name) && isCredential(name.v)) || undefined,
       }),
     );
     return obj(
@@ -1111,19 +1181,23 @@ export class Backend implements Host {
         query: unk({ part: "query", truthy: true }),
         params,
         headers,
-        cookies: obj({}, { open: true, notes: { auth: true, about: "" } }),
-        signedCookies: obj({}, { open: true, notes: { auth: true, about: "" } }),
+        cookies: jar(),
+        signedCookies: jar(),
         session: obj({}, { open: true, notes: { auth: true }, tag: "session" }),
         get: header,
         header,
         ip: unk({ type: "string", truthy: true }),
-        method: unk({ type: "string", truthy: true }),
+        // A check that lets `OPTIONS` or "/login" pass says nothing about other requests.
+        method:
+          isVisitor && method !== "ALL" ? prim(method) : unk({ type: "string", truthy: true }),
         path: unk({ type: "string", truthy: true }),
-        originalUrl: unk({ type: "string", truthy: true }),
+        originalUrl: isNamed ? prim(path) : unk({ type: "string", truthy: true }),
         url: unk({ type: "string", truthy: true }),
         file: unk({ about: "" }),
         files: unk({ about: "" }),
-        isAuthenticated: nat("isAuthenticated", () => unk({ type: "boolean", auth: true })),
+        isAuthenticated: nat("isAuthenticated", () =>
+          isVisitor ? FALSE : unk({ type: "boolean", auth: true }),
+        ),
         logout: nat("logout", ([fn], site) => this.#callback("library", site, fn, this.#machine)),
         logOut: nat("logOut", ([fn], site) => this.#callback("library", site, fn, this.#machine)),
         login: nat("login", (args, site) =>
@@ -1229,7 +1303,8 @@ export class Backend implements Host {
   /** Such a check can stop the request, or leave something in it: `req.user`. */
   #unseen(node: StepNode, req: Val | undefined, run: () => Val): Val {
     this.#open.add(node);
-    if (req?.k === "obj") {
+    // It leaves nothing for somebody who is not logged in.
+    if (req?.k === "obj" && !this.#machine.isVisitor) {
       for (const name of ["user", "auth", "userId", "account", "role"]) {
         this.#machine.write(req.props, name, unk({ auth: true }));
       }
@@ -1278,25 +1353,11 @@ export class Backend implements Host {
 
     const follow = (): void => {
       machine.watching = true;
-      const req = this.#request(path);
+      const req = this.#request(path, method);
       const res = this.#response();
       this.#res = res;
       this.#req = req;
-      const next = nat("next", ([error], site) => {
-        if (
-          error === undefined ||
-          truth(error) === false ||
-          (isStr(error) && error.v === "route")
-        ) {
-          machine.seen.good += 1;
-          this.#next?.();
-          return UNDEF;
-        }
-        const { errors } = machine.guard(() => machine.throwValue(error, site.place));
-        machine.seen.bad += 1;
-        this.#thrown.push(...errors);
-        return UNDEF;
-      });
+      const next = nat("next", ([error], site) => this.#pass(error, site));
       const args = [req, res, next];
       const checks = [...found.before, ...found.handlers.slice(0, -1)].filter(
         ({ value }) => !(value.k === "lib" && isPreparing(value)),
@@ -1342,7 +1403,94 @@ export class Backend implements Host {
       }),
     );
     if (isOver) finish(true);
+    if (fact.lock.login === "required") {
+      const isIn = this.#letsVisitorsIn(found);
+      // With a place, the check is known and does not stop everybody. Without, nobody knows.
+      if (isIn !== false)
+        fact.lock = { login: "unknown", role: null, place: isIn ? fact.lock.place : null };
+    }
     return fact;
+  }
+
+  /**
+   * Follows the same request once more, from somebody who is not logged in: without any token
+   * or with a wrong one. True: some of these requests get through to a good answer. Undefined:
+   * that could not be followed to the end.
+   */
+  #letsVisitorsIn(found: FoundRoute): boolean | undefined {
+    const machine = this.#machine;
+    const kept = [this.#answers, this.#thrown, this.#via, machine.seen] as const;
+    let isIn = false;
+    this.#answers = [];
+    this.#thrown = [];
+    this.#via = null;
+    machine.seen = { nodes: [], good: 0, bad: 0 };
+    machine.isVisitor = true;
+
+    try {
+      const { isOver } = machine.attempt(ROUTE_STEPS, () =>
+        machine.aside(() => {
+          machine.guard(() => {
+            isIn = this.#visit(found);
+            return UNDEF;
+          });
+        }),
+      );
+      return isOver ? undefined : isIn;
+    } finally {
+      machine.isVisitor = false;
+      [this.#answers, this.#thrown, this.#via, machine.seen] = kept;
+    }
+  }
+
+  #visit({ path, method, before, handlers }: FoundRoute): boolean {
+    const machine = this.#machine;
+    const last = handlers.at(-1);
+    machine.watching = true;
+    const req = this.#request(path, method);
+    const args = [req, this.#response(), nat("next", ([error], site) => this.#pass(error, site))];
+
+    for (const handler of [...before, ...handlers.slice(0, -1)]) {
+      const { value, prefix } = handler;
+      if (value.k === "lib" && isPreparing(value)) continue;
+      const isNamed = prefix !== undefined && !/[:*]/.test(path) && !path.includes(HOLE);
+      machine.write(
+        req.props,
+        "path",
+        isNamed ? prim(path.slice(prefix.length) || "/") : unk({ type: "string", truthy: true }),
+      );
+      if (!this.#handle(handler, "check", args)) return false;
+    }
+
+    // The checks let it through. Now only the work itself can still refuse it.
+    this.#answers = [];
+    this.#thrown = [];
+    this.#lost.clear();
+    if (!last) return true;
+    this.#handle(last, "controller", args);
+    const kinds = this.#answers.map(({ status, body }) => {
+      const codes = optionsOf(status);
+      if (saysNo(body)) return "no";
+      if (codes.some((one) => isNum(one) && one.v < 400)) return "yes";
+      return codes.every(isNum) ? "no" : "unknown";
+    });
+    if (kinds.includes("yes")) return true;
+    const hasFailed = this.#thrown.length > 0 || this.#lost.size > 0;
+    return !kinds.includes("no") && !(kinds.length === 0 && hasFailed);
+  }
+
+  /** `next()` and `next(error)`. */
+  #pass(error: Val | undefined, { place }: Site): Val {
+    const machine = this.#machine;
+    if (error === undefined || truth(error) === false || (isStr(error) && error.v === "route")) {
+      machine.seen.good += 1;
+      this.#next?.();
+      return UNDEF;
+    }
+    const { errors } = machine.guard(() => machine.throwValue(error, place));
+    machine.seen.bad += 1;
+    this.#thrown.push(...errors);
+    return UNDEF;
   }
 
   /** What the error handlers make of an error. */

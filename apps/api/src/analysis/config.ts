@@ -5,7 +5,7 @@ import { GITHUB_ARCHIVE_TOTAL_TIMEOUT_MS } from "../config/timeouts.js";
  * would give a different result; stored results are reused only within one
  * version.
  */
-export const ENGINE_VERSION = "scan-4";
+export const ENGINE_VERSION = "scan-5";
 
 /** One attempt, from claim to publish (PROJECT_CONTEXT.md Section 13). */
 export const JOB_TIMEOUT_MS = 300_000;

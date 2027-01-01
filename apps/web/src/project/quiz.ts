@@ -193,7 +193,9 @@ function deedName(
 
 /** The check that the lock of this request comes from. */
 const loginCheckOf = ({ route, target }: Traced) => {
-  const place = (target.lock ?? route.lock).place;
+  const { login, place } = target.lock ?? route.lock;
+  // One that lets some people through without a login is no login check.
+  if (login !== "required") return undefined;
   return target.steps.find(
     ({ kind, place: own }) =>
       kind === "check" &&

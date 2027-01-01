@@ -319,7 +319,7 @@ describe.skipIf(!shouldRun)("PostgreSQL migrations integration", { timeout: 30_0
                                   commit_sha, summary, completed_at)
        SELECT '${id(1)}', 'a/r', '${id(2)}', 'COMPLETED', engine, repeat('a', 40),
               '{"files": 1, "flows": {}}', now()
-       FROM unnest(ARRAY['scan-3', 'scan-4']) engine;
+       FROM unnest(ARRAY['scan-3', 'scan-4', 'scan-5']) engine;
        INSERT INTO personalizations (user_id, repository_id, version, items)
        VALUES ('${id(1)}', '${id(2)}', 1, '[]');`,
     );
@@ -338,6 +338,7 @@ describe.skipIf(!shouldRun)("PostgreSQL migrations integration", { timeout: 30_0
     ).toEqual([
       { engine: "scan-3", summary: { files: 1, flows: {} } },
       { engine: "scan-4-without-flows-<id>", summary: { files: 1 } },
+      { engine: "scan-5-without-flows-<id>", summary: { files: 1 } },
     ]);
     expect(await query(superuser, "SELECT * FROM personalizations")).toEqual([]);
   });

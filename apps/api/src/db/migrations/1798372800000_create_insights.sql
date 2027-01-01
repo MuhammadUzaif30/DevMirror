@@ -95,5 +95,5 @@ DROP TABLE insights;
 -- Results without their flows stay readable, but must not be reused as complete
 -- ones after the next "up".
 UPDATE analysis_runs
-SET engine_version = 'scan-4-without-flows-' || id, summary = summary - 'flows'
-WHERE engine_version = 'scan-4';
+SET engine_version = engine_version || '-without-flows-' || id, summary = summary - 'flows'
+WHERE engine_version ~ '^scan-([4-9]|[1-9][0-9]+)$';

@@ -11,7 +11,8 @@ export function lockWords(lock: AccessLock | null): string | null {
     case "partly":
       return "Login for some parts";
     case "unknown":
-      return "Login unknown";
+      // With a place the check is known, and it does not stop everybody.
+      return lock.place ? "Login not always needed" : "Login unknown";
     case "not_required":
       return null;
   }
