@@ -1376,6 +1376,7 @@ asked for it (2026-12-27). The new UI followed in its own pull request (#57).
     this user and shows the facts, with Undo and an optional note. Private,
     saved with the account, deleted with the repository. The owner lists
     their own reports with a command in the terminal; there is no page for it.
+    A student in the session of the owner reports as the owner.
 -   A homepage with a public example, and a login page of its own.
 -   "Quiz me": three to five questions, only from facts that were traced
     without a gap. No AI, and nothing is saved.

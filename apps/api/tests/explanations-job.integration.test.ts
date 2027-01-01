@@ -404,6 +404,21 @@ describe.skipIf(!shouldRun)("writing the texts", { timeout: 60_000 }, () => {
       ).rejects.toMatchObject({ code: "23503" });
     });
 
+    it("can still be taken back on a page that shows an older analysis", async () => {
+      const { all, mine } = await written();
+      const other = await written();
+      const { id } = await added(mine, [all[0]!]);
+      await admin.query("UPDATE analysis_runs SET superseded_at = now() WHERE id = $1", [
+        mine.runId,
+      ]);
+      // Only what counts now can be reported.
+      expect(await reports().add(mine.userId, mine.runId, [all[1]!])).toBeUndefined();
+      expect(await reports().note(other.mine.userId, mine.runId, id, "not mine")).toBe(false);
+      expect(await reports().remove(other.mine.userId, mine.runId, id)).toBe(false);
+      expect(await reports().note(mine.userId, mine.runId, id, "No.")).toBe(true);
+      expect(await reports().remove(mine.userId, mine.runId, id)).toBe(true);
+    });
+
     it("goes with the repository: at once for everybody, and then from the database", async () => {
       const { all, mine } = await written();
       const other = await written();

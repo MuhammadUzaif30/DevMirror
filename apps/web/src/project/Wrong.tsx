@@ -34,6 +34,7 @@ export function Wrong({
       onHide={() => {
         const key = reports.hide(shown);
         if (key !== undefined) setMine([...mine, key]);
+        return key;
       }}
       own={reports.all.filter(
         ({ key, texts }) => mine.includes(key) || texts.some((text) => here.has(keyOf(text))),
@@ -57,42 +58,53 @@ function WrongLine({
   reports: Reports;
   hasShown: boolean;
   trouble: string | null;
-  onHide: () => void;
+  /** Gives the key of the new report. */
+  onHide: () => string | undefined;
   onUse: (() => void) | undefined;
 }) {
   const root = useRef<HTMLDivElement>(null);
   /** A pressed button goes away: the keyboard goes on at the one that comes instead. */
-  const isNext = useRef(false);
-  const goOn = () => root.current?.querySelector("button")?.focus({ preventScroll: true });
+  const next = useRef<{ key: string | undefined } | null>(null);
+  const goOn = (key?: string) => {
+    const lines = [...(root.current?.querySelectorAll<HTMLElement>("[data-report]") ?? [])];
+    const line = lines.find(({ dataset }) => dataset["report"] === key) ?? root.current;
+    line?.querySelector("button")?.focus({ preventScroll: true });
+  };
   useLayoutEffect(() => {
-    if (!isNext.current) return;
-    isNext.current = false;
-    goOn();
+    if (!next.current) return;
+    const { key } = next.current;
+    next.current = null;
+    goOn(key);
   });
   // What was taken back took its button with it.
   useEffect(() => {
     if (trouble !== null && document.activeElement === document.body) goOn();
   }, [trouble]);
-  const use = (change: () => void) => {
-    isNext.current = true;
+  const use = (change: () => string | undefined) => {
     onUse?.();
-    change();
+    next.current = { key: change() };
   };
   return (
     <div className="dp-wrong" ref={root}>
-      {own.map(({ key, note }) => (
-        <div className="dp-wrong-own" key={key}>
+      {own.map(({ draft, key, note }) => (
+        <div className="dp-wrong-own" data-report={key} key={key}>
           <span>AI text hidden for you.</span>
           <button
             aria-label="Undo: show the AI text again"
             className="dp-link"
-            onClick={() => use(() => reports.undo(key))}
+            onClick={() =>
+              use(() => {
+                reports.undo(key);
+                return undefined;
+              })
+            }
             type="button"
           >
             Undo
           </button>
           <Note
             add="What is wrong?"
+            draft={draft}
             label="What is wrong?"
             max={MAX_REPORT_NOTE}
             onChange={(text) => reports.note(key, text)}
