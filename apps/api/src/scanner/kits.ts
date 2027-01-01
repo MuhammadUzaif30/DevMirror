@@ -1061,6 +1061,15 @@ export function kits(browser: Browser, react: React): Kit {
 
       if (REDUX.test(pkg)) return redux(last, args, site);
 
+      // What the browser keeps comes from the same reducer.
+      if (/^redux-persist(\/|$)/.test(pkg)) {
+        if (last === "persistReducer") return second ?? UNDEF;
+        if (last === "persistCombineReducers") {
+          return obj({}, { tag: "parts", data: { parts: second ?? UNDEF } });
+        }
+        return last === "persistStore" ? obj({}, { open: true }) : undefined;
+      }
+
       if (pkg === "react-redux") {
         switch (last) {
           case "useDispatch":
