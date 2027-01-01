@@ -49,6 +49,9 @@ import {
 const MAX_EACH = 40;
 const TEXT = prim(HOLE);
 const NUMBER = unk({ type: "number" });
+/** What was known about a text does not hold for what `trim()` leaves of it. */
+const NOT_KNOWN = { truthy: undefined, size: undefined, field: undefined, spaces: undefined };
+
 /** `["admin", "user"].includes(role)` */
 const provenByList = (wanted: Val, texts: readonly string[] | undefined): Notes["proves"] =>
   wanted.k === "unk" && wanted.field !== undefined && texts
@@ -567,7 +570,11 @@ export function installBuiltins(machine: Machine): void {
     }
 
     if (["toLowerCase", "toUpperCase", "trim", "toString", "toFixed"].includes(name)) {
-      return nat(name, () => ({ ...value, type: "string" }));
+      return nat(name, () =>
+        name === "trim" && value.spaces
+          ? unk({ ...value, type: "string", ...NOT_KNOWN })
+          : { ...value, type: "string" },
+      );
     }
 
     if (name === "replace" && value.setting !== undefined) {

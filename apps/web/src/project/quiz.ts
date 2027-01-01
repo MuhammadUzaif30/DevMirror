@@ -114,6 +114,7 @@ const AFTER_ERRORS: ReadonlySet<string> = new Set([
   "error_not_caught",
   "no_answer",
   "screen_unknown",
+  "checked_before",
 ]);
 const isGap = (gap: FlowGap | null | undefined) => gap != null && !AFTER_ERRORS.has(gap.code);
 const hasGap = (steps: readonly FlowStep[]) =>

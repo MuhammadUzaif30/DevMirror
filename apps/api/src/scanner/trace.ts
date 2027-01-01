@@ -409,6 +409,7 @@ class Assembly {
       },
       targets: (method, urls) => targetsOf({ ...knowledge, beginnings }, method, urls),
       body: (ending) => servers.host.bodies.get(ending) ?? UNDEF,
+      never: (route, proofs) => servers.host.neverEnding(route, proofs),
     }).run();
     if (website.isCut) this.#cut.add("code");
     this.#websites.push(website);

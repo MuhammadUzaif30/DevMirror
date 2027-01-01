@@ -106,7 +106,16 @@ const LOGOUT_ADDRESS = /\/(log[-_]?(out|off)|sign[-_]?out)\/?$/i;
 const SIGN_IN =
   /^(local|google|github|facebook|twitter|linkedin|apple|microsoft|discord|saml|openidconnect)(-(log-?in|sign-?in|sign-?up|register|oauth\d*))?$/i;
 /** Where `res.location("/login")` is kept. No name that a project can use. */
+const NONE: ReadonlySet<EndingFact> = new Set();
+/** The same way out of the same route. */
+const placeOf = ({ status, place, handler, messages }: EndingFact) =>
+  JSON.stringify([status, place, handler, messages]);
 const MOVED = " to";
+/** What changes the head of an answer and gives the answer back. */
+const CHAINED =
+  "cookie clearCookie set header setHeader append type contentType vary links attachment".split(
+    " ",
+  );
 /** They say nothing about who is asking. `x-forwarded-proto` is asked before HTTPS. */
 const PLAIN_HEADERS = [
   "host",
@@ -1417,6 +1426,8 @@ export class Backend implements Host {
       machine.write(res.props, MOVED, to);
       return res;
     });
+    // `res.cookie("token", token).json(user)`
+    for (const name of CHAINED) add(name, () => res);
     // The place of the answer is where it is sent.
     const at = (run: (args: Val[]) => Val) => (args: Val[], site: Site) => {
       machine.frame.place = site.place;
@@ -1672,6 +1683,38 @@ export class Backend implements Host {
     }
   }
 
+  /** What is known about the request before the first check. */
+  #given: readonly Proof[] = [];
+  readonly #routes = new Map<string, readonly [found: FoundRoute, app: string, nth: number]>();
+  readonly #never = new Map<string, ReadonlySet<EndingFact>>();
+
+  /**
+   * Failures that a request never gets if this is so about its fields. The page has asked first:
+   * `if (!email) return;`. So the route is followed once more, with what the page knows.
+   */
+  neverEnding(route: RouteFact, proofs: readonly Proof[]): ReadonlySet<EndingFact> {
+    const failures = route.endings.filter(({ ok }) => !ok);
+    const own = this.#routes.get(route.key);
+    if (!own || proofs.length === 0 || failures.length === 0 || route.gap !== null) return NONE;
+    const key = JSON.stringify([route.key, proofs]);
+    const known = this.#never.get(key);
+    if (known) return known;
+    const nodes = this.#machine.seen;
+    this.#given = proofs;
+    try {
+      const again = this.trace(...own);
+      const left = new Set(again.endings.map(placeOf));
+      const never = new Set(
+        again.gap === null ? failures.filter((one) => !left.has(placeOf(one))) : [],
+      );
+      this.#never.set(key, never);
+      return never;
+    } finally {
+      this.#given = [];
+      this.#machine.seen = nodes;
+    }
+  }
+
   trace(found: FoundRoute, app: string, nth: number): RouteFact {
     const machine = this.#machine;
     const { method, path, place } = found;
@@ -1688,6 +1731,7 @@ export class Backend implements Host {
       endings: [],
       gap: path.includes(HOLE) ? "dynamic_code" : null,
     };
+    if (this.#given.length === 0) this.#routes.set(fact.key, [found, app, nth]);
     const last = found.handlers.at(-1);
     this.#answers = [];
     this.#thrown = [];
@@ -1724,6 +1768,8 @@ export class Backend implements Host {
       if (all.some(({ value }) => value.k === "lib" && isPassportSession(value))) {
         machine.write(req.props, "user", unk({ auth: true }));
       }
+
+      machine.learn(this.#given);
 
       for (const handler of checks) {
         const from = machine.seen.nodes.length;

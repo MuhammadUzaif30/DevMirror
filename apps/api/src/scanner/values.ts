@@ -30,6 +30,8 @@ export interface Known {
   oneOf?: readonly string[] | undefined;
   /** Tests that it has passed: "isEmail". */
   passed?: readonly string[] | undefined;
+  /** Somebody can have typed only spaces: then nothing is left after `trim()`. */
+  spaces?: boolean | undefined;
 }
 /** Something that is known about a field of the request: "body.email". */
 export interface Proof {
@@ -44,6 +46,8 @@ export interface Notes extends Known {
   steps?: readonly number[] | undefined;
   /** The whole body, or a value of the event. */
   part?: Part | undefined;
+  /** What somebody has typed: the same number is the same input. */
+  typed?: number | undefined;
   /** It was compared with this text. */
   cmp?: string | undefined;
   /** The name of the property that was compared: `user.role === "admin"`. */
@@ -572,6 +576,8 @@ const joinUnk = (a: Unk, b: Unk): Unk => ({
   range: hull(a.range, b.range),
   oneOf: a.oneOf && b.oneOf && [...new Set([...a.oneOf, ...b.oneOf])],
   passed: a.passed?.filter((one) => b.passed?.includes(one)),
+  spaces: a.spaces || b.spaces || undefined,
+  typed: a.typed === b.typed ? a.typed : undefined,
   // The same question, asked in the same words.
   proves: a.proves === b.proves ? a.proves : undefined,
   outcome: a.outcome === b.outcome ? a.outcome : undefined,

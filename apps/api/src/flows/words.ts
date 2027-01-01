@@ -58,7 +58,7 @@ const GAPS: Record<GapCode, string> = {
   no_backend: "This repository has no server that could answer, so the trace stops here.",
   path_unknown: "The address of this request is only known when the app runs.",
   outside_request: "This request goes to another website, so the trace stops here.",
-  no_matching_route: "No route of this project matches this request.",
+  no_matching_route: "No route answers this, as far as the code shows.",
   start_unknown: "DevMirror could not see which page starts this request.",
   handler_unknown: "DevMirror could not find the function that handles this route.",
   check_unknown:
@@ -67,6 +67,8 @@ const GAPS: Record<GapCode, string> = {
   error_not_caught:
     "An error here is not caught. In Express 4 the browser then gets no answer and keeps waiting.",
   screen_unknown: "DevMirror could not see what the page does with this answer.",
+  checked_before:
+    "This page always sends what the server asks for here, so it does not get this answer.",
   dynamic_code: "This part depends on values that are only known when the app runs.",
   limit_reached: "This part is too large to trace completely.",
 };

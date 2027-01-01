@@ -488,6 +488,25 @@ if (typeof window !== "undefined") start(window);`,
   });
 });
 
+describe("an answer that is sent in one chain", () => {
+  const send = (chain: string) =>
+    answers(`app.post("/x", (req, res) => {
+  if (!req.body.name) return res.status(400).json({ message: "No name" });
+  ${chain}
+});`);
+
+  it.each([
+    `res.cookie("token", "a", { httpOnly: true }).json({ message: "Hello" });`,
+    `res.status(200).cookie("token", "a").json({ message: "Hello" });`,
+    `res.cookie("a", "b").cookie("c", "d").status(200).json({ message: "Hello" });`,
+    `res.clearCookie("token").status(200).json({ message: "Hello" });`,
+    `res.set("X-Total", "3").header("a", "b").type("json").send({ message: "Hello" });`,
+    `res.cookie("token", "a"); res.json({ message: "Hello" });`,
+  ])("is there: %s", (chain) => {
+    expect(send(chain)).toEqual(["400 No name", "200 Hello"]);
+  });
+});
+
 it("a request has what a package for uploads gives to it", () => {
   const upload = (setup: string) =>
     answers(`${setup}

@@ -1,6 +1,7 @@
 import { K } from "./code.js";
 import {
   ANSWER,
+  type Asked,
   type Browser,
   type Cell,
   type Instance,
@@ -40,6 +41,7 @@ import {
   optionsOf,
   prim,
   snapshot,
+  truth,
   unk,
   type Prim,
 } from "./values.js";
@@ -141,13 +143,22 @@ interface Outlet {
   path: string;
 }
 
+interface FormOf {
+  /** The names of its inputs. */
+  names: Set<string>;
+  /** Inputs that cannot stay empty. */
+  asked: Asked[];
+  /** How many conditions that are not known have to be true to see it. */
+  open: number;
+}
+
 interface Around {
   parent: Instance | null;
   contexts: ReadonlyMap<unknown, Val>;
   outlet: Outlet | null;
   /** Position on the screen, for ids that stay the same. */
   id: string;
-  form: Set<string> | null;
+  form: FormOf | null;
   depth: number;
 }
 
@@ -981,15 +992,19 @@ export class React implements Host {
 
   /** An element of HTML, or of a package that nothing is known about. */
   #plain(elem: Elem, tag: string, around: Around, called = tag): void {
+    const { browser } = this;
     const { props, attrs } = elem;
     const isOwn = tag !== "";
     const isForm = tag === "form" || /(^|\.)[Ff]orm$/.test(tag);
-    const inner = isForm ? { ...around, form: new Set<string>() } : around;
+    const form: FormOf = { names: new Set(), asked: [], open: this.#open };
+    const inner = isForm ? { ...around, form } : around;
     const name = props.props.get("name");
 
     if (around.form && name && isStr(name) && /^[\w.-]{1,100}$/.test(name.v)) {
-      around.form.add(name.v);
+      around.form.names.add(name.v);
     }
+    // An input that is only there sometimes does not keep the others from being sent.
+    if (isOwn && around.form?.open === this.#open) around.form.asked.push(...askedBy(tag, props));
 
     for (const [key, value] of props.props) {
       const place = attrs.get(key) ?? elem.place;
@@ -1008,7 +1023,11 @@ export class React implements Host {
       if (isHandlerName(key) || (key === "action" && isForm && isCallback)) {
         if (isCallback) {
           const owner = elem.owner as Instance | null | undefined;
-          this.handler(value, key, tag, place, around, inner.form, owner, chosenIn(called, props));
+          const asked = tag === "form" && !props.props.has("noValidate") ? form.asked : [];
+          const chosen =
+            chosenIn(called, props) ?? (isTidy(tag, props) ? browser.typed(true) : undefined);
+          const names = inner.form?.names ?? null;
+          this.handler(value, key, tag, place, around, names, owner, chosen, asked);
         }
         continue;
       }
@@ -1051,6 +1070,7 @@ export class React implements Host {
     form: ReadonlySet<string> | null,
     owner?: Instance | null,
     chosen?: Val,
+    asked: readonly Asked[] = [],
   ): void {
     const { rendering, browser } = this;
     // `<Frame><form onSubmit={send}>`: the form belongs to the one who wrote it down.
@@ -1065,7 +1085,13 @@ export class React implements Host {
       key,
       run: () => {
         const site: Site = { place, name: "", code: [0] };
-        return this.#machine.call(value, [browser.event(form, chosen), unk()], site);
+        const before = browser.asked;
+        browser.asked = trigger === "submit" ? asked : [];
+        try {
+          return this.#machine.call(value, [browser.event(form, chosen), unk()], site);
+        } finally {
+          browser.asked = before;
+        }
       },
       deps: undefined,
       isEffect: false,
@@ -1319,6 +1345,32 @@ function chosenIn(tag: string, props: Obj): Val | undefined {
   if (found.length === 0) return undefined;
   return isAll ? join(...found) : join(...found, unk({ type: "string", part: "event" }));
 }
+
+/** `<input name="email" value={email} required>`: the browser does not send the form without it. */
+function askedBy(tag: string, { props }: Obj): Asked[] {
+  const isOn = truth(props.get("required") ?? UNDEF) === true;
+  const type = props.get("type");
+  const kind = type === undefined ? "" : isStr(type) ? type.v : "?";
+  if (!isOn || !/^(input|textarea|select)$/.test(tag)) return [];
+  if (/^(checkbox|radio|file|\?)$/.test(kind) || props.has("disabled") || props.has("readOnly"))
+    return [];
+  const names = ["name", "id"].flatMap((key) => {
+    const name = props.get(key);
+    return name && isStr(name) && !name.v.includes(HOLE) ? [name.v] : [];
+  });
+  return [{ names, value: props.get("value") }];
+}
+
+/** The browser itself takes the spaces away from these. */
+const isTidy = (tag: string, { props }: Obj): boolean => {
+  const type = props.get("type");
+  return (
+    tag === "input" &&
+    type !== undefined &&
+    isStr(type) &&
+    /^(email|url|number|date|time|month|week|datetime-local|color|range)$/.test(type.v)
+  );
+};
 
 const isPicked = (type: Val | undefined) =>
   type !== undefined && isStr(type) && /^(radio|checkbox|button|submit)$/.test(type.v);

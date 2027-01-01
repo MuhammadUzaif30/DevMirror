@@ -34,6 +34,7 @@ export const GAP_CODES = [
   "no_answer",
   "error_not_caught",
   "screen_unknown",
+  "checked_before",
   "dynamic_code",
   "limit_reached",
 ] as const;

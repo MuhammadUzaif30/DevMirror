@@ -97,6 +97,13 @@ interface Exit {
   writes: Writes;
   length: number;
 }
+/** What a place holds on one of the ways through a function, and after all of them. */
+interface Told {
+  store: Store;
+  name: string;
+  merged: Val;
+  value: Val;
+}
 interface Around {
   isLoop: boolean;
   mark: number;
@@ -217,6 +224,27 @@ export function namesIn(code: Code): ReadonlySet<string> {
   visit(code);
   namesCache.set(code, names);
   return names;
+}
+
+/** What is left if there is more in it than spaces. */
+function filled(value: Val): Val | undefined {
+  const options = optionsOf(value).flatMap((one): Val[] => {
+    if (one.k === "prim") return typeof one.v === "string" && one.v.trim() !== "" ? [one] : [];
+    return [one.k === "unk" ? { ...one, truthy: true, spaces: undefined } : one];
+  });
+  return options.length > 0 ? join(...options) : undefined;
+}
+
+/** What is left if it is not "". */
+function withoutNothing(value: Val): Val {
+  const options = optionsOf(value).filter((one) => !(one.k === "prim" && one.v === ""));
+  return options.length === 0
+    ? value
+    : join(
+        ...options.map((one) =>
+          one.k === "unk" && one.type === "string" ? { ...one, truthy: true } : one,
+        ),
+      );
 }
 
 /** A variable outside of all functions. */
@@ -1811,7 +1839,31 @@ export class Machine {
       return null;
     }
     this.#merge(ways);
-    return this.#made(join(...returns.map(({ value }) => value), ...(ended ? [UNDEF] : [])), frame);
+    const values = [...returns.map(({ value }) => value), ...(ended ? [UNDEF] : [])];
+    const value = this.#made(join(...values), frame);
+    if (value.k === "any") this.#remember(value, values, ways);
+    return value;
+  }
+
+  /** Which way a function took is known again as soon as somebody asks for its result. */
+  #remember(result: Val, values: readonly Val[], ways: readonly Writes[]): void {
+    const answers = values.map(truth);
+    if (!answers.includes(true) || !answers.includes(false)) return;
+    const after = (isYes: boolean): Told[] => {
+      const own = ways.filter((_, at) => answers[at] !== !isYes);
+      return [...new Set(own.flatMap((writes) => [...writes.keys()]))].flatMap((store) =>
+        [...new Set(own.flatMap((writes) => [...(writes.get(store)?.keys() ?? [])]))].flatMap(
+          (name): Told[] => {
+            const merged = store.get(name);
+            const found = own.map((writes) => writes.get(store)?.get(name));
+            // On one of these ways nothing was asked or written.
+            if (!merged || found.some((one) => one === undefined)) return [];
+            return [{ store, name, merged, value: join(...(found as Val[])) }];
+          },
+        ),
+      );
+    };
+    this.#ways.set(result, { yes: after(true), no: after(false) });
   }
 
   /** `validate(schema)` gives a function without a name: it is known by who made it. */
@@ -2129,13 +2181,17 @@ export class Machine {
   readonly #checked: Store = new Map();
   /** What the parts of a condition were, when they were asked last. */
   readonly #asked = new WeakMap<Code, Unk>();
+  /** `if (!email) return false; return true;`: what is so if the function has said yes, and no. */
+  readonly #ways = new WeakMap<Val, { yes: Told[]; no: Told[] }>();
+  /** The result of such a function, where it was asked for last. */
+  readonly #waysOf = new WeakMap<Code, Val>();
 
   /** A value of the request, with all that was asked about it since it was read. */
   #now(value: Val): Val {
     if (value.k !== "unk" || value.field === undefined) return value;
     const known = this.#checked.get(value.field);
     if (known?.k !== "unk") return value;
-    const { truthy, size, range, oneOf, passed } = known;
+    const { truthy, size, range, oneOf, passed, spaces } = known;
     return {
       ...value,
       truthy: truthy ?? value.truthy,
@@ -2143,6 +2199,7 @@ export class Machine {
       range: range ?? value.range,
       oneOf: oneOf ?? value.oneOf,
       passed: passed ?? value.passed,
+      spaces: spaces ?? value.spaces,
     };
   }
 
@@ -2163,6 +2220,7 @@ export class Machine {
           range: both(old.range, known.range),
           oneOf: known.oneOf ?? old.oneOf,
           passed: [...new Set([...(old.passed ?? []), ...(known.passed ?? [])])],
+          spaces: known.spaces ?? old.spaces,
         }),
       );
     }
@@ -2173,6 +2231,7 @@ export class Machine {
     const asked = this.#asked.get(test);
     const proves = asked && provenBy(asked);
     if (proves) this.learn(holds ? proves.yes : proves.no);
+    this.#assumeWay(this.#waysOf.get(test), holds);
     switch (test[0]) {
       case K.Id: {
         const name = test[1] as string;
@@ -2183,11 +2242,7 @@ export class Machine {
         return;
       }
       case K.Member: {
-        const holder = this.#plain(test[1] as Code, scope);
-        if (holder?.k !== "obj") return;
-        const value = holder.props.get(test[2] as string);
-        const next = value && narrow(value, holds);
-        if (next && next !== value) this.#put(holder.props, test[2] as string, next);
+        this.#assumeMember(test, scope, (value) => narrow(value, holds));
         return;
       }
       case K.Unary:
@@ -2204,20 +2259,36 @@ export class Machine {
         return;
       case K.Call: {
         const args = test[4] as Code[];
-        if (sourceName(test[3] as Code) === "Boolean" && args[0]) {
+        const callee = test[3] as Code;
+        if (sourceName(callee) === "Boolean" && args[0]) {
           this.#assume(args[0], holds, scope);
+        }
+        // `if (email.trim())`: nothing comes out of nothing.
+        if (holds && callee[0] === K.Member && callee[2] === "trim") {
+          this.#change(callee[1] as Code, scope, filled);
         }
         return;
       }
       case K.Binary: {
         const operator = test[1] as string;
+        this.#assumeLength(test, holds, scope);
         if (!["===", "==", "!==", "!="].includes(operator)) return;
         const isEqual = operator.startsWith("=") === holds;
         const [left, right] = [test[2] as Code, test[3] as Code];
         const known = this.#literal(right, scope);
         const other = known ? left : right;
         const literal = known ?? this.#literal(left, scope);
-        if (!literal || other[0] !== K.Id) return;
+        if (!literal) return;
+        // `if (validate() === true)`
+        if (isEqual && typeof literal.v === "boolean") {
+          this.#assumeWay(this.#waysOf.get(other), literal.v);
+        }
+        // `if (email === "") return;`
+        if (!isEqual && literal.v === "") {
+          this.#change(other, scope, withoutNothing);
+          this.#assumeTrimmed(other, scope);
+        }
+        if (other[0] !== K.Id) return;
         const name = other[1] as string;
         const store = this.#storeOf(scope, name);
         const value = store?.get(name);
@@ -2236,6 +2307,97 @@ export class Machine {
       }
       default:
     }
+  }
+
+  /** Nothing has changed since the function came back: then it is as it was on this way. */
+  #assumeWay(result: Val | undefined, holds: boolean): void {
+    const ways = result && this.#ways.get(result);
+    for (const { store, name, merged, value } of ways?.[holds ? "yes" : "no"] ?? []) {
+      if (store.get(name) === merged && value !== merged) this.#put(store, name, value);
+    }
+  }
+
+  /** `if (!form.email) return;`: whatever `form` is, it has one from here on. */
+  #assumeMember(test: Code, scope: Scope, change: (value: Val) => Val | undefined): void {
+    const [, of, name] = test as [unknown, Code, string];
+    const holder = this.#plain(of, scope);
+    if (!holder) return;
+    const all = optionsOf(holder);
+    const isForm = all.length > 0 && all.every((one) => one.k === "obj" && one.cls === undefined);
+    const can = all.filter((one) => {
+      if (one.k !== "obj") return true;
+      // What was typed is put there under a name that the code does not say.
+      const typed = isForm && this.#isTyped(one) ? one.props.get(HOLE) : undefined;
+      const none = isForm && this.toldBy !== undefined && !one.open && !typed ? UNDEF : undefined;
+      const value = one.props.get(name) ?? (typed ? join(typed, UNDEF) : none);
+      const next = value && change(value);
+      if (next && next !== value) this.#put(one.props, name, next);
+      return !value || next !== undefined;
+    });
+    if (can.length < all.length && can.length > 0 && of[0] === K.Id) {
+      const store = this.#storeOf(scope, of[1] as string);
+      if (store) this.#put(store, of[1] as string, join(...can));
+    }
+  }
+
+  /** `setForm({ ...form, [event.target.name]: event.target.value })` */
+  #isTyped(value: Obj): boolean {
+    return this.toldBy !== undefined && value.tag === undefined && value.props.has(HOLE);
+  }
+
+  /** `email.trim() === ""` */
+  #assumeTrimmed(test: Code, scope: Scope): void {
+    const callee = test[0] === K.Call ? (test[3] as Code) : undefined;
+    if (callee?.[0] !== K.Member || callee[2] !== "trim") return;
+    this.#change(callee[1] as Code, scope, filled);
+  }
+
+  #change(code: Code, scope: Scope, change: (value: Val) => Val | undefined): void {
+    if (code[0] === K.Member) this.#assumeMember(code, scope, change);
+    if (code[0] !== K.Id) return;
+    const store = this.#storeOf(scope, code[1] as string);
+    const value = store?.get(code[1] as string);
+    const next = value && change(value);
+    if (store && next && next !== value) this.#put(store, code[1] as string, next);
+  }
+
+  /** `if (password.length < 6) return;` */
+  #assumeLength(test: Code, holds: boolean, scope: Scope): void {
+    const [, operator, left, right] = test as [unknown, string, Code, Code];
+    const isLeft = left[0] === K.Member && left[2] === "length";
+    const of = isLeft ? left : right;
+    if (of[0] !== K.Member || of[2] !== "length") return;
+    const by = this.#literal(isLeft ? right : left, scope)?.v;
+    if (typeof by !== "number") return;
+    const own = isLeft ? operator : (MIRRORED[operator] ?? operator);
+    const isEmpty = /^===?$/.test(own)
+      ? by === 0 && !holds
+      : /^!==?$/.test(own) && by === 0 && holds;
+    const least = isEmpty
+      ? 1
+      : holds
+        ? own === ">"
+          ? by + 1
+          : own === ">="
+            ? by
+            : 0
+        : own === "<"
+          ? by
+          : own === "<="
+            ? by + 1
+            : 0;
+    if (least < 1) return;
+    const text = of[1] as Code;
+    const long = (value: Val): Val | undefined => {
+      const options = optionsOf(value).flatMap((one): Val[] => {
+        if (one.k === "prim")
+          return typeof one.v === "string" && one.v.length >= least ? [one] : [];
+        if (one.k !== "unk" || one.field !== undefined) return [one];
+        return [{ ...one, truthy: true, size: [Math.max(least, one.size?.[0] ?? 0), Infinity] }];
+      });
+      return options.length > 0 ? join(...options) : undefined;
+    };
+    this.#change(text, scope, long);
   }
 
   #literal(code: Code, scope: Scope) {
@@ -2561,6 +2723,8 @@ export class Machine {
 
   evaluate(node: Code, scope: Scope): Val {
     const value = this.#now(this.#evaluate(node, scope));
+    if (this.#ways.has(value)) this.#waysOf.set(node, value);
+    else this.#waysOf.delete(node);
     if (value.k === "unk" && (value.proves ?? value.field ?? value.sizeOf) !== undefined) {
       this.#asked.set(node, value);
     } else {

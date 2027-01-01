@@ -5,6 +5,7 @@ import {
   type Reply,
   type Sent,
   addressOf,
+  bothProve,
   isAboutLogin,
   isWaiting,
   isAboutWho,
@@ -53,6 +54,7 @@ import {
   unk,
   UNDEF,
   type Piece,
+  type Proof,
 } from "./values.js";
 
 /**
@@ -79,6 +81,8 @@ export interface Server {
   /** All requests of the website, before the first one is compared with the routes. */
   learn(sent: readonly { method: string; urls: readonly Piece[] }[]): void;
   body(ending: EndingFact): Val;
+  /** Answers that a request does not get if this is so about its fields. */
+  never(route: RouteFact, proofs: readonly Proof[]): ReadonlySet<EndingFact>;
 }
 
 export interface Website {
@@ -466,9 +470,12 @@ export class Walk {
         }
         cached.set(question, fact);
         const key = JSON.stringify({ ...fact, sometimes: null });
-        const known = starts.get(key)?.fact;
-        if (known) known.sometimes &&= fact.sometimes;
-        else starts.set(key, { fact, from: one });
+        const known = starts.get(key);
+        if (known) {
+          known.fact.sometimes &&= fact.sometimes;
+          const proofs = bothProve(known.from.sent.proofs, one.sent.proofs);
+          known.from = { ...known.from, sent: { ...known.from.sent, proofs } };
+        } else starts.set(key, { fact, from: one });
       }
       const sorted = [...starts.values()].sort(
         ({ fact: a }, { fact: b }) =>
@@ -598,8 +605,11 @@ export class Walk {
   /* ------------------------------------------------------------- Screens */
 
   #target({ route, path, gap, certain }: Target, from: Found): FlowFact["targets"][number] {
+    const never = route ? this.server.never(route, from.sent.proofs) : undefined;
     const screens = (route?.endings ?? []).map((ending) =>
-      this.#screen(from, { kind: "ending", ending, body: this.server.body(ending) }),
+      never?.has(ending)
+        ? { effects: [], gap: "checked_before" as const }
+        : this.#screen(from, { kind: "ending", ending, body: this.server.body(ending) }),
     );
     return {
       route: route?.key ?? null,

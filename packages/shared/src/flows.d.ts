@@ -36,6 +36,8 @@ export type FlowGapCode =
   | "error_not_caught"
   /** It was not possible to see what the user sees. */
   | "screen_unknown"
+  /** The page itself has asked for what is missing here, so it never gets this answer. */
+  | "checked_before"
   /** The code depends on values that are only known when the app runs. */
   | "dynamic_code"
   /** A limit of the analysis was reached. */

@@ -11,6 +11,7 @@ import {
   type Nat,
   type Obj,
   type Prim,
+  type Proof,
   type Site,
   type StepNode,
   type Store,
@@ -96,6 +97,14 @@ export interface Sent {
   isSure: boolean;
   /** A library keeps the answer under this name, and does not ask a second time. */
   cache: string | null;
+  /** What is surely so about the fields that it sends: the page has asked for them. */
+  proofs: readonly Proof[];
+}
+
+/** What a form asks for before the browser lets it go: `<input name="email" value={…} required>`. */
+export interface Asked {
+  names: readonly string[];
+  value: Val | undefined;
 }
 
 export type Reply =
@@ -231,6 +240,8 @@ export class Browser {
   isAfter = false;
   /** A start only wants to know where it leads: requests do not count. */
   isQuiet = false;
+  /** The fields that the browser has asked for before this form is sent. */
+  asked: readonly Asked[] = [];
   /** A part of the page sends a request while it is shown. Nobody follows what comes of it. */
   onSending: () => void = () => undefined;
   /** Whatever comes now is not a result of the answer. */
@@ -540,6 +551,7 @@ export class Browser {
       query,
       place,
       name: known,
+      isJson = true,
     }: {
       method: Val | undefined;
       url: Val;
@@ -548,6 +560,8 @@ export class Browser {
       place: Spot;
       /** The name of the request, if it is not the one of a function around it. */
       name?: string;
+      /** False if the server may not read the body as it is written here. */
+      isJson?: boolean;
     },
     kind: "axios" | "fetch",
   ): Val {
@@ -599,7 +613,10 @@ export class Browser {
       return answer;
     }
 
-    if (!this.sent.some((one) => one.sign === sign)) {
+    const again = this.sent.find((one) => one.sign === sign);
+    const proofs = isJson ? this.#provenBy(body) : [];
+    if (again) again.proofs = bothProve(again.proofs, proofs);
+    else {
       const parts = [body, query].map(dataOf);
       const names = new Set(parts.flatMap((part) => keysOf(part, true)));
       for (const { text } of urls) {
@@ -617,10 +634,55 @@ export class Browser {
         chain,
         isSure: machine.conditions?.every(isAboutLogin) ?? false,
         cache: this.cache,
+        proofs,
       });
     }
 
     return prom(this.#anyAnswer(kind), [this.#refusal(kind, null)]);
+  }
+
+  /** What the server surely finds in the body. */
+  #provenBy(body: Val | undefined): Proof[] {
+    const all = optionsOf(dataOf(body) ?? UNDEF);
+    const objects = all.filter((one): one is Obj => one.k === "obj" && one.tag === undefined);
+    const [first] = objects;
+    if (!first || objects.length < all.length) return [];
+    const isTyped = objects.every(({ props }) => props.has(HOLE));
+    const names = new Set([
+      ...first.props.keys(),
+      ...(isTyped ? this.asked : []).flatMap((one) => one.names),
+    ]);
+    return [...names].flatMap((name): Proof[] => {
+      if (!/^[\w$-]{1,100}$/.test(name)) return [];
+      const values = objects.map(({ props }) => props.get(name));
+      const others = objects.flatMap(({ props }) =>
+        [...props].flatMap(([key, value]) => (key === name ? [] : [value])),
+      );
+      const isAsked = this.asked.some((one) => {
+        const shown = one.value;
+        if (one.names.includes(name)) {
+          return values.every((value) =>
+            value === undefined ? isTyped : shown !== undefined && isPartOf(value, shown),
+          );
+        }
+        // Without a name, it has to be what was typed there, and nowhere else.
+        const inputs = typedIn(shown);
+        const isOnly = !others.some((other) => typedIn(other).some((id) => inputs.includes(id)));
+        return (
+          shown !== undefined &&
+          inputs.length > 0 &&
+          isOnly &&
+          values.every((value) => value !== undefined && isPartOf(value, shown))
+        );
+      });
+      const options = values.flatMap((value) => optionsOf(value ?? UNDEF));
+      const isThere = options.every((one) => !isCallable(one) && truth(one) === true);
+      if (!isAsked && !isThere) return [];
+      const least = Math.min(...options.map((one) => (one.k === "unk" ? (one.size?.[0] ?? 0) : 0)));
+      const size = least > 0 ? ([least, Infinity] as const) : undefined;
+      const spaces = options.some((one) => one.k === "unk" && one.spaces) || undefined;
+      return [{ field: `body.${name}`, known: { truthy: true, size, spaces } }];
+    });
   }
 
   /** The nearest function with a name around the code that runs now. */
@@ -1228,7 +1290,22 @@ export class Browser {
     };
     const body = get("body");
     if (body && !isNullish(body)) request.body = body;
+    // Without this header, Express does not read the body at all.
+    request.isJson = this.#saysJson(get("headers"));
     return this.send(request, "fetch");
+  }
+
+  /** `{ "Content-Type": "application/json" }` */
+  #saysJson(headers: Val | undefined): boolean {
+    const all = optionsOf(headers ?? UNDEF);
+    return all.every(
+      (one) =>
+        one.k === "obj" &&
+        [...one.props].some(
+          ([name, value]) =>
+            /^content-type$/i.test(name) && isStr(value) && /^application\/json\b/i.test(value.v),
+        ),
+    );
   }
 
   /** The names that are put into a form or into an address. */
@@ -1296,13 +1373,21 @@ export class Browser {
     }
   }
 
+  #typed = 0;
+  /** What somebody types. `isTidy`: the browser takes spaces away, as it does for an email. */
+  typed(isTidy = false): Val {
+    this.#typed += 1;
+    const spaces = isTidy ? undefined : true;
+    return unk({ type: "string", part: "event", typed: this.#typed, spaces });
+  }
+
   /**
    * What a handler gets. `form`: the names of the inputs of a form. `chosen`: what somebody can
    * choose there, if the code says it.
    */
   event(form: ReadonlySet<string> | null, chosen?: Val): Obj {
     const target = obj(
-      { value: chosen ?? unk({ type: "string", part: "event" }), name: prim(HOLE) },
+      { value: chosen ?? this.typed(), name: prim(HOLE) },
       { open: true, notes: { part: "event" }, data: { form } },
     );
     for (const name of form ?? []) {
@@ -1370,6 +1455,45 @@ function methodOf(value: Val | undefined): string {
   const [only = ""] = names;
   return names.size === 1 && /^[A-Z]{3,7}$/.test(only) ? only : "ANY";
 }
+
+/** The inputs that it comes from. */
+const typedIn = (value: Val | undefined): number[] =>
+  (value ? optionsOf(value) : []).flatMap((one) =>
+    one.k === "unk" && one.typed !== undefined ? [one.typed] : [],
+  );
+
+/** Everything that it can be, the other one can be as well: both come from the same input. */
+const isPartOf = (value: Val, shown: Val): boolean => {
+  const all = optionsOf(shown);
+  const isSame = (one: Val, other: Val) =>
+    one.k === "prim"
+      ? other.k === "prim" && one.v === other.v
+      : one.k === "unk" && one.typed !== undefined
+        ? other.k === "unk" && one.typed === other.typed
+        : one === other;
+  return optionsOf(value).every((one) => all.some((other) => isSame(one, other)));
+};
+
+/** What is so whichever of both happens. */
+export const bothProve = (some: readonly Proof[], others: readonly Proof[]): Proof[] =>
+  some.flatMap(({ field, known }) => {
+    const other = others.find((one) => one.field === field);
+    const size = [known.size, other?.known.size];
+    return other
+      ? [
+          {
+            field,
+            known: {
+              truthy: true,
+              spaces: known.spaces || other.known.spaces || undefined,
+              size: size.every((one) => one !== undefined)
+                ? [Math.min(...size.map((one) => one?.[0] ?? 0)), Infinity]
+                : undefined,
+            },
+          },
+        ]
+      : [];
+  });
 
 /** What JSON.stringify was given. */
 const dataOf = (value: Val | undefined): Val | undefined =>
