@@ -1,5 +1,5 @@
 import { count } from "../analysis-text";
-import type { AffectedCode, ChangeCheckResponse } from "@devmirror/shared";
+import type { AffectedCode, ChangeCheckResponse, FlowSummary } from "@devmirror/shared";
 import { type Item, type LandKey, type ProjectMap, fileName } from "./model";
 
 /** One part that could be affected, and why. */
@@ -36,6 +36,8 @@ export interface Damage {
   /** Nearest first. */
   parts: readonly Affected[];
   flows: readonly AffectedStory[];
+  /** Requests that only possibly go through it. They are in no number and have no colour. */
+  possible: readonly AffectedStory[];
   /** Null: nobody looked for them. */
   tests: readonly Affected[] | null;
   /** Other websites of the project, whose pages are not on this map. */
@@ -81,6 +83,20 @@ const shapesOf = (map: ProjectMap, flow: string, hurt: ReadonlySet<string>) =>
     hurt.has(key) && [...threads].some((one) => flowOf(one) === flow) ? [key] : [],
   );
 
+/** Requests that possibly go to one of these routes. */
+const possiblyIn = (
+  { items }: ProjectMap,
+  flows: readonly FlowSummary[],
+  hurt: ReadonlySet<string>,
+): AffectedStory[] => {
+  const routes = new Set(
+    [...hurt].flatMap((key) => (items.get(key)?.land === "api" ? (items.get(key)?.ids ?? []) : [])),
+  );
+  return flows
+    .filter(({ possibleRouteIds }) => possibleRouteIds.some((id) => routes.has(id)))
+    .map(({ id }) => ({ id, title: undefined, reason: "", shapes: [] }));
+};
+
 /** In the words of the change check. */
 const usesIt = (what: string, isDirect: boolean) =>
   isDirect ? `It uses ${what} directly.` : `It uses ${what}, which could be affected.`;
@@ -116,7 +132,12 @@ const insideOf = ({ closed }: ProjectMap) =>
       : " Nor is anything on the server: it is not in this repository.";
 
 /** Follows the traced requests backwards: for code that has no answer of its own. */
-export function damageFrom(map: ProjectMap, item: Item, symbol: string | null): Damage {
+export function damageFrom(
+  map: ProjectMap,
+  item: Item,
+  symbol: string | null,
+  requests: readonly FlowSummary[] = [],
+): Damage {
   const threads = (symbol === null ? undefined : item.functions.get(symbol)) ?? item.threads;
   const items = new Map<string, number>();
   /** The nearer part that each of them uses. */
@@ -169,6 +190,7 @@ export function damageFrom(map: ProjectMap, item: Item, symbol: string | null): 
       reason: `${name} is a part of it.`,
       shapes: shapesOf(map, id, hurt),
     })),
+    possible: possiblyIn(map, requests, hurt),
     tests: null,
     elsewhere: elsewhere(map, items.size === 0 ? new Set() : threads),
     isCut: false,
@@ -256,6 +278,12 @@ export function damageOf(map: ProjectMap, item: Item, answer: ChangeCheckRespons
       title,
       reason: sentence,
       shapes: shapesOf(map, flowId, hurt),
+    })),
+    possible: answer.possibleFlows.map(({ flowId, sentence, title }) => ({
+      id: flowId,
+      title,
+      reason: sentence,
+      shapes: [],
     })),
     tests,
     elsewhere: elsewhere(

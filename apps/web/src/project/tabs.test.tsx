@@ -495,12 +495,15 @@ describe("Break this", () => {
     click(land.getByRole("button", { expanded: false }));
     click(land.getByRole("button", { name: /^appointments\.js/ }));
     click(button("Break only closeAppointment"));
-    await screen.findByRole("heading", { name: "Could affect 1 page and 3 flows" });
+    await screen.findByRole("heading", { name: "Could affect 1 page and 2 flows" });
     click(button(/^Show all/));
     const flows = within(screen.getByRole("region", { name: "What users notice first" }));
-    expect(flows.getAllByRole("listitem")).toHaveLength(3);
-    // Two start on the other website only: that is said.
-    expect(flows.getAllByRole("button", { name: /Admin website/ })).toHaveLength(2);
+    expect(flows.getAllByRole("listitem")).toHaveLength(2);
+    // One starts on the other website only: that is said.
+    expect(flows.getAllByRole("button", { name: /Admin website/ })).toHaveLength(1);
+    // One more goes there or to another route. Nobody knows, so it stands apart.
+    const possible = within(screen.getByRole("region", { name: "Possible, but not certain" }));
+    expect(possible.getAllByRole("button", { name: /Admin website/ })).toHaveLength(1);
     click(flows.getByRole("button", { name: /^Cancel an appointment.*My appointments/ }));
     expect(search().get("tab")).toBe("flow");
     expect(search().get("flow")).toBe("f8743271f4daa");

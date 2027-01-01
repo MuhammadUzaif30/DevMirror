@@ -437,7 +437,11 @@ export function buildMap(data: ProjectData, chosen?: string): ProjectMap {
       detail: `${route.method} ${route.path}`,
       sentence:
         purposes[route.purpose] ||
-        (route.flowIds.length === 0 ? "No page of this project was found that calls it." : ""),
+        (route.flowIds.length > 0
+          ? ""
+          : route.possibleFlowIds.length > 0
+            ? "A page possibly calls it, but the code does not say that for sure."
+            : "No page of this project was found that calls it."),
       path: route.place.path,
       fileId: route.place.fileId,
       place: route.place,
@@ -446,6 +450,7 @@ export function buildMap(data: ProjectData, chosen?: string): ProjectMap {
       addresses: [],
     });
     const controller = byFile(route.controller?.place?.path);
+    // A request that only possibly comes here is no line of the map, and in no number.
     const summaries = overview.flows.filter(({ id }) => route.flowIds.includes(id));
     const threads = summaries.length === 0 ? [undefined] : summaries;
 
@@ -479,7 +484,7 @@ export function buildMap(data: ProjectData, chosen?: string): ProjectMap {
       }
       paths.set(thread, path);
       const target = details
-        .get(flow?.id ?? "")
+        .get(flow?.id ?? route.possibleFlowIds[0] ?? "")
         ?.targets.find(({ routeId }) => routeId === route.id);
       const used = target
         ? followSteps(target.steps, thread, { byFile, items, join, runs })
@@ -492,7 +497,7 @@ export function buildMap(data: ProjectData, chosen?: string): ProjectMap {
     }
   }
 
-  // Requests that no route answers. They are sent all the same, so their pages are not dark.
+  // Requests that surely no route answers. They are sent all the same, so their pages are not dark.
   const isAsked = overview.routes.length === 0;
   const closed = closedOf(overview);
   const server =

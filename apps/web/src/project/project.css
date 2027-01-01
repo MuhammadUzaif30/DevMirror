@@ -907,6 +907,22 @@
   font-size: var(--t-xs);
 }
 
+/* In words, and not only by how it looks. */
+.dp-possible {
+  display: inline-block;
+  margin-right: 0.4rem;
+  padding: 0.05rem 0.4rem;
+  border: 1px dashed var(--line-strong);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: var(--t-xs);
+  font-weight: 450;
+}
+
+.dp-fact-head .dp-possible {
+  margin: 0 0 0 0.4rem;
+}
+
 .dp-group.is-failure .dp-fact {
   padding-left: 0.6rem;
   border-left: 2px solid #8a2f37;

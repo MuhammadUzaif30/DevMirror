@@ -2,7 +2,7 @@ import type { CSSProperties } from "react";
 import { displayText } from "../analysis-text";
 import { usualEnding } from "./flow-choices";
 import { colorOf } from "./flow-look";
-import type { Entry } from "./flow-start";
+import { type Entry, isPossible } from "./flow-start";
 import { areaMeaning } from "./flow-text";
 import { StepIcon } from "./FlowParts";
 import { type Place, simple } from "./journey";
@@ -45,7 +45,7 @@ export function FlowSketch({ entry }: { entry: Entry }) {
   const { flow, start } = entry;
   const [target, ...others] = flow.targets;
   // Which one it is has to be chosen first, so there is not one way yet.
-  if (!target || others.length > 0) return null;
+  if (!target || others.length > 0 || isPossible(flow)) return null;
   const { places, visits } = simple({ flow, start, target, ending: usualEnding(target) });
   return (
     <ol aria-label="The way it takes" className="df-sketch">

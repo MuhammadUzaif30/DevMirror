@@ -520,6 +520,7 @@
         },
         "models": ["User"],
         "flowIds": [],
+        "possibleFlowIds": [],
         "gap": null
       },
       {
@@ -552,6 +553,7 @@
         },
         "models": [],
         "flowIds": [],
+        "possibleFlowIds": [],
         "gap": null
       },
       {
@@ -584,6 +586,7 @@
         },
         "models": [],
         "flowIds": [],
+        "possibleFlowIds": [],
         "gap": null
       },
       {
@@ -647,6 +650,7 @@
         },
         "models": ["User"],
         "flowIds": ["flow2"],
+        "possibleFlowIds": [],
         "gap": null
       },
       {
@@ -710,6 +714,7 @@
         },
         "models": ["User"],
         "flowIds": ["flow3"],
+        "possibleFlowIds": [],
         "gap": null
       },
       {
@@ -753,6 +758,7 @@
         },
         "models": [],
         "flowIds": ["flow6"],
+        "possibleFlowIds": [],
         "gap": null
       },
       {
@@ -816,6 +822,7 @@
         },
         "models": ["User"],
         "flowIds": ["flow4"],
+        "possibleFlowIds": [],
         "gap": null
       },
       {
@@ -874,6 +881,7 @@
         },
         "models": ["User"],
         "flowIds": ["flow1"],
+        "possibleFlowIds": [],
         "gap": null
       },
       {
@@ -932,6 +940,7 @@
         },
         "models": [],
         "flowIds": ["flow5"],
+        "possibleFlowIds": [],
         "gap": null
       },
       {
@@ -1010,6 +1019,7 @@
         },
         "models": ["Thumbnail", "User"],
         "flowIds": ["flow8"],
+        "possibleFlowIds": [],
         "gap": null
       },
       {
@@ -1078,6 +1088,7 @@
         },
         "models": ["Thumbnail"],
         "flowIds": ["flow11"],
+        "possibleFlowIds": [],
         "gap": null
       },
       {
@@ -1136,6 +1147,7 @@
         },
         "models": ["Thumbnail"],
         "flowIds": ["flow10"],
+        "possibleFlowIds": [],
         "gap": null
       },
       {
@@ -1194,6 +1206,7 @@
         },
         "models": ["Thumbnail", "User"],
         "flowIds": ["flow7"],
+        "possibleFlowIds": [],
         "gap": null
       },
       {
@@ -1262,6 +1275,7 @@
         },
         "models": ["Thumbnail"],
         "flowIds": ["flow9"],
+        "possibleFlowIds": [],
         "gap": null
       },
       {
@@ -1320,6 +1334,7 @@
         },
         "models": ["User"],
         "flowIds": ["flow12"],
+        "possibleFlowIds": [],
         "gap": null
       },
       {
@@ -1388,6 +1403,7 @@
         },
         "models": ["User"],
         "flowIds": ["flow14"],
+        "possibleFlowIds": [],
         "gap": null
       },
       {
@@ -1446,6 +1462,7 @@
         },
         "models": ["User"],
         "flowIds": ["flow13"],
+        "possibleFlowIds": [],
         "gap": null
       }
     ],
@@ -1466,6 +1483,7 @@
         "pageIds": [],
         "sharedIds": ["part1"],
         "routeIds": ["route8"],
+        "possibleRouteIds": [],
         "gap": null
       },
       {
@@ -1484,6 +1502,7 @@
         "pageIds": ["page6"],
         "sharedIds": [],
         "routeIds": ["route4"],
+        "possibleRouteIds": [],
         "gap": null
       },
       {
@@ -1502,6 +1521,7 @@
         "pageIds": ["page6"],
         "sharedIds": [],
         "routeIds": ["route5"],
+        "possibleRouteIds": [],
         "gap": null
       },
       {
@@ -1520,6 +1540,7 @@
         "pageIds": ["page6"],
         "sharedIds": [],
         "routeIds": ["route7"],
+        "possibleRouteIds": [],
         "gap": null
       },
       {
@@ -1538,6 +1559,7 @@
         "pageIds": [],
         "sharedIds": ["part4"],
         "routeIds": ["route9"],
+        "possibleRouteIds": [],
         "gap": null
       },
       {
@@ -1556,6 +1578,7 @@
         "pageIds": ["page6"],
         "sharedIds": [],
         "routeIds": ["route6"],
+        "possibleRouteIds": [],
         "gap": null
       },
       {
@@ -1574,6 +1597,7 @@
         "pageIds": ["page1", "page2", "page3", "page4", "page9"],
         "sharedIds": [],
         "routeIds": ["route13"],
+        "possibleRouteIds": [],
         "gap": null
       },
       {
@@ -1592,6 +1616,7 @@
         "pageIds": ["page2"],
         "sharedIds": [],
         "routeIds": ["route10"],
+        "possibleRouteIds": [],
         "gap": null
       },
       {
@@ -1610,6 +1635,7 @@
         "pageIds": ["page3"],
         "sharedIds": [],
         "routeIds": ["route14"],
+        "possibleRouteIds": [],
         "gap": null
       },
       {
@@ -1628,6 +1654,7 @@
         "pageIds": ["page4"],
         "sharedIds": [],
         "routeIds": ["route12"],
+        "possibleRouteIds": [],
         "gap": null
       },
       {
@@ -1646,6 +1673,7 @@
         "pageIds": ["page4"],
         "sharedIds": [],
         "routeIds": ["route11"],
+        "possibleRouteIds": [],
         "gap": null
       },
       {
@@ -1664,6 +1692,7 @@
         "pageIds": ["page9"],
         "sharedIds": [],
         "routeIds": ["route15"],
+        "possibleRouteIds": [],
         "gap": null
       },
       {
@@ -1682,6 +1711,7 @@
         "pageIds": ["page9"],
         "sharedIds": [],
         "routeIds": ["route17"],
+        "possibleRouteIds": [],
         "gap": null
       },
       {
@@ -1700,6 +1730,7 @@
         "pageIds": ["page1", "page8"],
         "sharedIds": [],
         "routeIds": ["route16"],
+        "possibleRouteIds": [],
         "gap": null
       },
       {
@@ -1718,6 +1749,7 @@
         "pageIds": ["page2", "page3", "page4"],
         "sharedIds": [],
         "routeIds": [],
+        "possibleRouteIds": [],
         "gap": {
           "code": "path_unknown",
           "sentence": "The address of this request is only known when the app runs.",
@@ -1881,6 +1913,7 @@
           "sharedId": "part1",
           "trigger": "load",
           "sentence": "AuthProvider, which is on every page, starts this request when it opens.",
+          "sometimes": false,
           "place": null,
           "steps": []
         }
@@ -2311,6 +2344,7 @@
           "sharedId": null,
           "trigger": "submit",
           "sentence": "The Login page (/login) starts this request when the user sends the form.",
+          "sometimes": false,
           "place": null,
           "steps": []
         }
@@ -2886,6 +2920,7 @@
           "sharedId": null,
           "trigger": "submit",
           "sentence": "The Login page (/login) starts this request when the user sends the form.",
+          "sometimes": false,
           "place": null,
           "steps": []
         }
@@ -3450,6 +3485,7 @@
           "sharedId": null,
           "trigger": "other",
           "sentence": "The Login page (/login) starts this request after something happens on the page.",
+          "sometimes": false,
           "place": null,
           "steps": []
         }
@@ -4118,6 +4154,7 @@
           "sharedId": "part4",
           "trigger": "click",
           "sentence": "Navbar, which is on every page, starts this request when the user clicks.",
+          "sometimes": false,
           "place": null,
           "steps": []
         },
@@ -4127,6 +4164,7 @@
           "sharedId": "part4",
           "trigger": "click",
           "sentence": "Navbar, which is on every page, starts this request when the user clicks.",
+          "sometimes": false,
           "place": null,
           "steps": []
         }
@@ -4431,7 +4469,8 @@
           "pageId": "page6",
           "sharedId": null,
           "trigger": "load",
-          "sentence": "The Login page (/login) starts this request when it opens.",
+          "sentence": "The Login page (/login) starts this request when it opens. Only in some cases.",
+          "sometimes": true,
           "place": null,
           "steps": []
         },
@@ -4440,7 +4479,8 @@
           "pageId": "page6",
           "sharedId": null,
           "trigger": "load",
-          "sentence": "The Login page (/login) starts this request when it opens.",
+          "sentence": "The Login page (/login) starts this request when it opens. Only in some cases.",
+          "sometimes": true,
           "place": null,
           "steps": []
         }
@@ -4641,6 +4681,7 @@
           "sharedId": null,
           "trigger": "load",
           "sentence": "The HomePage page (/) starts this request when it opens.",
+          "sometimes": false,
           "place": null,
           "steps": []
         },
@@ -4650,6 +4691,7 @@
           "sharedId": null,
           "trigger": "load",
           "sentence": "The Generate page (/generate) starts this request when it opens.",
+          "sometimes": false,
           "place": null,
           "steps": []
         },
@@ -4659,6 +4701,7 @@
           "sharedId": null,
           "trigger": "click",
           "sentence": "The Generate page (/generate) starts this request when the user clicks.",
+          "sometimes": false,
           "place": null,
           "steps": []
         },
@@ -4668,6 +4711,7 @@
           "sharedId": null,
           "trigger": "other",
           "sentence": "The Generate page (/generate) starts this request after something happens on the page.",
+          "sometimes": false,
           "place": null,
           "steps": []
         },
@@ -4677,6 +4721,7 @@
           "sharedId": null,
           "trigger": "load",
           "sentence": "The Generate page (/generate/:id) starts this request when it opens.",
+          "sometimes": false,
           "place": null,
           "steps": []
         },
@@ -4686,6 +4731,7 @@
           "sharedId": null,
           "trigger": "load",
           "sentence": "The MyGeneration page (/my-generation) starts this request when it opens.",
+          "sometimes": false,
           "place": null,
           "steps": []
         },
@@ -4695,6 +4741,7 @@
           "sharedId": null,
           "trigger": "load",
           "sentence": "The Billing page (/billing) starts this request when it opens.",
+          "sometimes": false,
           "place": null,
           "steps": []
         },
@@ -4704,6 +4751,7 @@
           "sharedId": null,
           "trigger": "timer",
           "sentence": "The Billing page (/billing) starts this request again and again, on a timer.",
+          "sometimes": false,
           "place": null,
           "steps": []
         }
@@ -5141,6 +5189,7 @@
           "sharedId": null,
           "trigger": "click",
           "sentence": "The Generate page (/generate) starts this request when the user clicks.",
+          "sometimes": false,
           "place": {
             "fileId": "",
             "path": "client/src/pages/Generate.tsx",
@@ -5199,6 +5248,7 @@
           "sharedId": null,
           "trigger": "other",
           "sentence": "The Generate page (/generate) starts this request after something happens on the page.",
+          "sometimes": false,
           "place": {
             "fileId": "",
             "path": "client/src/pages/Generate.tsx",
@@ -6563,6 +6613,7 @@
           "sharedId": null,
           "trigger": "load",
           "sentence": "The Generate page (/generate/:id) starts this request when it opens.",
+          "sometimes": false,
           "place": null,
           "steps": []
         },
@@ -6572,6 +6623,7 @@
           "sharedId": null,
           "trigger": "timer",
           "sentence": "The Generate page (/generate/:id) starts this request again and again, on a timer.",
+          "sometimes": false,
           "place": null,
           "steps": []
         }
@@ -7020,6 +7072,7 @@
           "sharedId": null,
           "trigger": "load",
           "sentence": "The MyGeneration page (/my-generation) starts this request when it opens.",
+          "sometimes": false,
           "place": null,
           "steps": []
         }
@@ -7380,6 +7433,7 @@
           "sharedId": null,
           "trigger": "click",
           "sentence": "The MyGeneration page (/my-generation) starts this request when the user clicks.",
+          "sometimes": false,
           "place": null,
           "steps": []
         }
@@ -7835,6 +7889,7 @@
           "sharedId": null,
           "trigger": "load",
           "sentence": "The Billing page (/billing) starts this request when it opens.",
+          "sometimes": false,
           "place": null,
           "steps": []
         },
@@ -7844,6 +7899,7 @@
           "sharedId": null,
           "trigger": "timer",
           "sentence": "The Billing page (/billing) starts this request again and again, on a timer.",
+          "sometimes": false,
           "place": null,
           "steps": []
         }
@@ -8247,6 +8303,7 @@
           "sharedId": null,
           "trigger": "click",
           "sentence": "The Billing page (/billing) starts this request when the user clicks.",
+          "sometimes": false,
           "place": null,
           "steps": []
         }
@@ -8735,6 +8792,7 @@
           "sharedId": null,
           "trigger": "click",
           "sentence": "The HomePage page (/) starts this request when the user clicks.",
+          "sometimes": false,
           "place": null,
           "steps": []
         },
@@ -8744,6 +8802,7 @@
           "sharedId": null,
           "trigger": "click",
           "sentence": "The PricingPage page (/pricing) starts this request when the user clicks.",
+          "sometimes": false,
           "place": null,
           "steps": []
         }
@@ -9408,6 +9467,7 @@
           "sharedId": null,
           "trigger": "click",
           "sentence": "The Generate page (/generate) starts this request when the user clicks.",
+          "sometimes": false,
           "place": null,
           "steps": []
         },
@@ -9417,6 +9477,7 @@
           "sharedId": null,
           "trigger": "click",
           "sentence": "The Generate page (/generate/:id) starts this request when the user clicks.",
+          "sometimes": false,
           "place": null,
           "steps": []
         },
@@ -9426,6 +9487,7 @@
           "sharedId": null,
           "trigger": "click",
           "sentence": "The MyGeneration page (/my-generation) starts this request when the user clicks.",
+          "sometimes": false,
           "place": null,
           "steps": []
         }

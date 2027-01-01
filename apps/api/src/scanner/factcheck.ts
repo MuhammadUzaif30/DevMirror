@@ -418,6 +418,7 @@ export class FactCollector {
             shared: orNull((key) => isKey(key, "s") && this.#keys.has(key)),
             trigger: oneOf(TRIGGERS),
             place: orNull(this.#isSpot),
+            sometimes: isBoolean,
             steps: listOf(this.#isStep, FACT_LIMITS.steps),
           }),
         FACT_LIMITS.starts,

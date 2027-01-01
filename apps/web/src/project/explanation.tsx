@@ -53,10 +53,10 @@ function FactLine({ fact, item, state }: { fact: Fact; item: Item; state: Overvi
   const { damage, visible } = state;
   const goal = fact.item === undefined ? undefined : visible.items.get(fact.item);
   const isBroken = damage?.key === item.key && damage.symbol === fact.name;
-  const { isFunction, more, name, text } = fact;
+  const { isFunction, isPossible, more, name, text } = fact;
 
   return (
-    <li className="dp-fact">
+    <li className={`dp-fact ${isPossible ? "is-possible" : ""}`}>
       {name !== undefined && (
         <span className="dp-fact-head">
           {goal && !isFunction ? (
@@ -68,6 +68,7 @@ function FactLine({ fact, item, state }: { fact: Fact; item: Item; state: Overvi
               {displayText(name)}
             </strong>
           )}
+          {isPossible && <small className="dp-possible">possible</small>}
           {isFunction && (
             <button
               aria-label={`${isBroken ? "Repair" : "Break only"} ${displayText(name)}`}
@@ -82,7 +83,10 @@ function FactLine({ fact, item, state }: { fact: Fact; item: Item; state: Overvi
           )}
         </span>
       )}
-      <span>{displayText(text)}</span>
+      <span>
+        {isPossible && name === undefined && <small className="dp-possible">possible</small>}
+        {displayText(text)}
+      </span>
       {more !== undefined && (
         <span className="dp-fact-more">
           {goal && isFunction ? (

@@ -877,6 +877,7 @@ export function thumbify(): FlowFacts {
         page: "/login",
         trigger: "load",
         place: `${google}:121-123`,
+        sometimes: true,
         steps: [
           browser("useGoogleAvailable", `${google}:119-125`, `${login}:43`),
           loadClientId(`${google}:122`),
@@ -886,6 +887,7 @@ export function thumbify(): FlowFacts {
         page: "/login",
         trigger: "load",
         place: `${google}:64-106`,
+        sometimes: true,
         steps: [
           component("GoogleSignInButton", `${google}:57-116`, `${login}:219`),
           loadClientId(`${google}:67`),

@@ -84,7 +84,7 @@ export const isQuietCall = (pkg: string, name: string) =>
 export const isSetup = (pkg: string) =>
   QUIET.has(pkg) && pkg !== "passport"
     ? true
-    : /^(express-fileupload|multer-s3|connect-(?!ensure-login))/.test(pkg);
+    : /^(express-fileupload|express-formidable|multer-s3|connect-(?!ensure-login))/.test(pkg);
 
 export const makesMiddleware = (pkg: string) => MIDDLEWARE.has(pkg);
 

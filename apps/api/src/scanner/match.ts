@@ -5,6 +5,8 @@ import type { Target } from "./web.js";
 /** Finds the route that answers a request, the way Express does: the first one that fits. */
 
 const MAX_TARGETS = 8;
+const MAX_ASKED = 60;
+const MAX_STARTS = 60;
 const GAP = "…";
 
 interface Address {
@@ -102,6 +104,39 @@ const takes = (route: RouteFact, method: string) =>
 const isLast = (route: RouteFact, method: string) => method !== "ANY" || route.method === "ALL";
 
 /**
+ * The places where the value is not known at all, but the route has a fixed word. `/…` can be
+ * `/top`, but only if somebody has a product with this id. A route for everything that is left
+ * over, `*`, says nothing about such a value either.
+ */
+function guessed(route: string, path: string): ReadonlySet<number> {
+  const wanted = partsOf(route);
+  const rest = wanted.findIndex((one) => /^\{?\*/.test(one));
+  return new Set(
+    partsOf(path).flatMap((part, at) =>
+      part === GAP && ((rest !== -1 && at >= rest) || !/^\{?:/.test(wanted[at] ?? "")) ? [at] : [],
+    ),
+  );
+}
+
+/**
+ * An unknown value belongs to the route that has a parameter for it. The fixed words beside it
+ * are left out, wherever they are registered: whoever wants one of them writes it down.
+ */
+function withoutGuesses<
+  T extends { route: RouteFact; guesses: ReadonlySet<number>; group: unknown },
+>(found: readonly T[]): T[] {
+  return found.filter(
+    (one) =>
+      !found.some(
+        (other) =>
+          other.group === one.group &&
+          other.guesses.size < one.guesses.size &&
+          [...other.guesses].every((at) => one.guesses.has(at)),
+      ),
+  );
+}
+
+/**
  * The routes that can answer, in their order. More than one only if the code
  * leaves it open. `isSure`: it is one route, and it fits whatever the unknown
  * values are. A single route that only can fit is still only possible.
@@ -111,7 +146,7 @@ function answering(
   method: string,
   path: string,
 ): { possible: RouteFact[]; isSure: boolean } {
-  const possible: RouteFact[] = [];
+  const found: { route: RouteFact; guesses: ReadonlySet<number>; group: unknown }[] = [];
   /** Servers that surely answer. Nothing says which of several is asked. */
   const over = new Set<number | undefined>();
   for (const route of routes) {
@@ -119,9 +154,10 @@ function answering(
     if (route.purpose === "website" || over.has(server) || !takes(route, method)) continue;
     const isFit = fits(route.path, path);
     if (isFit === false) continue;
-    possible.push(route);
+    found.push({ route, guesses: guessed(route.path, path), group: server });
     if (isFit && isLast(route, method)) over.add(server);
   }
+  const possible = withoutGuesses(found).map(({ route }) => route);
   return { possible, isSure: possible.length === 1 && over.size === 1 };
 }
 
@@ -135,24 +171,90 @@ export interface Knowledge {
   noServer: "unsupported_backend" | "no_backend" | null;
   /** Beginnings of paths that a development server may take away. */
   renamed: readonly string[];
+  /** What a setting before the addresses of a website already contains: "/api". */
+  beginning?: string;
+}
+
+const isWord = (part: string) => !/[:*(){}…]/.test(part);
+
+/**
+ * `${import.meta.env.VITE_API}/orders` and `…/users`, and the server has only `/api/orders` and
+ * `/api/users`: then the setting ends with "/api". It has to explain at least two addresses, and
+ * all of those that anything explains. Otherwise the beginning stays unknown.
+ */
+export function beginningOf(
+  knowledge: Knowledge,
+  sent: readonly { method: string; urls: readonly string[] }[],
+): string {
+  const open = new Map<string, [method: string, path: string]>();
+  for (const { method, urls } of sent) {
+    for (const address of urls.map(readUrl)) {
+      if (!address?.isOpen || !partsOf(address.path).some(isWord)) continue;
+      open.set(`${method} ${address.path}`, [method, address.path]);
+    }
+  }
+  const asked = [...open.values()].slice(0, MAX_ASKED);
+  const answers = (method: string, path: string) =>
+    answering(knowledge, method, path).possible.map((route) => partsOf(route.path));
+  // Every word has to be there: `/api/users/:id` says nothing about "/nothing" after "/api/users".
+  const has = (start: string) =>
+    new Set(
+      asked.flatMap(([method, path], at) => {
+        const words = partsOf(start + path).map((part) => isWord(part));
+        const isSame = (wanted: string[]) =>
+          words.every((is, i) => !is || isWord(wanted[i] ?? "*"));
+        return answers(method, start + path).some(isSame) ? [at] : [];
+      }),
+    );
+  const isWhole = asked.some(([method, path]) =>
+    answers(method, path).some((wanted) => !/^\{?\*/.test(wanted[0] ?? "")),
+  );
+  if (asked.length < 2 || isWhole) return "";
+  const starts = new Set(
+    knowledge.routes.flatMap(({ path }) => {
+      const parts = partsOf(path);
+      const words = parts.slice(0, 3).findIndex((part) => !isWord(part));
+      return parts
+        .slice(0, words === -1 ? 3 : words)
+        .map((_, at) => `/${parts.slice(0, at + 1).join("/")}`);
+    }),
+  );
+  const found = [...starts]
+    .slice(0, MAX_STARTS)
+    .map((start) => ({ start, own: has(start) }))
+    .filter(({ own }) => own.size > 0)
+    .sort((a, b) => b.own.size - a.own.size);
+  const [best, ...others] = found;
+  return best &&
+    new Set([...best.own].map((at) => asked[at]?.[1])).size > 1 &&
+    others.every(({ own }) => own.size < best.own.size && [...own].every((at) => best.own.has(at)))
+    ? best.start
+    : "";
 }
 
 export function targetsOf(knowledge: Knowledge, method: string, urls: readonly string[]): Target[] {
-  const { isPartial, noServer, renamed } = knowledge;
+  const { isPartial, noServer, renamed, beginning = "" } = knowledge;
   const targets = new Map<string, Target>();
+  // `/api/jobs` with one address of the server and `/jobs` with another one: the same route.
   const add = (target: Target) => {
-    const known = targets.get(`${target.path}|${target.route?.key ?? ""}`);
-    if (!known) targets.set(`${target.path}|${target.route?.key ?? ""}`, target);
-    else known.certain ||= target.certain;
+    const key = target.route?.key ?? `${target.path}|`;
+    const known = targets.get(key);
+    if (!known || (target.certain && !known.certain)) targets.set(key, target);
   };
+  const all = urls.map(readUrl);
 
-  for (const url of urls) {
-    const address = readUrl(url);
+  for (const address of all) {
     if (!address) {
       add({ route: null, path: "", gap: "path_unknown", certain: false });
       continue;
     }
-    const { path, isElsewhere, isOpen } = address;
+    const { isElsewhere, isOpen } = address;
+    const path = (isOpen ? beginning : "") + address.path;
+    // `process.env.API || "http://localhost:5000/api"`: the second one says what the first is.
+    const isSaid = all.some(
+      (one) => one && !one.isOpen && !one.isElsewhere && one.path.endsWith(path),
+    );
+    if (isOpen && isSaid) continue;
     if (noServer) {
       add({ route: null, path, gap: isElsewhere ? "outside_request" : noServer, certain: !isOpen });
       continue;
@@ -188,10 +290,10 @@ export function targetsOf(knowledge: Knowledge, method: string, urls: readonly s
     });
   }
 
-  const all = [...targets.values()];
+  const listed = [...targets.values()];
   // One of the ways to write the address is unknown, another one says where it goes.
-  const known = all.filter(({ gap }) => gap !== "path_unknown");
-  const found = known.length > 0 ? known : all;
+  const known = listed.filter(({ gap }) => gap !== "path_unknown");
+  const found = known.length > 0 ? known : listed;
   // One of several is never the answer.
   if (found.length > 1) for (const target of found) target.certain = false;
   const [next] = found.slice(MAX_TARGETS - 1);
@@ -215,7 +317,7 @@ function endingWith(
   isLoose: boolean,
 ): RouteFact[] {
   const parts = partsOf(path);
-  const found: RouteFact[] = [];
+  const found: { route: RouteFact; guesses: ReadonlySet<number>; group: unknown }[] = [];
   /** Beginnings after which a route surely answers: Express never comes to the next one. */
   const over = new Set<string>();
 
@@ -228,9 +330,11 @@ function endingWith(
     // At least one word has to be the same: `/answer/:id` does not end with "/answer".
     if (over.has(beginning) || !parts.some((part) => end.includes(part))) continue;
     const isFit = fits(end.join("/"), path);
-    if (isFit === true || (isLoose && isFit === undefined)) found.push(route);
+    if (isFit === true || (isLoose && isFit === undefined)) {
+      found.push({ route, guesses: guessed(end.join("/"), path), group: beginning });
+    }
     if (isFit && isLast(route, method)) over.add(beginning);
   }
 
-  return found;
+  return withoutGuesses(found).map(({ route }) => route);
 }

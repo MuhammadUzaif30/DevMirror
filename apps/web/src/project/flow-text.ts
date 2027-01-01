@@ -241,6 +241,7 @@ export const sentenceOf = (step: FlowStep) =>
     : // "An order", but "a user" and "a unit".
       step.sentence.replace(/^Saves a (?=[AEIO]|U(?!s|ni))/, "Saves an ");
 
+export const ONLY_POSSIBLE = "It is not certain that the request arrives at this address.";
 const ONLY_SOMETIMES = "This happens only sometimes.";
 
 function failureLines(journey: Journey, visit: Visit): string[] {

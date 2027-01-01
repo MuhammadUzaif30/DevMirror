@@ -37,10 +37,10 @@ export interface ProjectData {
   routes: readonly RouteName[];
   steps: readonly StepText[];
   /**
-   * Requests with an action whose name this user has hidden. The names of their other actions are
-   * not a name for all of the request.
+   * Requests with an action whose name this user has hidden, and these names by the start of the
+   * action. The names of their other actions are not a name for all of the request.
    */
-  unnamed?: ReadonlySet<string>;
+  unnamed?: ReadonlyMap<string, ReadonlyMap<string | null, string>>;
 }
 
 /** The written words of a project: extra, and any of them can be missing. */

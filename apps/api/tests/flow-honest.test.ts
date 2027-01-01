@@ -185,10 +185,9 @@ app.listen(4000);`,
       ({ route, certain }) => `${route === null ? "none" : "route"}${certain ? "" : " possibly"}`,
     );
 
-  it("is open if a value can also be the name of another route", () => {
+  it("takes the route with a parameter for a value, and not the names beside it", () => {
     const routes = ["/api/orders/mine", "/api/orders/all", "/api/orders/:id"];
-    expect(targets("`/api/orders/${id}`", routes)).toEqual(Array(3).fill("route possibly"));
-    // Whatever comes after the one that fits for sure is never asked.
+    expect(targets("`/api/orders/${id}`", routes)).toEqual(["route"]);
     expect(targets("`/api/orders/${id}`", [...routes].reverse())).toEqual(["route"]);
     expect(targets(`"/api/orders/7"`, routes)).toEqual(["route"]);
   });
@@ -285,7 +284,7 @@ app.listen(4000);`,
     expect(targets(setting, ["/api/users/me", "/api/users/:id"])).toEqual(["route possibly"]);
     const one = "`${import.meta.env.VITE_API}/users/${id}`";
     expect(targets(one, ["/api/users/:id", "/api/users/me"])).toEqual(["route possibly"]);
-    expect(targets(one, ["/api/users/me", "/api/users/:id"])).toHaveLength(2);
+    expect(targets(one, ["/api/users/me", "/api/users/:id"])).toEqual(["route possibly"]);
     // Two beginnings are two addresses.
     expect(targets(setting, ["/api/users/me", "/v1/users/me"])).toHaveLength(2);
     // The address as it is written fits: a value that happens to be "stats" is no reason to doubt.
