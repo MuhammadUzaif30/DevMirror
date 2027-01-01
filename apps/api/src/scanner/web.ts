@@ -49,6 +49,7 @@ import {
   snapshot,
   unk,
   UNDEF,
+  type Piece,
 } from "./values.js";
 
 /**
@@ -71,9 +72,9 @@ export interface Target {
 }
 
 export interface Server {
-  targets(method: string, urls: readonly string[]): Target[];
+  targets(method: string, urls: readonly Piece[]): Target[];
   /** All requests of the website, before the first one is compared with the routes. */
-  learn(sent: readonly { method: string; urls: readonly string[] }[]): void;
+  learn(sent: readonly { method: string; urls: readonly Piece[] }[]): void;
   body(ending: EndingFact): Val;
 }
 

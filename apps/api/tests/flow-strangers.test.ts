@@ -11,6 +11,7 @@ const reach = (calls: string[], routes: string[]) => {
     `import axios from "axios";
 import { useParams } from "react-router-dom";
 const API = import.meta.env.VITE_API;
+const ADMIN = import.meta.env.VITE_ADMIN_API;
 const PRODUCTS = "/api/products";
 export default function App() {
   const { id } = useParams();
@@ -65,10 +66,53 @@ describe("a value that is a whole part of an address", () => {
     expect(reach(["get(`${PRODUCTS}/top`)"], routes)).toEqual([["/api/products/:id"]]);
   });
 
+  it("is one of the values that somebody can choose", () => {
+    const routes = [...BESIDE, "get /api/products/:id"];
+    const from = (start: string) => {
+      const facts = traceApp(
+        `import axios from "axios";
+const load = (e) => axios.get(\`/api/products/\${e.target.value}\`);
+export default function App() { return ${start}; }`,
+        `import express from "express"; const app = express();
+${routes.map((one) => `app.get("${one.slice(4)}", (req, res) => { res.json({}); });`).join("\n")}
+app.listen(4000);`,
+      );
+      const paths = new Map(facts.routes.map(({ key, path }) => [key, path]));
+      return facts.flows[0]?.targets.map(
+        ({ route, certain }) => `${paths.get(route ?? "")}${certain ? "" : "?"}`,
+      );
+    };
+    const two = `<option value="top">Top</option><option value="new">New</option>`;
+    expect(from(`<select onChange={load}>${two}</select>`)).toEqual([
+      "/api/products/top?",
+      "/api/products/new?",
+    ]);
+    expect(from(`<button value="top" onClick={load}>Top</button>`)).toEqual(["/api/products/top"]);
+    // Ids from somewhere else, and a field to type in.
+    const list = `<select onChange={load}>{window.all.map((one) => <option value={one.id}>{one.name}</option>)}</select>`;
+    expect(from(list)).toEqual(["/api/products/:id"]);
+    expect(from(list.replace("{window", `<option value="top">Top</option>{window`))).toEqual([
+      "/api/products/top?",
+      "/api/products/:id?",
+    ]);
+    expect(from(`<input value="top" onChange={load} />`)).toEqual(["/api/products/:id"]);
+  });
+
+  it("can be a fixed name if it is a setting", () => {
+    const routes = ["get /api/v1/users", "get /api/:tenant/users"];
+    expect(reach(["get(`/api/${API}/users`)"], routes)).toEqual([
+      ["/api/v1/users?", "/api/:tenant/users?"],
+    ]);
+  });
+
   it("takes a parameter at one place as a reason for that place only", () => {
     expect(
       reach(["get(`/a/${id}/${id}`)"], ["get /a/top/x", "get /a/:id/reviews", "get /a/:id/:y"]),
     ).toEqual([["/a/:id/:y"]]);
+    const many = ["get /a/b/:y/:z/:w", "get /a/:x/b/c/:w", "get /a/:x/b/c/d"];
+    expect(reach(["get(`/a/${id}/${id}/${id}/${id}`)"], many)).toEqual([
+      ["/a/b/:y/:z/:w?", "/a/:x/b/c/:w?"],
+    ]);
     const open = reach(["get(`/a/${id}/${id}`)"], ["get /a/:id/reviews", "get /a/top/:y"]);
     expect(open[0]).toHaveLength(2);
     expect(open[0]?.every((one) => one.endsWith("?"))).toBe(true);
@@ -87,9 +131,21 @@ describe("a setting at the beginning of an address", () => {
     ).toEqual([["/api/users"], ["/api/users/me"], ["/api/orders/:id"]]);
   });
 
+  it("says nothing about another setting", () => {
+    const routes = ["post /user/login", "get /user/me", "get /user/cart", "post /admin/login"];
+    const own = ["post(`${API}/login`)", "get(`${API}/me`)", "get(`${API}/cart`)"];
+    expect(reach([...own, "post(`${ADMIN}/login`)"], routes)).toEqual([
+      ["/user/login"],
+      ["/user/me"],
+      ["/user/cart"],
+      ["/user/login?", "/admin/login?"],
+    ]);
+  });
+
   it("is not learned if two beginnings explain the same", () => {
     const both = ["get /v1/users", "get /v1/orders", "get /v2/users", "get /v2/orders"];
     for (const all of reach(["get(`${API}/users`)", "get(`${API}/orders`)"], both)) {
+      expect(all.length).toBeGreaterThan(1);
       expect(all.every((one) => one.endsWith("?"))).toBe(true);
     }
   });
@@ -278,6 +334,7 @@ describe("when a page opens", () => {
   const opens = (body: string, imports = "") =>
     traceApp(
       `import { useEffect, useState } from "react";
+import { useLocation } from "react-router-dom";
 import axios from "axios";
 ${imports}
 export default function App() {
@@ -305,9 +362,44 @@ export default function App() {
     ],
     [
       // Who may open the page is told at another place.
-      "after the question who somebody is",
+      "after the question whether somebody is logged in",
       `useEffect(() => { const token = localStorage.getItem("token"); if (!token) return; axios.get("/api/x"); }, []);`,
       ["load"],
+    ],
+    [
+      "after the same question in other words",
+      `useEffect(() => { const jwt = localStorage.getItem("jwt"); if (jwt == null) return; axios.get("/api/x"); }, []);`,
+      ["load"],
+    ],
+    [
+      "for somebody who is not logged in, in other words",
+      `useEffect(() => { const jwt = localStorage.getItem("jwt"); if (null === jwt) axios.get("/api/x"); }, []);`,
+      ["load?"],
+    ],
+    [
+      "for somebody who is not logged in",
+      `useEffect(() => { const token = localStorage.getItem("token"); if (!token) axios.get("/api/x"); }, []);`,
+      ["load?"],
+    ],
+    [
+      "for a role",
+      `const user = JSON.parse(localStorage.getItem("user")); useEffect(() => { if (user.role === "admin") axios.get("/api/x"); }, []);`,
+      ["load?"],
+    ],
+    [
+      "for one name",
+      `const user = localStorage.getItem("user"); useEffect(() => { if (user === "admin") axios.get("/api/x"); }, []);`,
+      ["load?"],
+    ],
+    [
+      "for some users",
+      `const user = JSON.parse(localStorage.getItem("user")); useEffect(() => { if (user.isPremium) axios.get("/api/x"); }, []);`,
+      ["load?"],
+    ],
+    [
+      "once another user was chosen",
+      `const { state } = useLocation(); const selectedUser = state?.user; useEffect(() => { if (selectedUser) axios.get("/api/x"); }, [selectedUser]);`,
+      ["load?"],
     ],
   ])("says if a request is sent only sometimes: %s", (_what, body, found) => {
     expect(opens(`${GO} ${body}`)).toEqual(found);
@@ -340,5 +432,71 @@ export default function App() { return <div><Top /><Side /></div>; }`,
     expect(parts("1", "2")).toBe(2);
     // Nobody knows whether these are the same.
     expect(parts("one", "two")).toBe(2);
+  });
+});
+
+describe("what the user sees when a request fails", () => {
+  const SERVER = `import express from "express";
+const app = express();
+app.post("/api/x", (req, res) => {
+  if (!req.body.name) return res.status(400).json({ message: "No name" });
+  res.json({ name: req.body.name, status: req.body.status });
+});
+app.listen(4000);`;
+  const failures = (code: string) =>
+    traceApp(code, SERVER).flows.flatMap(({ targets }) =>
+      targets.flatMap(({ screens, offline }) =>
+        // The first ending of the route is the refusal.
+        [screens[0], offline].map((screen) =>
+          screen?.effects.map(({ kind, text }) => `${kind} ${text ?? ""}`.trim()),
+        ),
+      ),
+    );
+
+  it("is no message about success: RTK Query gives an answer without data", () => {
+    const code = `import { Provider } from "react-redux";
+import { configureStore } from "@reduxjs/toolkit";
+import { createApi, fetchBaseQuery } from "@reduxjs/toolkit/query/react";
+import { toast } from "react-toastify";
+const api = createApi({
+  baseQuery: fetchBaseQuery({ baseUrl: "" }),
+  endpoints: (build) => ({ make: build.mutation({ query: (body) => ({ url: "/api/x", method: "POST", body }) }) }),
+});
+const store = configureStore({ reducer: { [api.reducerPath]: api.reducer } });
+const Page = () => {
+  const [make] = api.useMakeMutation();
+  const go = async () => {
+    try {
+      const { data } = await make({});
+      toast.success(\`\${data.name} is created\`);
+    } catch (error) { toast.error("Create failed"); }
+  };
+  return <button onClick={go}>Go</button>;
+};
+export default function App() { return <Provider store={store}><Page /></Provider>; }`;
+    expect(failures(code)).toEqual([["message Create failed"], ["message Create failed"]]);
+  });
+
+  it("is not what a later request of a timer does", () => {
+    const code = `import axios from "axios";
+import { useEffect } from "react";
+export default function App() {
+  useEffect(() => {
+    const check = async () => {
+      try {
+        const { data } = await axios.post("/api/x");
+        if (data.status === "on") window.location.href = "/riding";
+      } catch {}
+    };
+    check();
+    setInterval(check, 3000);
+  }, []);
+  return <p>Hi</p>;
+}`;
+    expect(
+      failures(code)
+        .flat()
+        .filter((one) => !one?.startsWith("reload")),
+    ).toEqual([]);
   });
 });

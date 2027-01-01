@@ -60,6 +60,11 @@ import {
   truth,
   unk,
   type Unk,
+  type Piece,
+  pieceOf,
+  glue,
+  distinct,
+  textFrom,
 } from "./values.js";
 
 /**
@@ -666,7 +671,12 @@ export class Machine {
     if (this.open > around.length) return null;
     return [
       ...around,
-      ...this.frames.flatMap(({ returns }) => returns.flatMap(({ control }) => open(control))),
+      // `if (!token) return;`: the code comes here if that is not so.
+      ...this.frames.flatMap(({ returns }) =>
+        returns.flatMap(({ control }) =>
+          open(control).map((one) => ({ ...one, holds: !one.holds })),
+        ),
+      ),
     ];
   }
 
@@ -1196,6 +1206,7 @@ export class Machine {
       told: notes?.told,
       // What somebody sends says nothing about who they are: `req.body.type !== "invoice"`.
       about: isSent ? "" : name || undefined,
+      setting: notes?.part === "env" ? name : undefined,
     };
   }
 
@@ -2455,7 +2466,7 @@ export class Machine {
 
   #template(node: Code, scope: Scope): Val {
     const texts = node[1] as string[];
-    let options = [texts[0] ?? ""];
+    let options: Piece[] = [{ text: texts[0] ?? "" }];
     let steps: number[] = [];
     let told: number | undefined;
     let hasNobody = false;
@@ -2463,22 +2474,20 @@ export class Machine {
     for (const [at, code] of (node[2] as Code[]).entries()) {
       const value = this.evaluate(code, scope);
       hasNobody ||= this.isVisitor && isNobody(value);
-      const parts = [...new Set(optionsOf(value).map(textOf))];
+      const parts = distinct(optionsOf(value).map(pieceOf));
       steps = [...steps, ...stepsOf(value)];
       told ??= toldBy(value);
-      const after = texts[at + 1] ?? "";
-      options =
-        options.length * parts.length > 8
-          ? options.map((text) => text + HOLE + after)
-          : options.flatMap((text) => parts.map((part) => text + part + after));
+      const after = { text: texts[at + 1] ?? "" };
+      const own = options.length * parts.length > 8 ? [{ text: HOLE }] : parts;
+      options = options.flatMap((one) => own.map((part) => glue(glue(one, part), after)));
     }
 
     if (hasNobody) return WRONG_TEXT;
     // Without a value that is inserted it is an ordinary text.
     const raw = texts.length > 1 ? cut(tidy(texts.join(HOLE))) : undefined;
     return join(
-      ...[...new Set(options.map((text) => cut(tidy(text))))].map((text) => ({
-        ...prim(text),
+      ...distinct(options).map((one) => ({
+        ...textFrom(one),
         ...(raw === undefined ? {} : { raw }),
         ...(told === undefined ? {} : { told }),
       })),
@@ -2672,14 +2681,14 @@ export class Machine {
       if (texts(left) || texts(right)) {
         if (this.isVisitor && (isNobody(left) || isNobody(right))) return WRONG_TEXT;
         const options = optionsOf(left).flatMap((a) =>
-          optionsOf(right).map((b) => cut(tidy(textOf(a) + textOf(b)))),
+          optionsOf(right).map((b) => glue(pieceOf(a), pieceOf(b))),
         );
         const raw = cut(tidy(this.#written(node[2] as Code) + this.#written(node[3] as Code)));
         return options.length > 8
           ? { ...prim(HOLE), raw }
           : join(
-              ...[...new Set(options)].map((text) => ({
-                ...prim(text),
+              ...distinct(options).map((one) => ({
+                ...textFrom(one),
                 raw,
                 told: toldBy(left) ?? toldBy(right),
               })),
@@ -2757,14 +2766,15 @@ export class Machine {
     if (first !== undefined && answers.every((one) => one === first)) return bool(first);
     const known = [left, right].find((one) => isStr(one) && !one.v.includes(HOLE)) as
       (Val & { v: string }) | undefined;
-    const other = known === left ? right : left;
+    // `isAdmin === false`, `token == null`
+    const isNone = (one: Val) => isNullish(one) || (one.k === "prim" && one.v === false);
+    const other = known === left || (known === undefined && isNone(left)) ? right : left;
     return unk({
       type: "boolean",
       steps: [...stepsOf(left), ...stepsOf(right)],
       cmp: known?.v ?? noteOf(other, "cmp"),
       cmpOf: noteOf(other, "about") ?? noteOf(other, "cmpOf"),
-      // `isAdmin === false`
-      isNot: [left, right].some((one) => one.k === "prim" && one.v === false)
+      isNot: [left, right].some(isNone)
         ? !noteOf(other, "isNot")
         : known
           ? undefined

@@ -1,12 +1,13 @@
 import type { RouteFact } from "./facts.js";
-import { HOLE } from "./values.js";
+import { HOLE, type Piece } from "./values.js";
 import type { Target } from "./web.js";
 
 /** Finds the route that answers a request, the way Express does: the first one that fits. */
 
 const MAX_TARGETS = 8;
-const MAX_ASKED = 60;
-const MAX_STARTS = 60;
+const MAX_ASKED = 30;
+const MAX_STARTS = 30;
+const MAX_SETTINGS = 10;
 const GAP = "…";
 
 interface Address {
@@ -125,15 +126,20 @@ function guessed(route: string, path: string): ReadonlySet<number> {
 function withoutGuesses<
   T extends { route: RouteFact; guesses: ReadonlySet<number>; group: unknown },
 >(found: readonly T[]): T[] {
-  return found.filter(
-    (one) =>
-      !found.some(
-        (other) =>
-          other.group === one.group &&
-          other.guesses.size < one.guesses.size &&
-          [...other.guesses].every((at) => one.guesses.has(at)),
-      ),
-  );
+  // Of those with the same server, the smallest sets of guesses. Mostly there is one.
+  const least = new Map<unknown, ReadonlySet<number>[]>();
+  const hasLess = ({ guesses, group }: T) =>
+    least
+      .get(group)
+      ?.some((own) => own.size < guesses.size && [...own].every((at) => guesses.has(at))) === true;
+  const known = new Set<string>();
+  for (const one of [...found].sort((a, b) => a.guesses.size - b.guesses.size)) {
+    const key = JSON.stringify([one.group, ...one.guesses]);
+    if (known.has(key) || hasLess(one)) continue;
+    known.add(key);
+    least.set(one.group, [...(least.get(one.group) ?? []), one.guesses]);
+  }
+  return found.filter((one) => !hasLess(one));
 }
 
 /**
@@ -145,6 +151,7 @@ function answering(
   { routes, serverOf }: Pick<Knowledge, "routes" | "serverOf">,
   method: string,
   path: string,
+  isFixed = false,
 ): { possible: RouteFact[]; isSure: boolean } {
   const found: { route: RouteFact; guesses: ReadonlySet<number>; group: unknown }[] = [];
   /** Servers that surely answer. Nothing says which of several is asked. */
@@ -157,7 +164,8 @@ function answering(
     found.push({ route, guesses: guessed(route.path, path), group: server });
     if (isFit && isLast(route, method)) over.add(server);
   }
-  const possible = withoutGuesses(found).map(({ route }) => route);
+  // `/api/${import.meta.env.VITE_VERSION}/users`: this can well be one of the fixed words.
+  const possible = (isFixed ? found : withoutGuesses(found)).map(({ route }) => route);
   return { possible, isSure: possible.length === 1 && over.size === 1 };
 }
 
@@ -171,29 +179,58 @@ export interface Knowledge {
   noServer: "unsupported_backend" | "no_backend" | null;
   /** Beginnings of paths that a development server may take away. */
   renamed: readonly string[];
-  /** What a setting before the addresses of a website already contains: "/api". */
-  beginning?: string;
+  /** What the settings before the addresses of a website already contain: VITE_API, "/api". */
+  beginnings?: ReadonlyMap<string, string>;
 }
 
 const isWord = (part: string) => !/[:*(){}…]/.test(part);
 
 /**
  * `${import.meta.env.VITE_API}/orders` and `…/users`, and the server has only `/api/orders` and
- * `/api/users`: then the setting ends with "/api". It has to explain at least two addresses, and
- * all of those that anything explains. Otherwise the beginning stays unknown.
+ * `/api/users`: then the setting ends with "/api". Each setting is looked at on its own: another
+ * one can be another server. It has to explain at least two addresses, and all of those that
+ * anything explains. Otherwise the beginning stays unknown.
  */
-export function beginningOf(
+export function beginningsOf(
   knowledge: Knowledge,
-  sent: readonly { method: string; urls: readonly string[] }[],
-): string {
-  const open = new Map<string, [method: string, path: string]>();
+  sent: readonly { method: string; urls: readonly Piece[] }[],
+  isLate: () => boolean = () => false,
+): Map<string, string> {
+  const open = new Map<string, Map<string, Asked>>();
   for (const { method, urls } of sent) {
-    for (const address of urls.map(readUrl)) {
+    for (const { text, setting } of urls) {
+      const address = setting === undefined ? null : readUrl(text);
       if (!address?.isOpen || !partsOf(address.path).some(isWord)) continue;
-      open.set(`${method} ${address.path}`, [method, address.path]);
+      const own = open.get(setting as string) ?? new Map<string, Asked>();
+      open.set(setting as string, own.set(`${method} ${address.path}`, [method, address.path]));
     }
   }
-  const asked = [...open.values()].slice(0, MAX_ASKED);
+  const starts = new Set(
+    knowledge.routes.flatMap(({ path }) => {
+      const parts = partsOf(path);
+      const words = parts.slice(0, 3).findIndex((part) => !isWord(part));
+      return parts
+        .slice(0, words === -1 ? 3 : words)
+        .map((_, at) => `/${parts.slice(0, at + 1).join("/")}`);
+    }),
+  );
+  const found = new Map<string, string>();
+  for (const [setting, asked] of [...open].slice(0, MAX_SETTINGS)) {
+    const all = [...asked.values()].slice(0, MAX_ASKED);
+    const start = beginningOf(knowledge, all, [...starts].slice(0, MAX_STARTS), isLate);
+    if (start !== "") found.set(setting, start);
+  }
+  return found;
+}
+
+type Asked = [method: string, path: string];
+
+function beginningOf(
+  knowledge: Knowledge,
+  asked: readonly Asked[],
+  starts: readonly string[],
+  isLate: () => boolean,
+): string {
   const answers = (method: string, path: string) =>
     answering(knowledge, method, path).possible.map((route) => partsOf(route.path));
   // Every word has to be there: `/api/users/:id` says nothing about "/nothing" after "/api/users".
@@ -210,20 +247,13 @@ export function beginningOf(
     answers(method, path).some((wanted) => !/^\{?\*/.test(wanted[0] ?? "")),
   );
   if (asked.length < 2 || isWhole) return "";
-  const starts = new Set(
-    knowledge.routes.flatMap(({ path }) => {
-      const parts = partsOf(path);
-      const words = parts.slice(0, 3).findIndex((part) => !isWord(part));
-      return parts
-        .slice(0, words === -1 ? 3 : words)
-        .map((_, at) => `/${parts.slice(0, at + 1).join("/")}`);
-    }),
-  );
-  const found = [...starts]
-    .slice(0, MAX_STARTS)
-    .map((start) => ({ start, own: has(start) }))
-    .filter(({ own }) => own.size > 0)
-    .sort((a, b) => b.own.size - a.own.size);
+  const found: { start: string; own: Set<number> }[] = [];
+  for (const start of starts) {
+    if (isLate()) return "";
+    const own = has(start);
+    if (own.size > 0) found.push({ start, own });
+  }
+  found.sort((a, b) => b.own.size - a.own.size);
   const [best, ...others] = found;
   return best &&
     new Set([...best.own].map((at) => asked[at]?.[1])).size > 1 &&
@@ -232,8 +262,8 @@ export function beginningOf(
     : "";
 }
 
-export function targetsOf(knowledge: Knowledge, method: string, urls: readonly string[]): Target[] {
-  const { isPartial, noServer, renamed, beginning = "" } = knowledge;
+export function targetsOf(knowledge: Knowledge, method: string, urls: readonly Piece[]): Target[] {
+  const { isPartial, noServer, renamed, beginnings } = knowledge;
   const targets = new Map<string, Target>();
   // `/api/jobs` with one address of the server and `/jobs` with another one: the same route.
   const add = (target: Target) => {
@@ -241,15 +271,16 @@ export function targetsOf(knowledge: Knowledge, method: string, urls: readonly s
     const known = targets.get(key);
     if (!known || (target.certain && !known.certain)) targets.set(key, target);
   };
-  const all = urls.map(readUrl);
+  const all = urls.map(({ text }) => readUrl(text));
 
-  for (const address of all) {
+  for (const [at, address] of all.entries()) {
     if (!address) {
       add({ route: null, path: "", gap: "path_unknown", certain: false });
       continue;
     }
     const { isElsewhere, isOpen } = address;
-    const path = (isOpen ? beginning : "") + address.path;
+    const { setting = "", isFixed } = urls[at] as Piece;
+    const path = (isOpen ? (beginnings?.get(setting) ?? "") : "") + address.path;
     // `process.env.API || "http://localhost:5000/api"`: the second one says what the first is.
     const isSaid = all.some(
       (one) => one && !one.isOpen && !one.isElsewhere && one.path.endsWith(path),
@@ -259,7 +290,7 @@ export function targetsOf(knowledge: Knowledge, method: string, urls: readonly s
       add({ route: null, path, gap: isElsewhere ? "outside_request" : noServer, certain: !isOpen });
       continue;
     }
-    const { possible, isSure } = answering(knowledge, method, path);
+    const { possible, isSure } = answering(knowledge, method, path, isFixed);
     const longer = isOpen ? endingWith(knowledge, method, path, possible.length === 0) : [];
     if (possible.length > 0) {
       // Another machine can have the same path: nothing says that it is this server.

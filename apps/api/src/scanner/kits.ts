@@ -1,6 +1,6 @@
-import type { Browser, Cell, Instance } from "./browser.js";
+import { asPath, type Browser, type Cell, type Instance } from "./browser.js";
 import type { Spot } from "./facts.js";
-import type { Machine } from "./machine.js";
+import { type Machine, toldBy } from "./machine.js";
 import type { React } from "./react.js";
 import {
   type Elem,
@@ -32,6 +32,8 @@ import {
   textOf,
   truth,
   unk,
+  pieceOf,
+  textFrom,
 } from "./values.js";
 
 /** Packages that many React apps use for requests, forms and state. */
@@ -797,9 +799,7 @@ export function kits(browser: Browser, react: React): Kit {
         url: join(
           ...optionsOf(start).flatMap((a) =>
             optionsOf(url).map((b) =>
-              prim(
-                `${isNullish(a) ? "" : textOf(a).replace(/\/+$/, "")}/${textOf(b).replace(/^\/+/, "")}`,
-              ),
+              textFrom(asPath(isNullish(a) ? { text: "" } : pieceOf(a), pieceOf(b))),
             ),
           ),
         ),
@@ -845,7 +845,10 @@ export function kits(browser: Browser, react: React): Kit {
                 );
                 const result = [
                   ...(inner.value ? [obj({ data: inner.value })] : []),
-                  ...inner.errors.map(({ value }) => obj({ error: refusedOf(value) })),
+                  ...inner.errors.map(({ value }) =>
+                    // `const { data } = await save()` and then `data.name`: there is no data.
+                    obj({ error: refusedOf(value) }, { notes: { told: toldBy(value) } }),
+                  ),
                 ];
                 if (inner.value && has(own, "invalidatesTags"))
                   browser.effect("reload", here.place);
@@ -894,7 +897,14 @@ export function kits(browser: Browser, react: React): Kit {
       ...optionsOf(response).map((one) =>
         one.k === "obj"
           ? obj(
-              { status: has(one, "status") ?? unk(), data: has(one, "data") ?? unk() },
+              {
+                status: has(one, "status") ?? unk(),
+                data: has(one, "data") ?? unk(),
+                // An answer that is not JSON is an error of its own, with a text in `error.error`.
+                ...(optionsOf(has(one, "data") ?? unk()).every(isStr)
+                  ? { error: has(error, "message") ?? unk() }
+                  : {}),
+              },
               { notes: {} },
             )
           : obj({ status: prim("FETCH_ERROR"), error: has(error, "message") ?? unk() }),

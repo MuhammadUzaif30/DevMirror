@@ -171,7 +171,15 @@ function draftsOf({ overview, flows, imports }: ExplainedProject): Draft[] {
 
     const { path } = page.place;
     const { name } = page;
-    const sent = named(page.flowIds.map((id) => byId.get(id)));
+    /** At another address, the same component can ask for another login and send other requests. */
+    const about = (one: typeof page) =>
+      `${lockText(one.lock)} Requests: ` +
+      `${
+        named(one.flowIds.map((id) => byId.get(id)))
+          .map((flow) => sentText(flow, one.id))
+          .join(", ") || "none"
+      }.`;
+    const isSame = group.every((one) => about(one) === about(page));
     const addresses = group.map((one) => one.path).join(" and ");
     add({
       id: `P${(pageCount += 1)}`,
@@ -181,8 +189,8 @@ function draftsOf({ overview, flows, imports }: ExplainedProject): Draft[] {
       order: path,
       facts:
         `page ${name} of app ${overview.apps.find(({ id }) => id === page.appId)?.name},` +
-        ` address ${addresses}, at ${at(page.place)}. ${lockText(page.lock)} Requests: ` +
-        `${sent.map((flow) => `${flow.title} (${flow.method} ${flow.paths[0] ?? "?"})`).join(", ") || "none"}.`,
+        ` address ${addresses}, at ${at(page.place)}. ` +
+        (isSame ? about(page) : group.map((one) => `At ${one.path}: ${about(one)}`).join(" ")),
       known: {
         ...nothingKnown,
         requests: isLost ? null : group.reduce((sum, { flowIds }) => sum + flowIds.length, 0),
@@ -408,6 +416,18 @@ function draftsOf({ overview, flows, imports }: ExplainedProject): Draft[] {
 }
 
 /** Where a request surely goes. What only is possible is no fact for a text. */
+/** A request of a page. What is not certain says so: the text must not make a fact of it. */
+const sentText = ({ title, method, targets, starts }: FlowDetail, pageId: string): string => {
+  const paths = unique(targets.map(({ path }) => path));
+  const [target] = targets;
+  const isOpen =
+    targets.length > 1 || (target?.certainty === "possible" && target.routeId !== null);
+  const where = isOpen ? `possibly ${paths.join(" or ")}, not certain` : (paths[0] ?? "?");
+  const own = starts.filter((start) => start.pageId === pageId);
+  const isSometimes = own.length > 0 && own.every(({ sometimes }) => sometimes);
+  return `${title} (${method} ${where}${isSometimes ? ", only in some cases" : ""})`;
+};
+
 const certainOf = ({ targets }: FlowDetail): FlowTarget | undefined =>
   targets.length === 1 && targets[0]?.certainty === "certain" ? targets[0] : undefined;
 

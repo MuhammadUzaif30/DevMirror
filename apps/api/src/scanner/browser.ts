@@ -36,9 +36,13 @@ import {
   optionsOf,
   prim,
   prom,
-  tidy,
   truth,
   unk,
+  type Piece,
+  pieceOf,
+  glue,
+  distinct,
+  textFrom,
 } from "./values.js";
 
 /**
@@ -81,7 +85,7 @@ export interface Sent {
   /** The function in whose code it stands. */
   name: string;
   /** Addresses as texts with holes. */
-  urls: string[];
+  urls: Piece[];
   fields: string[];
   more: boolean;
   start: Start;
@@ -103,7 +107,36 @@ const WHO = /user|token|auth|log(ged)?_?in|session|account|^me$/i;
 export const isAboutWho = ({ auth, names }: Control) =>
   auth || [...names].some((one) => WHO.test(one));
 
-const isAboutLogin = (one: Control) => one.caught === null && isAboutWho(one);
+/** `currentUser`, `authToken`, `isLoggedIn`, `user?._id`, but not `selectedUser` or `users`. */
+const LOGIN =
+  /^(user|me|token|auth|authenticated|authorized|authorised|jwt|session|account|login|logged)$/;
+const BESIDE =
+  /^(is|has|get|use|current|my|the|in|info|data|details|id|access|refresh|stored|saved|local|storage|item|cookies?|json|parse|[a-z])$/;
+const WAITS = /^(loading|checking|pending|ready|loaded|initiali[sz](ed|ing))$/;
+
+const wordsOf = (name: string) =>
+  name
+    .replace(/([a-z\d])([A-Z])/g, "$1 $2")
+    .toLowerCase()
+    .split(/[^a-z]+/)
+    .filter(Boolean);
+
+/**
+ * Only whether somebody is logged in, and this is the way of somebody who is. A role, another
+ * user or a list of users decides about more than that.
+ */
+function isAboutLogin({ auth, caught, cmp, holds, isNot, names }: Control): boolean {
+  if (caught !== null || cmp !== undefined) return false;
+  const words = [...names].map(wordsOf);
+  const isLogin = (one: string) => LOGIN.test(one);
+  const isWaiting = words.flat().some((one) => WAITS.test(one));
+  const isOther = (own: string[]) =>
+    !own.every((one) => isLogin(one) || BESIDE.test(one) || WAITS.test(one));
+  // `const stored = localStorage.getItem("token")`: what it is says more than its name.
+  const isOne = auth && names.size < 2;
+  if (!isOne && (words.some(isOther) || !(auth || words.flat().some(isLogin)))) return false;
+  return isWaiting || holds !== (isNot === true);
+}
 
 /** State that outlives a call: `useState`, the cache of a library, a store. */
 export interface Cell {
@@ -222,14 +255,25 @@ export class Browser {
     });
   }
 
+  /** Something that runs on its own, and began after the request that is followed. */
+  #later = false;
+  /** It has sent a request of its own: what comes now belongs to that one. */
+  #isAway = false;
+
   /** Something that happens later, on its own: a timer, an event of the window. */
   later(trigger: Start["trigger"], fn: Val | undefined, args: Val[], site: Site): Val {
     const { start, machine } = this;
     if (!fn || !start) return UNDEF;
     const wasReached = this.isReached;
-    this.begin({ ...start, trigger, place: site.place }, () =>
-      machine.maybe(() => machine.call(fn, args, site)),
-    );
+    const wasAway = this.#isAway;
+    this.#later ||= wasReached;
+    try {
+      this.begin({ ...start, trigger, place: site.place }, () =>
+        machine.maybe(() => machine.call(fn, args, site)),
+      );
+    } finally {
+      if (wasReached) [this.#later, this.#isAway] = [false, wasAway];
+    }
     if (this.goal && this.isReached && !wasReached) {
       // What stands below in the code has long been done when this happens.
       this.isDone = true;
@@ -329,6 +373,7 @@ export class Browser {
 
   effect(kind: EffectFact["kind"], place: Spot, rest: Partial<EffectFact> = {}): void {
     if (!this.goal || !this.isReached || this.isDone || this.machine.isEarly) return;
+    if (this.#isAway) return;
     const known = this.effects.find(
       (one) =>
         one.kind === kind &&
@@ -422,14 +467,14 @@ export class Browser {
   ): Val {
     const { machine, start, goal } = this;
     const name = methodOf(method);
-    const urls = [
-      ...new Set(
-        optionsOf(url).map((one) =>
-          // `/api/users/${user?.id}` before the user is known
-          isStr(one) ? one.v.replace(/(?<=[/=])(undefined|null)(?=$|[/?&#])/g, HOLE) : HOLE,
-        ),
-      ),
-    ].slice(0, 8);
+    const urls = distinct(
+      optionsOf(url).map((one) => {
+        if (!isStr(one)) return { text: HOLE };
+        // `/api/users/${user?.id}` before the user is known
+        const text = one.v.replace(/(?<=[/=])(undefined|null)(?=$|[/?&#])/g, HOLE);
+        return { ...pieceOf(one), text };
+      }),
+    ).slice(0, 8);
     const chain: StepNode[] = [];
     for (let at = machine.frame.node; at && at.kind !== "component"; at = at.parent) {
       chain.unshift(at);
@@ -439,7 +484,7 @@ export class Browser {
     const sign = JSON.stringify([
       name,
       place,
-      [...urls].sort(),
+      urls.map(({ text, setting }) => `${text} ${setting ?? ""}`).sort(),
       start.trigger,
       start.place,
       start.instance.id,
@@ -449,6 +494,7 @@ export class Browser {
     if (goal) {
       if (this.isReached) {
         if (!this.isQuiet) this.effect("reload", place);
+        this.#isAway ||= this.#later;
         const { frame } = machine;
         frame.late = true;
         // `if (!user) { clear(); return; }` before it belongs to the other request as well.
@@ -467,7 +513,7 @@ export class Browser {
     if (!this.sent.some((one) => one.sign === sign)) {
       const parts = [body, query].map(dataOf);
       const names = new Set(parts.flatMap((part) => keysOf(part, true)));
-      for (const text of urls) {
+      for (const { text } of urls) {
         for (const [, own = ""] of text.matchAll(/[?&]([\w.-]{1,100})=/g)) names.add(own);
       }
       this.sent.push({
@@ -1129,10 +1175,13 @@ export class Browser {
     }
   }
 
-  /** What a handler gets. `form`: the names of the inputs of a form. */
-  event(form: ReadonlySet<string> | null): Obj {
+  /**
+   * What a handler gets. `form`: the names of the inputs of a form. `chosen`: what somebody can
+   * choose there, if the code says it.
+   */
+  event(form: ReadonlySet<string> | null, chosen?: Val): Obj {
     const target = obj(
-      { value: unk({ type: "string", part: "event" }), name: prim(HOLE) },
+      { value: chosen ?? unk({ type: "string", part: "event" }), name: prim(HOLE) },
       { open: true, notes: { part: "event" }, data: { form } },
     );
     for (const name of form ?? []) {
@@ -1196,26 +1245,31 @@ const isUnclear = (value: Val | undefined): boolean =>
       (one.k === "obj" && (one.open || one.props.has(HOLE))),
   );
 
+/** One slash between them. */
+export const asPath = (start: Piece, end: Piece): Piece =>
+  glue(
+    { ...start, text: `${start.text.replace(/\/+$/, "")}/` },
+    { ...end, text: end.text.replace(/^\/+/, "") },
+  );
+
 /** `baseURL` and a path, the way axios puts them together. */
 function withBase(base: Val, path: Val): Val {
-  const texts = (value: Val) =>
+  const texts = (value: Val): Piece[] =>
     optionsOf(value).map((one) =>
-      isStr(one)
-        ? one.v
-        : isNullish(one)
-          ? ""
-          : one.k === "obj" && one.tag === "url"
-            ? textOfUrl(one)
-            : HOLE,
+      isNullish(one)
+        ? { text: "" }
+        : one.k === "obj" && one.tag === "url"
+          ? { text: textOfUrl(one) }
+          : isStr(one) || one.k === "unk"
+            ? pieceOf(one)
+            : { text: HOLE },
     );
   const urls = texts(path).flatMap((end) =>
     texts(base).map((start) =>
-      /^[a-z][a-z\d+.-]*:\/\//i.test(end) || start === ""
-        ? end
-        : `${start.replace(/\/+$/, "")}/${end.replace(/^\/+/, "")}`,
+      /^[a-z][a-z\d+.-]*:\/\//i.test(end.text) || start.text === "" ? end : asPath(start, end),
     ),
   );
-  return join(...[...new Set(urls)].map((text) => prim(tidy(text))));
+  return join(...distinct(urls).map(textFrom));
 }
 
 const textOfUrl = (value: Obj): string => {
