@@ -544,8 +544,11 @@ export function lowerFile(file: ts.SourceFile, lineAt: (offset: number) => numbe
         return [K.This];
       case ts.SyntaxKind.SuperKeyword:
         return [K.Super];
-      case ts.SyntaxKind.RegularExpressionLiteral:
-        return [K.Regex];
+      case ts.SyntaxKind.RegularExpressionLiteral: {
+        // What a simple one says is read later. It is never run.
+        const { text } = own as ts.RegularExpressionLiteral;
+        return text.length <= 200 ? [K.Regex, text] : [K.Regex];
+      }
       default:
         return UNKNOWN;
     }

@@ -40,6 +40,10 @@ export interface Notes {
   auth?: boolean | undefined;
   /** A token or cookie of somebody who is not logged in: there is none, or it is a wrong one. */
   nobody?: boolean | undefined;
+  /** A token that the server has just made: it is a right one, whoever gets it. */
+  issued?: boolean | undefined;
+  /** A pattern as it is written: `/^\/(login|signup)/`. */
+  pattern?: string | undefined;
   /** An entry of this model. */
   model?: string | undefined;
   /** It comes from the answer to the request with this number. */
@@ -407,6 +411,7 @@ const joinUnk = (a: Unk, b: Unk): Unk => ({
   about: a.about === b.about ? a.about : undefined,
   auth: a.auth || b.auth || undefined,
   nobody: (a.nobody && b.nobody) || undefined,
+  issued: a.issued || b.issued || undefined,
   model: a.model === b.model ? a.model : undefined,
   told: a.told ?? b.told,
   from: a.from ?? b.from,
@@ -591,6 +596,80 @@ export const isNobody = (value: Val): boolean => {
   );
 };
 
+/**
+ * What was found for a wrong token: nothing at all, or an answer that says so. Everything that
+ * is read from it is missing, except what says that something is wrong.
+ */
+export const NOTHING: Unk = { k: "unk", auth: true, nobody: true, truthy: false };
+
+/** `found.rows.length`, `{ error }`, `answer.status` of such an answer. */
+export function partOfNothing(name: string): Val | undefined {
+  if (/^(length|size|count|total|rowCount|affectedRows)$/.test(name)) return prim(0);
+  if (/^(error|err)$/.test(name)) return unk({ truthy: true });
+  return /^status(Code)?$/.test(name) ? prim(401) : undefined;
+}
+
+/**
+ * Whether a function with this name finds or checks somebody: it finds nobody for a wrong
+ * token. `isPublic(request)` and `skipsLogin(request)` ask something else.
+ */
+export function asksWhoItIs(name: string): boolean {
+  const last = name.split(".").at(-1) ?? "";
+  if (/^(skip|allow|bypass|ignore|exempt)|public|guest|optional|disabled|route|path/i.test(last))
+    return false;
+  return (
+    !/^(is|has|can|may|are|should|must)(?![a-z])/.test(last) ||
+    /auth|valid|log|verif|token|sess|user|admin|member|role|sign/i.test(last)
+  );
+}
+
+/**
+ * Whether a simple pattern fits: letters, signs, `^`, `$` and choices in brackets. It is taken
+ * apart into the texts that it stands for. Patterns of a project are never run.
+ */
+export function fitsPattern(pattern: string, text: string): boolean | undefined {
+  const [, source = "", flag] = /^\/(.*)\/(i?)$/s.exec(pattern) ?? [];
+  const [START, END] = ["\u0001", "\u0002"];
+  let at = 0;
+  const choices = (depth: number): string[] | undefined => {
+    const all: string[] = [];
+    let now = [""];
+    for (; at < source.length; at += 1) {
+      let sign = source[at] as string;
+      if (sign === ")") break;
+      if (sign === "|") {
+        all.push(...now);
+        now = [""];
+        continue;
+      }
+      let parts: string[] | undefined;
+      if (sign === "(") {
+        at += source.startsWith("(?:", at) ? 3 : 1;
+        parts = depth < 3 ? choices(depth + 1) : undefined;
+        if (source[at] !== ")") return undefined;
+      } else {
+        if (sign === "\\") {
+          at += 1;
+          sign = source[at] ?? "";
+          if (!/^[^\w\s]$/.test(sign)) return undefined;
+        } else if (sign === "^") sign = START;
+        else if (sign === "$") sign = END;
+        else if (/[.*+?[\]{}]/.test(sign)) return undefined;
+        parts = [sign];
+      }
+      if (!parts || /[*+?{]/.test(source[at + 1] ?? "")) return undefined;
+      if (now.length * parts.length > 50) return undefined;
+      const added = parts;
+      now = now.flatMap((one) => added.map((part) => one + part));
+    }
+    return [...all, ...now];
+  };
+  const found = choices(0);
+  if (found === undefined || at < source.length) return undefined;
+  const same = (one: string) => (flag === "i" ? one.toLowerCase() : one);
+  return found.some((one) => same(START + text + END).includes(same(one)));
+}
+
 /** A wrong token is in it somewhere: `{ headers: { authorization: token } }`, or the request. */
 export const holdsNobody = (value: Val, depth = 0): boolean =>
   optionsOf(value).some((one) => {
@@ -600,6 +679,7 @@ export const holdsNobody = (value: Val, depth = 0): boolean =>
     return (
       one.k === "obj" &&
       (one.notes?.nobody === true ||
+        one.tag === "headers" ||
         [...one.props.values()].some((item) => holdsNobody(item, depth + 1)))
     );
   });

@@ -142,7 +142,7 @@ export function appSentence(app: AppFact): string {
 
 /* ------------------------------------------------------------------- Locks */
 
-export function lockSentence(lock: LockFact, partly = 0): string {
+export function lockSentence(lock: LockFact, partly = 0, unsure = 0): string {
   switch (lock.login) {
     case "required":
       return lock.role === null ? "Needs a login." : `Needs a login as ${lock.role}.`;
@@ -153,7 +153,9 @@ export function lockSentence(lock: LockFact, partly = 0): string {
     case "not_required":
       return partly > 0
         ? `Opens without a login, but ${counted(partly, "of its requests needs", "of its requests need")} one.`
-        : "Open to everyone.";
+        : unsure > 0
+          ? "Opens without a login, but some of its requests may need one."
+          : "Open to everyone.";
   }
 }
 

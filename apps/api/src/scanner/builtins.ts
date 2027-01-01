@@ -8,6 +8,9 @@ import {
   type Thrown,
   type Val,
   FALSE,
+  NULL,
+  fitsPattern,
+  isNobody,
   HOLE,
   TRUE,
   UNDEF,
@@ -174,6 +177,8 @@ export function installBuiltins(machine: Machine): void {
       case "indexOf":
         return method(([wanted = UNDEF]) => {
           const { items, open } = now();
+          // `KEYS.includes(token)`
+          if (machine.isVisitor && isNobody(wanted)) return name === "indexOf" ? prim(-1) : FALSE;
           const texts = items.filter(isPlain).map(({ v }) => v);
           const same = items.map((item) => truth(machine.compare("===", item, wanted)));
           const known = same.includes(true)
@@ -364,9 +369,17 @@ export function installBuiltins(machine: Machine): void {
       default:
         return ["padStart", "padEnd", "repeat"].includes(name)
           ? method(() => TEXT)
-          : ["match", "matchAll", "search", "localeCompare", "indexOf", "charCodeAt"].includes(name)
-            ? method(() => unk())
-            : undefined;
+          : machine.isVisitor && name === "match"
+            ? method(([by]) => {
+                const pattern = by?.k === "unk" ? by.pattern : undefined;
+                const known = isKnown && pattern ? fitsPattern(pattern, text) : undefined;
+                return known === false ? NULL : unk({ truthy: known });
+              })
+            : ["match", "matchAll", "search", "localeCompare", "indexOf", "charCodeAt"].includes(
+                  name,
+                )
+              ? method(() => unk())
+              : undefined;
     }
   }
 
@@ -798,15 +811,16 @@ export function installBuiltins(machine: Machine): void {
       }),
       Map: nat("Map", (_, site) => {
         const stored = obj({ value: UNDEF });
+        const isWrong = (key?: Val) => machine.isVisitor && key !== undefined && isNobody(key);
         const any = () => join(stored.props.get("value") as Val, UNDEF, unk());
         return obj(
           {
-            get: nat("get", any),
+            get: nat("get", ([key]) => (isWrong(key) ? UNDEF : any())),
             set: nat("set", ([, value = UNDEF]) => {
               machine.write(stored.props, "value", join(stored.props.get("value") as Val, value));
               return UNDEF;
             }),
-            has: nat("has", () => unk({ type: "boolean" })),
+            has: nat("has", ([key]) => (isWrong(key) ? FALSE : unk({ type: "boolean" }))),
             delete: nat("delete", () => unk({ type: "boolean" })),
             values: nat("values", () => arr([any()], true)),
             clear: nat("clear", () => UNDEF),

@@ -174,7 +174,10 @@ function loginOf(lock: AccessLock | null): { need: LoginNeed; text: string } {
     case "not_required":
       return { need: "open", text: "No login needed" };
     default:
-      return { need: "unknown", text: lock?.sentence ?? "Not known if a login is needed" };
+      return {
+        need: "unknown",
+        text: lock?.sentence.replace(/\.$/, "") ?? "Not known if a login is needed",
+      };
   }
 }
 

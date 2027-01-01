@@ -78,10 +78,18 @@ const gapOf = (
         place: place(spot),
       };
 
-const lockOf = (lock: LockFact, place: Place, partly = 0): AccessLock => ({
-  login: lock.login === "not_required" && partly > 0 ? "partly" : lock.login,
+/** `partly` and `unsure`: how many of its requests need a login, or may need one. */
+const lockOf = (lock: LockFact, place: Place, partly = 0, unsure = 0): AccessLock => ({
+  login:
+    lock.login !== "not_required"
+      ? lock.login
+      : partly > 0
+        ? "partly"
+        : unsure > 0
+          ? "unknown"
+          : "not_required",
   role: lock.role,
-  sentence: words.lockSentence(lock, partly),
+  sentence: words.lockSentence(lock, partly, unsure),
   place: place(lock.place),
 });
 
@@ -160,10 +168,8 @@ export function presentOverview(
   const routeKeys = new Set(routeByKey.keys());
   const flowsOf = (has: (flow: FlowOutline) => boolean) => flows.filter(has).map(({ key }) => key);
 
-  const needsLogin = (flow: FlowOutline) =>
-    flow.targets.some(
-      ({ route }) => route !== null && routeByKey.get(route)?.lock.login === "required",
-    );
+  const asks = (flow: FlowOutline, login: LockFact["login"]) =>
+    flow.targets.some(({ route }) => route !== null && routeByKey.get(route)?.lock.login === login);
 
   const pages = facts.pages.map((page): PageSummary => {
     const own = flows.filter(({ starts }) => starts.some((start) => start.page === page.key));
@@ -173,7 +179,12 @@ export function presentOverview(
       path: page.path,
       name: page.name,
       place: place(page.place),
-      lock: lockOf(page.lock, place, own.filter(needsLogin).length),
+      lock: lockOf(
+        page.lock,
+        place,
+        own.filter((flow) => asks(flow, "required")).length,
+        own.filter((flow) => asks(flow, "unknown")).length,
+      ),
       sentence:
         own.length === 0
           ? `The page at ${page.path}. It sends no request of its own.`
