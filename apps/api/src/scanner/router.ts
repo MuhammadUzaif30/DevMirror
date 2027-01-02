@@ -92,6 +92,7 @@ function shownIn(value: Val, children: Val | undefined, place: Spot | null): Val
         key: "",
         attrs: new Map(),
         owner: value.k === "elem" ? value.owner : null,
+        isRouted: true,
       };
     }
   }

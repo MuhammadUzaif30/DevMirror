@@ -50,6 +50,7 @@ export interface Kit {
   ): boolean;
 }
 
+const ZUSTAND_WRAPPER = /^(persist|devtools|immer|subscribeWithSelector|useShallow)$/;
 const QUERY = /^(@tanstack\/react-query|react-query)$/;
 const REDUX = /^(@reduxjs\/toolkit(\/query(\/react)?)?|redux|redux-thunk)$/;
 const TOOLKIT_QUERY = /^@reduxjs\/toolkit\/query/;
@@ -1095,10 +1096,22 @@ export function kits(browser: Browser, react: React): Kit {
             ? zustand(first, site)
             : nat("create", ([inner = UNDEF], at) => zustand(inner, at));
         }
+        // `zustand/middleware` and `zustand/react/shallow` wrap a function and change nothing that is seen.
+        if (ZUSTAND_WRAPPER.test(last)) return first;
+        // `combine({ user: null }, (set) => ({ login }))`
+        if (last === "combine") {
+          return nat("combine", (given, at) =>
+            obj(
+              Object.fromEntries(
+                [first, run(second, given, at)].flatMap((one) =>
+                  one.k === "obj" ? [...one.props] : [],
+                ),
+              ),
+            ),
+          );
+        }
         return last === "useStore" ? run(first, second ? [second] : [], site) : undefined;
       }
-      // devtools(…), persist(…, { name }), immer(…)
-      if (pkg.startsWith("zustand/")) return first;
 
       return undefined;
     },

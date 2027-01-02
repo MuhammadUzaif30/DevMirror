@@ -85,6 +85,8 @@ const STOP = new Stop();
 export class Exhausted extends Error {}
 
 const MAX_CALLS = 60;
+/** How deep the objects inside of a changed object are looked at. */
+const MAX_INSIDE = 4;
 const MAX_SAME_CALL = 2;
 const MAX_TURNS = 40;
 const MAX_THROWN = 24;
@@ -335,6 +337,12 @@ export function sourceName(code: Code): string {
 /** `sess:${token}` with a wrong token. */
 const WRONG_TEXT: Val = unk({ type: "string", truthy: true, auth: true, nobody: true });
 
+/** Where the parts of an object or a list are kept. */
+const storesIn = (value: Val): Store[] =>
+  optionsOf(value).flatMap((one) =>
+    one.k === "obj" ? [one.props] : one.k === "arr" ? [one.store] : [],
+  );
+
 export class Machine {
   #journal: [Store, string, Val | undefined][] = [];
   readonly #modules = new Map<string, Module>();
@@ -508,8 +516,12 @@ export class Machine {
       }
     }
 
-    for (const [store, names] of stores) {
-      for (const name of names) {
+    // `dispatch(login(user)); dispatch(ready())`: the object that a variable holds has changed
+    // after it was put there. What is inside comes first, or the change would be lost.
+    const open = new Set(stores.keys());
+    const merge = (store: Store, depth: number): void => {
+      if (!open.delete(store)) return;
+      const names = [...(stores.get(store) ?? [])].map((name) => {
         const before = store.get(name);
         const values = ways.flatMap((writes) => {
           const own = writes.get(store)?.get(name) ?? before;
@@ -517,10 +529,19 @@ export class Machine {
           if (!own && store === this.#checked) return unk({ field: name });
           return own ?? (store instanceof Names ? [] : UNDEF);
         });
+        return { name, before, values };
+      });
+      if (depth < MAX_INSIDE) {
+        for (const { values } of names) {
+          for (const inner of values.flatMap(storesIn)) merge(inner, depth + 1);
+        }
+      }
+      for (const { name, before, values } of names) {
         const value = join(...values);
         if (value !== before) this.#put(store, name, value);
       }
-    }
+    };
+    for (const store of stores.keys()) merge(store, 0);
   }
 
   /** Follows one way and undoes its changes. */

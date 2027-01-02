@@ -49,14 +49,20 @@ import {
 /** What React and React Router mean. A page is rendered as far as its parts are known. */
 
 const MAX_DEPTH = 60;
+const NOWHERE: Spot = ["", 1, 1];
+/** `memo(Orders)`, `lazy(…)`, `connect(…)(Orders)`, `withRouter(Orders)` */
+const WRAPPED: ReadonlySet<string> = new Set(["memo", "lazy", "connected", "routed"]);
 const MAX_PARTS = 4_000;
 const MAX_SAME = 2;
+/** `const Panel = TABS.find(({ id }) => id === tab).component`: so many of them are looked at. */
+const MAX_TYPES = 12;
 /** What an input or a button has: no words for the user. */
 const OF_INPUTS =
   /^(value|checked|disabled|loading|isLoading|isDisabled|pending|default\w*|key|id|name|type|to|href|src|initial|exit|transition|variants)$/;
 /** An element of HTML can hide words, and show them: `className={error ? "block" : "hidden"}`. */
 const SHOWS = /^(class(Name)?|style|hidden|open|placeholder|title)$/;
-const MAX_SAME_HANDLERS = 6;
+/** Buttons that one line of code makes: a menu. */
+const MAX_SAME_HANDLERS = 24;
 
 /** The way to one page: which route was taken in every list of routes. */
 export interface Page {
@@ -219,7 +225,7 @@ export class React implements Host {
 
   set(value: Lib | Obj, name: string, to: Val, site: Site): boolean {
     if (value.k === "lib") return this.browser.set(value, name, to, site);
-    return false;
+    return this.browser.setOf(value, name, to, site);
   }
 
   call(value: Lib, args: Val[], site: Site, machine: Machine): Val | undefined {
@@ -483,6 +489,8 @@ export class React implements Host {
       case "createRoutesFromElements":
       case "createRoutesFromChildren":
         return first;
+      case "withRouter":
+        return obj({}, { tag: "routed", data: { inner: first } });
       case "useRoutes":
         return obj({}, { tag: "routes", data: { routes: first, place: site.place } });
       case "useNavigate":
@@ -739,7 +747,7 @@ export class React implements Host {
 
     const options = optionsOf(type);
     if (options.length > 1) this.#open += 1;
-    for (const one of options.slice(0, 6)) this.#typed(elem, one, next);
+    for (const one of options.slice(0, MAX_TYPES)) this.#typed(elem, one, next);
     if (options.length > 1) this.#open -= 1;
   }
 
@@ -791,6 +799,9 @@ export class React implements Host {
           case "memo":
             this.#typed(elem, type.data.inner as Val, around);
             return;
+          case "routed":
+            this.#typed(this.#routed(elem), type.data.inner as Val, around);
+            return;
           case "lazy": {
             const { site } = type.data as { site: Site };
             type.data.inner ??= this.#quietly(() =>
@@ -829,7 +840,7 @@ export class React implements Host {
   }
 
   /** `children(value)`, `renderItem={…}`: what the function gives is shown here. */
-  #calls(fn: Val, args: Val[], elem: Elem, around: Around): Val {
+  #calls(fn: Val, args: Val[], elem: Pick<Elem, "owner" | "place">, around: Around): Val {
     const before = { owner: this.#machine.owner, around: this.#around };
     this.#machine.owner = (elem.owner as Instance | null) ?? around.parent;
     this.#around = around;
@@ -864,7 +875,7 @@ export class React implements Host {
     const isPage =
       shown !== null &&
       shown !== undefined &&
-      shown.place.join() === elem.place.join() &&
+      (shown.isGiven === true || shown.place.join() === elem.place.join()) &&
       typesOf(shown).some((one) => one.k === "fn" && one.code === fn.code);
     const instance: Instance = {
       id: `${around.id}:${name}`,
@@ -893,7 +904,7 @@ export class React implements Host {
     try {
       const node = instance.node as StepNode;
       const site: Site = { place: elem.place, name: node.name, code: [0] };
-      const args = [elem.props, elem.props.props.get("ref") ?? UNDEF];
+      const args = [withDefaults(elem.props, fn), elem.props.props.get("ref") ?? UNDEF];
       const { value, errors } = machine.guard(() => machine.component(fn, args, site, node));
       if (errors.length > 0 && this.rendering) this.rendering.hasDoubt = true;
       if (value === null && errors.length > 0) {
@@ -1122,7 +1133,7 @@ export class React implements Host {
           return;
         case "Route":
           // Without a list around it, as in older apps: every route stands for itself.
-          this.#routes(recordsOf(elem), elem.place, around, elem);
+          this.#loneRoute(elem, around);
           return;
         case "RouterProvider": {
           const router = props.props.get("router");
@@ -1188,8 +1199,50 @@ export class React implements Host {
     this.#route(record, { ...around, outlet: { ...outlet, at } });
   }
 
+  #loneRoute(elem: Elem, around: Around): void {
+    const records = recordsOf(elem);
+    const [only, more] = records;
+    // `const PrivateRoute = ({ component: Page, ...rest }) => <Route {...rest} render={…} />`:
+    // the list has chosen this page already.
+    const isChosen =
+      only !== undefined &&
+      more === undefined &&
+      only.elem !== null &&
+      around.outlet !== null &&
+      joinRoute("", [only]) === around.outlet.path;
+    if (isChosen) this.#route(only, around);
+    else this.#routes(records, elem.place, around, elem);
+  }
+
   #route(record: RouteRecord, around: Around): void {
-    this.#render(record.elem as Val, { ...around, id: `${around.id}~${record.path}` });
+    const inner = { ...around, id: `${around.id}~${record.path}` };
+    this.#render(this.#shownAt(record.elem as Val, record.place, inner), inner);
+  }
+
+  /** `<Route render={(props) => <Orders {...props} />} />`, `<Route component={Orders} />` */
+  #shownAt(shown: Val, place: Spot | null, around: Around): Val {
+    if (shown.k === "elem" && shown.isRouted) return this.#routed(shown);
+    if (!isCallable(shown)) return shown;
+    const at = place ?? NOWHERE;
+    const props = obj(Object.fromEntries(this.#routeProps(at)));
+    return this.#calls(shown, [props], { owner: around.parent, place: at }, around);
+  }
+
+  /** What older apps get from `<Route component={…} />` and `withRouter(…)`. */
+  #routeProps(place: Spot): [string, Val][] {
+    const site: Site = { place, name: "", code: [0] };
+    const call = (name: string) => this.#routerCall(name, [], site) ?? unk();
+    const match = obj({ params: call("useParams") }, { open: true });
+    return [
+      ["match", match],
+      ["location", call("useLocation")],
+      ["history", call("useHistory")],
+    ];
+  }
+
+  #routed(elem: Elem): Elem {
+    const props = new Map([...this.#routeProps(elem.place), ...elem.props.props]);
+    return { ...elem, props: { ...elem.props, props } };
   }
 
   /** A list of routes. The page that is rendered has chosen one of them. */
@@ -1220,7 +1273,8 @@ export class React implements Host {
     if (isInside && page.chain.length < 4) {
       for (const chain of leaves.slice(0, 500)) {
         const path = joinRoute(base, chain);
-        const own = chain.findLast((one) => one.elem !== null)?.elem ?? null;
+        const last = chain.findLast((one) => one.elem !== null);
+        const own = last?.elem ? this.#shownAt(last.elem, last.place, around) : null;
         rendering.found.push({
           path,
           chain: [...page.chain, { list, records: chain }],
@@ -1270,10 +1324,18 @@ export function typesOf(elem: Elem): Val[] {
   const inner = (type: Val): Val[] =>
     type.k === "any"
       ? type.options.flatMap(inner)
-      : type.k === "obj" && (type.tag === "memo" || type.tag === "lazy") && type.data.inner
+      : type.k === "obj" && WRAPPED.has(type.tag ?? "") && type.data.inner
         ? inner(type.data.inner as Val)
         : [type];
   return elem.type === null || typeof elem.type === "string" ? [] : inner(elem.type);
+}
+
+/** `Orders.defaultProps = { showActions: true }` */
+function withDefaults(props: Obj, fn: Fn): Obj {
+  const defaults = fn.props.get("defaultProps");
+  if (defaults?.k !== "obj") return props;
+  const missing = [...defaults.props].filter(([name]) => !props.props.has(name));
+  return missing.length === 0 ? props : { ...props, props: new Map([...missing, ...props.props]) };
 }
 
 /** The page inside of guards and frames: `<RequireLogin><Orders /></RequireLogin>`. */
@@ -1296,7 +1358,9 @@ export function shownBy(value: Val, depth = 0): Elem | null {
   for (const name of ["element", "component", "Component"]) {
     const given = value.props.props.get(name);
     if (given?.k === "elem") return shownBy(given, depth + 1);
-    if (given?.k === "fn") return { ...value, type: given };
+    if (given?.k === "fn" || (given?.k === "obj" && WRAPPED.has(given.tag ?? ""))) {
+      return { ...value, type: given, isGiven: true };
+    }
   }
   // `<div><Orders /></div>`
   return value.type === null || typeof value.type === "string" ? null : value;

@@ -65,6 +65,8 @@ import {
 const PAGE_STEPS = 400_000;
 const START_STEPS = 120_000;
 const MAX_ROUNDS = 6;
+/** `if (step === 3) await register()` */
+const STEPS: ReadonlySet<unknown> = new Set([0, 1, 2, 3, 4]);
 /** The part of the time after which nothing new is looked for. */
 const EXPLORING = 0.5;
 const MAX_PAGES = 300;
@@ -328,6 +330,8 @@ export class Walk {
           );
         if (!optionsOf(value).some(isNew)) continue;
         const next = before ? join(before, value) : value;
+        // A menu with very many items: the first of them say more than "it can be anything".
+        if (next.k === "unk" && before?.k === "any") continue;
         store.set(name, next);
         changed = true;
       }
@@ -1012,8 +1016,10 @@ function leadsTo(to: string | null, path: string): boolean {
 function shapeOf(value: Val): string {
   switch (value.k) {
     case "prim":
-      // A number that counts up would never come to an end.
-      return typeof value.v === "number" ? "number" : `${typeof value.v} ${value.v}`;
+      // A number that counts up would never come to an end. The steps of a form are only a few.
+      return typeof value.v === "number" && !STEPS.has(value.v)
+        ? "number"
+        : `${typeof value.v} ${value.v}`;
     case "arr":
       return `arr ${itemsOf(value).items.length > 0}`;
     case "obj":

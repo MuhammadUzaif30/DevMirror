@@ -21,6 +21,7 @@ import {
   NO_BODY,
   PAGE,
   NULL,
+  TRUE,
   UNDEF,
   arr,
   bool,
@@ -225,6 +226,9 @@ const CHANGES_A_LIST = /^(add|push|unshift|remove|append|set|replace)$/;
 /** Neither do these, whoever has written them. */
 const SHOWS_NOTHING =
   /^(value|disabled|checked|title|cookie|scroll\w*|(reset|clear|revoke|log|capture|invalidate|stop|prevent)([A-Z]\w*)?|focus|blur|abort|cancel|done|close|hide|dismiss|destroy|disconnect|json|text|stringify|toJSON|decode|jwtDecode|parse|format|get[A-Z]\w*|is[A-Z]\w*|has[A-Z]\w*)$/;
+
+/** Set as soon as a file or an image was asked for. */
+const LOADED = "readyState";
 
 export class Browser {
   machine!: Machine;
@@ -1046,6 +1050,15 @@ export class Browser {
   }
 
   /** `window.location = …`, `window.location.href = …` */
+  /** `reader.onload = …` after `reader.readAsText(file)`, and `image.src = url` after `image.onload = …` */
+  setOf(reader: Obj, name: string, to: Val, site: Site): boolean {
+    if (reader.tag !== "reader" || !(name === "src" || name.startsWith("onload"))) return false;
+    this.machine.write(reader.props, name, to);
+    if (name === "src") this.#loaded(reader, site);
+    else if (reader.props.has(LOADED)) this.#loaded(reader, site, [name]);
+    return true;
+  }
+
   set(value: Lib, name: string, to: Val, site: Site): boolean {
     if (value.pkg === "axios" && name === "defaults") return true;
     if (value.pkg !== "") return true;
@@ -1189,6 +1202,16 @@ export class Browser {
     }
   }
 
+  /** `reader.readAsText(file)`, `image.src = url`: what waits for it runs, also if it is set later. */
+  #loaded(reader: Obj, site: Site, events: readonly string[] = ["onload", "onloadend"]): void {
+    const { machine } = this;
+    machine.write(reader.props, LOADED, TRUE);
+    for (const event of events) {
+      const fn = reader.props.get(event);
+      if (fn && isCallable(fn)) machine.call(fn, [unk({ truthy: true })], site);
+    }
+  }
+
   make(value: Lib, args: Val[], site: Site): Val | undefined {
     if (value.pkg !== "") return undefined;
     const name = value.chain.at(-1) ?? "";
@@ -1210,15 +1233,12 @@ export class Browser {
         return obj({ signal: unk({ truthy: true }), abort: nat("abort", () => UNDEF) });
       case "FileReader":
       case "Image": {
-        const reader: Obj = obj({}, { open: true, site: site.code });
-        for (const method of ["readAsDataURL", "readAsText", "decode"]) {
+        const reader: Obj = obj({}, { open: true, site: site.code, tag: "reader" });
+        for (const method of ["readAsDataURL", "readAsText", "readAsArrayBuffer", "decode"]) {
           reader.props.set(
             method,
             nat(method, (_, at) => {
-              for (const event of ["onload", "onloadend"]) {
-                const fn = reader.props.get(event);
-                if (fn && isCallable(fn)) this.machine.call(fn, [unk({ truthy: true })], at);
-              }
+              this.#loaded(reader, at);
               return prom(UNDEF);
             }),
           );

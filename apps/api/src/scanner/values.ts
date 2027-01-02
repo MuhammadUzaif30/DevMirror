@@ -240,6 +240,10 @@ export interface Elem {
   owner?: unknown;
   /** The conditions around it: `token ? <Orders /> : <LoggedOut />`. */
   control?: readonly Control[] | undefined;
+  /** `<PrivateRoute component={Orders} />`: it is made somewhere else, from what was given. */
+  isGiven?: boolean;
+  /** `<Route component={Orders} />`: the router makes it, and gives it what it knows. */
+  isRouted?: boolean;
 }
 export type Val = Unk | Prim | Obj | List | Arr | Fn | Nat | Cls | Any | Lib | Prom | Elem;
 
