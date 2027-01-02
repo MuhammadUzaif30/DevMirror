@@ -60,7 +60,8 @@ function trace(all: Buffer, given: TraceHeader): FlowFacts {
         const text = code.get(path);
         return text ? JSON.parse(text.toString("utf8")) : null;
       },
-      isCut: given.isCut,
+      isCut: given.isCut || given.isUnread,
+      isUnread: given.isUnread,
       // Without memory nothing would be left of what was found.
       isLate: (part = 1) => performance.now() - started > part * given.maxMs || isFull(),
     });

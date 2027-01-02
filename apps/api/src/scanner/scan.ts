@@ -139,7 +139,7 @@ export async function scanArchive(
     }
 
     linker?.file(file, references);
-    store?.file(file.path, file.lines, code);
+    store?.file(file.path, file.lines, code, file.parse);
 
     if (file.parse !== null) {
       parse.files[file.parse] += 1;

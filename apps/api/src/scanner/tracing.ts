@@ -35,6 +35,7 @@ export interface TraceHeader {
   configs: [path: string, bytes: number][];
   manifests: [path: string, bytes: number][];
   isCut: boolean;
+  isUnread: boolean;
   maxMs: number;
   /** How much memory the tracer has. */
   heapMb: number;
@@ -75,6 +76,7 @@ export async function traceCode(
     configs: sizes(store.configs),
     manifests: sizes(store.manifests),
     isCut: store.isCut,
+    isUnread: store.isUnread,
     maxMs: Math.max(leftMs, 1),
     heapMb,
   };

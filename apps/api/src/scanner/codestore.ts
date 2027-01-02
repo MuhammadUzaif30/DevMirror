@@ -1,7 +1,7 @@
 import { isConfigFile } from "./configs.js";
 import type { ScanLimits } from "./limits.js";
 import { MAX_MANIFESTS, MAX_MANIFEST_BYTES, isManifest } from "./project.js";
-import { parsableExtension } from "./symbols.js";
+import { type ParseStatus, parsableExtension } from "./symbols.js";
 
 /** The code of all files as JSON; above it the rest is left out. */
 export const MAX_ALL_CODE_BYTES = 30_000_000;
@@ -16,6 +16,8 @@ export class CodeStore {
   readonly configs = new Map<string, Buffer>();
   readonly manifests = new Map<string, Buffer>();
   isCut = false;
+  /** There was no time to read a file: a slow computer, or one that has just started. */
+  isUnread = false;
   #codeBytes = 0;
   #configBytes = 0;
 
@@ -37,7 +39,7 @@ export class CodeStore {
     }
   }
 
-  file(path: string, lines: number, code: Buffer | undefined): void {
+  file(path: string, lines: number, code: Buffer | undefined, parse?: ParseStatus | null): void {
     this.lines.set(path, lines);
 
     if (parsableExtension(path) === undefined) {
@@ -51,6 +53,8 @@ export class CodeStore {
       this.code.set(path, code);
     } else if (code) {
       this.isCut = true;
+    } else if (parse === "timed_out" || parse === "not_parsed") {
+      this.isUnread = true;
     }
   }
 }

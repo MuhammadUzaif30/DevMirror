@@ -198,6 +198,7 @@ text only.
 
 - Tracing has 45 s (`DEVMIRROR_SCAN_MAX_TRACE_MS`), 288 MB of heap, and 30 MB of code.
   A large project that reaches one of these limits still shows its pages, routes and requests, and says that it was too large to follow everything: looking for requests stops after half of the time and keeps the last complete round, and a tracer whose memory is nearly full writes down what it has instead of ending without a result.
+  If there was no time to read the files, for example right after the computer has started, the project says so, and never that it has no pages and no routes.
   If the tracer dies or is stopped, the scan keeps everything else and the project
   is `partial` with the reason. A run never fails because of it.
 - `FACT_LIMITS` in `factcheck.ts`: 400 pages, 1,500 routes, 1,500 flows, 300 models,

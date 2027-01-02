@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { type OverviewFacts, presentOverview } from "../src/flows/present.js";
 import { CodeStore, MAX_ALL_CODE_BYTES } from "../src/scanner/codestore.js";
 import {
   FACT_LIMITS,
@@ -318,6 +319,40 @@ app.listen(1);`,
     expect((await trace(30)).project.reasons).toEqual(UNFINISHED);
     // With the usual memory the same repository is no problem.
     expect((await trace()).routes).toHaveLength(1);
+  });
+
+  it.each([["timed_out"], ["not_parsed"]] as const)(
+    "never says that there is nothing if there was no time to read the files: %s",
+    async (parse) => {
+      const store = stored({ "package.json": `{"dependencies":{"express":"5","react":"19"}}` });
+      for (const path of ["server.js", "src/App.jsx"]) store.file(path, 3, undefined, parse);
+      const facts = await traceCode(store, { maxMs: 20_000, execArgv: TSX });
+      expect(facts.project).toMatchObject({
+        state: "partial",
+        reasons: [{ code: "limit_reached", detail: "time" }],
+      });
+      const shown = JSON.stringify(
+        presentOverview({ analysisId: "1", commitSha: "2" }, facts as OverviewFacts, (one) => one),
+      );
+      expect(shown).toContain("The time for tracing flows was over");
+      expect(shown).not.toContain("found no React pages");
+    },
+  );
+
+  it("shows what was read if there was no time for one file", async () => {
+    const store = stored(SOURCES);
+    store.file("slow.js", 3, undefined, "timed_out");
+    const facts = await traceCode(store, { maxMs: 20_000, execArgv: TSX });
+    expect(facts.routes).toHaveLength(1);
+    expect(facts.project.reasons).toContainEqual({ code: "limit_reached", detail: "time" });
+  });
+
+  it("is complete if a file is only too deep or was generated", async () => {
+    const store = stored(SOURCES);
+    store.file("deep.js", 3, undefined, "too_complex");
+    store.file("bundle.js", 3, undefined, "skipped");
+    const facts = await traceCode(store, { maxMs: 20_000, execArgv: TSX });
+    expect(facts.project.reasons).toEqual([]);
   });
 
   it("tells what it has when its time is over", async () => {

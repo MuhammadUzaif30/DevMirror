@@ -52,6 +52,8 @@ export interface TraceInput {
   code(path: string): Code[] | null;
   /** Code was left out because there is too much of it. */
   isCut: boolean;
+  /** Nothing is too large: there was no time to read all files. */
+  isUnread?: boolean;
   /** Whether the time is over, or this part of it. */
   isLate(part?: number): boolean;
 }
@@ -71,7 +73,7 @@ export function traceProject(input: TraceInput): FlowFacts {
 
   // Not everything was read: what is missing here may be in the rest.
   const isShort = input.isCut || input.isLate();
-  const short: ReasonFact[] = isShort ? [{ code: "limit_reached", detail: "code" }] : [];
+  const short: ReasonFact[] = isShort ? [{ code: "limit_reached", detail: cutBy(input) }] : [];
 
   if (isOther && servers.apps.length === 0) {
     return nothing("unsupported", technologies, [
@@ -93,6 +95,8 @@ export function traceProject(input: TraceInput): FlowFacts {
 
   return new Assembly(input, configs, technologies, files, servers).run(entries, isOther);
 }
+
+const cutBy = ({ isUnread }: TraceInput) => (isUnread ? "time" : "code");
 
 function nothing(
   state: "unsupported" | "empty" | "partial",
@@ -310,7 +314,8 @@ class Assembly {
 
   run(entries: readonly Entry[], isOther: boolean): FlowFacts {
     const { servers, technologies, input } = this;
-    if (input.isCut || servers.isCut) this.#cut.add("code");
+    if (input.isCut) this.#cut.add(cutBy(input));
+    if (servers.isCut) this.#cut.add("code");
     this.#server();
 
     const { server } = technologies;
