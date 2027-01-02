@@ -178,3 +178,18 @@ describe("a form that the browser does not send without its fields", () => {
     expect(never(send, { jsx: input("email", "required") + input("password") })).toEqual([]);
   });
 });
+
+it("says so if a request goes to a route that does not exist", () => {
+  const facts = traceApp(
+    `export default function App() { return <button onClick={() => fetch("/api/nothing")}>Go</button>; }`,
+    `const app = require("express")(); app.get("/api/something", (req, res) => res.json({})); app.listen(4000);`,
+  );
+  const [flow] = facts.flows;
+  if (!flow) throw new Error("no request");
+  const shown = presentFlow(
+    { analysisId: "1", commitSha: "2" },
+    { ...facts, flow },
+    (path) => path,
+  );
+  expect(JSON.stringify(shown)).toContain("No route answers this, as far as the code shows.");
+});
