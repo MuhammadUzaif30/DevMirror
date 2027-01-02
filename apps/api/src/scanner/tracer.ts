@@ -5,6 +5,7 @@
 // is data that an interpreter without any access follows (machine.ts).
 import { fitFacts, rowsOf, unfinishedFacts } from "./factcheck.js";
 import type { FlowFacts } from "./facts.js";
+import { memoryWatch } from "./memory.js";
 import { traceProject } from "./trace.js";
 import type { TraceHeader } from "./tracing.js";
 
@@ -47,6 +48,7 @@ function trace(all: Buffer, given: TraceHeader): FlowFacts {
   const configs = take(given.configs);
   const manifests = take(given.manifests);
   const lines = new Map(given.lines);
+  const isFull = memoryWatch(given.heapMb);
 
   try {
     const facts = traceProject({
@@ -59,7 +61,8 @@ function trace(all: Buffer, given: TraceHeader): FlowFacts {
         return text ? JSON.parse(text.toString("utf8")) : null;
       },
       isCut: given.isCut,
-      isLate: () => performance.now() - started > given.maxMs,
+      // Without memory nothing would be left of what was found.
+      isLate: (part = 1) => performance.now() - started > part * given.maxMs || isFull(),
     });
     return fitFacts(facts, lines);
   } catch {

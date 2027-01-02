@@ -27,6 +27,7 @@ import {
   TRUE,
   UNDEF,
   arr,
+  changed,
   NOTHING,
   asText,
   asksWhoItIs,
@@ -344,6 +345,8 @@ export class Machine {
   #ticks = 0;
   frames: Frame[] = [];
   seen: Seen = { nodes: [], good: 0, bad: 0 };
+  /** The steps of a page are found in what it sends. All of them would fill the memory. */
+  keepsSteps = true;
   /** Function calls that become steps: only while a route or a start is followed. */
   watching = false;
   /** Depth of conditions that are open. 0: what happens now always happens. */
@@ -369,7 +372,7 @@ export class Machine {
   constructor(
     readonly files: Files,
     readonly host: Host,
-    readonly isLate: () => boolean,
+    readonly isLate: (part?: number) => boolean,
   ) {}
 
   /* ------------------------------------------------------------- Bounds */
@@ -383,6 +386,7 @@ export class Machine {
 
   /** Runs one start with its own budget. Undefined if it was used up, or if every way ends. */
   attempt<T>(steps: number, run: () => T): { value: T | undefined; isOver: boolean } {
+    if (this.isLate()) return { value: undefined, isOver: true };
     const before = {
       left: this.#left,
       frames: this.frames,
@@ -392,6 +396,7 @@ export class Machine {
       goal: this.goal,
       owner: this.owner,
       mark: this.#journal.length,
+      steps: this.seen.nodes.length,
     };
     this.#left = Math.min(steps, before.left);
     const start = this.#left;
@@ -408,6 +413,8 @@ export class Machine {
       this.#rollback(before.mark);
       return { value: undefined, isOver: true };
     } finally {
+      // Only a route of the server is read from its steps.
+      if (!this.keepsSteps) this.seen.nodes.length = before.steps;
       const used = start - Math.max(this.#left, 0);
       this.total += used;
       this.#left = before.left === Infinity ? Infinity : before.left - used;
@@ -454,6 +461,7 @@ export class Machine {
   #put(store: Store, name: string, value: Val): void {
     this.#journal.push([store, name, store.get(name)]);
     store.set(name, value);
+    changed(store);
   }
 
   #rollback(mark: number): void {
@@ -461,6 +469,7 @@ export class Machine {
       const [store, name, old] = this.#journal.pop() as [Store, string, Val | undefined];
       if (old === undefined) store.delete(name);
       else store.set(name, old);
+      changed(store);
     }
   }
 
@@ -724,6 +733,7 @@ export class Machine {
       this.#journal.push([store, name, store.get(name)]);
       if (old === undefined) store.delete(name);
       else store.set(name, old);
+      changed(store);
     }
   }
 
@@ -1910,6 +1920,7 @@ export class Machine {
           if (code[0] === K.Fn && ((code[6] as number) & F.Arrow) === 0) continue;
           const name = typeof key === "string" ? key : textOf(this.evaluate(key, scope));
           self.props.set(name, this.evaluate(code, scope));
+          changed(self.props);
         }
       }
     });

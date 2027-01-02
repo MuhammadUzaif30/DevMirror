@@ -36,6 +36,8 @@ export interface TraceHeader {
   manifests: [path: string, bytes: number][];
   isCut: boolean;
   maxMs: number;
+  /** How much memory the tracer has. */
+  heapMb: number;
 }
 
 const sizes = (files: ReadonlyMap<string, Buffer>): [string, number][] =>
@@ -74,6 +76,7 @@ export async function traceCode(
     manifests: sizes(store.manifests),
     isCut: store.isCut,
     maxMs: Math.max(leftMs, 1),
+    heapMb,
   };
   tracer.send(header, [
     ...store.code.values(),

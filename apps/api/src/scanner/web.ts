@@ -65,6 +65,8 @@ import {
 const PAGE_STEPS = 400_000;
 const START_STEPS = 120_000;
 const MAX_ROUNDS = 6;
+/** The part of the time after which nothing new is looked for. */
+const EXPLORING = 0.5;
 const MAX_PAGES = 300;
 const MAX_SCREENS = 6_000;
 
@@ -159,9 +161,11 @@ export class Walk {
 
     for (let round = 0; round < MAX_ROUNDS; round += 1) {
       const pages = this.#pages(root.elem);
+      const before = { mounted, found };
       mounted = [];
       found = [];
       let changed = false;
+      let isWhole = true;
 
       for (const page of pages) {
         const rendering = this.#open(root.elem, page);
@@ -170,6 +174,11 @@ export class Walk {
         mounted.push(one);
 
         for (const trigger of rendering.triggers) {
+          // Without time, a page is at least in the list.
+          if (this.#isShort()) {
+            isWhole = false;
+            break;
+          }
           this.browser.sent = [];
           const { lasting } = this.#follow(trigger);
           for (const sent of this.browser.sent) found.push({ sent, mounted: one, trigger });
@@ -177,6 +186,12 @@ export class Walk {
         }
       }
 
+      // What the last whole round has found is more than half of a new one.
+      if (!isWhole && round > 0) ({ mounted, found } = before);
+      if (!isWhole || (changed && this.#isShort())) {
+        this.#isCut = true;
+        break;
+      }
       if (!changed) break;
     }
 
@@ -202,6 +217,11 @@ export class Walk {
       isCut: this.#isCut || mounted.some(({ rendering }) => rendering.isCut),
       parts: [...parts.values()],
     };
+  }
+
+  /** Looking for more takes half of the time at most: the rest is for what the pages show. */
+  #isShort(): boolean {
+    return this.#machine.isLate(EXPLORING);
   }
 
   /* --------------------------------------------------------------- Pages */

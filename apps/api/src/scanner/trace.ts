@@ -52,7 +52,8 @@ export interface TraceInput {
   code(path: string): Code[] | null;
   /** Code was left out because there is too much of it. */
   isCut: boolean;
-  isLate(): boolean;
+  /** Whether the time is over, or this part of it. */
+  isLate(part?: number): boolean;
 }
 
 type Resolve = (from: string, module: string) => Resolved;
@@ -399,6 +400,7 @@ class Assembly {
       react,
       input.isLate,
     );
+    machine.keepsSteps = false;
     installBuiltins(machine);
     react.start(machine);
     if (machine.attempt(LOAD_STEPS, () => machine.load(path)).isOver) this.#cut.add("code");

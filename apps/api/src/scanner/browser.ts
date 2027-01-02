@@ -915,6 +915,9 @@ export class Browser {
     });
   }
 
+  /** An error is handled right now, before the page hears of it: what that sends is not handled again. */
+  #isRepairing = false;
+
   /** `api.interceptors.response.use((r) => r.data, (error) => …)` */
   #intercepted(instance: Obj, answer: Val, site: Site): Val {
     const { machine } = this;
@@ -937,23 +940,32 @@ export class Browser {
       const handler = bad[at];
 
       for (const thrown of before.errors) {
-        if (!handler || !isCallable(handler)) {
+        // `if (config._retried) throw error`: what it repeats itself is not repeated once more.
+        if (!handler || !isCallable(handler) || this.#isRepairing) {
           errors.push(thrown);
           continue;
         }
-        const rescued = machine.guard(() => {
-          const control = {
-            steps: thrown.steps,
-            cmp: undefined,
-            auth: false,
-            names: new Set<string>(),
-            holds: true,
-            open: true,
-            caught: thrown,
-          };
-          const run = () => machine.settle(machine.call(handler, [thrown.value], site));
-          return machine.under(control, () => (before.value === null ? run() : machine.maybe(run)));
-        });
+        this.#isRepairing = true;
+        let rescued: ReturnType<Machine["guard"]>;
+        try {
+          rescued = machine.guard(() => {
+            const control = {
+              steps: thrown.steps,
+              cmp: undefined,
+              auth: false,
+              names: new Set<string>(),
+              holds: true,
+              open: true,
+              caught: thrown,
+            };
+            const run = () => machine.settle(machine.call(handler, [thrown.value], site));
+            return machine.under(control, () =>
+              before.value === null ? run() : machine.maybe(run),
+            );
+          });
+        } finally {
+          this.#isRepairing = false;
+        }
         errors.push(...rescued.errors);
         // Most of these functions only pass the error on. One that repairs it gives a value.
         if (rescued.value && !(isNullish(rescued.value) && before.value !== null)) {

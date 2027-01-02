@@ -12,6 +12,8 @@ export const HOLE = "\uE000";
 const MAX_OPTIONS = 12;
 const MAX_TEXT = 1_000;
 const MAX_ITEMS = 200;
+/** How long a list gets that only perhaps has these entries: `setMessages([...messages, one])`. */
+const MAX_JOINED = 24;
 
 /** Everything that can change lives in a store, so that a branch can be undone. */
 export type Store = Map<string, Val>;
@@ -549,7 +551,15 @@ export function noteOf<Name extends keyof Notes>(value: Val, name: Name): Notes[
 const hull = (a: Known["size"], b: Known["size"]): Known["size"] =>
   a && b && [Math.min(a[0], b[0]), Math.max(a[1], b[1])];
 
-const joinUnk = (a: Unk, b: Unk): Unk => ({
+/** Nothing new: then it stays the very same value, and the next comparison is over at once. */
+function kept<V extends object>(made: V, ...known: V[]): V {
+  const names = Object.keys(made) as (keyof V)[];
+  return known.find((one) => names.every((name) => one[name] === made[name])) ?? made;
+}
+
+const joinUnk = (a: Unk, b: Unk): Unk => kept(joinedUnk(a, b), b, a);
+
+const joinedUnk = (a: Unk, b: Unk): Unk => ({
   k: "unk",
   type: a.type === b.type ? a.type : undefined,
   truthy: a.truthy === b.truthy ? a.truthy : undefined,
@@ -602,23 +612,31 @@ function joinLists(a: List, b: List): List {
   // One is the other with more at its end: keep the longer one.
   if (same === a.items.length) return a.open || !b.open ? list(b.items, true) : b;
   if (same === b.items.length) return list(a.items, true);
-  const more = b.items.slice(same).filter((one) => !a.items.some((own) => isAlike(own, one)));
-  return list([...a.items, ...more].slice(0, MAX_ITEMS), true);
+  // A long list is joined again and again: look for the very same entry first.
+  const known = new Set(a.items);
+  const most = Math.max(MAX_JOINED, a.items.length, Math.min(b.items.length, MAX_ITEMS));
+  const room = most - a.items.length;
+  const more: Val[] = [];
+  for (const one of b.items.slice(same)) {
+    if (more.length >= room) break;
+    if (!known.has(one) && !a.items.some((own) => isAlike(own, one))) more.push(one);
+  }
+  return a.open && more.length === 0 ? a : list([...a.items, ...more], true);
 }
 
 /** Two entries of a list that say the same: `{ id: 1, text: "Saved" }` twice. */
 function isAlike(a: Val, b: Val): boolean {
   if (a.k !== "obj" || b.k !== "obj" || a.site === null || a.site !== b.site)
     return sameValue(a, b);
-  const texts = (value: Obj) => [...value.props].filter(([, one]) => !isPlainNumber(one));
-  const [x, y] = [texts(a), texts(b)];
-  return (
-    x.length === y.length &&
-    x.every(([name, one]) => {
-      const other = b.props.get(name);
-      return other !== undefined && sameValue(one, other);
-    })
-  );
+  let count = 0;
+  for (const [name, one] of a.props) {
+    if (isPlainNumber(one)) continue;
+    const other = b.props.get(name);
+    if (other === undefined || !sameValue(one, other)) return false;
+    count += 1;
+  }
+  for (const one of b.props.values()) if (!isPlainNumber(one)) count -= 1;
+  return count === 0;
 }
 const isPlainNumber = (value: Val) =>
   (value.k === "prim" && typeof value.v === "number") ||
@@ -644,6 +662,27 @@ export function isSame(a: Val, b: Val): boolean {
 
 let joinDepth = 0;
 
+/**
+ * Objects that were joined already, until one of them changes. A page with a large form asks for
+ * the same two objects thousands of times.
+ */
+let joined = new WeakMap<Val, WeakMap<Val, Val>>();
+let isJoined = false;
+
+/** Something inside an object has changed. Names of variables are no part of a value. */
+export function changed(store: Store): void {
+  if (!isJoined || store instanceof Names) return;
+  joined = new WeakMap();
+  isJoined = false;
+}
+
+function remember(a: Val, b: Val, both: Val): Val {
+  const others = joined.get(a) ?? new WeakMap<Val, Val>();
+  joined.set(a, others.set(b, both));
+  isJoined = true;
+  return both;
+}
+
 function joinPair(a: Val, b: Val): Val | undefined {
   if (isSame(a, b)) return a;
   if (a.k === "unk" && b.k === "unk") return joinUnk(a, b);
@@ -662,20 +701,34 @@ function joinPair(a: Val, b: Val): Val | undefined {
   if (joinDepth > 4) return undefined;
 
   if (a.k === "obj" && b.k === "obj" && a.site !== null && a.site === b.site && a.tag === b.tag) {
+    // Deeper inside, less is joined.
+    const known = joinDepth === 0 ? joined.get(a)?.get(b) : undefined;
+    if (known) return known;
     joinDepth += 1;
     try {
       const props: Store = new Map();
+      let isNew = a.open && !b.open;
       for (const name of new Set([...a.props.keys(), ...b.props.keys()])) {
-        props.set(name, join(a.props.get(name) ?? UNDEF, b.props.get(name) ?? UNDEF));
+        const [one, other] = [a.props.get(name) ?? UNDEF, b.props.get(name)];
+        const both = one === other ? one : join(one, other ?? UNDEF);
+        isNew ||= other === undefined || !isSame(both, other);
+        props.set(name, both);
       }
-      return { ...b, props, open: a.open || b.open };
+      const both = isNew ? { ...b, props, open: a.open || b.open } : b;
+      if (joinDepth === 1) {
+        remember(a, b, both);
+      }
+      return both;
     } finally {
       joinDepth -= 1;
     }
   }
 
   if (a.k === "arr" && b.k === "arr" && a.site !== null && a.site === b.site) {
-    return { ...b, store: new Map([["items", joinLists(itemsOf(a), itemsOf(b))]]) };
+    const known = joined.get(a)?.get(b);
+    if (known) return known;
+    const items = joinLists(itemsOf(a), itemsOf(b));
+    return remember(a, b, items === itemsOf(b) ? b : { ...b, store: new Map([["items", items]]) });
   }
 
   return undefined;
@@ -686,7 +739,8 @@ export function join(...values: Val[]): Val {
   const options: Val[] = [];
 
   for (const value of values.flatMap(optionsOf)) {
-    let done = false;
+    let done = options.includes(value);
+    if (done) continue;
 
     for (const [at, known] of options.entries()) {
       const both = joinPair(known, value);
