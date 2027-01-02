@@ -742,6 +742,20 @@ For projects with React, Express and Mongoose, an analysis also finds the pages,
 - What cannot be traced is shown as a gap, never guessed. If the server is written in something that DevMirror can't read, for example Java, one closed group stands for it, and API shows the addresses that the pages ask for.
 - Narrow windows show the Overview as a list.
 
+### Measure the analysis
+
+`npm run measure -- <label>` scans 69 public MERN projects and counts what DevMirror can't say about them: requests without a page, requests without a route, "possible", "could not see", and also time, memory and failed scans. Run it before and after every change of the analysis, in Ubuntu (WSL):
+
+```sh
+npm run measure -- scan-10 --against scan-9 --archives ~/devmirror-measure-archives
+```
+
+- It needs Docker, the GitHub command line (`gh`, signed in) and about ten minutes. It is no part of CI.
+- Each project is read by the real scanner with the limits of the app, in a container of its own without network, secrets or write access. Its code is never run and nothing of it is installed.
+- `apps/api/tests/projects/projects.json` has the names and commits, `results/<label>.json` the numbers. Their code is never stored in the repository, and `--archives` must point to a folder outside of it.
+- The group `studied` is used to find out what goes wrong, `slow` for time and memory. Never look into the projects of `untouched` to repair something: if only `studied` gets better, a change fits those projects and no others.
+- `npm run measure -- --help` lists the other options.
+
 ### GitHub App spike: live run
 
 `github:resolve` checks, against the real GitHub, what Phase 2 relies on (ADR `docs/adr/0001-github-app-public-repository-access-spike.md`). It runs by hand inside the worker container, the only one with the key, and prints identifiers, counts, statuses, hosts and rate-limit headers only: never a token, the key, an Authorization header or a signed URL.
